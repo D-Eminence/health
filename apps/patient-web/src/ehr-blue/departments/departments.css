@@ -1255,6 +1255,159 @@
   }
 }
 
+/*
+ * One person's page with "Next person" (owner, 29 Dec 2026; PersonPage.tsx), at every width: their name, age and sex, the
+ * way back and Next person are pinned under the page's own bars (--outreach-person-top, measured), and Save and "Save and
+ * next person" at the foot of the screen, at the end of the page, so all the way down it. The way out is at the top, so
+ * the bottom menu steps aside, as it does for a form with Cancel (index.css), and the room the page keeps for it goes too.
+ * A phone on its side scrolls the workspace's header away, as there.
+ */
+.hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-page-heading {
+  position: sticky;
+  top: var(--outreach-person-top, 0px);
+  z-index: var(--z-sticky);
+  flex-direction: row;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 -1rem 16px;
+  padding: 8px 1rem;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+/* In em, so that with text enlarged the name keeps its room, and Next person goes under it, not off the screen. */
+.hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-page-heading-text {
+  position: relative;
+  flex: 1 1 8.5em;
+}
+.hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-page-title-row {
+  position: static;
+  padding-left: 40px;
+}
+.hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-back-button {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  translate: 0 -50%;
+}
+.hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-page-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 18px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-page-description {
+  margin: 2px 0 0;
+  padding-left: 40px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-page-actions {
+  flex: none;
+  max-width: 100%;
+  margin: 0 0 0 auto;
+}
+:root .hid-ehr .hid-ehr-dept-outreach-person [data-form-actions='sticky'] {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-sticky);
+  margin-top: 16px;
+  border-top: 1px solid var(--color-line);
+  background: var(--color-surface);
+  padding-block: .75rem calc(.75rem + env(safe-area-inset-bottom));
+}
+:has(> .hid-ehr-blue-page .hid-ehr-dept-outreach-person) { padding-bottom: 0; }
+/* The buttons beside each other where they fit, else one under the other, on two lines where one is still too long. */
+.hid-ehr .hid-ehr-dept-outreach-person [data-save-buttons] { flex-wrap: wrap; }
+.hid-ehr .hid-ehr-dept-outreach-person [data-save-buttons] > button { height: auto; min-height: 48px; padding-block: 6px; line-height: 1.25; white-space: normal; }
+.hid-ehr .hid-ehr-dept-outreach-person [data-save-buttons] [data-next-person] { flex: 1 1 auto; }
+/*
+ * What is said before the next person is as tall as leaves the name and some of the boxes in sight (PersonPage.tsx, measured),
+ * and scrolls. Where not even the first of it fits, the bar stays at the end of the page (data-foot-in-page). Either way a line
+ * at its lower edge says while there is more: its own place is the last one, under a blank of the same size.
+ */
+.hid-ehr .hid-ehr-dept-outreach-person [data-before-next] { max-height: min(60vh, var(--outreach-warnings)); }
+:root .hid-ehr .hid-ehr-dept-outreach-person[data-foot-in-page] [data-form-actions='sticky'] { position: static; z-index: auto; }
+.hid-ehr .hid-ehr-dept-outreach-person[data-foot-in-page] [data-before-next] { max-height: none; overflow: visible; }
+.hid-ehr .hid-ehr-dept-outreach-person[data-more-warnings] [data-before-next]::before,
+.hid-ehr .hid-ehr-dept-outreach-person[data-more-warnings] [data-before-next]::after {
+  content: '';
+  order: 1;
+  flex: none;
+  box-sizing: border-box;
+  height: 2.2em;
+  background: var(--color-surface);
+  font-size: 13px;
+}
+.hid-ehr .hid-ehr-dept-outreach-person[data-more-warnings] [data-before-next]::before {
+  content: 'More below ↓';
+  content: 'More below ↓' / '';
+  position: sticky;
+  bottom: 0;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-ink);
+  font-weight: 500;
+  line-height: 2.2em;
+  text-align: center;
+}
+.hid-ehr .hid-ehr-dept-outreach-person[data-more-warnings] [data-before-next]::after {
+  position: relative;
+  margin-top: calc(-2.2em - .5rem);
+}
+/* What takes the focus stops between the two bars, also where they are taller than the page's own room for them (--room-*:
+   its scroll-padding, below): with text enlarged, or several warnings in the bar. */
+.hid-ehr .hid-ehr-dept-outreach-person { --room-top: 184px; --room-foot: 116px; }
+.hid-ehr .hid-ehr-dept-outreach-person:has([data-from-last-person]) { --room-foot: 212px; }
+.hid-ehr .hid-ehr-dept-outreach-person:has([data-save-result]:not(:empty), [data-before-next]) { --room-foot: 300px; }
+.hid-ehr .hid-ehr-dept-outreach-person[data-foot-in-page] { --room-foot: 8px; }
+.hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-page-heading ~ * :is(input, select, textarea, button, [tabindex='-1']) {
+  scroll-margin-top: max(0px, var(--outreach-person-bars) + 8px - var(--room-top));
+}
+.hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-page-heading ~ * :is(input, select, textarea, button, [tabindex='-1']):not([data-foot-bar] *) {
+  scroll-margin-bottom: max(0px, var(--outreach-foot) + 8px - var(--room-foot));
+}
+/* At the end of the page, the first warning right under the name. */
+.hid-ehr .hid-ehr-dept-outreach-person[data-foot-in-page] .hid-ehr-page-heading ~ * [data-before-next] {
+  scroll-margin-top: calc(var(--outreach-person-bars) + 8px - var(--room-top));
+}
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 560px) {
+  .hid-ehr .hid-ehr-dept-outreach-person { --room-top: 76px; }
+}
+:root:has(.hid-ehr div.hid-ehr-dept-outreach-person[data-foot-in-page] [data-form-actions='sticky']) { scroll-padding-bottom: 8px; }
+/* A tap on a way out that holds brings what it waits for (a claim code not noted down) into view: it is not ignored. */
+.hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-dept-outreach-unavailable[aria-disabled='true'] {
+  pointer-events: auto;
+}
+.hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-dept-outreach-unsaved {
+  display: inline;
+}
+@media (max-width: 1023px) {
+  :root:has(.hid-ehr-dept-outreach-person) [data-hid-bottom-nav] { display: none; }
+}
+/* Keyboard focus scrolled into view stays clear of both bars; the one at the foot is taller while it says something. */
+:root:has(.hid-ehr .hid-ehr-dept-outreach-person) {
+  scroll-padding-top: 184px;
+  scroll-padding-bottom: calc(116px + env(safe-area-inset-bottom));
+}
+:root:has(.hid-ehr .hid-ehr-dept-outreach-person [data-from-last-person]) { scroll-padding-bottom: calc(212px + env(safe-area-inset-bottom)); }
+:root:has(.hid-ehr .hid-ehr-dept-outreach-person :is([data-save-result]:not(:empty), [data-before-next])) { scroll-padding-bottom: calc(300px + env(safe-area-inset-bottom)); }
+@media (min-width: 640px) {
+  /* Room for "Unsaved changes" beside the buttons, not over them. */
+  .hid-ehr .hid-ehr-dept-outreach-person [data-foot-bar] { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+}
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 560px) {
+  :root:has(.hid-ehr .hid-ehr-dept-outreach-person) { scroll-padding-top: 76px; scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+}
+/* Under 500px tall (a keyboard that shortens the page, a phone on its side) the bar at the foot, which can hold what came
+   from the last person or a warning, would cover the box being typed in: it stays at the end of the page. */
+@media (max-height: 500px) {
+  :root .hid-ehr .hid-ehr-dept-outreach-person [data-form-actions='sticky'] { position: static; }
+  :root:has(.hid-ehr .hid-ehr-dept-outreach-person),
+  :root:has(.hid-ehr .hid-ehr-dept-outreach-person [data-from-last-person]),
+  :root:has(.hid-ehr .hid-ehr-dept-outreach-person :is([data-save-result]:not(:empty), [data-before-next])) { scroll-padding-bottom: 8px; }
+}
 
 /* ---- Staff & access ---------------------------------------------------------- */
 

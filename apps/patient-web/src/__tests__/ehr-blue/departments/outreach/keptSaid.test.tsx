@@ -1,5 +1,5 @@
 /* What a person’s page says of results that left the phone: sent, or cleared. Fictional data only. */
-import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
@@ -9,6 +9,8 @@ import { memorySensitiveStore, setOutreachSensitiveStore, type PendingSensitiveT
 import { SENSITIVE_EXPIRED, SENSITIVE_SENT } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
 import { clearedFor, forgetCleared, forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext } = await import('../harness')
   return { useStaff: () => staffContext(fakeFacility(['outreach.registration.read', 'outreach.registration.write', 'outreach.sensitive-test.read', 'outreach.sensitive-test.write'],

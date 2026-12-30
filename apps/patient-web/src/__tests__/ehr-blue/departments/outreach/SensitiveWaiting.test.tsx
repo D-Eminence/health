@@ -1,5 +1,7 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { configure, fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 vi.mock('../../../../staff/api', () => ({ staffApi: {} }))
 vi.mock('../../../../staff/App', () => ({}))
 import { renderDept } from '../harness'

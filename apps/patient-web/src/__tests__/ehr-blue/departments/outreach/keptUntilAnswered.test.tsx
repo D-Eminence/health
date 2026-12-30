@@ -1,5 +1,5 @@
 /* An answer from before a result’s 14 days ran out is not one about clearing it: it is tried once more first. Fictional data only. */
-import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
@@ -9,6 +9,8 @@ import { memorySensitiveStore, setOutreachSensitiveStore, type SensitiveStore } 
 import { SENSITIVE_EXPIRED } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
 import { clearedFor, forgetCleared, forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext } = await import('../harness')
   return { useStaff: () => staffContext(fakeFacility(['outreach.registration.read', 'outreach.registration.write', 'outreach.sensitive-test.read', 'outreach.sensitive-test.write'],

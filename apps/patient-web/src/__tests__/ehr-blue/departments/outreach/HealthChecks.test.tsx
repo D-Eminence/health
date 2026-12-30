@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
-import { renderDept } from '../harness'
+import { aSecondLater, clockBack, renderDept } from '../harness'
 import { CHECK_WEIGHT_HEIGHT, HealthChecks, leaveHealthChecks, REFER_TODAY, savedOverText, SEE_CLINICIAN, SCREENING_CLASH, SCREENING_MERGED, SCREENING_NO_SIGNAL, SCREENING_RELOAD_OFFLINE, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_KEPT, SCREENING_NOT_FOUND, SCREENING_OFFLINE,
   SCREENING_REDACTED, SCREENING_RELOADED } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
@@ -23,6 +23,8 @@ import { REGISTRATION_NOTICE_VERSION, registrationNotice, registrationNotice2026
  * screening saved with a key per save attempt and If-Match after the first save, every refusal in plain words, nothing
  * typed lost without signal. With the registration's area and the list's "Health checks recorded". Fictional data only.
  */
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 
 const GROUP_ID = '0e7c0000-0000-4000-8000-000000000001'
 const CASE_ID = 'case-1'
@@ -54,6 +56,7 @@ const NULLS = {
 const saved = (version: number, values: Record<string, unknown>) => ({ ...NULLS, ...values, caseId: CASE_ID, version,
   recordedAt: '2026-11-14T09:30:00.000Z', recordedByMembershipId: 'membership-demo-1', updatedAt: '2026-11-14T09:30:00.000Z' })
 
+afterEach(() => { clockBack() })
 beforeEach(() => {
   // What Outreach serves is remembered for the session (outreachServed.ts): each test starts knowing nothing.
   forgetOutreachServed()
@@ -106,73 +109,35 @@ describe('Health checks', () => {
     await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
     await press(screen.getByRole('button', { name: 'Save registration' }))
     expect(await screen.findByText('Registration saved')).toBeTruthy()
-    await within(region()).findByRole('button', { name: 'Save health checks' })
+    await screen.findByRole('button', { name: 'Save health checks' })
     for (const group of ['Vital signs', 'Blood sugar', 'Malaria test', 'Hearing', 'Consultation', 'Medicines given', 'Referral']) {
       expect(within(region()).getByRole('group', { name: group })).toBeTruthy()
     }
   })
 
-  it('“Register another person” asks first while health checks aren’t saved, and stays if the volunteer says no', async () => {
-    api.createOutreachCase.mockResolvedValue(pending(CASE_ID))
-    renderDept(<Outreach />)
-    await press(await screen.findByRole('button', { name: 'New registration' }))
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Ajegunle health week' })).toBeTruthy())
-    fireEvent.change(screen.getByRole('textbox', { name: /Full name/ }), { target: { value: 'Kemi Balogun' } })
-    fireEvent.change(screen.getByRole('spinbutton', { name: /Age in years/ }), { target: { value: '30' } })
-    await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
-    await press(screen.getByRole('button', { name: 'Save registration' }))
-    await within(region()).findByRole('button', { name: 'Save health checks' })
-    type(/top number/, '182')
-    type(/bottom number/, '117')
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    try {
-      for (const button of screen.getAllByRole('button', { name: 'Register another person' })) {
-        await press(button)
-        expect(confirm).toHaveBeenCalledTimes(1)
-        confirm.mockClear()
-        // Still on the case, with the readings.
-        expect(box(/top number/).value).toBe('182')
-        expect(screen.queryByRole('heading', { level: 1, name: 'New registration' })).toBeNull()
-      }
-      confirm.mockReturnValue(true)
-      await press(screen.getAllByRole('button', { name: 'Register another person' })[0]!)
-      expect(await screen.findByRole('heading', { level: 1, name: 'New registration' })).toBeTruthy()
-    } finally {
-      confirm.mockRestore()
-    }
-  })
-
-  it('“Register another person” on a finished registration asks first too while health checks aren’t saved', async () => {
-    // Health checks stay on the case once it no longer waits for a Health ID (here, already linked): the done state's own
-    // "Register another person" must not drop readings typed and not saved, any more than Back to list does.
-    api.createOutreachCase.mockResolvedValue(pending(CASE_ID, { status: 'identity_resolved' }))
-    renderDept(<Outreach />)
-    await press(await screen.findByRole('button', { name: 'New registration' }))
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Ajegunle health week' })).toBeTruthy())
-    fireEvent.change(screen.getByRole('textbox', { name: /Full name/ }), { target: { value: 'Kemi Balogun' } })
-    fireEvent.change(screen.getByRole('spinbutton', { name: /Age in years/ }), { target: { value: '30' } })
-    await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
-    await press(screen.getByRole('button', { name: 'Save registration' }))
-    expect(await screen.findByRole('heading', { name: 'Nothing more to do' })).toBeTruthy()
-    await within(region()).findByRole('button', { name: 'Save health checks' })
-    // Only the done state's button: the link under the page is for a registration still waiting.
-    expect(screen.getAllByRole('button', { name: 'Register another person' })).toHaveLength(1)
-    type(/top number/, '182')
-    type(/bottom number/, '117')
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    try {
-      await press(screen.getByRole('button', { name: 'Register another person' }))
-      expect(confirm).toHaveBeenCalledTimes(1)
-      expect(box(/top number/).value).toBe('182')
+  it.each([['waiting for a Health ID', {}], ['with nothing more to do', { status: 'identity_resolved' }]])(
+    '“Next person” is the one way to a new registration, also for one %s: with readings typed it saves them and stays for a warning', async (_which, extra) => {
+      api.createOutreachCase.mockResolvedValue(pending(CASE_ID, extra))
+      renderDept(<Outreach />)
+      await press(await screen.findByRole('button', { name: 'New registration' }))
+      await waitFor(() => expect(screen.getByRole('option', { name: 'Ajegunle health week' })).toBeTruthy())
+      fireEvent.change(screen.getByRole('textbox', { name: /Full name/ }), { target: { value: 'Kemi Balogun' } })
+      fireEvent.change(screen.getByRole('spinbutton', { name: /Age in years/ }), { target: { value: '30' } })
+      await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
+      await press(screen.getByRole('button', { name: 'Save registration' }))
+      await screen.findByRole('button', { name: 'Save health checks' })
+      expect(screen.queryByRole('button', { name: 'Register another person' })).toBeNull()
+      api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { bpSystolic: 182, bpDiastolic: 117 }) })
+      type(/top number/, '182')
+      type(/bottom number/, '117')
+      aSecondLater()
+      await press(screen.getByRole('button', { name: 'Next person' }))
+      const held = await screen.findByRole('group', { name: 'Before the next person' })
+      expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1)
       expect(screen.queryByRole('heading', { level: 1, name: 'New registration' })).toBeNull()
-      confirm.mockReturnValue(true)
-      await press(screen.getByRole('button', { name: 'Register another person' }))
-      expect(await screen.findByRole('heading', { level: 1, name: 'New registration' })).toBeTruthy()
-    } finally {
-      confirm.mockRestore()
-    }
-  })
-
+      // First what is for them today, then what the save came to.
+      expect(held.compareDocumentPosition(document.querySelector('[data-save-result]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
   it('saves the whole screening the first time with a new key and no version, then with its version', async () => {
     api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { bpSystolic: 128, bpDiastolic: 84, weightKg: 70, heightCm: 170,
       glucoseValue: 6.1, glucoseUnit: 'mmol/L', glucoseTiming: 'random', malariaRdt: 'negative', medicinesGiven: [{ name: 'Paracetamol', dose: '500 mg' }] }) })

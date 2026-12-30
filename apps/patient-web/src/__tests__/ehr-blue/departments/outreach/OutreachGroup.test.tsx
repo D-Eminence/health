@@ -1,8 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
-import { renderDept } from '../harness'
+import { aSecondLater, clockBack, renderDept } from '../harness'
+import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore, type HealthChecksStore, type PendingHealthChecks } from '../../../../ehr-blue/departments/outreach/offlineQueue'
@@ -22,6 +23,8 @@ import type { OutreachSensitiveTestInput } from '../../../../staff/api'
  * Fictional data only.
  */
 
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 const GROUP_ID = '0e7c0000-0000-4000-8000-000000000001'
 const session = vi.hoisted(() => ({ roles: ['outreach_organiser'] as string[], group: '0e7c0000-0000-4000-8000-000000000001' }))
 vi.mock('../../../../staff/App', async () => {
@@ -45,6 +48,8 @@ const pending = (id: string, fullName: string) => ({ id, campaignId: 'campaign-1
   temporaryPatientId: `tmp_${id}`, createdAt: '2026-11-11T09:00:00.000Z', rowVersion: 1 })
 
 beforeEach(() => {
+  // What one person registered leaves the next (nextPerson.ts) never reaches another test.
+  forgetOutreachTab()
   // Each test is a fresh tab: nothing typed in an earlier test's New registration is kept for it (tabMemory.ts).
   sessionStorage.clear()
   // What Outreach serves is remembered for the session (outreachServed.ts): each test starts knowing nothing.
@@ -73,6 +78,7 @@ beforeEach(() => {
 afterEach(() => {
   setOutreachQueueStore(null)
   vi.useRealTimers()
+  clockBack()
   Reflect.deleteProperty(navigator, 'onLine')
 })
 
@@ -319,7 +325,7 @@ describe('registering someone at an outreach group', () => {
     fireEvent.blur(ageBox)
     expect((screen.getByRole('radio', { name: /I read it to them and they said yes/ }) as HTMLInputElement).checked).toBe(true)
     await press(screen.getByRole('button', { name: 'Save registration' }))
-    expect(screen.getByText('You entered a parent or guardian’s name. Choose “Their parent or guardian agreed for them”, or clear the name.')).toBeTruthy()
+    expect(screen.getByText('You entered a parent or guardian’s name. “How they agreed” must then be “Their parent or guardian agreed for them”. If not, clear the name.')).toBeTruthy()
     expect(api.createOutreachCase).not.toHaveBeenCalled()
   })
 
@@ -330,7 +336,8 @@ describe('registering someone at an outreach group', () => {
     fireEvent.change(ageBox, { target: { value: '15' } })
     fireEvent.submit(ageBox.closest('form')!)
     expect(await screen.findByText('This person is under 18. Enter the name of the parent or guardian who agreed.')).toBeTruthy()
-    expect(screen.queryByText('This person is under 18. Choose “Their parent or guardian agreed for them”.')).toBeNull()
+    expect(screen.queryByText(/must be “Their parent or guardian agreed for them”/)).toBeNull()
+    expect(document.querySelector('form')!.textContent).not.toMatch(/choose “/i)
     expect((screen.getByRole('radio', { name: /Their parent or guardian agreed for them/ }) as HTMLInputElement).checked).toBe(true)
     expect(api.createOutreachCase).not.toHaveBeenCalled()
   })
@@ -1143,8 +1150,9 @@ describe('health checks kept on this device', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Amaka Nwosu' })).toBeTruthy()
     const section = screen.getByRole('region', { name: 'Health checks' })
     fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '72' } })
-    await press(within(section).getByRole('button', { name: 'Save health checks' }))
-    expect(await within(section).findByText('Saved on this device. They are sent after Amaka Nwosu’s registration, when you have signal.')).toBeTruthy()
+    aSecondLater()
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
+    expect(await screen.findByText('Saved on this device. They are sent after Amaka Nwosu’s registration, when you have signal.')).toBeTruthy()
     expect((await checks.list())[0]).toMatchObject({ target: { localCommandId: WAITING.localCommandId, temporaryPatientId: 'tmp_31' },
       input: { ...NULLS, pulseBpm: 72 }, personName: 'Amaka Nwosu', state: 'waiting' })
     expect(api.saveOutreachScreening).not.toHaveBeenCalled()
