@@ -12,7 +12,7 @@ import {
   acceptedCheckText, acceptRefusal, correctableFindRefusal, correctableRoutes, fillAttestation, forgetReceiving, handOverCheckText,
   holdsReceivePermission, lagosDay, lateCorrectionLines, lateEndedText, lateReportNotice, lateWrongPatientRefusal, RECEIVING_MEMORY_MS,
   receivingAnswer, receivingHere, rememberedReceiving, rememberReceiving, returnedDays, routeClosedForWork, routedChangeWarning,
-  routedElsewhere, routedWorkEndedText, routeGuidance, routeStatusText, sampleCheckText, sendRefusal, unavailableText,
+  type DispensingsRead, routedElsewhere, routedWorkEndedText, routeGuidance, routeStatusText, sampleCheckText, sendRefusal, unavailableText,
   withdrawRefusal, WRONG_PATIENT_REASONS, wrongPatientEndedLines, wrongPatientNotice, wrongPatientOffered, wrongPatientRefusal,
 } from './orderRoutes'
 
@@ -31,7 +31,7 @@ describe('the line under an order sent to another facility', () => {
     [{ acceptLocked: true }, /^Yaba Diagnostics could not confirm the patient’s identity, so it can’t accept this\. Withdraw it and send it again or elsewhere\.$/],
     [{ effectiveState: 'accepted', acceptedAt: '2026-10-21T10:00:00.000Z' }, /^Accepted by Yaba Diagnostics on 21 Oct 2026\.$/],
     [{ effectiveState: 'completed', completedAt: '2026-10-22T10:00:00.000Z' }, /^Results released by Yaba Diagnostics on 22 Oct 2026\.$/],
-    [{ kind: 'prescription', effectiveState: 'completed', completedAt: '2026-10-22T10:00:00.000Z' }, /^Dispensed by Yaba Diagnostics on 22 Oct 2026\.$/],
+    [{ kind: 'prescription', effectiveState: 'completed', completedAt: '2026-10-22T10:00:00.000Z' }, /^Dispensed by Yaba Diagnostics on 22 Oct 2026\. Open the order to see if it was taken back\.$/],
     [{ effectiveState: 'declined', declineReason: 'cannot_meet_priority' }, /^Declined by Yaba Diagnostics: It can’t be done at this priority\. Send it elsewhere\.$/],
     [{ effectiveState: 'declined', declineReason: 'patient_not_seen' }, /The patient didn’t come/],
     [{ effectiveState: 'withdrawn', endedKind: 'orderer' }, /^Withdrawn\.$/],
@@ -48,6 +48,31 @@ describe('the line under an order sent to another facility', () => {
     [{ effectiveState: 'cancelled', endedKind: 'support' }, /^Cancelled at Yaba Diagnostics by Health ID support\.$/],
   ] as Array<[Partial<OrderRouteSummary>, RegExp]>)('says %o', (overrides, says) => {
     expect(routeStatusText(route(overrides), 'Ada Patient').text).toMatch(says)
+  })
+
+  describe('a prescription dispensed there, by what its details say', () => {
+    const at = (day: number) => `2026-10-${day}T10:00:00.000Z`
+    const item = (dispensingId: string | null, kind: string, day: number) => ({ dispensingId, kind, occurredAt: at(day),
+      medication: { codeSystem: null, code: null, display: null }, quantityDispensed: null, quantityUnit: null })
+    const TAKEN_BACK = 'Yaba Diagnostics took this back on 24 Oct 2026. The patient may not have this medicine: ask them, or contact Yaba Diagnostics.'
+    const UNREAD = 'Dispensed by Yaba Diagnostics on 22 Oct 2026. We couldn’t check if it was taken back: open the details, or contact Yaba Diagnostics.'
+    it.each([
+      ['not read yet, in a list', 'not-read', 'information', 'Dispensed by Yaba Diagnostics on 22 Oct 2026. Open the order to see if it was taken back.'],
+      ['being read', 'reading', 'information', 'Dispensed by Yaba Diagnostics on 22 Oct 2026. Checking if it was taken back…'],
+      ['not readable', 'unreadable', 'warning', UNREAD],
+      ['nothing listed', [], 'warning', UNREAD],
+      ['dispensed', [item('d1', 'dispensed', 22)], 'success', 'Dispensed by Yaba Diagnostics on 22 Oct 2026.'],
+      ['dispensed and taken back, the reversal listed first', [item('d1', 'reversed', 24), item('d1', 'dispensed', 22)], 'warning', TAKEN_BACK],
+      ['a reversal that names no dispensing, with one dispensing', [item('d1', 'dispensed', 22), item(null, 'reversed', 24)], 'warning', TAKEN_BACK],
+      ['taken back, then dispensed again', [item('d1', 'dispensed', 22), item('d1', 'reversed', 24), item('d2', 'dispensed', 25)], 'warning',
+        'Dispensed by Yaba Diagnostics on 25 Oct 2026. Another dispensing was taken back on 24 Oct 2026: open the details.'],
+      ['two dispensings, the second taken back', [item('d1', 'dispensed', 22), item('d2', 'dispensed', 23), item('d2', 'reversed', 24)], 'warning',
+        'Dispensed by Yaba Diagnostics on 22 Oct 2026. Another dispensing was taken back on 24 Oct 2026: open the details.'],
+      ['two dispensings, both taken back', [item('d1', 'dispensed', 22), item('d2', 'dispensed', 23), item('d1', 'reversed', 23), item('d2', 'reversed', 24)], 'warning', TAKEN_BACK],
+      ['two dispensings and a reversal that names neither', [item('d1', 'dispensed', 22), item('d2', 'dispensed', 23), item(null, 'reversed', 24)], 'warning', UNREAD],
+    ] as Array<[string, DispensingsRead, string, string]>)('%s', (_name, read, tone, text) => {
+      expect(routeStatusText(route({ kind: 'prescription', effectiveState: 'completed', completedAt: at(22) }), 'Ada Patient', read)).toEqual({ tone, text })
+    })
   })
 
   it('says when the receiving facility is not available now, only while the route is in force', () => {

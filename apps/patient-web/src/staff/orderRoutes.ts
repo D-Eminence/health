@@ -1,8 +1,8 @@
 import { formatDate, formatDateTime, lagosDay as lagosCalendarDay } from '@hid/ui/display'
 import { isHidApiError, isPlainError } from '@hid/http'
 import type {
-  CorrectableOrderRoute, CorrectableOrderRouteDetails, Facility, LabCannotCompleteReason, OrderRouteDeclineReason,
-  OrderRouteDiscoveredBy, OrderRouteKind, OrderRouteNotCompleted, OrderRouteNotCompletedFacts, OrderRoutePatient, OrderRouteSummary,
+  CorrectableOrderRoute, CorrectableOrderRouteDetails, Facility, LabCannotCompleteReason, OrderRouteDeclineReason, OrderRouteDispensing,
+  OrderRouteDiscoveredBy, OrderRouteKind, OrderRouteNotCompleted, OrderRouteNotCompletedFacts, OrderRoutePatient, OrderRouteSummary, OrderRouteView,
   OrderRouteWithdrawReason, OrderRouteWrongPatientReason, PharmacyCannotCompleteReason, ReceivingAnswer, ReceivingService,
   WorkItemOrderRoute,
 } from './api'
@@ -83,11 +83,52 @@ function named(name: string | null | undefined, fallback = 'the other facility')
   return name?.trim() ? name.trim() : fallback
 }
 
+type RouteStatus = { text: string; tone: 'information' | 'success' | 'warning' | 'neutral' }
+
+/** What a page knows of the dispensings of an order: the order's details once read, or where that read stands. */
+export type DispensingsRead = 'not-read' | 'reading' | 'unreadable' | readonly OrderRouteDispensing[]
+
+/**
+ * A prescription another facility's pharmacy completed: "Dispensed" alone only once its details say no dispensing was
+ * reversed, as the summary the lists read doesn't. A reversal belongs to its dispensing by id: a pharmacy can dispense
+ * again after one. `where`: what to open to see it.
+ */
+function dispensedStatus(route: OrderRouteSummary, facility: string, read: DispensingsRead, where: string): RouteStatus {
+  const on = (at: string | null | undefined) => (at ? ` on ${routeDay(at)}` : '')
+  const dispensed = `Dispensed by ${facility}${on(route.completedAt)}.`
+  if (read === 'not-read') return { tone: 'information', text: `${dispensed} Open ${where} to see if it was taken back.` }
+  if (read === 'reading') return { tone: 'information', text: `${dispensed} Checking if it was taken back…` }
+  const inOrder = read === 'unreadable' ? [] : [...read].sort((first, second) => (first.occurredAt ?? '').localeCompare(second.occurredAt ?? ''))
+  const reversals = inOrder.filter(item => item.kind === 'reversed')
+  const given = inOrder.filter(item => item.kind === 'dispensed')
+  // Nothing listed, or a reversal that names no dispensing among several: which one stands can't be said.
+  const unclear = (!given.length && !reversals.length)
+    || (given.length > 1 && reversals.some(item => !given.some(other => other.dispensingId && other.dispensingId === item.dispensingId)))
+  if (unclear) return { tone: 'warning', text: `${dispensed} We couldn’t check if it was taken back: open the details, or contact ${facility}.` }
+  const standing = given.length === 1 && reversals.length ? [] : given.filter(item => !reversals.some(other => other.dispensingId === item.dispensingId))
+  const lastReversal = reversals.at(-1)
+  if (!lastReversal) return { tone: 'success', text: dispensed }
+  if (!standing.length) return { tone: 'warning', text: `${facility.charAt(0).toUpperCase()}${facility.slice(1)} took this back${on(lastReversal.occurredAt)}. `
+    + `The patient may not have this medicine: ask them, or contact ${facility}.` }
+  return { tone: 'warning', text: `Dispensed by ${facility}${on(standing.at(-1)!.occurredAt)}. Another dispensing was taken back${on(lastReversal.occurredAt)}: open the details.` }
+}
+
+/** What the details of a prescription's route say of its dispensings, by where their read stands. */
+export function dispensingsRead(route: OrderRouteSummary, views: readonly OrderRouteView[] | null, state: 'not-read' | 'reading' | 'unreadable'): DispensingsRead {
+  if (!views) return state
+  return views.find(view => view.id === route.id)?.dispensings ?? 'unreadable'
+}
+
+/** Whether the line about this route is only true once its details are read (dispensedStatus). */
+export function needsDispensings(route: OrderRouteSummary): boolean {
+  return route.kind === 'prescription' && route.effectiveState === 'completed' && route.endedKind !== 'wrong_patient' && !wrongPatientReportOf(route)
+}
+
 /**
  * The line under an order's row about its latest route (SPEC-FINAL §13.1), by its effective state and how it ended.
- * `patient` is the patient's name as the record shows it.
+ * `patient` is the patient's name as the record shows it. `read`: what the page read of its dispensings, if it did.
  */
-export function routeStatusText(route: OrderRouteSummary, patient: string): { text: string; tone: 'information' | 'success' | 'warning' | 'neutral' } {
+export function routeStatusText(route: OrderRouteSummary, patient: string, read: DispensingsRead = 'not-read', where = 'the order'): RouteStatus {
   const facility = named(route.receivingFacility.name)
   switch (route.effectiveState) {
     case 'sent':
@@ -106,9 +147,8 @@ export function routeStatusText(route: OrderRouteSummary, patient: string): { te
       if (wrongPatientReportOf(route)) return { tone: 'warning', text: route.kind === 'lab_request'
         ? `${facility} reports that the results it released belong to someone else, and has withdrawn them. Do not use them.`
         : `${facility} reports that it dispensed this to someone who was not ${patient}, and has reversed it.` }
-      return { tone: 'success', text: route.kind === 'lab_request'
-        ? `Results released by ${facility}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.`
-        : `Dispensed by ${facility}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.` }
+      if (route.kind !== 'lab_request') return dispensedStatus(route, facility, read, where)
+      return { tone: 'success', text: `Results released by ${facility}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.` }
     case 'declined':
       return { tone: 'warning', text: `Declined by ${facility}: ${declineReasonLabel(route.declineReason)}. Send it elsewhere.` }
     case 'withdrawn':

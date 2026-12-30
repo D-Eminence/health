@@ -7,7 +7,7 @@ import {
 } from '../api'
 import { OrderDestinationPicker } from '../components/OrderDestinationPicker'
 import {
-  attestedText, controlledMedicineNote, destinationWord, fillAttestation, lateReportNotice, notCompletedText, ORDERS_NOT_AVAILABLE,
+  attestedText, controlledMedicineNote, destinationWord, dispensingsRead, fillAttestation, lateReportNotice, notCompletedText, ORDERS_NOT_AVAILABLE,
   ORDERS_PAUSED, orderWord, paused, routeDay, routeGuidance, routeMissing, routeStatusText, routeWaiting, sendRefusal, sensitiveTestNote,
   unavailableText, urgentNote, WITHDRAW_REASONS, withdrawRefusal, wrongPatientNotice,
 } from '../orderRoutes'
@@ -334,7 +334,6 @@ export function OrderRoutePanel({ id, kind, route, context, canWithdraw, onWithd
   onWithdraw: (route: OrderRouteSummary, reason: OrderRouteWithdrawReason) => Promise<void>
   loadViews: () => Promise<OrderRouteView[]>
 }) {
-  const status = routeStatusText(route, context.patient)
   const unavailable = unavailableText(route)
   // D17: the receiving facility's report, in its window or after the order had ended (`wrongPatient`), and what the
   // clinician may do about a result that came back, with the order's own date (only from a backend that serves it).
@@ -356,6 +355,8 @@ export function OrderRoutePanel({ id, kind, route, context, canWithdraw, onWithd
   // The latest reader, without reading again on every render: only opening the details reads them.
   const reader = useRef(loadViews)
   reader.current = loadViews
+  // The details say whether a pharmacy took a dispensing back; until they are opened the line says where to look.
+  const status = routeStatusText(route, context.patient, dispensingsRead(route, views, loadError ? 'unreadable' : loading ? 'reading' : 'not-read'), 'the details')
 
   useEffect(() => {
     if (!open) return
@@ -406,7 +407,7 @@ export function OrderRoutePanel({ id, kind, route, context, canWithdraw, onWithd
           ? withdrawnResultLines(view.results ?? [], viewFacility, reported?.reportedAt ?? view.endedAt) : null
         const returns = withdrawn ? [] : lab ? resultLines(view.results ?? [], viewFacility) : dispensingLines(view.dispensings ?? [], viewFacility)
         return <div key={view.id} className="staff-list-item staff-stack">
-          {index > 0 && <strong>Earlier: {routeStatusText(view, context.patient).text}</strong>}
+          {index > 0 && <strong>Earlier: {routeStatusText(view, context.patient, view.dispensings ?? 'unreadable').text}</strong>}
           <p>{attestedText(view.attestation.attestedByName, view.attestation.attestedAt, context.patient,
             view.attestation.receivingFacilityName ?? viewFacility)}</p>
           {withdrawn && withdrawn.length > 0 ? <WithdrawnResults id={`${id}-${view.id}`} lines={withdrawn} />
