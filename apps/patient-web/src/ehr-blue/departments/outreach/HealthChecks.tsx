@@ -572,6 +572,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   const subject = pending ? `pending-${pending.localCommandId}` : caseId ?? ''
   const target: HealthChecksTarget = pending ? { localCommandId: pending.localCommandId, temporaryPatientId: pending.temporaryPatientId } : { caseId: subject }
   const targetKey = JSON.stringify(target)
+  const onDevice = Boolean(pending)
   const draftKey = account && canWrite ? `health-checks:${account}:${facilityId}:${subject}` : null
   const id = (field: string) => `outreach-screening-${subject}-${field}`
   const headingId = id('heading')
@@ -613,19 +614,23 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   }, [offerKey, account, facilityId, subject])
 
   /**
-   * Shows `restored`, else the form as read; onto one that is empty and known never to have been saved (`empty`), for the
-   * person registered here last, goes what the last person had. Never on top of typing, a lost save, or anyone's checks.
+   * Shows what this tab kept of the typing, else the form as read; onto one that is empty and known never to have been saved
+   * (`theirs`: 'none'), for the person registered here last, goes what the last person had. Never on top of typing, a lost
+   * save, or anyone's checks. Returns what to say of it.
    */
-  const startForm = useCallback((restored: ScreeningForm | null, empty: boolean) => {
-    // Read again, and still nobody's: what is left of it on the form stays as the volunteer left it.
-    if (empty && !restored && untouchedOf(carriedRef.current, formRef.current)) return
+  const startForm = useCallback((theirs: 'none' | 'some' | 'unknown'): string => {
+    const left = untouchedOf(carriedRef.current, formRef.current)
+    // Read again while they work: the form stays as they left it, with what is left of it, unless checks were recorded meanwhile.
+    if (left && theirs !== 'some') return ''
+    const restored = restoreDraft()
     const held = offer.current
-    const from = empty && !restored && !unsure.current && held?.key === offerKey && held.tab === forgotten && held.left && held.left.until > Date.now() ? held.left : null
+    const from = theirs === 'none' && !restored && !unsure.current && held?.key === offerKey && held.tab === forgotten && held.left && held.left.until > Date.now() ? held.left : null
     if (held && from) held.left = null
     const put = from && { mainComplaint: from.value.mainComplaint, medicines: from.value.medicines.map(({ name, dose }) => medicineRow(name, dose)), until: from.until }
     setCarried(put)
     setForm(put ? { ...base.current, mainComplaint: put.mainComplaint, medicines: put.medicines } : restored ?? base.current)
-  }, [offerKey])
+    return [restored ? SCREENING_KEPT : '', left && !carriedRef.current?.tried ? CARRIED_LEFT_OUT : ''].filter(Boolean).join(' ')
+  }, [offerKey, restoreDraft])
 
   /** The notice for health checks kept on this device. */
   const keptNotice = useCallback((entry: Pick<PendingHealthChecks, 'state' | 'refusal' | 'target' | 'personName'>, durable: boolean,
@@ -686,7 +691,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
 
   /** Reads the screening; null when it could not be read (said on the section). */
   const load = useCallback(async (signal?: AbortSignal, keepForm = false): Promise<OutreachScreening | null | undefined> => {
-    if (pending) {
+    if (onDevice) {
       // Not on Health ID yet: nothing to read. A first save, kept on this device and sent after the registration.
       base.current = screeningForm(null)
       baseInput.current = null
@@ -698,9 +703,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       setRead({ kind: 'ready', screening: null, offline: true })
       if (entry) showKept(entry, durable)
       else if (!keepForm) {
-        const restored = restoreDraft()
-        startForm(restored, nothingKept)
-        if (restored) setSaid(top(SCREENING_KEPT))
+        const say = startForm(nothingKept ? 'none' : 'unknown')
+        if (say) setSaid(top(say))
       }
       return null
     }
@@ -750,9 +754,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           setFormError(entry.state === 'refused' ? entry.refusal ?? '' : '')
         }
       } else if (!keepForm) {
-        const restored = restoreDraft()
-        startForm(restored, screening === null && nothingKept)
-        if (restored) setSaid(top(SCREENING_KEPT))
+        const say = startForm(screening ? 'some' : nothingKept ? 'none' : 'unknown')
+        if (say) setSaid(top(say))
       }
       return screening
     } catch (caught) {
@@ -780,15 +783,15 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           baseInput.current = cached?.screening ? screeningInputOf(cached.screening) : null
           baseVersion.current = cached ? cached.screening?.version ?? null : 'unknown'
           // Their earlier checks could not be read just now: nothing of another person's goes on this form.
-          startForm(restoreDraft(), false)
+          startForm(cached?.screening ? 'some' : 'unknown')
           setSaid(top(cached ? lastLoadedText(dateText(cached.readAt), why) : why === 'unavailable' ? SCREENING_EARLIER_UNAVAILABLE : SCREENING_EARLIER_UNKNOWN))
         }
       } else if (noSignal(caught)) setRead({ kind: 'failed', text: SCREENING_NO_SIGNAL })
       else setRead({ kind: 'failed', text: errorText(caught, SCREENING_NOT_LOADED) })
       return undefined
     }
-    // `target` is `targetKey`'s: a new object each render, the same registration.
-  }, [facilityId, subject, pending, keeps, account, targetKey, restoreDraft, startForm, showKept, keptNotice, afterSend, openRow])
+    // `target` is `targetKey`'s: a new object each render, as `pending` can be (`onDevice` stands for it), the same registration.
+  }, [facilityId, subject, onDevice, keeps, account, targetKey, startForm, showKept, keptNotice, afterSend, openRow])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -809,14 +812,16 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       // Gone from this device: the checks are read again; or, for a registration that was on this device (not read here),
       // what was kept is now on Health ID at a version this page did not hear, or was removed. Either way the next save
       // is read against Health ID first, its own earlier save there taken as what it was typed on.
-      if (!pending) { void load(); return }
+      if (!onDevice) { void load(); return }
+      const sentAs = keptAs.current
       keptAs.current = null
       setKept(null)
       baseInput.current = keptInput.current
       baseVersion.current = 'unknown'
       keptInput.current = null
       if (found.sent) {
-        base.current = formRef.current
+        // What was sent: anything typed since is still to save.
+        base.current = sentAs ?? formRef.current
         setSaid(top(SCREENING_SAVED))
         onSavedRef.current?.()
       } else {
@@ -828,7 +833,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     setKept(previous => previous && { ...previous, state: entry.state, refusal: entry.refusal, afterRegistration: 'localCommandId' in entry.target })
     setSaid(top(keptNotice(entry, keptDurable.current)))
     if (entry.state === 'refused') setFormError(entry.refusal ?? '')
-  }, [pending, load, keptNotice])
+  }, [onDevice, load, keptNotice])
   useEffect(() => {
     if (!keptId) return undefined
     let was = sendingChecksHere(keptId)

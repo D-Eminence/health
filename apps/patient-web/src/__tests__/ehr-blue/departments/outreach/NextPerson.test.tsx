@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
-import { ALSO_SAVED, CARRIED_LEFT_OUT, CHECK_CARRIED, DOSE_LEFT_EMPTY, forgetLastReadChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { ALSO_SAVED, CARRIED_LEFT_OUT, CHECK_CARRIED, DOSE_LEFT_EMPTY, forgetLastReadChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT, SCREENING_KEPT, UNSAVED_CHANGES } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { NEXT_PERSON_KEEP_MS } from '../../../../ehr-blue/departments/outreach/nextPerson'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed, noteOutreachRegistrations } from '../../../../ehr-blue/departments/outreach/outreachServed'
@@ -774,5 +774,109 @@ describe('with no signal', () => {
     await waitFor(() => expect(rowButton('Medicines given').textContent).toContain('Paracetamol, 500 mg'))
     // Theirs now, kept on the phone: no longer the last person's.
     expect(carriedLine()).toBeNull()
+  })
+
+  /** The first person with their medicines saved, and the next one registered with no signal, waiting on the phone, their page open. */
+  async function waitingPerson() {
+    await firstPerson()
+    await giveMedicines()
+    await press(both())
+    await newForm()
+    api.createOutreachCase.mockRejectedValue(NO_SIGNAL)
+    api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+    api.outreachScreening.mockRejectedValue(NO_SIGNAL)
+    await register('Bola Adewale')
+    await press((await screen.findAllByRole('button', { name: /Add health checks/ }))[0]!)
+    await onPerson('Bola Adewale')
+    await waitFor(() => expect(carriedLine()?.textContent).toContain('Paracetamol, 500 mg; Vitamin C'))
+  }
+  /** A minute on the clock, then the phone unlocked: the page is drawn again each time. */
+  const minuteAndUnlock = async () => {
+    await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(50) })
+  }
+
+  it('a waiting person’s carried medicines stay as the clock ticks and the phone is unlocked while something is typed, and are saved', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const store = { ...memoryChecksStore(), durable: true }
+    setOutreachChecksStore(store)
+    await waitingPerson()
+    await press(rowButton('Vital signs'))
+    fill(field(/^Pulse/), '72')
+    for (let turn = 0; turn < 3; turn += 1) await minuteAndUnlock()
+    expect(field(/^Pulse/).value).toBe('72')
+    expect(carriedLine()?.textContent).toContain('Paracetamol, 500 mg; Vitamin C')
+    expect(rowButton('Medicines given').textContent).toContain('Paracetamol, 500 mg')
+    expect(screen.queryByText(SCREENING_KEPT)).toBeNull()
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
+    await minuteAndUnlock()
+    // Said after the save too, and still there a minute later.
+    expect(screen.getByText(/Saved on this device\..*Medicines saved: Paracetamol, 500 mg; Vitamin C\./)).toBeTruthy()
+    const [entry] = await store.list()
+    expect(entry!.input).toMatchObject({ pulseBpm: 72, mainComplaint: 'Headache', medicinesGiven: MEDICINES })
+  })
+
+  it('what the volunteer took off a waiting person stays off, and what they changed stays changed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await waitingPerson()
+    await press(rowButton('Medicines given'))
+    await press(within(region()).getByRole('button', { name: 'Remove medicine 2' }))
+    fill(within(region()).getAllByRole('textbox', { name: /^Dose of medicine/ })[0]!, '250 mg')
+    await minuteAndUnlock()
+    expect(rowButton('Medicines given').textContent).toContain('Paracetamol, 250 mg')
+    expect(region().textContent).not.toContain('Vitamin C')
+    await press(within(carriedLine() as HTMLElement).getByRole('button', { name: 'Remove' }))
+    await minuteAndUnlock()
+    expect(carriedLine()).toBeNull()
+    expect(rowButton('Consultation').textContent).toContain('Not done')
+    expect(rowButton('Medicines given').textContent).toContain('Paracetamol, 250 mg')
+  })
+
+  it('a waiting person’s registration sent by itself while something is typed takes nothing away', async () => {
+    await waitingPerson()
+    await press(rowButton('Vital signs'))
+    fill(field(/^Pulse/), '72')
+    api.createOutreachCase.mockImplementation(async (_facility: string, input: Record<string, unknown>) => {
+      const created = { ...input, id: 'case-2', status: 'identity_resolution_pending', temporaryPatientId: 'tmp_case-2', createdAt: '2026-12-29T09:00:00.000Z', rowVersion: 1 }
+      health.cases = [created, ...health.cases]
+      return created
+    })
+    api.outreachScreening.mockImplementation(async (_facility: string, caseId: string) => ({ screening: health.checks.get(caseId) ?? null }))
+    api.saveOutreachScreening.mockImplementation(async (_facility: string, caseId: string, input: Record<string, unknown>) => ({ screening: checksOf(caseId, input) }))
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(health.cases).toHaveLength(2))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(field(/^Pulse/).value).toBe('72')
+    expect(carriedLine()?.textContent).toContain('Paracetamol, 500 mg; Vitamin C')
+    await press(both())
+    await newForm()
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(health.checks.get('case-2')).toMatchObject({ pulseBpm: 72, mainComplaint: 'Headache', medicinesGiven: MEDICINES }))
+  })
+
+  it('a medicine changed after a save is not taken for saved as the phone sends the save by itself', async () => {
+    const store = { ...memoryChecksStore(), durable: true }
+    setOutreachChecksStore(store)
+    await waitingPerson()
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
+    await waitFor(async () => expect(await store.list()).toHaveLength(1))
+    await press(rowButton('Medicines given'))
+    fill(within(region()).getAllByRole('textbox', { name: /^Dose of medicine/ })[0]!, '250 mg')
+    api.createOutreachCase.mockImplementation(async (_facility: string, input: Record<string, unknown>) => {
+      const created = { ...input, id: 'case-2', status: 'identity_resolution_pending', temporaryPatientId: 'tmp_case-2', createdAt: '2026-12-29T09:00:00.000Z', rowVersion: 1 }
+      health.cases = [created, ...health.cases]
+      return created
+    })
+    api.outreachScreening.mockImplementation(async (_facility: string, caseId: string) => ({ screening: health.checks.get(caseId) ?? null }))
+    api.saveOutreachScreening.mockImplementation(async (_facility: string, caseId: string, input: Record<string, unknown>) => ({ screening: checksOf(caseId, input) }))
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(health.checks.get('case-2')?.medicinesGiven).toEqual(MEDICINES))
+    await waitFor(async () => expect(await store.list()).toHaveLength(0))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(screen.getByText(UNSAVED_CHANGES)).toBeTruthy()
+    await press(both())
+    await newForm()
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(health.checks.get('case-2')?.medicinesGiven).toEqual([{ name: 'Paracetamol', dose: '250 mg' }, MEDICINES[1]]))
   })
 })

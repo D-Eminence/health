@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
 import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
-import { ALSO_SAVED, CARRIED_LEFT_OUT, forgetLastReadChecks, HealthChecks, leaveHealthChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT, REFER_TODAY, SEE_CLINICIAN } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { ALSO_SAVED, CARRIED_LEFT_OUT, forgetLastReadChecks, HealthChecks, leaveHealthChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT, REFER_TODAY, SCREENING_KEPT, SEE_CLINICIAN } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { checksSaved, personRegistered, takeCarriedChecks } from '../../../../ehr-blue/departments/outreach/nextPerson'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
@@ -570,5 +571,53 @@ describe('what came from the last person, at a hospital’s outreach team (nothi
     expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2)
     expect(row('Medicines given').button.textContent).toContain('Not done')
     expect(row('Vital signs').button.textContent).toContain('Pulse 80')
+  })
+
+  /** The page read again while it is open: keeping on the device is switched on (a session read again can do that). */
+  const openReadAgain = async () => {
+    checksSaved('staff-demo-1', GROUP_ID, HELD, { ageYears: 30 })
+    personRegistered('staff-demo-1', GROUP_ID, 'case-1', {})
+    const page = (keepOffline: boolean) => <HealthChecks facilityId={GROUP_ID} caseId="case-1" canWrite ageYears={40} sex="female" next={next} keepOffline={keepOffline} accountId="staff-demo-1" />
+    let again = () => {}
+    function Page() {
+      const [keepOffline, setKeepOffline] = useState(false)
+      again = () => setKeepOffline(true)
+      return page(keepOffline)
+    }
+    renderDept(<Page />)
+    await within(await screen.findByRole('region', { name: 'Health checks' })).findByText(ALSO_SAVED)
+    return async () => {
+      await act(async () => { again() })
+      await waitFor(() => expect(api.outreachScreening).toHaveBeenCalledTimes(2))
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+    }
+  }
+
+  it('read again with something typed, by any way, it stays as it was, with signal or none', async () => {
+    for (const signal of [true, false]) {
+      const readAgain = await openReadAgain()
+      await press(row('Vital signs').button)
+      type(/^Pulse/, '72')
+      if (!signal) api.outreachScreening.mockRejectedValue(NO_SIGNAL)
+      await readAgain()
+      expect(field(/^Pulse/).value).toBe('72')
+      expect(within(region()).getByText(ALSO_SAVED).parentElement!.textContent).toContain('Paracetamol, 500 mg. Main complaint: Headache')
+      expect(within(region()).queryByText(SCREENING_KEPT)).toBeNull()
+      cleanup()
+      sessionStorage.clear()
+      api.outreachScreening.mockClear()
+    }
+  })
+
+  it('read again and someone else has recorded checks for them: it is left out, and the page says so', async () => {
+    const readAgain = await openReadAgain()
+    await press(row('Vital signs').button)
+    type(/^Pulse/, '72')
+    api.outreachScreening.mockResolvedValue({ screening: { caseId: 'case-1', version: 1, malariaRdt: 'negative', recordedAt: '2026-12-29T09:30:00.000Z',
+      recordedByMembershipId: 'membership-other', updatedAt: '2026-12-29T09:30:00.000Z' }, offers: { fields: [], sensitiveTests: [] } })
+    await readAgain()
+    expect(within(region()).queryByText(ALSO_SAVED)).toBeNull()
+    expect(within(region()).getByText(new RegExp(CARRIED_LEFT_OUT))).toBeTruthy()
+    expect(field(/^Pulse/).value).toBe('72')
   })
 })

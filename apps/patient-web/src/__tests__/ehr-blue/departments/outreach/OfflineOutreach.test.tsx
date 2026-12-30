@@ -524,6 +524,33 @@ describe('health checks in "No signal" mode', () => {
     expect(sent).toEqual([])
   })
 
+  it('medicines that came from the last person stay as the clock ticks and the phone is unlocked while something is typed, and are kept with their doses', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    localStorage.setItem(OUTREACH_SNAPSHOT_KEY, JSON.stringify(outreachSnapshotOf({ actorId: 'staff-demo-1', displayName: 'Demo Volunteer', facilityId: 'group-1',
+      facilityName: 'Ilorin Health Volunteers', healthChecksServed: true, campaigns: [CAMPAIGN], now: NOW })))
+    await store.put({ localCommandId: 'cmd-next', temporaryPatientId: 'tmp_next', accountId: 'staff-demo-1', facilityId: 'group-1',
+      input: { fullName: 'Sade Ojo', sex: 'female', ageYears: 30, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
+    online.value = false
+    serve({})
+    await openStaffApp('/provider/outreach')
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    const { checksSaved, personRegistered } = await import('../../../../ehr-blue/departments/outreach/nextPerson')
+    checksSaved('staff-demo-1', 'group-1', { mainComplaint: '', medicines: [{ key: 'a', name: 'Amoxicillin', dose: '500 mg three times a day' }] }, { ageYears: 41, campaignId: CAMPAIGN.id })
+    personRegistered('staff-demo-1', 'group-1', 'pending-cmd-next', { campaignId: CAMPAIGN.id })
+    await act(async () => { fireEvent.click(within(queue).getByRole('button', { name: 'Add health checks' })) })
+    expect((await screen.findByText(/Also saved for this person:/)).parentElement!.textContent).toContain('Amoxicillin, 500 mg three times a day')
+    const section = screen.getByRole('region', { name: 'Health checks' })
+    fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/, hidden: true }), { target: { value: '81' } })
+    for (let turn = 0; turn < 2; turn += 1) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(50) })
+    }
+    expect(screen.getByText(/Also saved for this person:/).parentElement!.textContent).toContain('Amoxicillin, 500 mg three times a day')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save and next person' })) })
+    expect(await screen.findByText('Sade Ojo is saved on this device. Medicines saved: Amoxicillin, 500 mg three times a day.')).toBeTruthy()
+    expect((await checksStore.list())[0]!.input).toMatchObject({ pulseBpm: 81, medicinesGiven: [{ name: 'Amoxicillin', dose: '500 mg three times a day' }] })
+  })
+
   it('offers no health checks where Outreach did not take them the last time it was open with signal', async () => {
     keepFacts()
     await store.put({ localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier', accountId: 'staff-demo-1', facilityId: 'group-1',
