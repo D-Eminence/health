@@ -949,7 +949,8 @@ nothing is cleared for want of signal; another account's past its 14 days is cle
 A date the device's clock got wrong is not taken as an age (`waitedLimit`): what
 is dated from a time the clock was behind what it had read before (`noteClock`),
 from before anything could be kept, or ahead of now has 14 days from when it was
-first looked at with the clock right. Nothing is cleared while the device's clock
+first looked at with the clock right. But for what is said below of a group they no
+longer work at, nothing is cleared while the device's clock
 is more than a day from the time at Health ID as last heard (`noteHeard`, from the
 `Date` of every staff answer), so not on a device with no signal for longer, until
 it hears from Health ID again. What someone kept for an outreach group they no

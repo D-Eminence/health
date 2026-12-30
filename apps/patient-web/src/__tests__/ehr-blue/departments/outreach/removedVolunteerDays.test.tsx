@@ -441,15 +441,18 @@ describe('the phone\u2019s clock and Health ID\u2019s', () => {
     } finally { vi.useRealTimers() }
   })
 
-  it('days behind, with a mark the version before this one wrote by that clock: nothing goes by it', async () => {
+  it('days behind, with a mark the version before this one wrote by that clock: it counts from when it is first looked at', async () => {
     const now = Date.now()
     vi.useFakeTimers({ now: now - 400 * DAY, toFake: ['Date'] })
     try {
       await fill(1, ago(0))
       localStorage.setItem(`hid-outreach:ended:${ACCOUNT}:${FACILITY}`, String(Date.now()))
-      heard(400 * DAY)
-      await signedOut()
-      expect(await left()).toEqual([1, 1, 1])
+      for (const [day, kept] of [[0, 1], [5, 1], [13.9, 1], [14.1, 0]] as const) {
+        vi.setSystemTime(now + (day - 400) * DAY)
+        heard(400 * DAY)
+        await signedOut()
+        expect(await left()).toEqual([kept, kept, kept])
+      }
     } finally { vi.useRealTimers() }
   })
 })

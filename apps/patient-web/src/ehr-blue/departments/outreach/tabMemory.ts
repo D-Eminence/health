@@ -272,7 +272,7 @@ export function accessSurelyEnded(accountId: string, facilityId: string): boolea
   try { return sharedStore()?.getItem(againKey(accountId, facilityId)) === String(since) } catch { return false }
 }
 
-/** No access was noted as ended before this day: a mark dated earlier is a wrong clock's, from the version before this one. */
+/** No access was noted as ended before this day: a mark dated earlier is a wrong clock's, from the version before this one, and counts from now. */
 const ENDED_SINCE = Date.parse('2026-12-30T00:00:00.000Z')
 /**
  * Whether 14 days have passed at Health ID since the first answer without the group, and none since has shown it. What was
@@ -280,7 +280,10 @@ const ENDED_SINCE = Date.parse('2026-12-30T00:00:00.000Z')
  */
 export function accessEndedLongAgo(accountId: string, facilityId: string): boolean {
   const since = endedSince(accountId, facilityId)
-  return since !== null && since >= ENDED_SINCE && heardAt() - since >= KEPT_FOR_MS
+  if (since === null || !heardAt()) return false
+  if (since >= ENDED_SINCE) return heardAt() - since >= KEPT_FOR_MS
+  try { sharedStore()?.setItem(endedKey(accountId, facilityId), String(heardAt())) } catch { /* it stays */ }
+  return false
 }
 
 const CLOCK = `${PREFIX}clock`

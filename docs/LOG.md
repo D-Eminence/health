@@ -3685,7 +3685,8 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 - **A send that was stopped** as the session, or the person's access to the group, ended is not an answer: what waits past its 14 days
   stays, and is tried again. Only Health ID's own answer counts.
 - **The phone's clock is checked against Health ID's.** The time on every answer is remembered on the phone. While the two are more
-  than a day apart nothing is deleted, so nor on a phone with no signal for longer than a day: it goes once Health ID is heard again.
+  than a day apart nothing is deleted (but see "Someone no longer in a group"), so nor on a phone with no signal for longer than a day:
+  it goes once Health ID is heard again.
   What was kept while the clock was known to be days behind has its 14 days from when it is right. Everything
   else counts by the date it was given.
 - **Someone no longer in a group:** what they saved for it goes after its 14 days once two answers, at least an hour apart, came without
