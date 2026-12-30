@@ -9,7 +9,7 @@ import {
   waitingOutreachEntriesFor, waitsForNetwork, waitsForSignIn, type OutreachQueueStore, type PendingRegistration, type QueueSyncResult,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
-  checksEntriesLeftFor, healthChecksEntry, indexedDbChecksStore, keepHealthChecks, memoryChecksStore, moveHealthChecks, removeOutreachChecksEntries,
+  checksEntriesLeftFor, healthChecksEntry, healthChecksKeptFor, indexedDbChecksStore, keepHealthChecks, memoryChecksStore, moveHealthChecks, removeOutreachChecksEntries,
   setOutreachChecksStore, type HealthChecksStore, type PendingHealthChecks,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
@@ -971,6 +971,26 @@ describe('health checks kept on this device', () => {
       previous: { input: checks(3).input, idempotencyKey: 'k-3', version: 2 } })
   })
 
+  it.each([
+    ['nothing the same: both go, as one', { ...NULLS, weightKg: 70 }, { weightKg: 70, pulseBpm: 99 }, 'waiting'],
+    ['the same changed to something else: kept to check', { ...NULLS, weightKg: 70, pulseBpm: 61 }, { weightKg: 70, pulseBpm: 99 }, 'clash'],
+  ])('two entries for one case, neither page knowing of the other (%s)', async (_how, before, input, state) => {
+    const first = registration(1, 'Amaka Nwosu')
+    const { store } = await kept([first], [
+      checks(1, { target: { localCommandId: first.localCommandId, temporaryPatientId: first.temporaryPatientId }, keptAt: at(1),
+        input: before as unknown as PendingHealthChecks['input'], form: keptForm(formOfInput(before as unknown as PendingHealthChecks['input'])) }),
+      checks(2, { target: { caseId: 'case-new-1' }, keptAt: at(5), baseVersion: 'unknown', input: { ...NULLS, pulseBpm: 99 } as unknown as PendingHealthChecks['input'],
+        form: keptForm(formOfInput({ ...NULLS, pulseBpm: 99 } as unknown as PendingHealthChecks['input'])) }),
+    ])
+    api.createOutreachCase.mockResolvedValue({ id: 'case-new-1', status: 'identity_resolution_pending', rowVersion: 1 })
+    api.outreachScreening.mockRejectedValue(new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }))
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    const [left, ...more] = await store.list()
+    expect(more).toEqual([])
+    expect(left).toMatchObject({ state, input })
+    expect(left!.idempotencyKey).not.toBe('k-2')
+  })
+
   it('the form’s send: taken, health checks kept for the registration go to the case made; refused, they stay on this device', async () => {
     const first = registration(1, 'Amaka Nwosu')
     const second = registration(2, 'Bola Ade')
@@ -1194,7 +1214,7 @@ describe('health checks kept on this device', () => {
     expect(await store.list()).toEqual([])
   })
 
-  it('keeps checks saved again while they were being sent: only what was sent is taken off, the newer go on the version answered', async () => {
+  it('keeps checks saved again while they were being sent: only what was sent is taken off, the newer are put on what Health ID holds then', async () => {
     const { store } = await kept([], [checks(1, { baseVersion: 1 })])
     let answer: (value: unknown) => void = () => undefined
     api.saveOutreachScreening.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
@@ -1205,8 +1225,289 @@ describe('health checks kept on this device', () => {
     answer({ screening: saved(2, checks(1).input) })
     await round
     const [left] = await store.list()
-    expect(left).toMatchObject({ idempotencyKey: 'k-new', baseVersion: 2, input: { pulseBpm: 99 }, state: 'waiting' })
-    expect(left!.previous).toBeUndefined()
+    expect(left).toMatchObject({ idempotencyKey: 'k-new', input: { pulseBpm: 99 }, state: 'waiting' })
+    api.outreachScreening.mockResolvedValueOnce({ screening: saved(2, checks(1).input) })
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(3, left!.input) })
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect(api.saveOutreachScreening.mock.calls.at(-1)!.slice(2)).toEqual([left!.input, { idempotencyKey: 'k-new', version: 2 }])
+    expect(await store.list()).toEqual([])
+  })
+
+  describe('put on top of someone else’s checks, when the answer never comes', () => {
+    /** What someone else saved, at version 1, and what this volunteer typed without knowing of it. */
+    const THEIRS = { ...NULLS, bpSystolic: 200, bpDiastolic: 125, spo2Percent: 97, mainComplaint: 'Headache-7731', medicinesGiven: [{ name: 'Demo Tablet', dose: '5 mg' }] }
+    const MINE = { ...NULLS, spo2Percent: null, pulseBpm: 72 }
+    const typed = (input: object, overrides: Partial<PendingHealthChecks> = {}) => checks(1, { input: input as PendingHealthChecks['input'],
+      form: keptForm(formOfInput(input as PendingHealthChecks['input'])), baseVersion: 'unknown', base: null, ...overrides })
+    /** Health ID as it is: one version after the other, `lose` stopping the answer, or the send itself, once. */
+    function healthId(lose: 'answer' | 'send') {
+      let held: { version: number; input: object } = { version: 1, input: THEIRS }
+      let first = true
+      api.outreachScreening.mockImplementation(async () => ({ screening: saved(held.version, held.input) }))
+      api.saveOutreachScreening.mockImplementation(async (_facility: string, _case: string, input: object, how: { version?: number }) => {
+        const lost = first; first = false
+        if (lost && lose === 'send') throw new TypeError('Failed to fetch')
+        if (how.version !== held.version) throw new HidApiError(409, 'x', { code: 'VERSION_CONFLICT' })
+        held = { version: held.version + 1, input: { ...held.input, ...input } }
+        if (lost) throw new TypeError('Failed to fetch')
+        return { screening: saved(held.version, held.input) }
+      })
+      return () => held.input
+    }
+    const again = (input: object, baseVersion: PendingHealthChecks['baseVersion'] = 'unknown') => keepHealthChecks({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' },
+      personName: 'Person 1', input: input as PendingHealthChecks['input'], idempotencyKey: 'k-new', baseVersion, base: null,
+      form: keptForm(formOfInput(input as PendingHealthChecks['input'])), attempted: false })
+
+    it.each(['answer', 'send'] as const)('keeps here what was typed and what it was typed on, never theirs as if emptied (%s lost)', async lose => {
+      const held = healthId(lose)
+      const mine = typed(MINE, { form: { ...keptForm(formOfInput(MINE as unknown as PendingHealthChecks['input'])), glucoseValue: '5.' } })
+      const { store } = await kept([], [mine])
+      await sendWaitingOutreachEntriesFor(ACCOUNT)
+      expect(await store.list()).toEqual([{ ...mine, attempted: true, last: { input: { ...THEIRS, pulseBpm: 72 }, idempotencyKey: expect.any(String), version: 1 } }])
+      await sendWaitingOutreachEntriesFor(ACCOUNT)
+      expect(held()).toMatchObject({ ...THEIRS, pulseBpm: 72 })
+      expect(await store.list()).toEqual([])
+    })
+
+    it.each(['answer', 'send'] as const)('saved again from a page that didn’t know of theirs: theirs stay, and what was changed or emptied here goes (%s lost)', async lose => {
+      const held = healthId(lose)
+      const { store } = await kept([], [typed({ ...MINE, weightKg: 70 })])
+      await sendWaitingOutreachEntriesFor(ACCOUNT)
+      await again({ ...MINE, pulseBpm: 75, temperatureC: 37.2 })
+      await sendWaitingOutreachEntriesFor(ACCOUNT)
+      expect(held()).toMatchObject({ ...THEIRS, pulseBpm: 75, temperatureC: 37.2, weightKg: null })
+      expect(await store.list()).toEqual([])
+    })
+
+    it.each(['answer', 'send'] as const)('saved again with another value than theirs: kept to check, nothing written over (%s lost)', async lose => {
+      const held = healthId(lose)
+      const { store } = await kept([], [typed(MINE)])
+      await sendWaitingOutreachEntriesFor(ACCOUNT)
+      await again({ ...MINE, spo2Percent: 91 })
+      await sendWaitingOutreachEntriesFor(ACCOUNT)
+      expect(held()).toMatchObject({ spo2Percent: 97, bpSystolic: 200 })
+      expect((await store.list())[0]).toMatchObject({ state: 'clash', input: { spo2Percent: 91 } })
+    })
+
+    it('saved again while they were being sent: theirs stay', async () => {
+      const held = healthId('answer')
+      const send = api.saveOutreachScreening.getMockImplementation()!
+      let answer: () => void = () => undefined
+      let calls = 0
+      api.saveOutreachScreening.mockImplementation(async (...sent: unknown[]) => {
+        const reply = send(...sent).catch(() => ({ screening: saved(2, held()) }))
+        if (!calls++) await new Promise<void>(done => { answer = done })
+        return reply
+      })
+      const { store } = await kept([], [typed(MINE)])
+      const round = sendWaitingOutreachEntriesFor(ACCOUNT)
+      await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
+      await again({ ...MINE, temperatureC: 37.2 })
+      answer()
+      await round
+      const [left] = await store.list()
+      expect(left).toMatchObject({ idempotencyKey: 'k-new', baseVersion: 'unknown', state: 'waiting', base: null, input: { ...MINE, temperatureC: 37.2 } })
+      await sendWaitingOutreachEntriesFor(ACCOUNT)
+      expect(held()).toMatchObject({ ...THEIRS, pulseBpm: 72, temperatureC: 37.2 })
+      expect(await store.list()).toEqual([])
+    })
+
+    /** Nobody else, or someone else with other values, while each of this volunteer's saves goes without an answer. */
+    const flaky = (start: object, lost: readonly ('answer' | 'send')[], between?: object) => {
+      let held = { version: 1, input: { ...NULLS, spo2Percent: null, ...start } as object }
+      const plan = [...lost]
+      api.outreachScreening.mockImplementation(async () => ({ screening: saved(held.version, held.input) }))
+      api.saveOutreachScreening.mockImplementation(async (_facility: string, _case: string, input: object, how: { version?: number }) => {
+        const lose = plan.shift()
+        if (lose === 'send') throw new TypeError('Failed to fetch')
+        if (how.version !== held.version) throw new HidApiError(409, 'x', { code: 'VERSION_CONFLICT' })
+        held = { version: held.version + 1, input: { ...held.input, ...input } }
+        const answer = saved(held.version, held.input)
+        if (lose && between) held = { version: held.version + 1, input: { ...held.input, ...between } }
+        if (lose) throw new TypeError('Failed to fetch')
+        return { screening: answer }
+      })
+      return () => held.input
+    }
+    const saves = async (...inputs: object[]) => {
+      const { store } = await kept([], [])
+      for (const [index, input] of inputs.entries()) {
+        await keepHealthChecks({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, personName: 'Person 1', input: { ...NULLS, ...input } as PendingHealthChecks['input'],
+          idempotencyKey: `k-${index}`, baseVersion: 'unknown', base: null, form: keptForm(formOfInput({ ...NULLS, ...input } as PendingHealthChecks['input'])), attempted: false })
+        await sendWaitingOutreachEntriesFor(ACCOUNT)
+      }
+      return store
+    }
+    const SYRUP = { name: 'Demo Syrup', dose: '5 ml' }
+    it.each([
+      ['emptied', { temperatureC: 37.4 }, { pulseBpm: null }],
+      ['corrected', { temperatureC: 37.4, pulseBpm: 75 }, { pulseBpm: 75 }],
+    ])('an own value that arrived with no answer can be %s after more saves on poor signal, and isn’t taken for someone else’s', async (_how, last, after) => {
+      const held = flaky({}, ['answer', 'send', 'answer'])
+      const store = await saves({ pulseBpm: 72 }, { pulseBpm: 72, temperatureC: 37.2 }, { pulseBpm: 72, temperatureC: 37.4 }, last)
+      expect(held()).toMatchObject({ temperatureC: 37.4, ...after })
+      expect(await store.list()).toEqual([])
+    })
+
+    it('an own blood sugar that arrived with no answer, saved by a page without the newer fields, can be corrected', async () => {
+      const held = flaky({}, ['answer'])
+      const store = await saves({ glucoseValue: 6.1, glucoseUnit: 'mmol/L' }, { glucoseValue: 101, glucoseUnit: 'mg/dL', glucoseTiming: 'fasting' })
+      expect(held()).toMatchObject({ glucoseValue: 101, glucoseUnit: 'mg/dL', glucoseTiming: 'fasting' })
+      expect(await store.list()).toEqual([])
+    })
+
+    it('someone else’s oxygen level stays when the first save didn’t name that field and the next holds it empty', async () => {
+      const held = flaky({ spo2Percent: 82 }, ['answer'])
+      const store = await saves({ pulseBpm: 72 }, { pulseBpm: 75, spo2Percent: null })
+      expect(held()).toMatchObject({ pulseBpm: 75, spo2Percent: 82 })
+      expect(await store.list()).toEqual([])
+    })
+
+    it('an own value left at an unfinished number isn’t emptied: what arrived stays', async () => {
+      const held = flaky({}, ['answer'], { weightKg: 70 })
+      const { store } = await kept([], [])
+      const put = async (key: string, input: object, form = keptForm(formOfInput(input as PendingHealthChecks['input']))) => {
+        await keepHealthChecks({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, personName: 'Person 1', input: input as PendingHealthChecks['input'],
+          idempotencyKey: key, baseVersion: 'unknown', base: null, form, attempted: false })
+        await sendWaitingOutreachEntriesFor(ACCOUNT)
+      }
+      await put('k-1', { ...NULLS, pulseBpm: 72 })
+      const next = { ...NULLS, temperatureC: 37.2 }
+      await put('k-2', next, { ...keptForm(formOfInput(next as unknown as PendingHealthChecks['input'])), pulseBpm: '7' })
+      expect(held()).toMatchObject({ pulseBpm: 72, temperatureC: 37.2, weightKg: 70 })
+      expect(await store.list()).toEqual([])
+    })
+
+    it('kept by an earlier version of the site with someone else’s put in: opened again, theirs are in the form, never looking emptied', async () => {
+      const joined = { ...MINE, bpSystolic: 200, bpDiastolic: 125, medicinesGiven: THEIRS.medicinesGiven } as unknown as PendingHealthChecks['input']
+      await kept([], [typed(joined, { base: THEIRS as unknown as PendingHealthChecks['input'], baseVersion: 1, attempted: true,
+        form: { ...keptForm(formOfInput(MINE as unknown as PendingHealthChecks['input'])), weightKg: '7' } })])
+      const entry = await healthChecksKeptFor(ACCOUNT, FACILITY, { caseId: 'case-1' })
+      expect(entry!.form).toMatchObject({ bpSystolic: '200', bpDiastolic: '125', pulseBpm: '72', weightKg: '7', medicines: [{ name: 'Demo Tablet', dose: '5 mg' }] })
+    })
+
+    it('the same beside what someone else added meanwhile, medicines too', async () => {
+      const held = flaky({}, ['answer', 'send'], { bpSystolic: 200, bpDiastolic: 125, medicinesGiven: [SYRUP, { name: 'Demo Tablet', dose: '5 mg' }] })
+      const store = await saves({ pulseBpm: 72, medicinesGiven: [SYRUP] }, { pulseBpm: 72, medicinesGiven: [SYRUP], weightKg: 70 }, { weightKg: 70 })
+      expect(held()).toMatchObject({ pulseBpm: null, weightKg: 70, bpSystolic: 200, bpDiastolic: 125, medicinesGiven: [{ name: 'Demo Tablet', dose: '5 mg' }] })
+      expect(await store.list()).toEqual([])
+    })
+
+    it('a value put back to what was recorded first goes, though the wrong one arrived, and a medicine taken off comes back', async () => {
+      const start = { pulseBpm: 72, medicinesGiven: [SYRUP] }
+      const held = flaky(start, ['answer'], { weightKg: 70 })
+      const { store } = await kept([], [])
+      const put = async (key: string, input: object) => {
+        await keepHealthChecks({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, personName: 'Person 1', input: { ...NULLS, ...input } as PendingHealthChecks['input'],
+          idempotencyKey: key, baseVersion: 1, base: { ...NULLS, ...start } as PendingHealthChecks['input'], form: keptForm(formOfInput({ ...NULLS, ...input } as PendingHealthChecks['input'])), attempted: false })
+        await sendWaitingOutreachEntriesFor(ACCOUNT)
+      }
+      await put('k-1', { pulseBpm: 175 })
+      expect(held()).toMatchObject({ pulseBpm: 175, medicinesGiven: null, weightKg: 70 })
+      await put('k-2', start)
+      expect(held()).toMatchObject({ ...start, weightKg: 70 })
+      expect(await store.list()).toEqual([])
+    })
+  })
+
+  describe('sent on top of someone else’s, arrived with no answer, then put right by them', () => {
+    const SYRUP = { name: 'Demo Syrup', dose: '5 ml' }
+    it.each([
+      ['the value put back', { pulseBpm: 110 }, { pulseBpm: 72 }, { pulseBpm: 110 }],
+      ['the value emptied', {}, { pulseBpm: 72 }, { pulseBpm: null }],
+      ['the dose corrected', {}, { medicinesGiven: [SYRUP] }, { medicinesGiven: [{ ...SYRUP, dose: '10 ml' }] }],
+      ['the medicine taken off', {}, { medicinesGiven: [SYRUP] }, { medicinesGiven: null }],
+    ])('%s: stays as they put it', async (_what, base, mine, putRight) => {
+      // Health ID: one version after the other, the same key answered as before. The first send arrives, its answer doesn't.
+      let held: { version: number; input: object } = { version: 2, input: { ...NULLS, ...base, weightKg: 70 } }
+      const answered = new Map<string, unknown>()
+      let first = true
+      api.outreachScreening.mockImplementation(async () => ({ screening: saved(held.version, held.input) }))
+      api.saveOutreachScreening.mockImplementation(async (_facility: string, _case: string, input: object, how: { version?: number; idempotencyKey: string }) => {
+        if (answered.has(how.idempotencyKey)) return answered.get(how.idempotencyKey)
+        if (how.version !== held.version) throw new HidApiError(409, 'x', { code: 'VERSION_CONFLICT' })
+        held = { version: held.version + 1, input: { ...held.input, ...input } }
+        answered.set(how.idempotencyKey, { screening: saved(held.version, held.input) })
+        if (first) { first = false; throw new TypeError('Failed to fetch') }
+        return answered.get(how.idempotencyKey)
+      })
+      const input = { ...NULLS, ...base, ...mine } as unknown as PendingHealthChecks['input']
+      const { store } = await kept([], [checks(1, { input, form: keptForm(formOfInput(input)), baseVersion: 1, base: { ...NULLS, ...base } as unknown as PendingHealthChecks['input'] })])
+      await sendWaitingOutreachEntriesFor(ACCOUNT)
+      expect(held.input).toMatchObject({ ...mine, weightKg: 70 })
+      held = { version: held.version + 1, input: { ...held.input, ...putRight } }
+      await sendWaitingOutreachEntriesFor(ACCOUNT)
+      expect(held.input).toMatchObject({ ...putRight, weightKg: 70 })
+      expect(await store.list()).toEqual([])
+    })
+  })
+
+  it('sent by the page itself with no answer, over an earlier send, then put right by someone else: stays as they put it', async () => {
+    const input = { ...NULLS, pulseBpm: 72, weightKg: 70 } as unknown as PendingHealthChecks['input']
+    const base = { ...NULLS, pulseBpm: 110 } as unknown as PendingHealthChecks['input']
+    const earlier = { ...NULLS, pulseBpm: 110, weightKg: 70 } as unknown as PendingHealthChecks['input']
+    const { store } = await kept([], [checks(1, { input, form: keptForm(formOfInput(input)), baseVersion: 1, base, attempted: true,
+      previous: { input: earlier, idempotencyKey: 'k-0', version: 1 }, sent: [{ input: earlier, base }] })])
+    // It arrived as version 2, and someone else put 110 back since: the same send is answered as it was then.
+    api.outreachScreening.mockResolvedValue({ screening: saved(3, { ...input, pulseBpm: 110 }) })
+    api.saveOutreachScreening.mockResolvedValue({ screening: saved(2, input) })
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect(api.saveOutreachScreening.mock.calls).toEqual([[FACILITY, 'case-1', input, { idempotencyKey: 'k-1', version: 1 }]])
+    expect(await store.list()).toEqual([])
+  })
+
+  it('two entries for one case, the older from a page without the newer fields: those never look emptied', async () => {
+    const first = registration(1, 'Amaka Nwosu')
+    const { spo2Percent: _later, ...without } = { ...NULLS, spo2Percent: null, pulseBpm: 72 }
+    const older = without as unknown as PendingHealthChecks['input']
+    const base = { ...NULLS, spo2Percent: 88 } as unknown as PendingHealthChecks['input']
+    const newer = { ...NULLS, spo2Percent: 90 } as unknown as PendingHealthChecks['input']
+    const { store } = await kept([first], [
+      checks(1, { target: { localCommandId: first.localCommandId, temporaryPatientId: first.temporaryPatientId }, keptAt: at(1), input: older, form: keptForm(formOfInput(older)), baseVersion: null, base: null }),
+      checks(2, { target: { caseId: 'case-new-1' }, keptAt: at(5), input: newer, form: keptForm(formOfInput(newer)), baseVersion: 1, base }),
+    ])
+    api.createOutreachCase.mockResolvedValue({ id: 'case-new-1', status: 'identity_resolution_pending', rowVersion: 1 })
+    api.outreachScreening.mockRejectedValue(new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }))
+    api.saveOutreachScreening.mockRejectedValue(new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }))
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect(await store.list()).toMatchObject([{ state: 'waiting', input: { pulseBpm: 72, spo2Percent: 90 } }])
+  })
+
+  it('two entries for one case, the newer typed on someone else’s checks: theirs never look emptied', async () => {
+    const first = registration(1, 'Amaka Nwosu')
+    const THEIRS = { ...NULLS, bpSystolic: 200, bpDiastolic: 125, medicinesGiven: [{ name: 'Demo Tablet', dose: '5 mg' }] } as unknown as PendingHealthChecks['input']
+    const older = { ...NULLS, pulseBpm: 72 } as unknown as PendingHealthChecks['input']
+    const newer = { ...THEIRS, temperatureC: 37.2 }
+    const { store } = await kept([first], [
+      checks(1, { target: { localCommandId: first.localCommandId, temporaryPatientId: first.temporaryPatientId }, keptAt: at(1), input: older, form: keptForm(formOfInput(older)), baseVersion: null, base: null }),
+      checks(2, { target: { caseId: 'case-new-1' }, keptAt: at(5), input: newer, form: keptForm(formOfInput(newer)), baseVersion: 1, base: THEIRS }),
+    ])
+    let held: object = THEIRS
+    api.createOutreachCase.mockResolvedValue({ id: 'case-new-1', status: 'identity_resolution_pending', rowVersion: 1 })
+    api.outreachScreening.mockImplementation(async () => ({ screening: saved(1, held) }))
+    api.saveOutreachScreening.mockImplementation(async (_facility: string, _case: string, input: object) => { held = { ...held, ...input }; return { screening: saved(2, held) } })
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect(held).toMatchObject({ ...THEIRS, pulseBpm: 72, temperatureC: 37.2 })
+    expect(await store.list()).toEqual([])
+  })
+
+  it('opened again with a medicine row left unfinished: the medicines are those of the save, no earlier dose beside them', async () => {
+    const start = { ...NULLS, medicinesGiven: [{ name: 'Demo Tablet', dose: '5 mg' }] } as unknown as PendingHealthChecks['input']
+    const left = keptForm(formOfInput(start))
+    const typed = (rows: ReadonlyArray<{ name: string; dose: string }>) => ({ ...left, medicines: rows })
+    await kept([], [checks(1, { input: start, base: start, baseVersion: 1, form: typed([{ name: 'Demo Tablet', dose: '10 mg' }, { name: '', dose: '5 ml' }]) })])
+    expect((await healthChecksKeptFor(ACCOUNT, FACILITY, { caseId: 'case-1' }))!.form.medicines).toEqual([{ name: 'Demo Tablet', dose: '10 mg' }, { name: '', dose: '5 ml' }])
+    const now = { ...NULLS, medicinesGiven: [{ name: 'Demo Tablet', dose: '10 mg' }] } as unknown as PendingHealthChecks['input']
+    await kept([], [checks(1, { input: now, base: start, baseVersion: 1, form: typed([{ name: 'Demo Tablet', dose: '5 mg' }]) })])
+    expect((await healthChecksKeptFor(ACCOUNT, FACILITY, { caseId: 'case-1' }))!.form.medicines).toMatchObject([{ name: 'Demo Tablet', dose: '10 mg' }])
+  })
+
+  it('opened again with a blood group typed by hand in the advice: it stays there as typed, and the list stays empty', async () => {
+    const input = { ...NULLS, outcome: 'Blood group: O+. Rest' } as unknown as PendingHealthChecks['input']
+    const typed = { ...keptForm(formOfInput(null)), outcome: 'Blood group: O+. Rest' }
+    await keepHealthChecks({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, personName: 'Amaka Nwosu', input,
+      idempotencyKey: 'k-1', baseVersion: null, base: null, form: typed, attempted: false })
+    expect((await healthChecksKeptFor(ACCOUNT, FACILITY, { caseId: 'case-1' }))!.form).toMatchObject({ bloodGroup: '', outcome: 'Blood group: O+. Rest' })
   })
 
   it.each([
