@@ -770,6 +770,21 @@ describe('medicines and complaint from the last person', () => {
     await press(both()); await newForm()
     expect(JSON.stringify(health.checks.get('case-2')?.medicinesGiven)).not.toContain('500 mg')
   })
+  it('its dose typed again by hand as it came: a letter of the name off and on does not lose it', async () => {
+    await secondPerson()
+    await press(rowButton('Medicines given'))
+    const name = () => within(region()).getByRole('textbox', { name: /^Medicine 1/ }) as HTMLInputElement
+    const dose = () => within(region()).getByRole('textbox', { name: /^Dose of medicine 1/ }) as HTMLInputElement
+    fill(dose(), '500 mgx'); fill(dose(), '500 mg')
+    fill(name(), 'Paracetamo'); fill(name(), 'Paracetamol')
+    expect(dose().value).toBe('500 mg')
+    // One of their own, other than what came, stays through any name.
+    fill(dose(), '250 mg')
+    fill(name(), 'Paracetamo'); fill(name(), 'Paracetamol')
+    expect(dose().value).toBe('250 mg')
+    await press(both()); await newForm()
+    expect(health.checks.get('case-2')?.medicinesGiven).toEqual(expect.arrayContaining([{ name: 'Paracetamol', dose: '250 mg' }]))
+  })
   it('a space after its name, and then "Remove" on the line above Save: it is off the form and not saved', async () => {
     await secondPerson()
     await press(rowButton('Medicines given'))

@@ -1773,7 +1773,12 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
                 </OutreachField>
                 <OutreachField id={id(`medicine-${row.key}-dose`)} label={`Dose of medicine ${index + 1}`} hint="Like 500 mg twice a day for 3 days." {...field(`medicine-${row.key}-dose`)}>
                   <EhrInput value={row.dose} readOnly={readOnly} maxLength={200} autoComplete="off"
-                    onChange={event => { ownDose.current.add(row.key); update('medicines', form.medicines.map(other => other.key === row.key ? { ...other, dose: event.target.value } : other)) }}
+                    onChange={event => {
+                      // Typed as it came, it is as it came: a letter of the name off and on brings it back.
+                      if (carried?.medicines.some(came => came.key === row.key && came.dose === event.target.value)) ownDose.current.delete(row.key)
+                      else ownDose.current.add(row.key)
+                      update('medicines', form.medicines.map(other => other.key === row.key ? { ...other, dose: event.target.value } : other))
+                    }}
                     {...control(`medicine-${row.key}-dose`, true)} />
                 </OutreachField>
                 {canWrite ? <Button variant="ghost" icon={Trash2} aria-label={`Remove medicine ${index + 1}`} className="self-start @md:self-end"
