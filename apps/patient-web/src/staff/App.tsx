@@ -38,6 +38,7 @@ import {
   removeOutreachQueueEntries, sendWaitingOutreachEntriesFor, sweepOutreachQueue, type PendingHealthChecks, type PendingRegistration,
 } from '../ehr-blue/departments/outreach/offlineQueue'
 import { clearSentSensitive, removeSensitiveEntriesFor, sensitiveEntriesLeftFor, type PendingSensitiveTests } from '../ehr-blue/departments/outreach/sensitiveQueue'
+import { keepNextPersonFor } from '../ehr-blue/departments/outreach/nextPerson'
 import { dropExpiredClaimCodes, forgetOutreachTab, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor, unsavedTestResults } from '../ehr-blue/departments/outreach/tabMemory'
 import { NoSignalBanner } from '../ehr-blue/departments/outreach/noSignal'
 import {
@@ -290,6 +291,8 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     // Another account confirmed in this tab: what the last one kept in the tab (drafts, claim codes, its group) goes.
     if (next.status === 'ready') {
       if (tabAccount.current !== null && tabAccount.current !== next.session.actor.id) forgetOutreachTab()
+      // Another facility too: what Outreach carries from one person registered to the next belongs to one facility.
+      keepNextPersonFor(next.session.actor.id, next.session.actor.facility?.id)
       tabAccount.current = next.session.actor.id
     }
     status.current = next.status; currentSession.current = next.session

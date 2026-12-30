@@ -3457,3 +3457,62 @@ Branch `fix/held-page-number`. Release tools only: no page and no backend change
 - **To take it out**, delete the line. Any change to the portal, the shared packages or the dependencies has to do that in the same pull request. A release without it is as before and needs no network for this.
 - **Pins:** the nine backend pins are at what is live since 29 December (hid-system#461, #473 and #482).
 - **Tests:** `scripts/test_production_deployment_held_pages.py` (`production_deployment_held_pages.py`).
+
+## 2026-12-30: Outreach health checks fit one screen, and the next person is one tap away
+
+Branch `feature/outreach-next-person-live`. No backend change, and nothing changes in what is sent or in what a phone keeps.
+
+- **Closed rows.** Each group of health checks, and each sensitive test, is one row that opens on a tap. A closed row shows what is recorded with its unit, or "Not done", and every warning in full, "Refer today" first. A row opens by itself when a value in it is refused, half there or was changed by someone else. A sensitive test's row never shows its result.
+- **"Save and next person"** saves what is typed, or keeps it on the phone, and only then opens a new registration. With any warning, of either level (blood pressure 200/125 too), or a sensitive result to act on (reactive, positive, invalid, SS, SC, CC), it saves at once and stays, with those words in full and a "Next person" button. Without one it moves on by itself.
+- **Never lost, mixed up or falsely said.** While results are being saved, what is on the page is read only. A person left during a slow save is left for good: the save never opens a page over the next one. What Health ID did not accept is never said to be saved. Enter in a box never saves what came from the last person: only a button beside it does. What is kept on the phone and can't be read there just now is said to be on the phone, never to be saved at Health ID.
+- **What comes along.** The campaign, area and language of the last registration, and the medicines and complaint of the last person saved. They are named above Save ("Also saved for this person"), with Change and Remove. A dose goes from adult to adult only. They go only into the empty, never saved health checks of the person registered just now, once, and end after an hour, with the day, at sign-out, and with another account, group or campaign. They are held in the page's memory only. Nothing else is carried.
+- **The under-18 messages** on New registration name the answer that is needed, without the word "Choose". The rule is the same.
+- **`page_build` is out of `config/production.json`**, as portal pages change.
+- **Tests:** `CheckRows.test.tsx`, `NextPerson.test.tsx`, `nextPersonCarried.test.ts`. Made-up people only.
+
+## 2026-12-30: Outreach: what came from the last person stays, is saved and is named, also with no signal
+
+On `feature/outreach-next-person-live`, from the clinical lead's review of `38e56ebc`. Nothing changes in what is sent or in what a phone keeps.
+
+- **Medicines from the last person no longer disappear with no signal.** The page of a registration waiting on the phone read again every minute and each time the phone was unlocked. With something typed, that took the medicines off without a word, and they were not saved. It reads again only when the registration changes. Any other second read leaves the form as the volunteer left it. If someone else has recorded checks meanwhile, what came along is left out and the page says so.
+- **Typed after a save, then the phone sends that save:** the new typing is still unsaved and is no longer taken for saved.
+- **Another name in place of a carried medicine** empties the dose that came with it. The medicines are named after the save also where all of them were changed.
+- **Only what was recorded today goes on** to the next person, never what an old record held already.
+- **"Medicines saved" is said only after a save that worked**, and never beside "No health checks or medicines were saved".
+- **After the hour**, taking off what came along is said beside Save, until the next save.
+- **Earlier checks that can't be shown:** an empty row says "Can't be shown right now", not "Not done".
+- **A pregnancy test chosen now** brings an earlier reactive syphilis result into what is said before the next person.
+- **Tests:** in `NextPerson.test.tsx`, `CheckRows.test.tsx` and `OfflineOutreach.test.tsx`, each seen to fail first. Made-up people only.
+
+The rest of both reviews (the clinical lead's second part, and the reader's), on `feature/outreach-np-round2`:
+
+- **Health checks and test results are saved each by themselves.** Half a blood pressure, or health checks that were refused, no longer hold back a test result: "Save", "Save and next person" and "Next person" save both, then stay. Beside Save it says what became of each. With both unsaved, Back asks "You have health checks and test results that aren't saved. Leave anyway?"
+- **"Results saved." goes as soon as anything is typed**, and before every save. It has the green sign. "Unsaved changes" counts test results too.
+- **Typing kept in the tab is never said to be saved.** While the health checks are still loading, "Next person" stays and says to wait. Where they couldn't be loaded it asks, and the next page says that not everything is in Health ID. Back asks in both cases.
+- **One tap too many on "Save registration"** saves nothing: a person's page takes no tap in its first second, and a tap in that second starts it again.
+- **A registration form left open past the hour, or into the next day,** loses the campaign, area and language that came along and are untouched, and says so. Once it was sent for this person they stay, so the same registration is sent again.
+- **Test results' rows:** one kept on the phone that can't be sent says "Not sent" and "Check this", not "Recorded". Someone else's result that came in with a save opens its row.
+- **A page under 500 px tall** (a keyboard that shortens it): the bar at the foot is not pinned, so it doesn't cover the box being typed in.
+- **Half a value:** "Finish what is marked in red, or empty it, then save again."
+- **The signal back on a waiting person's page** has its own test: 200/125 stays in its row, and "Next person" stays with the warning.
+- **Tests:** in `CheckRows.test.tsx`, `NextPerson.test.tsx` and `HealthChecksPhone.test.tsx`. Made-up people only.
+
+The last corrections before release, on `feature/outreach-next-person-live`:
+
+- **Typed, then the page reloads:** what comes back and is saved counts as recorded now, so its warnings hold "Next person" as any other.
+- **Half a value with no signal** stays unsaved after the rest is kept on the phone: "Next person" stays, and Back asks. The same once the phone has sent the rest by itself.
+- **A result typed for a test switched off meanwhile:** said once, then the next tap asks "You have results that aren't saved. Leave anyway?" and goes.
+- **Beside Save,** "to be sent" goes once the phone has sent the results, and changes to "Read what is said about the test results under Sensitive tests." once Health ID refused them. The section's own "Save results" clears that line.
+- **"Next person" is the one way from a person's page to a new registration.** "Register another person" is off that page: it did the same without stopping for a warning. Back to list is as it was.
+- **What is for the person today comes first,** above "Saved on this device" and "Health checks saved.". What could not be saved still comes before it.
+- **Counselling ticked for a test with no result chosen** is said ("Not saved yet") when the rest is saved, and leaving asks.
+- **What was sent stays sent.** Opened again after the phone sent the rest by itself, the page brings back only what was not in it, on top of what Health ID holds now.
+- **Kept on the phone and then taken off the form** counts as unsaved. If it was never sent, Save takes it off the phone and says so; if it was sent once with no answer, the page says how to mark it.
+- **The hour ends with the registration form open:** the first Save after it stays once and shows what was taken off, the language of the notice with it.
+- **A registration sent while its page is open:** "Next person" looks for what is kept under the registration made since, and never says "saved" of what Health ID refused.
+- **Not accepted by Health ID** is said on the new form too, with "Open the list". A result for a switched-off test is no longer said to be saved on the page.
+- **A carried medicine** keeps its dose when a space is added, or gets it back when the same name is typed again, never when the dose was typed or emptied by hand. With a space added it is still named above Save, and "Remove" there takes it off.
+- **Taken off one person,** a medicine isn't offered to the next one either.
+- **The warning that something was taken off** isn't passed by the second of two quick taps on Save.
+- **"Today" is Nigeria's day,** not the phone's own time zone, for what goes on to the next person.
+- **Tests:** `NextPersonUnsaved.test.tsx`, `ResultsBesideSave.test.tsx`, `HealthChecks.test.tsx`, `nextPersonCarried.test.ts`. Made-up people only.
