@@ -8,7 +8,7 @@ import { forgetCannotCompleteServed } from '../../../../cannotCompleteServed'
 import { forgetLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
 import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laboratory'
-import { flagFromRange, parseRange } from '../../../../ehr-blue/departments/laboratory/labText'
+import { flagFromRange, noFlagBecause, parseRange } from '../../../../ehr-blue/departments/laboratory/labText'
 import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewRequest'
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
 import { CHANGED_FIRST, MOVED_ON, TYPED_BEFORE } from '../../../../ehr-blue/departments/laboratory/labText'
@@ -1423,6 +1423,37 @@ describe('testing and results', () => {
     expect(parseRange(range)).toEqual(limits)
   })
 
+  const COUNTED = 'This number and its range look counted differently, like 250000 and 150-400 x10^3, so no flag was set. Check both, then choose one.'
+  it.each([
+    ['250000', 'x10^3/uL', '150-400'], ['250000', '/uL', '150-400 x10³/uL'], ['90000', 'K/uL', '>150'], ['7500', '/mm3', '4-11'], ['7500', 'cells/uL', '4.0-11.0 x 10⁹/L'],
+    ['7.5', '/uL', '4000-11000'], ['250', '/uL', '150000-400000'],
+  ])('%s %s against %s: one is in full, the other in thousands, so no flag is given, and it is said', async (number, unit, range) => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    api.enterLabResult.mockResolvedValue(draftResult())
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    keys(within(form).getByRole('textbox', { name: 'Numeric value' }), number)
+    keys(within(form).getByRole('textbox', { name: /^Reference range/ }), range)
+    keys(within(form).getByRole('textbox', { name: 'Unit' }), unit)
+    expect((within(form).getByRole('combobox', { name: 'Abnormal flag' }) as HTMLSelectElement).value).toBe('unknown')
+    expect(within(form).getByText(COUNTED).className).toBe('')
+    expect(await flagSaved(form)).toBe('unknown')
+  })
+
+  it.each<[number, string, string, 'counted' | null]>([
+    // Both readings can be true: far too high, or far too low. The laboratory chooses.
+    [1200, '150-400', 'x10^9/L', 'counted'], [250, '4-11', 'x10^9/L', 'counted'], [150, '4000-11000', '/uL', 'counted'], [5000, '150-400 109/L', '', 'counted'],
+    [4800000, '4.5-5.5', 'x10^12/L', 'counted'], [4.8, '4500000-5500000', '/uL', 'counted'], [250000, '150-400 thousand/uL', '', 'counted'],
+    // Counted alike.
+    [250, '150-400', 'x10^3/uL', null], [950, '150-400', 'x10^9/L', null], [120, '4-11', 'x10^9/L', null], [300, '4000-11000', '/uL', null], [5000, '150000-400000', '/uL', null],
+    [48, '4.5-5.5', 'x10^12/L', null], [4800, '4500-5500 x10^3/uL', '', null], [8, '0.02-0.5', 'x10^9/L', null],
+    // Truly very high: the cells of spinal fluid, a pregnancy test, a muscle enzyme, ferritin.
+    [2000, '0-5', '/uL', null], [2000, '0-5 x10^6/L', '', null], [100000, '<5', 'mIU/mL', null], [50000, '30-200', 'U/L', null], [4000, '20-200', 'ng/mL', null], [4000, '20-200', 'kU/L', null],
+    [150, '12-16 g/dL (120-160 g/L)', '', null],
+  ])('%d against %s, %s: %s', (number, range, unit, why) => {
+    expect(noFlagBecause(number, range, unit)).toBe(why)
+  })
+
   it('keeps the place of the line about the range while it is typed, so that Save doesn’t move away from the finger', async () => {
     api.labExecutions.mockResolvedValue({ items: [execution()] })
     await openReceived()
@@ -1978,6 +2009,7 @@ describe('testing and results', () => {
   })
 
   const UNCHECKED = 'This reference range can’t be read as numbers. Check that this flag is right.'
+  const COUNTED_SAVED = 'This number and its range look counted differently, like 250000 and 150-400 x10^3. Check that this flag is right.'
   const EARLIER = 'This flag was saved with the earlier result. Check that it is still right.'
   const GONE = 'The earlier flag was taken off. Choose one if the result is abnormal.'
   const UNREAD = 'This reference range can’t be read as numbers, so no flag was set. Choose one.'
@@ -1986,6 +2018,8 @@ describe('testing and results', () => {
     ['the number changed, its range unreadable', { numericValue: 90000, referenceRange: '>150,000', abnormalFlag: 'normal' }, { number: '95000' }, 'unknown', UNREAD],
     ['its range put right', { numericValue: 250000, referenceRange: '150,000-400,000', abnormalFlag: 'high' }, { range: '150000-400000' }, 'normal', 'Set from the reference range. You can change it.'],
     ['the number changed, the small figure of its range lost', { numericValue: 250, referenceRange: '150-400 109/L', abnormalFlag: 'normal' }, { number: '25' }, 'low', 'Set from the reference range. You can change it.'],
+    ['typed in full, its range in thousands', { numericValue: 250000, unit: 'x10^3/uL', referenceRange: '150-400', abnormalFlag: 'high' }, {}, 'high', COUNTED_SAVED],
+    ['typed in full, its range in thousands, then put right', { numericValue: 250000, unit: 'x10^3/uL', referenceRange: '150-400', abnormalFlag: 'high' }, { number: '250' }, 'normal', 'Set from the reference range. You can change it.'],
     ['chosen by hand, its range unreadable', { numericValue: 90000, referenceRange: '>150,000', abnormalFlag: 'critical_candidate' }, { number: '95000' }, 'critical_candidate', UNCHECKED],
     ['chosen by hand, the number changed', { numericValue: 7.1, abnormalFlag: 'critical_candidate' }, { number: '9.1' }, 'critical_candidate', EARLIER],
     ['chosen by hand, nothing changed', { numericValue: 7.1, abnormalFlag: 'critical_candidate' }, {}, 'critical_candidate', null],

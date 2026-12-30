@@ -57,11 +57,37 @@ export function parseRange(range: string): { low?: number; high?: number } | nul
   return between ? { low: first, high: second! } : below ? { high: first } : { low: first }
 }
 
-/** The flag a number earns against its reference range, or null when either is missing or unreadable. */
-export function flagFromRange(value: string, range: string): LabAbnormalFlag | null {
+/**
+ * Counted in thousands or millions, in the range after its limits or in the unit: "x10^3/uL", "x 10⁹/L", "10*9/L", "109/L" (10⁹
+ * with its small figure lost), "K/µL", "million/mm3". Not 10^6/L: that is one cell in a µL, as for the cells of spinal fluid.
+ */
+const IN_THOUSANDS = /(?:^|[^\d.,])10\s*(?:\^|\*{1,2}|e\+?)?\s*(?:(?:3|9|12|³|⁹|¹²)(?!\d)|(?:6|⁶)(?!\d|\s*\/\s*l\b))|\b[km]\s*\/\s*(?:[uµμ]l|mm|cmm|cu)|\b(?:thou(?:sands?)?|mill(?:ions?)?)\b/i
+/** Counted one by one: "/uL", "cells/mm3", "per cmm". */
+const PER_VOLUME = /(?:\/|\bper\b)\s*(?:[uµμ]l|mm\s*(?:\^?3|³)|cmm|cu\.?\s*mm)/i
+const LIMITS = /^\s*[<>≤≥]?\s*=?\s*-?[\d.,]+(?:\s*(?:-|–|—|to)\s*-?[\d.,]+)?/i
+
+/**
+ * Why a number and its range give no flag, both given: the range can't be read, or the two look counted differently, one in
+ * full and one in thousands. 250000 was "High" against "150-400 x10^3/uL", and 7.5 "Low" against "4000-11000". Where both
+ * readings can be true (1200 for platelets, 250 for white cells), the laboratory chooses: one is far too high, the other far too low.
+ */
+export function noFlagBecause(number: number, range: string, unit = ''): 'unread' | 'counted' | null {
+  const bounds = parseRange(range)
+  if (!bounds) return 'unread'
+  const { low, high } = bounds
+  if (low !== undefined && low >= 1000 && number < 1000 && number < low / 20) return 'counted'
+  const limit = high ?? low ?? 0
+  const counted = `${range.replace(LIMITS, '')} ${unit}`
+  if (IN_THOUSANDS.test(counted)) return number >= 1000 && number >= 2 * limit || number >= 100 && number >= 15 * limit ? 'counted' : null
+  // "7500 /mm3" against "4-11". Not where nothing is normal ("0-5 /uL"): a very high count can be true there.
+  return low !== undefined && low >= 1 && limit < 1000 && number >= 1000 && number >= 15 * limit && PER_VOLUME.test(counted) ? 'counted' : null
+}
+
+/** The flag a number earns against its reference range, or null when either is missing or gives none (noFlagBecause). */
+export function flagFromRange(value: string, range: string, unit = ''): LabAbnormalFlag | null {
   const number = typedNumber(value)
   const bounds = parseRange(range)
-  if (number === null || !bounds) return null
+  if (number === null || !bounds || noFlagBecause(number, range, unit)) return null
   if (bounds.low !== undefined && number < bounds.low) return 'low'
   if (bounds.high !== undefined && number > bounds.high) return 'high'
   return 'normal'

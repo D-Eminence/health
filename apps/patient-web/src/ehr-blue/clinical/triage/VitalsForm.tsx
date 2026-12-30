@@ -2,12 +2,12 @@ import { EhrButton, EhrField, EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/e
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Encounter, VitalMeasurement, VitalMeasurements } from '../../../staff/api'
 import { Flag } from '../../../kasuwa/parts'
-import { finerThan, hasComma, typedNumber as readNumber } from '../../../typedNumber'
+import { typedVital, vitalProblem } from '../../../vitalNumber'
 import { ErrorBox } from '../parts/Notices'
 import type { FieldErrors, SubmitOutcome } from '../parts/RecordForm'
 import { COMPLETE_FIELD, REASON_SHORT, visitLabel } from './records'
 import { vitalFlag } from './ranges'
-import { BOTH_BP, CHANGE_ONE, ENTER_ONE, VITAL_FIELDS, bodyMassIndex, fieldLabel, measured, type VitalField, type VitalValues } from './vitals'
+import { BOTH_BP, CHANGE_ONE, ENTER_ONE, VITAL_FIELDS, bodyMassIndex, fieldLabel, measured, type VitalValues } from './vitals'
 
 /** The group of measurements, as a problem's key: a rule about the values together is told at the group. */
 export const VALUES = 'values'
@@ -25,31 +25,6 @@ function startValues(current: VitalValues | undefined) {
     values[field.name] = value == null || value === '' ? '' : String(value)
   }
   return values
-}
-
-function decimals(step: string) {
-  return step.includes('.') ? step.split('.')[1]!.length : 0
-}
-
-/** No measurement here reaches 1000, so a comma is always the decimal point: a baby's "3,255" kg is 3.255. */
-const typedNumber = (typed: string) => readNumber(typed, true)
-
-/** "120/80" typed in one of the two boxes. */
-const ONE_PRESSURE: Readonly<Record<string, string>> = {
-  systolicMmhg: 'Enter only the top number here. The bottom number goes in Diastolic BP.',
-  diastolicMmhg: 'Enter only the bottom number here. The top number goes in Systolic BP.',
-}
-
-/** What is wrong with a measurement as typed, in the design's plain words; null when nothing is, or nothing was typed. */
-function problemText(field: VitalField, typed: string): string | null {
-  if (!typed.trim()) return null
-  const number = typedNumber(typed)
-  if (number === null && /\d\s*\/\s*\d/.test(typed) && field.name in ONE_PRESSURE) return ONE_PRESSURE[field.name]!
-  if (number === null) return hasComma(typed) && /^[\s\d.,+-]+$/.test(typed) ? 'Use a point for decimals, like 36.5, not a comma.' : /\d[^\d.]/.test(typed.trim()) ? 'Enter only the number, without spaces or the unit.' : 'Enter a number.'
-  if (number < Number(field.min) || number > Number(field.max)) return `Enter a value from ${field.min} to ${field.max}.`
-  const places = decimals(field.step)
-  if (!finerThan(number, places)) return null
-  return places === 0 ? 'Enter a whole number.' : `Enter a value with at most ${places} decimal ${places === 1 ? 'place' : 'places'}.`
 }
 
 /**
@@ -88,7 +63,7 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
   const controls = useRef(new Map<string, HTMLElement>())
   const order = ['visit', ...VITAL_FIELDS.map(field => field.name), 'reason']
   // BMI from the weight and height typed (QA P1-11): shown to the clinician, never sent.
-  const bmi = bodyMassIndex(typedNumber(values.weightKg ?? ''), typedNumber(values.heightCm ?? ''))
+  const bmi = bodyMassIndex(typedVital(values.weightKg ?? ''), typedVital(values.heightCm ?? ''))
   // The visit chosen, as the page shown has it when it is there (today's selection, Clinical.tsx:1288-1292); one on
   // another page is still offered, first.
   const chosen = visit ? visits.find(encounter => encounter.id === visit.id) ?? visit : null
@@ -116,13 +91,13 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
     if (mode === 'record' && !chosen) return { problems: { visit: COMPLETE_FIELD } }
     const invalid: Record<string, string> = {}
     for (const field of VITAL_FIELDS) {
-      const problem = problemText(field, values[field.name] ?? '')
+      const problem = vitalProblem(field, values[field.name] ?? '')
       if (problem) invalid[field.name] = problem
     }
     if (Object.keys(invalid).length > 0) return { problems: invalid }
     const measurements: VitalMeasurements = {}
     for (const field of VITAL_FIELDS) {
-      const number = typedNumber(values[field.name] ?? '')
+      const number = typedVital(values[field.name] ?? '')
       if (number !== null) measurements[field.name] = number
     }
     if (Object.keys(measurements).length === 0) return { problems: { [VALUES]: ENTER_ONE } }
@@ -187,7 +162,7 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
         >
           {VITAL_FIELDS.map(field => {
             // Flagged as typed against the adult range (ranges.ts): a prompt to look again, not a diagnosis.
-            const flag = vitalFlag(field.name, typedNumber(values[field.name] ?? ''))
+            const flag = vitalFlag(field.name, typedVital(values[field.name] ?? ''))
             return (
             <EhrField key={field.name} label={fieldLabel(field)} error={errors[field.name]}>
               <span className="hid-ehr-clinical-triage-input">

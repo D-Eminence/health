@@ -5,6 +5,7 @@ import { Badge, Button, Card, CardHeader, cx } from '../../../kasuwa/ui'
 import { useConfirm } from '../../clinical/parts/confirm'
 import { MoreDetails } from '../../clinical/parts/MoreDetails'
 import { routeLabel } from '../../../plainLabels'
+import { amountProblem, typedNumber } from '../../../typedNumber'
 import { isHidApiError, PlainError } from '@hid/http'
 import { EhrButton, EhrInput, EhrTextarea } from '@hid/ui/ehr'
 import { staffApi, type PharmacistAcceptance, type PharmacyWorkItem } from '../../../staff/api'
@@ -267,7 +268,10 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
     const data = new FormData(event.currentTarget)
     const reason = String(data.get('reason') ?? '').trim()
     if (reason.length < 8) return problems.refuse(reverse ? `pharmacy-reversal-${item.id}` : `pharmacy-reason-${item.id}`, 'Enter a reason of at least 8 characters.')
-    const quantity = Number(data.get('quantity'))
+    const typed = String(data.get('quantity') ?? '')
+    const wrong = reverse ? null : amountProblem(typed)
+    if (wrong) return problems.refuse(`pharmacy-quantity-${item.id}`, wrong)
+    const quantity = typedNumber(typed) ?? 0
     const unit = String(data.get('unit') ?? '').trim()
     const wrongQuantity = reverse ? '' : quantityProblem(quantity)
     if (wrongQuantity) return problems.refuse(`pharmacy-quantity-${item.id}`, wrongQuantity)
@@ -508,7 +512,7 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
         <ActionField id={`pharmacy-quantity-${item.id}`} label="Quantity to hand over" error={problems.error(`pharmacy-quantity-${item.id}`)}
           hint={prescribed ? 'Filled in from the prescription. Check it before you hand it over. The whole amount: part of a dispensing can’t be recorded.'
             : 'The whole amount. Part of a dispensing can’t be recorded.'}>
-          <EhrInput name="quantity" type="number" inputMode="decimal" min="0.0001" step="any" required
+          <EhrInput name="quantity" type="text" inputMode="decimal" autoComplete="off" required
             defaultValue={prescribed ? String(prescribed.quantity) : undefined} {...control(`pharmacy-quantity-${item.id}`, true)} />
         </ActionField>
         <ActionField id={`pharmacy-unit-${item.id}`} label="Unit" error={problems.error(`pharmacy-unit-${item.id}`)}

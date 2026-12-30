@@ -17,3 +17,17 @@ export const hasComma = (typed: string): boolean => typed.includes(',')
 
 /** Whether a number has more than `places` decimal places. */
 export const finerThan = (number: number, places: number): boolean => Number(number.toFixed(places)) !== number
+
+/**
+ * What is wrong with an amount of a medicine as typed (a dose, or what is handed over); null when nothing is, or nothing
+ * was typed. The services keep four decimal places.
+ */
+export function amountProblem(typed: string): string | null {
+  const text = typed.trim()
+  if (!text) return null
+  const number = typedNumber(text)
+  if (number === null) return hasComma(text) && /^[\s\d.,+-]+$/.test(text) ? 'Use a point for decimals, like 2.5, and no comma for thousands, like 1000.'
+    : /^\d[\d.,\s]*[^\d.,\s/]/.test(text) ? 'Enter only the number here. The unit goes in its own box.' : 'Enter a number, like 0.5.'
+  if (number <= 0) return 'Enter a number above 0.'
+  return finerThan(number, 4) ? 'Enter at most 4 decimal places.' : null
+}

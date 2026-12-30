@@ -4141,3 +4141,16 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   yet. "Book a demo" and the referral form take a phone number of at most 32 characters, its "+" counted, as hid-system does.
 - **Tests:** `consult-orders.test.tsx`, `order-progress.test.ts`, `Laboratory.test.tsx`, `PharmacyDispensing.test.tsx`,
   `LabWithdraw.test.tsx`, `ProviderFieldErrors.test.tsx`, `orderRoutes.test.ts`, `contactPhone.test.ts`. Made-up people only.
+
+## 2026-12-30: the other number boxes, and a count in full against a range in thousands
+
+- "Quantity to hand over" in the pharmacy, the dose of a prescription, and the older pages' numeric result, quantity dispensed
+  and vital signs are text boxes with the number keyboard, for the same reason. "2,5" is 2.5. "1,250" can be read in two ways:
+  it is kept as typed, and the page says how to write it. A unit in the box is refused in words. The limits are the same as
+  before, now checked by the page (`amountProblem` in `typedNumber.ts`, `vitalProblem` in `vitalNumber.ts`, one place for both
+  vital signs forms).
+- A result typed in full with its range in thousands (250000 against "150-400", with "x10^3/uL" in the range or in the unit),
+  or the other way round (7.5 against "4000-11000"), gets no flag by itself: the page says that the two look counted
+  differently, and the laboratory chooses. A count that can truly be that high keeps its flag: cells in spinal fluid
+  (nothing is normal there), a pregnancy test, ferritin.
+- The dose box said "at least 0.0001, to 4 decimal places" with the browser's own words; the page says it now.

@@ -12,6 +12,7 @@ import { useFieldProblems } from '../useFieldProblems'
 import { RevisionList } from '../labRevisions'
 import { WITHDRAWN, WITHDRAW_PERMISSION, criticalSteps, isWithdrawn, savedOverWithdrawn, withdrawReason, type AskedBy } from '../labWithdrawal'
 import { usesNovuBackend } from '../../backendContract'
+import { amountProblem, hasComma, typedNumber } from '../../typedNumber'
 import { learnWrongPatientServed } from '../../wrongPatientServed'
 import { learnLateCorrectionServed, saysLateCorrection, useLateCorrectionServed } from '../../lateCorrectionServed'
 import { learnCannotCompleteFrom, useCannotCompleteServed } from '../../cannotCompleteServed'
@@ -333,8 +334,13 @@ function resultValue(form: FormData, resultType: 'numeric' | 'text', id: string)
   }
   if (resultType === 'numeric') {
     const raw = String(form.get('numericValue') ?? '').trim()
-    if (!raw || !Number.isFinite(Number(raw))) throw new FieldInputError(`lab-numeric-${id}`, 'Enter a valid numeric result.')
-    return { resultType, numericValue: Number(raw), ...shared }
+    const number = typedNumber(raw)
+    if (number === null) {
+      throw new FieldInputError(`lab-numeric-${id}`, !raw ? 'Enter a valid numeric result.' : hasComma(raw) && /^[\s\d.,+-]+$/.test(raw)
+        ? 'Use a point for decimals, like 4.1, and no comma for thousands, like 150000.'
+        : 'Enter only the number, without spaces or the unit. For words, or a result like <0.1 or 1:80, choose Text as the result type.')
+    }
+    return { resultType, numericValue: number, ...shared }
   }
   const textValue = String(form.get('textValue') ?? '').trim()
   if (!textValue) throw new FieldInputError(`lab-text-${id}`, 'Enter the text result.')
@@ -381,7 +387,7 @@ function ResultEntry({ facilityId, execution, result, onStarted, onChanged, onRe
     <form className="staff-form" onSubmit={event => void submit(event)}>
       <Field label="Result type" htmlFor={`lab-result-type-${execution.id}`}><Select id={`lab-result-type-${execution.id}`} value={resultType} onChange={event => setResultType(event.target.value as 'numeric' | 'text')}><option value="numeric">Numeric</option><option value="text">Text</option></Select></Field>
       {resultType === 'numeric'
-        ? <Field label="Numeric value" htmlFor={`lab-numeric-${execution.id}`} error={problems.error(`lab-numeric-${execution.id}`)} required><Input id={`lab-numeric-${execution.id}`} name="numericValue" type="number" step="any" defaultValue={current?.resultType === 'numeric' ? current.numericValue ?? '' : ''} required {...problems.control(`lab-numeric-${execution.id}`)} /></Field>
+        ? <Field label="Numeric value" htmlFor={`lab-numeric-${execution.id}`} error={problems.error(`lab-numeric-${execution.id}`)} required><Input id={`lab-numeric-${execution.id}`} name="numericValue" type="text" inputMode="decimal" autoComplete="off" defaultValue={current?.resultType === 'numeric' ? current.numericValue ?? '' : ''} required {...problems.control(`lab-numeric-${execution.id}`)} /></Field>
         : <Field label="Text value" htmlFor={`lab-text-${execution.id}`} error={problems.error(`lab-text-${execution.id}`)} required><Textarea id={`lab-text-${execution.id}`} name="textValue" maxLength={4000} defaultValue={current?.resultType === 'text' ? current.textValue ?? '' : ''} required {...problems.control(`lab-text-${execution.id}`)} /></Field>}
       <div className="staff-form-row">
         <Field label="Unit" htmlFor={`lab-unit-${execution.id}`}><Input id={`lab-unit-${execution.id}`} name="unit" maxLength={80} defaultValue={current?.unit ?? ''} /></Field>
@@ -1065,7 +1071,10 @@ function PharmacyAction({ facilityId, item, permissions, said, documents, onChan
     const form = new FormData(event.currentTarget)
     const reason = String(form.get('reason') ?? '').trim()
     if (reason.length < 8) return problems.refuse(reverse ? `pharmacy-reversal-${item.id}` : `pharmacy-reason-${item.id}`, 'Enter a reason of at least 8 characters.')
-    const quantity = Number(form.get('quantity'))
+    const typed = String(form.get('quantity') ?? '')
+    const wrong = reverse ? null : amountProblem(typed)
+    if (wrong) return problems.refuse(`pharmacy-quantity-${item.id}`, wrong)
+    const quantity = typedNumber(typed) ?? 0
     const unit = String(form.get('unit') ?? '').trim()
     const wrongQuantity = reverse ? '' : quantityProblem(quantity)
     if (wrongQuantity) return problems.refuse(`pharmacy-quantity-${item.id}`, wrongQuantity)
@@ -1104,7 +1113,7 @@ function PharmacyAction({ facilityId, item, permissions, said, documents, onChan
     <p>{item.routeCode ? `Route: ${item.routeCode}` : 'Route not recorded'}</p>
     <RoutedWorkLines route={item.orderRoute} />
     {item.instructions && <p className="staff-note-content">{item.instructions}</p>}
-    {canDispense && <form className="staff-form" onSubmit={event => void submit(event)}><div className="staff-form-row"><Field label="Quantity dispensed" htmlFor={`pharmacy-quantity-${item.id}`} error={problems.error(`pharmacy-quantity-${item.id}`)} required><Input id={`pharmacy-quantity-${item.id}`} name="quantity" type="number" min="0.0001" step="0.0001" required {...problems.control(`pharmacy-quantity-${item.id}`)} /></Field><Field label="Unit" htmlFor={`pharmacy-unit-${item.id}`} error={problems.error(`pharmacy-unit-${item.id}`)} required><Input id={`pharmacy-unit-${item.id}`} name="unit" maxLength={80} defaultValue={item.doseUnit ?? ''} required {...problems.control(`pharmacy-unit-${item.id}`)} /></Field></div><Field label="Reason" htmlFor={`pharmacy-reason-${item.id}`} error={problems.error(`pharmacy-reason-${item.id}`)} required><Textarea id={`pharmacy-reason-${item.id}`} name="reason" minLength={8} maxLength={500} required {...problems.control(`pharmacy-reason-${item.id}`)} /></Field>{route && item.patient && <p className="staff-muted">{handOverCheckText(item.patient.fullName)}</p>}<Button type="submit" size="sm" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Recording…' : 'Record full dispensing'}</Button></form>}
+    {canDispense && <form className="staff-form" onSubmit={event => void submit(event)}><div className="staff-form-row"><Field label="Quantity dispensed" htmlFor={`pharmacy-quantity-${item.id}`} error={problems.error(`pharmacy-quantity-${item.id}`)} required><Input id={`pharmacy-quantity-${item.id}`} name="quantity" type="text" inputMode="decimal" autoComplete="off" required {...problems.control(`pharmacy-quantity-${item.id}`)} /></Field><Field label="Unit" htmlFor={`pharmacy-unit-${item.id}`} error={problems.error(`pharmacy-unit-${item.id}`)} required><Input id={`pharmacy-unit-${item.id}`} name="unit" maxLength={80} defaultValue={item.doseUnit ?? ''} required {...problems.control(`pharmacy-unit-${item.id}`)} /></Field></div><Field label="Reason" htmlFor={`pharmacy-reason-${item.id}`} error={problems.error(`pharmacy-reason-${item.id}`)} required><Textarea id={`pharmacy-reason-${item.id}`} name="reason" minLength={8} maxLength={500} required {...problems.control(`pharmacy-reason-${item.id}`)} /></Field>{route && item.patient && <p className="staff-muted">{handOverCheckText(item.patient.fullName)}</p>}<Button type="submit" size="sm" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Recording…' : 'Record full dispensing'}</Button></form>}
     {canReverse && <form className="staff-form" onSubmit={event => void submit(event, true)}><Field label="Reversal reason" htmlFor={`pharmacy-reversal-${item.id}`} error={problems.error(`pharmacy-reversal-${item.id}`)} required><Textarea id={`pharmacy-reversal-${item.id}`} name="reason" minLength={8} maxLength={500} required {...problems.control(`pharmacy-reversal-${item.id}`)} /></Field><Button type="submit" tone="secondary" size="sm" aria-disabled={busy || undefined} className={UNAVAILABLE}>{busy ? 'Recording…' : 'Reverse dispensing'}</Button></form>}
     {undispensable && !item.dispensing && <p className="staff-error" role="alert">{item.orderRoute
       ? `Not dispensable: ${item.orderRoute.orderingFacilityName ?? 'the prescribing facility'} changed or cancelled this prescription, or its time for dispensing has ended. A new prescription is needed.`

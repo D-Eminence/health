@@ -125,7 +125,7 @@ describe('the picking view', () => {
     expect(within(checklist).getAllByRole('checkbox').every(box => !(box as HTMLInputElement).checked)).toBe(true)
     expect(within(pick).getByText('On the label').nextElementSibling?.textContent).toBe('Take 1 capsule by mouth Three times daily. Take with food.\nFinish the course.')
     const form = screen.getByRole('form', { name: 'Dispense' })
-    const quantity = within(form).getByRole('spinbutton', { name: 'Quantity to hand over' }) as HTMLInputElement
+    const quantity = within(form).getByRole('textbox', { name: 'Quantity to hand over' }) as HTMLInputElement
     expect(quantity.value).toBe('')
     expect(document.getElementById(quantity.getAttribute('aria-describedby') ?? '')?.textContent)
       .toBe('The whole amount. Part of a dispensing can’t be recorded.')
@@ -323,7 +323,7 @@ describe('Dispense', () => {
     await openRecord(AMOXICILLIN)
     const form = dispenseWith({ quantity: '0', reason: 'short' })
     expect(refusal(within(form).getByRole('textbox', { name: 'Reason' }))).toBe('Enter a reason of at least 8 characters.')
-    expect(refusal(within(form).getByRole('spinbutton', { name: 'Quantity to hand over' }))).toBeNull()
+    expect(refusal(within(form).getByRole('textbox', { name: 'Quantity to hand over' }))).toBeNull()
   })
 
   it('accepts a reason of exactly 8 characters once trimmed', async () => {
@@ -334,11 +334,15 @@ describe('Dispense', () => {
     await waitFor(() => expect(recorded()).toBe('Dispensing recorded.'))
   })
 
-  it.each(['', '0', '-2'])('refuses a quantity of “%s” at its field and sends nothing', async quantity => {
+  it.each([['', 'Enter a positive quantity and unit.'], ['0', 'Enter a number above 0.'], ['-2', 'Enter a number above 0.'],
+    ['1,250', 'Use a point for decimals, like 2.5, and no comma for thousands, like 1000.'],
+    ['21 capsules', 'Enter only the number here. The unit goes in its own box.'], ['2.55555', 'Enter at most 4 decimal places.'],
+  ])('refuses a quantity of “%s” at its field and sends nothing', async (quantity, said) => {
     await openRecord(AMOXICILLIN)
     const form = dispenseWith({ quantity, reason: REASON })
-    const control = within(form).getByRole('spinbutton', { name: 'Quantity to hand over' })
-    expect(refusal(control)).toBe('Enter a positive quantity and unit.')
+    const control = within(form).getByRole('textbox', { name: 'Quantity to hand over' })
+    expect(refusal(control)).toBe(said)
+    expect((control as HTMLInputElement).value).toBe(quantity)
     // Still described by its hint as well.
     expect(control.getAttribute('aria-describedby')).toContain(`pharmacy-quantity-${accepted.id}-hint`)
     await waitFor(() => expect(document.activeElement).toBe(control))
@@ -349,11 +353,18 @@ describe('Dispense', () => {
   it.each(['5012345678900', '100000000'])('refuses a quantity of %s, too large to be one, at its field', async quantity => {
     await openRecord(AMOXICILLIN)
     const form = dispenseWith({ quantity, reason: REASON })
-    const control = within(form).getByRole('spinbutton', { name: 'Quantity to hand over' })
+    const control = within(form).getByRole('textbox', { name: 'Quantity to hand over' })
     expect(refusal(control)).toBe('This quantity is too large. Check that a barcode wasn’t scanned into this field.')
     await waitFor(() => expect(document.activeElement).toBe(control))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(api.dispense).not.toHaveBeenCalled()
+  })
+
+  it('hands over 2.5 where 2,5 was typed', async () => {
+    await openRecord(AMOXICILLIN)
+    dispenseWith({ quantity: '2,5', unit: 'ml', reason: REASON })
+    await confirmPatient('Dispense')
+    expect(api.dispense).toHaveBeenCalledWith(DEMO_PHARMACY_ID, accepted, 2.5, 'ml', REASON)
   })
 
   it('refuses a blank unit at its field and sends nothing', async () => {
