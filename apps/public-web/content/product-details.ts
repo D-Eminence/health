@@ -161,7 +161,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
     ],
     integrations: [
       { name: "Health ID Identity", body: "Verify the correct patient before anything is written." },
-      { name: "Health ID Laboratory", body: "Send investigations and receive verified results through the authorised ordering workflow." },
+      { name: "Health ID Lab", body: "Send investigations and receive verified results through the authorised ordering workflow." },
       { name: "Health ID Pharmacy", body: "Send prescriptions and maintain medication history for authorised care workflows." },
       { name: "Health ID Migrate", body: "Validate and publish supported historical documents into the EHR." },
     ],
@@ -170,7 +170,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
   },
   {
     slug: "laboratory",
-    name: "Health ID Laboratory",
+    name: "Health ID Lab",
     eyebrow: "Diagnostics",
     title: "One connected workspace for your entire laboratory.",
     sub: "Manage laboratory tests and verified results for authorised care workflows. From test requests and sample collection to result verification and patient records, run your laboratory in one secure, connected system.",

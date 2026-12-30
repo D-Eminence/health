@@ -120,7 +120,7 @@ const PRODUCT_SITE_HOSTNAMES: Record<'production' | 'staging', Record<StaffProdu
 /** What each product is called, as its own site names it. */
 export const PRODUCT_SITE_NAMES: Readonly<Record<StaffProductKey, string>> = {
   ehr: 'Health ID EHR',
-  lab: 'Health ID Laboratory',
+  lab: 'Health ID Lab',
   pharmacy: 'Health ID Pharmacy',
   migrate: 'Health ID Migrate',
   outreach: 'Health ID Outreach',
@@ -357,7 +357,7 @@ const HOSPITAL_TYPES: readonly FacilityTypeCode[] = ['hospital', 'clinic', 'othe
 
 /**
  * Each product site signs up its own kind of facility only (owner, 2026-11-02: sign-up, sign-in and password reset on
- * each product site, individually). lab. a laboratory for Health ID Laboratory; pharmacy. a pharmacy for Health ID
+ * each product site, individually). lab. a laboratory for Health ID Lab; pharmacy. a pharmacy for Health ID
  * Pharmacy; ehr. a hospital, clinic or other provider for Health ID EHR; migrate. the same facilities for Health ID
  * Migrate (a hospital moving its records: the public site's Migrate page). On outreach. the sign-up address serves the
  * outreach organiser sign-up instead (outreachSignUpHere, owner decisions of 11 November 2026), which links to Health ID
@@ -399,7 +399,7 @@ const FACILITY_TYPE_SITES: Readonly<Record<FacilityTypeCode, StaffProductKey>> =
 
 /**
  * The other product sites' facility sign-ups, for someone on this product site who registers another kind of facility:
- * a hospital or clinic on Health ID EHR's, a laboratory on Health ID Laboratory's, a pharmacy on Health ID Pharmacy's,
+ * a hospital or clinic on Health ID EHR's, a laboratory on Health ID Lab's, a pharmacy on Health ID Pharmacy's,
  * those this site does not sign up. Each a fixed address in this site's deployment; none anywhere else (no scope).
  */
 export function otherFacilitySignUps(hostname: string): ReadonlyArray<{ kind: 'hospital' | 'laboratory' | 'pharmacy'; name: string; href: string }> {

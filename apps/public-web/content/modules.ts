@@ -119,7 +119,7 @@ export const MODULES: readonly HealthModule[] = [
   },
   {
     slug: 'laboratory',
-    tab: 'Laboratory',
+    tab: 'Lab',
     statement: 'Verified laboratory results, connected to the right patient.',
     caption:
       'The diagnostic workflow runs from request to verified release. Results are available through the applicable authorised access.',

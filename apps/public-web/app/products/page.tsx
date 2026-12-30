@@ -10,7 +10,7 @@ import { ROUTES } from '@/content/site'
 export const metadata: Metadata = {
   title: 'Products',
   description:
-    'The Health ID modules: Identity, EHR, Migrate, Laboratory, Pharmacy, Outreach and the API.',
+    'The Health ID modules: Identity, EHR, Migrate, Lab, Pharmacy, Outreach and the API.',
 }
 
 /** Every product, each acted out in its live scene, each to its own page. */

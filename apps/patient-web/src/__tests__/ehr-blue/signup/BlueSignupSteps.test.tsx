@@ -319,7 +319,7 @@ describe('step 4, Platform setup', () => {
     expect([...product.options].map(option => option.value)).toEqual(codes)
     expect(hintOf(product)).toBe(ORGANIZATION_TYPE_NOTES[type as keyof typeof ORGANIZATION_TYPE_NOTES])
     expect([...combobox('Product to start with').options].map(option => option.text)[0])
-      .toBe(type === 'laboratory' ? 'Health ID Laboratory' : type === 'pharmacy' ? 'Health ID Pharmacy' : 'Health ID EHR')
+      .toBe(type === 'laboratory' ? 'Health ID Lab' : type === 'pharmacy' ? 'Health ID Pharmacy' : 'Health ID EHR')
     for (const name of ['Will you bring records from an older system?', 'Do you need to exchange records with other systems?']) {
       expect(combobox(name).required).toBe(true)
       expect(combobox(name).value).not.toBe('')
