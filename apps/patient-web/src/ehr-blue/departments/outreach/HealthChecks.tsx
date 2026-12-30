@@ -270,6 +270,8 @@ interface Draft {
   readonly keptBy?: string
   readonly unsure: Unsure | null
   readonly attempt: { readonly signature: string; readonly key: string } | null
+  /** The fields added since 0118 that were offered as these were typed (offersKnown). */
+  readonly fields?: ScreeningOffers
 }
 
 /** A save whose answer never arrived: it may have been stored. */
@@ -943,6 +945,17 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       ...(entry ? [{ at: entry.savedAt, input: entry.input }] : []), ...(entry?.base && !screening ? [{ at: '', input: entry.base }] : [])]
   }, [])
 
+  /**
+   * The fields added since 0118 with no read: as last seen, and those that were offered as the checks kept here, or those
+   * typed before a reload, were typed. After a reload nothing is remembered of what was last seen (outreachServed.ts), and a
+   * field not offered is left out of a save: an oxygen level kept on this phone would go from it without a word.
+   */
+  const offersKnown = useCallback((entry: PendingHealthChecks | null): ScreeningOffers => {
+    const draft = draftKey ? readTab<Draft>(draftKey) : null
+    return knownOffers([...(knownFieldsRef.current ?? outreachServed().screeningFields ?? []), ...(Array.isArray(draft?.fields) ? draft.fields : []),
+      ...[entry?.input, entry?.base, draft?.kept, draft?.changes].flatMap(held => (held && typeof held === 'object' ? Object.keys(held) : []))])
+  }, [draftKey])
+
   /** Reads the screening; null when it could not be read (said on the section). */
   const load = useCallback(async (signal?: AbortSignal, keepForm = false): Promise<OutreachScreening | null | undefined> => {
     if (onDevice) {
@@ -953,7 +966,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       const [entry, durable] = keeps && account ? await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()]) : [null, true]
       const nothingKept = !keeps || !account || (!entry && await nothingKeptFor(account, facilityId, target))
       if (signal?.aborted) return undefined
-      setOffered({ fields: knownOffers(knownFieldsRef.current ?? outreachServed().screeningFields ?? []), sensitiveTests: sensitiveKnown() })
+      setOffered({ fields: offersKnown(entry), sensitiveTests: sensitiveKnown() })
       setRead({ kind: 'ready', screening: null, offline: true })
       noteRecord(null, entry)
       if (entry) showKept(entry, durable)
@@ -1045,7 +1058,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         const cached = lastRead.get(readKey(account, facilityId, subject))
         const [entry, durable] = await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()])
         if (old()) return undefined
-        setOffered(cached?.offers ?? { fields: knownOffers(knownFieldsRef.current ?? outreachServed().screeningFields ?? []), sensitiveTests: sensitiveKnown() })
+        setOffered(cached?.offers ?? { fields: offersKnown(entry), sensitiveTests: sensitiveKnown() })
         setRead({ kind: 'ready', screening: cached?.screening ?? null, offline: true })
         noteRecord(cached?.screening, entry)
         if (entry) {
@@ -1068,7 +1081,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       return undefined
     }
     // `target` is `targetKey`'s: a new object each render, as `pending` can be (`onDevice` stands for it), the same registration.
-  }, [facilityId, subject, onDevice, keeps, account, targetKey, corrects, startForm, noteRecord, showKept, keptNotice, afterSend, openRow, ended, setAside, show])
+  }, [facilityId, subject, onDevice, keeps, account, targetKey, corrects, startForm, noteRecord, offersKnown, showKept, keptNotice, afterSend, openRow, ended, setAside, show])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1162,7 +1175,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   const draftOf = (form: ScreeningForm, sending: OutreachScreeningInput | null, by?: string): Draft | null => {
     const changes = changesFrom(form, base.current)
     return Object.keys(changes).length || unsure.current
-      ? { changes, unsure: unsure.current, attempt: attempt.current, ...(sending ? { kept: sending, ...(by ? { keptBy: by } : {}) } : {}),
+      ? { changes, unsure: unsure.current, attempt: attempt.current, ...(offeredRef.current.fields.length ? { fields: offeredRef.current.fields } : {}), ...(sending ? { kept: sending, ...(by ? { keptBy: by } : {}) } : {}),
         ...('medicines' in changes ? { baseMedicines: base.current.medicines.map(({ name, dose }) => ({ name, dose })) } : {}) } : null
   }
   useEffect(() => {
