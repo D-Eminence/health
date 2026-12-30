@@ -1442,6 +1442,14 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'and names the next page in X-Next-Cursor.')),
   r('outreach.case','outreach','/api/v1/outreach/registration-cases/:caseId',G,false,one('GET','outreach.registration.read')),
   r('outreach.linkExisting','outreach','/api/v1/outreach/registration-cases/:caseId/link-existing',P,false,one('POST','outreach.registration.write')),
+  // A saved age corrected from the volunteer's paper (outreach-api 0180): proposed until served; a 404 NOT_FOUND or
+  // API_ROUTE_NOT_FOUND hides "Correct the age".
+  proposed(r('outreach.caseAge','outreach','/api/v1/outreach/registration-cases/:caseId/age',['PATCH'],false,one('PATCH','outreach.registration.write'),
+    'A saved age corrected (outreach-api 0180); not served by hid-system main (404). Idempotency-Key; { ageYears (0..130), '
+    + 'expectedAgeYears, guardianName? } answers 200 with the registration, also when the age is saved already. 409 '
+    + 'OUTREACH_AGE_CHANGED (details.ageYears is the saved age), OUTREACH_CAMPAIGN_ENDED (without outreach.campaign.write), '
+    + 'OUTREACH_AGE_HEALTH_ID_EXISTS (to under 18 with a Health ID made) or OUTREACH_REGISTRATION_REDACTED, 422 '
+    + 'OUTREACH_GUARDIAN_REQUIRED, 404 OUTREACH_REGISTRATION_NOT_FOUND.')),
   // Health checks at an outreach event (outreach-api 0118): proposed until served; a 404 NOT_FOUND or API_ROUTE_NOT_FOUND
   // hides the page's Health checks section.
   proposed(r('outreach.caseScreening','outreach','/api/v1/outreach/registration-cases/:caseId/screening',['GET','PUT'],false,

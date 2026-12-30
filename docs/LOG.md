@@ -3945,3 +3945,9 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 - On both sign-in pages, the blue one and the classic one; the words are in `staffSignInCheck.ts`. What is sent, the site key, the action
   and when "Sign in" can be pressed are as before.
 - **Tests:** `staff/routes/SignIn.test.tsx`, `BlueAuth.test.tsx`. Made-up people only.
+
+## 2026-12-30: Outreach, the notice read at registration says that hospitals can see the results
+
+- One sentence of the notice is replaced (the owner's decision, 30 Dec 2026): "Hospitals can see them through your Health ID." The rest is
+  as it was, and nothing is asked of the volunteer that wasn't before. New version `outreach-notice-2026-12-30`; the earlier words are
+  kept for the record. No page shows a hospital these results yet.

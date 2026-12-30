@@ -15,6 +15,9 @@ import type { OutreachCampaign, OutreachCase } from '../../../staff/api'
  *   is kept apart (HealthChecks.tsx's sensitiveOfferedFor, codes only, and "No signal" mode's facts on Health ID
  *   Outreach's own site), and their results only in sensitiveQueue.ts until sent.
  *
+ * - Correcting a saved age (0180): taken as served until its route answers 404 (not served), which then holds for the
+ *   session.
+ *
  * Also which campaigns have ended, as far as Health ID has said (campaignHasEnded).
  *
  * Each is true once seen (served), false while only answers without it have been seen, and undefined while nothing
@@ -27,6 +30,7 @@ let healthChecks: Known
 let emailHealthId: Known
 let unverifiedHealthId: Known
 let unverifiedRefused = false
+let ageCorrectionRefused = false
 let screeningFields: readonly string[] | undefined
 /** The latest time Health ID wrote on anything read this session, with this page's own running clock when it was read. */
 let serverTime: { readonly at: number; readonly read: number } | null = null
@@ -85,6 +89,16 @@ export function noteUnverifiedHealthIdNotServed(): void {
   unverifiedHealthId = false
 }
 
+/** Outreach answered 404 (route not served) to a corrected age: not offered again this session. */
+export function noteAgeCorrectionNotServed(): void {
+  ageCorrectionRefused = true
+}
+
+/** Whether "Correct the age" is offered: until Outreach has answered that it does not serve it. */
+export function ageCorrectionServed(): boolean {
+  return !ageCorrectionRefused
+}
+
 /** Which ways of making a Health ID at outreach are served, as far as is known this session. */
 export type HealthIdRoutes = 'both' | 'email' | 'none'
 
@@ -115,6 +129,7 @@ export function forgetOutreachServed(): void {
   emailHealthId = undefined
   unverifiedHealthId = undefined
   unverifiedRefused = false
+  ageCorrectionRefused = false
   screeningFields = undefined
   serverTime = null
   endedCampaigns.clear()

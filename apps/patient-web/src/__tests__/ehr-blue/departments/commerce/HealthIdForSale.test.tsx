@@ -3098,15 +3098,15 @@ describe('a refusal is brought into view', () => {
     api.linkExistingRegistration.mockRejectedValueOnce(new HidApiError(503, 'x'))
     await decide('This is them: Ada Y Example')
     await screen.findByText('We don’t know yet if this was done')
-    expect(shown.at(-1)).toContain('We don’t know yet if this was done')
+    await waitFor(() => expect(shown.at(-1)).toContain('We don’t know yet if this was done'))
     api.enrollRegistration.mockRejectedValueOnce(refusal(422))
     attachPatient.mockResolvedValueOnce({ ok: false, error: 'It couldn’t be added.' })
     await decide('This is them: Ada Y Example')
     await screen.findByText('Health ID not sent')
-    expect(shown.at(-1)).toContain('Health ID not sent')
+    await waitFor(() => expect(shown.at(-1)).toContain('Health ID not sent'))
     await press(/^Use HID/)
     await screen.findByText('It couldn’t be added.')
-    expect(shown.at(-1)).toContain('It couldn’t be added.')
+    await waitFor(() => expect(shown.at(-1)).toContain('It couldn’t be added.'))
   })
 
   it.each(PLACES)('with its own “Go back to it”, once that has an answer, on %s', async (_where, _work, _bill, _subject, open) => {

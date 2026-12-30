@@ -17,7 +17,7 @@ import { useFacilityRead } from '../parts/useFacilityRead'
 import { OutreachCampaignNew } from './OutreachCampaignNew'
 import { CampaignMembersRead, OutreachCampaignView } from './OutreachCampaignView'
 import { OutreachCaseView } from './OutreachCaseView'
-import { CaseCard, ShowMore, useOutreachCases, type CasesRead } from './OutreachCaseList'
+import { CaseCard, ShowMore, useOutreachCases, type AgeNow, type CasesRead } from './OutreachCaseList'
 import { OutreachNumbers, useOutreachTotals, type OutreachTotals } from './outreachNumbers'
 import { GetHealthIdNow } from './GetHealthIdNow'
 import { OutreachExport } from './OutreachExport'
@@ -390,6 +390,17 @@ export function Outreach() {
   const clearCreatedNote = useCallback(() => setCreatedNote(null), [])
   const refreshCases = cases.refresh
 
+  // An age corrected on a person's page, or found changed there: in the list, and in the view's own copy of the person
+  // (one from an older page may not be in the list as it is read again). The view stays, with what is typed on it.
+  const correctListedAge = cases.correctAge
+  const onAge = useCallback((now: AgeNow) => {
+    correctListedAge(now)
+    const top = opened.current[opened.current.length - 1]!
+    if (top.view.kind !== 'case' || top.view.id !== now.id) return
+    top.view = { ...top.view, snapshot: { ...top.view.snapshot, ageYears: now.ageYears, rowVersion: now.rowVersion } }
+    setPlace({ facilityId, view: top.view })
+  }, [correctListedAge, facilityId])
+
   // A registration (or health checks) that could not be sent waits on this device and is sent again (offlineQueue.ts).
   const queue = useOutreachQueue(keepsOnDevice ? actorId : undefined, facilityId ?? '', useCallback((created: OutreachCase) => {
     noteOutreachRegistrations([created])
@@ -565,7 +576,7 @@ export function Outreach() {
       ? <OutreachCaseView key={item.id} facilityId={facilityId} item={item} campaign={campaignOf(item.campaignId)} canLink={canWrite && !group} canWrite={canWrite} group={group}
         keepOffline={keepsOnDevice} created={view.created} listError={cases.error} onBack={caseBack} backLabel={caseBackLabel} leaveRef={leaveRef}
         onNew={canWrite ? saved => toNew({ kind: 'case', id: item.id, snapshot: item, created: false, from: view.from }, saved) : undefined}
-        onChanged={cases.refresh} onFocusHeading={focusHeadingIfLost} />
+        onChanged={cases.refresh} onAge={onAge} onFocusHeading={focusHeadingIfLost} />
       : <RecordNotFound onBack={caseBack} backLabel={caseBackLabel} />
   } else if (view.kind === 'checks' && canWrite) {
     content = <PendingHealthChecksPage facilityId={facilityId} registration={view} onBack={() => back()} onNext={saved => {

@@ -74,6 +74,8 @@ const NOT_ON_MAIN = [
   'identity.outreachTeamMemberRemove',
   'admin.outreachOrganisers', 'admin.outreachOrganiserSuspend', 'admin.outreachCampaignClose',
   'admin.outreachCampaignAdmins', 'admin.outreachRegistrationSearch', 'admin.outreachRegistrationRedact',
+  // A saved age corrected (outreach-api 0180).
+  'outreach.caseAge',
   // Outreach health checks (outreach-api 0118).
   'outreach.caseScreening',
   // Assisted Health ID (outreach-api 0119, and the unverified Health ID after it).

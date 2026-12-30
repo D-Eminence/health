@@ -50,12 +50,14 @@ export function writtenDay(value: string | null | undefined): string {
 
 type Failure = 'consent' | 'notServed' | 'notFound' | 'failed'
 
+const CONSENT_CODES: ReadonlySet<string> = new Set(['CONSENT_REQUIRED', 'LAB_IMPORT_ACCESS_DENIED', 'PHARMACY_ACCESS_DENIED'])
+
 function failureOf(caught: unknown): Failure {
   // Not served here (the gateway's API_ROUTE_NOT_FOUND, or the service's NOT_FOUND): no section, not "none".
   if (routeNotServed(caught)) return 'notServed'
   if (isHidApiError(caught)) {
-    // Lab says the same with its own code: the patient has not let this facility read their record.
-    if (caught.status === 403 && (caught.code === 'CONSENT_REQUIRED' || caught.code === 'LAB_IMPORT_ACCESS_DENIED')) return 'consent'
+    // Lab and Pharmacy say the same with their own codes: the patient has not let this facility read their record.
+    if (caught.status === 403 && CONSENT_CODES.has(caught.code)) return 'consent'
     if (caught.status === 404) return 'notFound'
   }
   return 'failed'
