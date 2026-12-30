@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
-import { aSecondLater, clockBack, renderDept } from '../harness'
+import { aSecondLater, clockBack, firstSecondOver, renderDept } from '../harness'
 import { HEALTH_ID_TO_CHECK } from '../../../../ehr-blue/departments/outreach/CreateHealthId'
 import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
 import { forgetLastReadChecks, HealthChecks, keptExceptText, leaveHealthChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT, SCREENING_QUEUED_MEMBERSHIP_PAGE, SCREENING_QUEUED_SESSION, type NextPerson } from '../../../../ehr-blue/departments/outreach/HealthChecks'
@@ -71,7 +71,7 @@ const open = async (sensitive = false, first?: NextPerson['first']) => {
   renderDept(<HealthChecks facilityId={GROUP_ID} caseId="case-1" canWrite ageYears={40} sex="female" next={{ ...next, first }} keepOffline keepSensitive accountId="staff-demo-1" />)
   await within(await screen.findByRole('region', { name: 'Health checks' })).findByRole('button', { name: 'Save health checks' })
   if (sensitive) await waitFor(() => expect(row('HIV rapid test', 'Sensitive tests')).toBeTruthy())
-  aSecondLater()
+  await firstSecondOver()
 }
 const SENSITIVE = 'Sensitive tests'
 const HIV = 'HIV rapid test'
