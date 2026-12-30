@@ -3516,3 +3516,12 @@ The last corrections before release, on `feature/outreach-next-person-live`:
 - **The warning that something was taken off** isn't passed by the second of two quick taps on Save.
 - **"Today" is Nigeria's day,** not the phone's own time zone, for what goes on to the next person.
 - **Tests:** `NextPersonUnsaved.test.tsx`, `ResultsBesideSave.test.tsx`, `HealthChecks.test.tsx`, `nextPersonCarried.test.ts`. Made-up people only.
+
+## 2026-12-30: Outreach, "Refer today" beside a plain Save
+
+- After a plain Save (Enter in a box too), the words "Save and next person" stays for are shown beside Save, with the
+  focus on them: on a small phone the warning in its row can be out of sight. Shown so, the next tap on "Next person"
+  goes on; typing takes them away until the next save. Nothing is shown for a save that failed or left a part out.
+- A reactive HIV test under 2 years and a reactive syphilis test in pregnancy ask for today: red, and right after
+  "Refer today".
+- A linked registration no longer says "No further step is needed here" above its health checks.

@@ -1003,7 +1003,7 @@ describe('a registration case', () => {
     await waitFor(() => expect(screen.queryByRole('form', { name: 'Link existing patient' })).toBeNull())
     expect(screen.getByRole('alert').textContent).toBe(SAID_CHANGED)
     expect(document.body.textContent).not.toContain('This registration case has already been resolved.')
-    expect(screen.getByRole('heading', { name: 'Nothing more to do' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Patient linked' })).toBeTruthy()
     expect(screen.queryByText('Patient linked')).toBeNull()
   })
 
@@ -1043,8 +1043,8 @@ describe('a registration case', () => {
     await openCase('Patient Two')
     expect(screen.queryByRole('button', { name: 'Link existing patient' })).toBeNull()
     expect(screen.queryByText('Waiting to link')).toBeNull()
-    expect(screen.getByRole('heading', { name: 'Nothing more to do' })).toBeTruthy()
-    expect(screen.getByText('This registration is linked. No further step is needed here.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Patient linked' })).toBeTruthy()
+    expect(screen.getByText('This registration is linked. Check their health checks below.')).toBeTruthy()
   })
 
   it('says a record the list no longer holds is not found', async () => {

@@ -181,6 +181,8 @@ export const NOT_ALL_SENT = 'Not everything recorded for this person is in Healt
 export const RESULTS_NOT_SENT = 'Some results saved on this phone can’t be sent as they are. See why under Sensitive tests.'
 /** What the words said again before the next person are, to a screen reader. */
 export const BEFORE_NEXT = 'Before the next person'
+/** The same words after a save where there is no "Next person". */
+export const TO_DO_TODAY = 'To do for this person today'
 /** Someone else saved this person's checks first: nothing of another person is put on them. */
 export const CARRIED_LEFT_OUT = 'What came from the last person was left out, as this person already has health checks. Check them, and add what this person was given.'
 /** Beside Save, after a save of the health checks and the test results: what became of the ones the words before it don't tell of. */
@@ -1014,12 +1016,33 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     setResultsSaid('')
     try {
       const results = unsavedSensitiveTests.current
-      if (unsaved || untouched || !results) await save()
-      if (!results || !alive.current) return
-      await saveResults()
+      const checks = unsaved || untouched || !results ? await save() : null
+      if (!alive.current) return
+      const tests = results ? await saveResults() : null
+      if (!alive.current || checks === 'stay' || tests === 'stay') return
+      // Kept on this page only, or nothing of the results could be saved: with no health checks saved, nothing was.
+      if (!checks && (tests === 'ask' || tests === 'off')) return
+      sayToday()
     } finally {
       goingOn.current = false
     }
+  }
+
+  /** Save where there is no "Next person": the health checks alone, as the test results have their own there. */
+  async function saveChecks() {
+    if (await save() !== 'stay' && alive.current) sayToday()
+  }
+
+  /**
+   * After a plain Save, the same words beside it as "Next person" stays for: on a small phone the warning in its row can be
+   * out of sight (Lane D, 30 Dec 2026). Shown so, the next tap on "Next person" goes on.
+   */
+  function sayToday() {
+    const words = touched.current ? toDoToday() : []
+    if (!words.length) return
+    heldFor.current = JSON.stringify(words)
+    setHold({ words, at: Date.now() })
+    focus(id('hold'))
   }
 
   /** Saves the results typed, whatever became of the health checks, and says it beside Save too. */
@@ -1031,14 +1054,15 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
 
   /**
    * What this volunteer has to do for them today, by what they recorded here: every warning of both levels, "Refer today"
-   * first, then the sensitive results to act on (SensitiveTests.tsx TO_ACT_ON).
+   * first, a test result that asks for it today too, then the other results to act on (SensitiveTests.tsx TO_ACT_ON).
    */
   function toDoToday(): Hold[] {
     if (read.kind === 'hidden') return []
     const refer = findings.filter(finding => finding.level === 'refer').map(finding => finding.text)
     const see = findings.filter(finding => finding.level !== 'refer').map(finding => finding.text)
-    return [...(refer.length ? [{ title: REFER_TODAY, lines: refer, refer: true as const }] : []), ...(see.length ? [{ title: SEE_CLINICIAN, lines: see }] : []),
-      ...(sensitive.current?.toActOn() ?? [])]
+    const results = sensitive.current?.toActOn() ?? []
+    return [...(refer.length ? [{ title: REFER_TODAY, lines: refer, refer: true as const }] : []), ...results.filter(result => result.refer), ...(see.length ? [{ title: SEE_CLINICIAN, lines: see }] : []),
+      ...results.filter(result => !result.refer)]
   }
 
   /** What came from the last person is saved only by a press of a button beside it: brings it into view, to check. */
@@ -1643,7 +1667,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
 
   // Saved, and something has to be done for them today: said again beside the buttons before the next person (goOn).
   const holdNote = hold ? (
-    <div id={id('hold')} tabIndex={-1} role="group" aria-label={BEFORE_NEXT} data-before-next className="flex max-h-[60vh] w-full flex-col gap-2 overflow-y-auto outline-none">
+    <div id={id('hold')} tabIndex={-1} role="group" aria-label={next ? BEFORE_NEXT : TO_DO_TODAY} data-before-next className="flex max-h-[60vh] w-full flex-col gap-2 overflow-y-auto outline-none">
       {hold.words.map(({ title, lines, refer }) => (
         <Alert key={title} size="sm" intent={refer ? 'error' : 'warning'} title={title}>
           {lines.length === 1 ? lines[0] : <ul className="m-0 pl-5">{lines.map(line => <li key={line}>{line}</li>)}</ul>}</Alert>
@@ -1663,7 +1687,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       <Button onClick={() => { setRead({ kind: 'loading' }); void load() }}>Try again</Button></div>
   } else {
     body = (
-      <form id={id('form')} className="flex flex-col gap-4" noValidate aria-labelledby={headingId} style={{ overflowAnchor: 'none' }} onSubmit={event => { event.preventDefault(); void (next ? saveAll() : save()) }}
+      <form id={id('form')} className="flex flex-col gap-4" noValidate aria-labelledby={headingId} style={{ overflowAnchor: 'none' }} onSubmit={event => { event.preventDefault(); void (next ? saveAll() : saveChecks()) }}
         onKeyDown={event => {
           // Enter in a box saves as ever, but never what came from the last person: that line may be out of sight, under a phone's
           // keyboard. Also while the keyboard is still suggesting a word: a phone's own Enter key can say so and still save.

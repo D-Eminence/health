@@ -156,6 +156,9 @@ export const SENSITIVE_HINTS = {
   genotypeInfant: 'Under 6 months a result can mislead: repeat after 6 months or confirm at the clinic.',
 } as const
 
+/** The words that ask for a referral or treatment today, whatever the other warnings: red, and first (Lane D, 30 Dec 2026). */
+const TODAY: ReadonlySet<string> = new Set([SENSITIVE_HINTS.hivInfant, SENSITIVE_HINTS.syphilisPregnant])
+
 /** The person as registered, for the words a result shows and who must agree. */
 export interface SensitivePerson {
   readonly ageYears?: number
@@ -804,7 +807,7 @@ export type ResultsKept = 'none' | 'waiting' | 'stuck'
 export interface SensitiveHandle {
   readonly save: () => Promise<'saved' | 'device' | 'stay' | 'ask' | 'off'>
   /** The results to act on (TO_ACT_ON) recorded here since the page was opened: each test, and what to do for the person, in full. */
-  readonly toActOn: () => ReadonlyArray<{ readonly title: string; readonly lines: readonly string[] }>
+  readonly toActOn: () => ReadonlyArray<{ readonly title: string; readonly lines: readonly string[]; readonly refer?: true }>
   /** Results of theirs still on this device: to be sent by themselves, or some that can't be as they are. */
   readonly kept: () => Promise<'none' | 'waiting' | 'stuck'>
 }
@@ -1162,8 +1165,9 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
         const { result, repeatedAfterInvalid } = form.tests[code]
         // A pregnancy test chosen now changes what a syphilis result from before asks for.
         const now = touched.current.has(code) || (code === 'syphilis' && touched.current.has('pregnancy'))
-        return now && TO_ACT_ON.has(result) ? [{ title: SENSITIVE_TESTS[code].label,
-          lines: sensitiveHints(code, result, repeatedAfterInvalid, { ...person, pregnant: pregnancy === 'positive', pregnancyResult: pregnancy === 'positive' || pregnancy === 'negative' }) }] : []
+        if (!now || !TO_ACT_ON.has(result)) return []
+        const lines = sensitiveHints(code, result, repeatedAfterInvalid, { ...person, pregnant: pregnancy === 'positive', pregnancyResult: pregnancy === 'positive' || pregnancy === 'negative' })
+        return [{ title: SENSITIVE_TESTS[code].label, lines, ...(lines.some(line => TODAY.has(line)) ? { refer: true as const } : {}) }]
       }),
     }
     return () => { handleRef.current = null }

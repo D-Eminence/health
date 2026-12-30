@@ -323,6 +323,32 @@ describe('“Save and next person” with something to do for this person today'
       expect(go).toHaveBeenCalledTimes(1)
       expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1)
     })
+    it.each([
+      ['a child under 2 with a reactive HIV test', 1, 'female', [[HIV, 'reactive']], HIV, SENSITIVE_HINTS.hivInfant],
+      ['a reactive syphilis test in pregnancy', 30, 'female', [['Syphilis rapid test', 'reactive'], [PREGNANCY, 'positive']], 'Syphilis rapid test', SENSITIVE_HINTS.syphilisPregnant],
+    ] as const)('%s asks for today: red, after "Refer today" and before the other warnings', async (_who, ageYears, sex, results, title, hint) => {
+      const offers = { sensitiveTests: ['hiv', 'pregnancy', 'syphilis'] }
+      api.outreachScreening.mockResolvedValue({ screening: null, offers: { fields: [], ...offers } })
+      api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: null, offers })
+      renderDept(<HealthChecks facilityId={GROUP_ID} caseId="case-1" canWrite ageYears={ageYears} sex={sex} next={next} keepOffline keepSensitive accountId="staff-demo-1" />)
+      await waitFor(() => expect(row(HIV, SENSITIVE)).toBeTruthy())
+      type(/^Temperature/, '38.6')
+      for (const [test, result] of results) fireEvent.change(box(test), { target: { value: result } })
+      aSecondLater()
+      await press(within(region()).getByRole('button', { name: 'Save health checks' }))
+      await waitFor(() => expect(held()).not.toBeNull())
+      expect(go).not.toHaveBeenCalled()
+      const alerts = [...held()!.children] as HTMLElement[]
+      const at = alerts.findIndex(alert => alert.textContent!.includes(title))
+      expect(alerts[at]!.textContent).toContain(hint)
+      const yellow = alerts.findIndex(alert => alert.textContent!.includes(SEE_CLINICIAN))
+      expect(yellow).toBeGreaterThan(at)
+      expect(alerts[at]!.textContent).toMatch(/^Error/)
+      expect(alerts[yellow]!.textContent).toMatch(/^Warning/)
+      await later()
+      await press(within(region()).getByRole('button', { name: /^(Save and next|Next) person$/ }))
+      expect(go).toHaveBeenCalledTimes(1)
+    })
     it.each([[HIV, 'non_reactive'], [PREGNANCY, 'negative'], [GENOTYPE, 'AA'], [GENOTYPE, 'AS']])('%s %s: it moves on by itself', async (test, result) => {
       await open(true)
       fireEvent.change(box(test), { target: { value: result } })
