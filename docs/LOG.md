@@ -3663,3 +3663,12 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   email refused only after "No email" was chosen leaves nothing in red.
 - **Tests:** `CreateHealthId.test.tsx`, `ResultsBesideSave.test.tsx`, `OutreachNoSignal.test.tsx`, `offlineQueue.test.ts`,
   `sensitiveQueue.test.ts`. Made-up people only.
+
+## 2026-12-30: Outreach, readings kept on the phone stay whole after a reload
+
+- **After a reload with no answer from Outreach yet** (no signal, or Health ID unavailable), the page forgot which of the checks
+  added in 0170 are offered: breathing rate, oxygen level, haemoglobin, PCV, urine, cholesterol, and a meter's LO or HI. Their boxes
+  were not on the page, and the next save left out what was kept on the phone, or typed before the reload, in them.
+- They are taken as offered now where the checks kept on the phone, or what this tab keeps of the typing, were typed with them. So
+  the boxes are there, with their warnings, and a save keeps every reading. Outreach's own answer decides again as soon as it comes.
+- **Tests:** `HealthChecksAdded.test.tsx`. Made-up people only.
