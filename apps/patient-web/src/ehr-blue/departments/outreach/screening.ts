@@ -200,6 +200,18 @@ const medicineId = (row: Pick<MedicineRow, 'name' | 'dose'>) =>
   `${row.name.trim().replace(/\s+/g, ' ').toLowerCase()}\u0000${row.dose.trim().replace(/\s+/g, ' ').toLowerCase()}`
 
 /**
+ * `form` with the row keys `now` has for the same medicines: shown in place of it, each stays the row it was on the page.
+ * With a key of its own, a dose box in use would be drawn anew as the save ends, and what is typed next would go nowhere.
+ */
+export function withRowKeys(form: ScreeningForm, now: ScreeningForm): ScreeningForm {
+  const left = [...now.medicines]
+  return { ...form, medicines: form.medicines.map(row => {
+    const at = left.findIndex(shown => medicineId(shown) === medicineId(row))
+    return at < 0 ? row : { ...row, key: left.splice(at, 1)[0]!.key }
+  }) }
+}
+
+/**
  * Whether one field holds the same in two forms. Medicines are compared by name and dose, in order: each read of a
  * screening gives its rows new keys, so comparing keys would make every saved medicine look like a change.
  */

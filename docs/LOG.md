@@ -3516,3 +3516,29 @@ The last corrections before release, on `feature/outreach-next-person-live`:
 - **The warning that something was taken off** isn't passed by the second of two quick taps on Save.
 - **"Today" is Nigeria's day,** not the phone's own time zone, for what goes on to the next person.
 - **Tests:** `NextPersonUnsaved.test.tsx`, `ResultsBesideSave.test.tsx`, `HealthChecks.test.tsx`, `nextPersonCarried.test.ts`. Made-up people only.
+
+## 2026-12-30: Outreach, "Refer today" beside a plain Save
+
+- After a plain Save (Enter in a box too), the words "Save and next person" stays for are shown beside Save, with the
+  focus on them: on a small phone the warning in its row can be out of sight. Shown so, the next tap on "Next person"
+  goes on; typing takes them away until the next save. A refused save shows them too: the
+  reason has the focus and the page keeps it clear of the bar, and "Next person" still stays for the words once. A field
+  that has to be put right comes first, with nothing over it.
+- A reactive HIV test under 2 years and a reactive syphilis test in pregnancy ask for today: red, and right after
+  "Refer today".
+- A linked registration no longer says "No further step is needed here" above its health checks.
+- The box takes the focus without moving the page, so the next tap lands in the box it was meant for (Lane D). A field to
+  put right comes before the box, a list to choose from too: with test results to save, the page is read only until all is
+  saved, and what is in red takes the focus after that. A result chosen meanwhile isn't named: it isn't saved yet.
+- **What a volunteer does while a save runs comes first.** Once they type, choose or tap elsewhere, the end of a save, or a
+  late answer in "Create Health ID", doesn't move the cursor or the page. A key pressed in a locked box gives a note under
+  that box: "What you typed here while it was saving wasn't taken. Type it again." It goes when that box is changed.
+- **When the sign-in ends at a save,** the readings and results that weren't saved stay on the phone and are back after
+  signing in. After signing out on purpose they are gone, as the page says, and so they are once "Leave anyway?" is
+  answered yes: a save still on its way that comes to nothing isn't kept and sent after all.
+- **Kept on this page only** (a browser that can't keep them): once this page has sent them, they no longer come back as not
+  saved, over what someone else recorded since. After a reload what was typed still comes back.
+- **The button says "Saving…"** until the test results are saved too: every box is locked until then.
+- **"Next person" stops once more** when something is in red under "Create Health ID". The next press goes on.
+- **Tests:** `CheckRows.test.tsx`, `CreateHealthId.test.tsx`, `HealthChecks.test.tsx`, `NextPersonUnsaved.test.tsx`,
+  `ResultsBesideSave.test.tsx`. Made-up people only.

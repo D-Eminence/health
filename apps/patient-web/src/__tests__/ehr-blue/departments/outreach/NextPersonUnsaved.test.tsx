@@ -2,13 +2,14 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { aSecondLater, clockBack, renderDept } from '../harness'
-import { forgetLastReadChecks, NEXT_TAP_AFTER_MS, SCREENING_CLEAR_HOW, SCREENING_TAKEN_OFF } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { forgetLastReadChecks, NEXT_TAP_AFTER_MS, SCREENING_CLEAR_HOW, SCREENING_INVALID, SCREENING_TAKEN_OFF } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { NOT_ACCEPTED } from '../../../../ehr-blue/departments/outreach/OutreachNew'
 import { forgetOutreachServed, noteOutreachRegistrations } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { claimChecks, memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { TYPE_AGAIN } from '../../../../ehr-blue/departments/outreach/typedWhileSaving'
 
 /*
  * "Next person" at an outreach (owner, 29 Dec 2026): from one person's page to an empty registration, once everything typed
@@ -145,7 +146,7 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     await press(screen.getAllByRole('button', { name: 'Back to list' })[0]!)
     expect(confirm).toHaveBeenCalled()
   })
-  it('200/125 back after a reload, Save, then Next person: the warning is held', async () => {
+  it('200/125 back after a reload, Save: the warning is beside it, and the next tap goes on', async () => {
     await firstPerson()
     await press(rowButton('Vital signs')); HIGH()
     cleanup(); act(() => { forgetLastReadChecks() })
@@ -155,10 +156,11 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     await waitFor(() => expect(rowButton('Vital signs').textContent).toContain('BP 200/125'))
     await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
     expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 })
-    await press(both()); await settle()
-    expect(screen.queryByText('Kemi Balogun is saved.')).toBeNull()
     expect(held()?.textContent ?? '').toContain(FINDING_TEXT.bloodPressure)
     onKemi()
+    await later()
+    await press(both()); await settle()
+    await newForm()
   })
   it('200/125 with half a glucose: stays, emptied, then held', async () => {
     await firstPerson()
@@ -169,7 +171,7 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure); onKemi()
     await later(); await press(both()); await newForm()
   })
-  it('200/125 saved with no signal, signal back, next: held', async () => {
+  it('200/125 saved with no signal: the warning is beside Save, and stays as the signal comes back', async () => {
     await firstPerson()
     api.outreachScreening.mockRejectedValue(NO_SIGNAL); api.saveOutreachScreening.mockRejectedValueOnce(NO_SIGNAL)
     await press(rowButton('Vital signs')); HIGH()
@@ -177,7 +179,6 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     api.outreachScreening.mockImplementation(async (_f: string, id: string) => ({ screening: health.checks.get(id) ?? null }))
     await act(async () => { window.dispatchEvent(new Event('online')) }); await settle()
     await waitFor(() => expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 }))
-    await press(top()); await settle()
     expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure); onKemi()
   })
   it('no signal: "Refer today" comes before what the save came to', async () => {
@@ -190,11 +191,112 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     expect(said.textContent).toContain('saved on this device')
     expect(held()!.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
-  it('saved, warning seen nowhere: 200/125 Save then Next', async () => {
+  it('a plain Save says the warning beside it, with the focus on it; typing takes it away, and the next save says it again', async () => {
     await firstPerson()
     await press(rowButton('Vital signs')); HIGH()
     await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+    expect(document.activeElement).toBe(held())
+    fill(field(/^Pulse/), '72')
+    expect(held()).toBeNull()
     await press(both()); await settle()
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure); onKemi()
+  })
+  it('the words take the focus without moving the page: the next tap lands in the box it was meant for', async () => {
+    await firstPerson()
+    const focused = vi.spyOn(HTMLElement.prototype, 'focus')
+    try {
+      await press(rowButton('Vital signs')); HIGH()
+      focused.mockClear()
+      await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+      expect(document.activeElement).toBe(held())
+      const onHeld = focused.mock.calls.filter((_call, index) => focused.mock.contexts[index] === held())
+      expect(onHeld).toEqual([[{ preventScroll: true }]])
+    } finally { focused.mockRestore() }
+  })
+  it('someone else saved a warning first: a plain Save on top of theirs says it', async () => {
+    await firstPerson()
+    await press(rowButton('Vital signs')); fill(field(/^Pulse/), '72')
+    checksOf('case-1', { bpSystolic: 200, bpDiastolic: 125 }, 'membership-other')
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200, pulseBpm: 72 })
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+  })
+  it('a box typed in while a save is under way takes none of the number, not the end of it, and asks for it again', async () => {
+    await firstPerson()
+    let answer = () => {}
+    const saveNow = api.saveOutreachScreening.getMockImplementation()!
+    api.saveOutreachScreening.mockImplementationOnce(async (...sent: unknown[]) => { await new Promise<void>(done => { answer = done }); return saveNow(...sent) })
+    await press(rowButton('Vital signs')); fill(field(/^Pulse/), '72')
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
+    const weight = field(/^Weight/), height = field(/^Height/)
+    expect(weight.readOnly).toBe(true)
+    // Copying from a box is not typing in it.
+    act(() => height.focus()); fireEvent.keyDown(height, { key: 'c', ctrlKey: true })
+    act(() => weight.focus()); fireEvent.keyDown(weight, { key: '7' })
+    await act(async () => { answer() }); await settle()
+    expect(weight.readOnly).toBe(false)
+    expect(document.activeElement).not.toBe(weight)
+    expect(weight.value).toBe('')
+    expect(within(region()).getAllByText(TYPE_AGAIN)).toHaveLength(1)
+    expect(document.getElementById(weight.getAttribute('aria-describedby')!.split(' ').find(part => part.endsWith('-error'))!)?.textContent).toBe(TYPE_AGAIN)
+    fill(weight, '72')
+    expect(within(region()).queryByText(TYPE_AGAIN)).toBeNull()
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    expect(health.checks.get('case-1')).toMatchObject({ pulseBpm: 72, weightKg: 72 })
+  })
+  it('Enter in a number box is the same save: the warning is beside it', async () => {
+    await firstPerson()
+    await press(rowButton('Vital signs')); HIGH()
+    fireEvent.submit(field(/^Blood pressure, top/).closest('form')!); await settle()
+    expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 })
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+  })
+  it('a plain Save with nothing to act on says nothing more', async () => {
+    await firstPerson()
+    await press(rowButton('Vital signs')); fill(field(/^Pulse/), '72')
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    expect(health.checks.get('case-1')).toMatchObject({ pulseBpm: 72 })
+    expect(held()).toBeNull()
+  })
+  it('a refused save says why, with the focus there, and what they need today below it', async () => {
+    await firstPerson()
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
+    await press(rowButton('Vital signs')); HIGH()
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    expect(health.checks.get('case-1')).toBeUndefined()
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+    expect((document.activeElement as HTMLElement).textContent).toContain(SCREENING_INVALID)
+    expect(document.activeElement!.matches('[data-refused]')).toBe(true)
+    // Never past what isn't saved: the next press saves it. The words can have been further down the page than the reason,
+    // which had the focus: it stays for them once.
+    await later()
+    await press(both()); await settle()
+    expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 })
+    expect(document.activeElement).toBe(held())
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+    await later()
+    await press(both())
+    await newForm()
+  })
+  it('"Save and next person" refused: the same words, and it stays', async () => {
+    await firstPerson()
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
+    await press(rowButton('Vital signs')); HIGH()
+    await press(both()); await settle()
+    expect(health.checks.get('case-1')).toBeUndefined()
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+    expect(document.activeElement).not.toBe(held())
+  })
+  it('a field to put right comes first: nothing over it, and the next save says the warning', async () => {
+    await firstPerson()
+    await press(rowButton('Vital signs')); HIGH(); fill(field(/^Pulse/), '7')
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 })
+    expect(document.activeElement).toBe(field(/^Pulse/))
+    expect(held()).toBeNull()
+    fill(field(/^Pulse/), '72')
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
     expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
   })
   it('answer lost (500), then Next again: saved once', async () => {

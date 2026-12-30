@@ -1171,7 +1171,7 @@ describe('with no signal', () => {
     await waitFor(() => expect(health.checks.get('case-2')).toMatchObject({ pulseBpm: 72, mainComplaint: 'Headache', medicinesGiven: MEDICINES }))
   })
 
-  it.each([['after a while', 40], ['at once', 0]])('200/125 saved for a waiting person and sent as the signal comes back (answered %s): the row keeps it, and “Next person” stays with the warning', async (_name, wait) => {
+  it.each([['after a while', 40], ['at once', 0]])('200/125 saved for a waiting person and sent as the signal comes back (answered %s): the row keeps it, and the warning stays beside Save', async (_name, wait) => {
     const store = { ...memoryChecksStore(), durable: true }
     setOutreachChecksStore(store)
     await waitingPerson()
@@ -1195,8 +1195,8 @@ describe('with no signal', () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)) })
     expect(rowButton('Vital signs').textContent).toContain('BP 200/125')
     expect(rowButton('Vital signs').textContent).not.toContain('Not done')
-    await press(top())
-    await waitFor(() => expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure))
+    // Said beside Save since it was kept, and still there once it is sent.
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
     expect(screen.getByRole('heading', { level: 1, name: 'Bola Adewale' })).toBeTruthy()
     await later()
     await press(top())

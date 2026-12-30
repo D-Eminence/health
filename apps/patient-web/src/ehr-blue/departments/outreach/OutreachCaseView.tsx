@@ -19,7 +19,7 @@ import {
 import { LINKS_LATER } from './outreachGroup'
 import { GetHealthIdNow, GUARDIAN_MUST_AGREE } from './GetHealthIdNow'
 import { HealthChecks, leaveHealthChecks } from './HealthChecks'
-import { CreateHealthId, healthIdMadeByEmail, type HealthIdHold, type MadeHere } from './CreateHealthId'
+import { CreateHealthId, HEALTH_ID_TO_CHECK, healthIdMadeByEmail, type HealthIdHold, type MadeHere } from './CreateHealthId'
 import { savedPerson, type LeftAs, type SavedPerson } from './nextPerson'
 import { OutreachSlip, useSlipPrint } from './OutreachSlip'
 import { personAbout, PersonPage } from './PersonPage'
@@ -119,6 +119,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   const [madeHere, setMadeHere] = useState<MadeHere | null>(null)
   // A Health ID being made, or a claim code shown and not yet printed or written down: nothing here leaves the view.
   const [healthIdHold, setHealthIdHold] = useState<HealthIdHold>(null)
+  const [healthIdToCheck, setHealthIdToCheck] = useState(false)
   const { print, area: slipArea } = useSlipPrint()
   const printSlip = () => {
     if (healthIdHold === 'claim') setHealthIdHold(null)
@@ -233,7 +234,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   holdNow.current = { hold: healthIdHold, held }
   const nextRef = useRef<(() => void) | null>(null)
   const next = onNew && {
-    ref: nextRef, held,
+    ref: nextRef, held, first: healthIdToCheck ? HEALTH_ID_TO_CHECK : undefined,
     go: (left: LeftAs, said?: Pick<SavedPerson, 'medicines' | 'noChecks'>) => {
       if (holdNow.current.hold === 'claim') focus(`outreach-health-id-${item.id}-made`)
       if (!holdNow.current.held) onNew(savedPerson(caseName(item), left, said))
@@ -248,16 +249,20 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   const minor = typeof item.ageYears === 'number' && item.ageYears < 18
 
   // The one next step, or the done state.
+  const joined = !pending && caseTone(item.status) === 'success'
   let nextStep
   if (linked || !pending) {
     nextStep = (
       <Card>
         <div className="flex flex-col items-center gap-3 px-5 py-8 text-center">
           <span className="inline-flex size-12 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>
-          <h2 id={doneId} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">{linked ? 'Patient linked' : 'Nothing more to do'}</h2>
+          <h2 id={doneId} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">{linked ? 'Patient linked' : joined ? 'Already linked' : 'Nothing more to do'}</h2>
           <p className="m-0 max-w-md text-body text-ink-2">{linked
             ? 'This registration is now joined to the verified Health ID patient. Their care continues under their Health ID.'
-            : `This registration is ${statusLabel(item.status).toLowerCase()}. No further step is needed here.`}</p>
+            : joined
+              // Never "no further step": what their health checks ask for today is said below (Lane D, 30 Dec 2026).
+              ? 'This registration is linked. Check their health checks below.'
+              : `This registration is ${statusLabel(item.status).toLowerCase()}. No further step is needed here.`}</p>
         </div>
       </Card>
     )
@@ -351,7 +356,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
             {/* Where Outreach can make the Health ID (its registrations carry healthId), that comes first, and the person's own
                 sign-up is the fallback; elsewhere the sign-up is the way, while the registration waits for a Health ID. */}
             {(pending && !linked) || item.healthId
-              ? <CreateHealthId facilityId={facilityId} item={item} canWrite={canWrite} onPrintSlip={printSlip} onHold={setHealthIdHold}
+              ? <CreateHealthId facilityId={facilityId} item={item} canWrite={canWrite} onPrintSlip={printSlip} onHold={setHealthIdHold} onToCheck={setHealthIdToCheck}
                 auto={created && group}
                 onCreated={made => { if (made) setMadeHere(made); void onChanged() }} /> : null}
             {/* Not once they have a Health ID, made here just now or before: signing up too would make them a second one. */}

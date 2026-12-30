@@ -276,7 +276,7 @@ describe('the list', () => {
     await showTab('Linked')
     const two = card(await casesList(), 'Patient Two')
     expect(within(two).getByText('Linked')).toBeTruthy()
-    expect(within(two).getByText('Done: nothing more to do')).toBeTruthy()
+    expect(within(two).getByText('Done: linked to their Health ID')).toBeTruthy()
     // Export (owner, 13 Nov 2026): made on this device from the list as read, after a privacy note (OutreachExport.test.tsx).
     expect(screen.getByRole('button', { name: 'Export' }).getAttribute('aria-disabled')).toBeNull()
   })
@@ -1003,7 +1003,7 @@ describe('a registration case', () => {
     await waitFor(() => expect(screen.queryByRole('form', { name: 'Link existing patient' })).toBeNull())
     expect(screen.getByRole('alert').textContent).toBe(SAID_CHANGED)
     expect(document.body.textContent).not.toContain('This registration case has already been resolved.')
-    expect(screen.getByRole('heading', { name: 'Nothing more to do' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Already linked' })).toBeTruthy()
     expect(screen.queryByText('Patient linked')).toBeNull()
   })
 
@@ -1043,8 +1043,8 @@ describe('a registration case', () => {
     await openCase('Patient Two')
     expect(screen.queryByRole('button', { name: 'Link existing patient' })).toBeNull()
     expect(screen.queryByText('Waiting to link')).toBeNull()
-    expect(screen.getByRole('heading', { name: 'Nothing more to do' })).toBeTruthy()
-    expect(screen.getByText('This registration is linked. No further step is needed here.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Already linked' })).toBeTruthy()
+    expect(screen.getByText('This registration is linked. Check their health checks below.')).toBeTruthy()
   })
 
   it('says a record the list no longer holds is not found', async () => {
