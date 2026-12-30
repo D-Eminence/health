@@ -7,6 +7,7 @@ import type { HealthChecksStore, OutreachQueueStore } from '../../../../ehr-blue
 import { OFFLINE_SIGN_OUT_KEY, OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot } from '../../../../ehr-blue/departments/outreach/offlineStart'
 import { NEEDS_SIGNAL_EHR } from '../../../../ehr-blue/departments/outreach/OfflineOutreach'
 import { json, openStaffApp, serve as serveRoutes, SESSION, where, type Answer } from '../../frame/blueHarness'
+import { aSecondLater, clockBack } from '../harness'
 import { fakeIndexedDb } from '../../../fakeIndexedDb'
 
 /*
@@ -95,6 +96,7 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, 'onLine')
   vi.unstubAllGlobals()
   vi.useRealTimers()
+  clockBack()
 })
 
 describe('opening Outreach with no signal', () => {
@@ -478,6 +480,7 @@ describe('health checks in "No signal" mode', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Bola Adewale' })).toBeTruthy()
     const section = await screen.findByRole('region', { name: 'Health checks' })
     fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/, hidden: true }), { target: { value: '81' } })
+    aSecondLater()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save health checks' })) })
     expect(await screen.findByText('Saved on this device. They are sent after Bola Adewale’s registration, when you have signal.')).toBeTruthy()
     expect((await checksStore.list())[0]).toMatchObject({ accountId: 'staff-demo-1', facilityId: 'group-1',
@@ -499,7 +502,8 @@ describe('health checks in "No signal" mode', () => {
     online.value = false
     const sent = serve({})
     await openStaffApp('/provider/outreach')
-    const press = (button: HTMLElement) => act(async () => { fireEvent.click(button) })
+    // Each tap a second after the page it is on: a person's page takes none in its first.
+    const press = (button: HTMLElement) => act(async () => { aSecondLater(); fireEvent.click(button) })
     await press(within(await screen.findByRole('region', { name: 'Saved on this device' })).getByRole('button', { name: 'Add health checks' }))
     expect(await screen.findByText('41 years · Female')).toBeTruthy()
     const section = await screen.findByRole('region', { name: 'Health checks' })
@@ -546,6 +550,7 @@ describe('health checks in "No signal" mode', () => {
       await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(50) })
     }
     expect(screen.getByText(/Also saved for this person:/).parentElement!.textContent).toContain('Amoxicillin, 500 mg three times a day')
+    aSecondLater()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save and next person' })) })
     expect(await screen.findByText('Sade Ojo is saved on this device. Medicines saved: Amoxicillin, 500 mg three times a day.')).toBeTruthy()
     expect((await checksStore.list())[0]!.input).toMatchObject({ pulseBpm: 81, medicinesGiven: [{ name: 'Amoxicillin', dose: '500 mg three times a day' }] })

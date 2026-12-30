@@ -20,7 +20,7 @@ import { SENSITIVE_TEST_OFF } from './screening'
 import { healthIdUnavailable, noConnection, sendSensitiveNow, sensitiveLock, waitedLimit } from './offlineQueue'
 import { unsavedSensitiveTests } from './tabMemory'
 import {
-  changeSensitive, clashingTests, heldRow, incompleteNamed, memorySensitiveStore, onSensitiveChange, outreachSensitiveStore, ownRecorded, ownRows, removeSensitiveTests, sameAgreement, sameTestResult,
+  changeSensitive, clashingTests, heldRow, heldRows, incompleteNamed, memorySensitiveStore, onSensitiveChange, outreachSensitiveStore, ownRecorded, ownRows, removeSensitiveTests, sameAgreement, sameTestResult,
   sensitiveInputOf, sensitiveKeptFor, sensitiveRefusal, SENSITIVE_INVALID, SENSITIVE_NOT_ALLOWED, SENSITIVE_NOT_FOUND, SENSITIVE_PREGNANCY_NOT_APPLICABLE, SENSITIVE_REDACTED,
   SENSITIVE_ROUTE_NOT_SERVED, stillKept, stopOf, testSwitchedOff, toSend, typedAt, wasClearedHere, wasSentHere,
   type PendingSensitiveTests, type SensitiveChange, type SensitiveStore, type SensitiveTarget,
@@ -361,6 +361,8 @@ export const SENSITIVE_NOT_SHOWN = 'Can’t be shown right now'
 export const SENSITIVE_ROW_NONE = NOT_DONE
 export const SENSITIVE_ROW_RECORDED = 'Recorded'
 export const SENSITIVE_ROW_TYPED = 'Not saved yet'
+/** Kept on this phone, and can't be sent as it is: Health ID refused it, or someone else recorded another first. */
+export const SENSITIVE_ROW_NOT_SENT = 'Not sent'
 export const SENSITIVE_NOTHING = 'Choose at least one result before saving.'
 /**
  * Who tested and counselled: an answer, never needed (the owner's decision of 17 Dec 2026: trained-tester status is not
@@ -804,7 +806,7 @@ export interface SensitiveHandle {
   readonly kept: () => Promise<'none' | 'waiting' | 'stuck'>
 }
 
-export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYears, canWrite, accountId, membershipId, keepOnDevice = false, handleRef, onTyped, locked: lockedByPage = false }: {
+export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYears, canWrite, accountId, membershipId, keepOnDevice = false, handleRef, onTyped, onUnsaved, locked: lockedByPage = false }: {
   readonly facilityId: string
   /** The registration Health ID holds; or `pending`, one still waiting on this device (only with `keepOnDevice`). */
   readonly caseId?: string
@@ -827,6 +829,8 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   readonly handleRef?: MutableRefObject<SensitiveHandle | null>
   /** Told as anything is typed or chosen here. */
   readonly onTyped?: () => void
+  /** Told whether results typed here aren't saved, as that changes. */
+  readonly onUnsaved?: (unsaved: boolean) => void
   /** Read only while the page goes on to the next person: what was typed then would be left behind. */
   readonly locked?: boolean
 }) {
@@ -1120,11 +1124,12 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   const unsaved = pageOnly || read.kind === 'ready' && ([...draft.edited].some(field => shared[field] !== settledShared[field] && (field !== 'guardianName' || shared.consentMethod === 'guardian')) || typedHere.length > 0)
   useEffect(() => {
     unsavedSensitiveTests.current = unsaved
+    onUnsaved?.(unsaved)
     if (!unsaved) return undefined
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
     window.addEventListener('beforeunload', warn)
-    return () => { window.removeEventListener('beforeunload', warn); unsavedSensitiveTests.current = false }
-  }, [unsaved])
+    return () => { window.removeEventListener('beforeunload', warn); unsavedSensitiveTests.current = false; onUnsaved?.(false) }
+  }, [unsaved, onUnsaved])
 
   // Each test is a closed row, one open at a time, apart from the health checks' own.
   const row = useOpenRow()
@@ -1430,6 +1435,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     const waiting = outcome.kind === 'waiting'
     const stored = !waiting || phone !== null
     const refusedHere = new Set<string>(refused.map(({ test }) => test))
+    const fromHere = [...mine, ...ours.current, ...body]
     // Health ID answered: whatever was sent before is settled there. Until then it may still hold any of it.
     const answered = new Set<string>([...(outcome.kind === 'sent' ? [...body.map(({ test }) => test), ...back.map(({ test }) => test).filter(test => !refusedHere.has(test))] : []), ...recalled.filter(({ at }) => at !== 'unknown').map(({ test }) => test)])
     ours.current = [...[...ours.current, ...mine, ...(left ? ownRows(left) : [])].filter(row => !answered.has(row.test)), ...body.filter(({ test }) => old.includes(test))]
@@ -1437,6 +1443,9 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     added.current = added.current.filter(({ row }) => !answered.has(row.test))
     if (keeps && phone) holdOwn(left)
     if (held !== undefined) showRead(held, undefined)
+    // Someone else's came in with this save: never left in a closed row.
+    if (together) row.open(...heldRows(held).filter(theirs => !sameTestResult(theirs, heldRow(saved, theirs.test))
+      && !fromHere.some(one => one.test === theirs.test && sameTestResult(one, theirs))).map(({ test }) => test))
     const notAdded = [...passed, ...newer]
     const settledHere = body.filter(({ test }) => stored && !refusedHere.has(test) && !notAdded.includes(test))
     // What couldn't be added goes from the form, where theirs is shown now; a name stays in its box. Who agreed and the
@@ -1549,11 +1558,12 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     // Never the result on a closed row: only whether there is one. What the volunteer has to do about it stays in sight, as
     // it does in the health checks.
     const typedNow = typedHere.includes(code)
-    const recorded = typedNow ? SENSITIVE_ROW_TYPED : typed.result === 'not_done' ? NOT_DONE : copyOf(code) || wasSaved ? SENSITIVE_ROW_RECORDED : earlierUnknown ? SENSITIVE_NOT_SHOWN : SENSITIVE_ROW_NONE
+    const notSent = clashHere.includes(code) || refusedHere.some(one => one.code === code)
+    const recorded = typedNow ? SENSITIVE_ROW_TYPED : notSent ? SENSITIVE_ROW_NOT_SENT : typed.result === 'not_done' ? NOT_DONE : copyOf(code) || wasSaved ? SENSITIVE_ROW_RECORDED : earlierUnknown ? SENSITIVE_NOT_SHOWN : SENSITIVE_ROW_NONE
     const toDo = TO_ACT_ON.has(typed.result)
     return (
       <CheckRow key={code} id={id(`${code}-legend`)} title={test.label} summary={recorded} done={typedNow || recorded === SENSITIVE_ROW_RECORDED} open={open}
-        onToggle={button => row.toggle(code, button, new Set(SENSITIVE_TEST_CODES.filter(other => Object.keys(problems.errors).some(key => key.startsWith(`${other}-`)))))} needsChecking={Object.keys(problems.errors).some(key => key.startsWith(`${code}-`))}
+        onToggle={button => row.toggle(code, button, new Set(SENSITIVE_TEST_CODES.filter(other => Object.keys(problems.errors).some(key => key.startsWith(`${other}-`)))))} needsChecking={(notSent && !typedNow) || Object.keys(problems.errors).some(key => key.startsWith(`${code}-`))}
         foot={<>
           {offHere(code) && draft.tests[code]?.form.result ? <Alert intent="warning" live={false}>{SENSITIVE_OFF_HERE}</Alert> : null}
           {toDo ? hints : null}

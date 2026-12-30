@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
-import { renderDept } from '../harness'
+import { aSecondLater, clockBack, renderDept } from '../harness'
 import { ALSO_SAVED, CARRIED_LEFT_OUT, CARRIED_PAST_TIME, CHECK_CARRIED, DOSE_LEFT_EMPTY, forgetLastReadChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT, SCREENING_KEPT, UNSAVED_CHANGES } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
 import { NEXT_PERSON_KEEP_MS } from '../../../../ehr-blue/departments/outreach/nextPerson'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed, noteOutreachRegistrations } from '../../../../ehr-blue/departments/outreach/outreachServed'
@@ -83,9 +84,11 @@ beforeEach(() => {
   })
   confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
 })
-afterEach(() => { confirm.mockRestore(); vi.useRealTimers() })
+afterEach(() => { confirm.mockRestore(); vi.useRealTimers(); clockBack() })
 
-const press = async (button: HTMLElement) => { await act(async () => { fireEvent.click(button) }) }
+/** A tap a second after the last thing done: a person's page takes none in its first. */
+const press = async (button: HTMLElement) => { aSecondLater(); await quickPress(button) }
+const quickPress = async (button: HTMLElement) => { await act(async () => { fireEvent.click(button) }) }
 const fill = (box: HTMLElement, value: string) => fireEvent.change(box, { target: { value } })
 const region = () => screen.getByRole('region', { name: 'Health checks' })
 const rowButton = (name: string) => within(within(region()).getByRole('group', { name })).getAllByRole('button').find(button => button.hasAttribute('aria-expanded'))!
@@ -222,6 +225,7 @@ describe('“Next person” and “Save and next person”', () => {
     await press(rowButton('Vital signs'))
     fill(field(/^Pulse/), '72')
     const button = both()
+    aSecondLater()
     await act(async () => { fireEvent.click(button); fireEvent.click(button) })
     await newForm()
     expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1)
@@ -395,6 +399,71 @@ describe('what the next registration starts with', () => {
     // Another event, so another place and language too: nothing of the last person's is put in.
     expect(screen.queryByRole('group', { name: 'Same as last person' })).toBeNull()
     expect((screen.getByRole('textbox', { name: /Area, town or LGA/ }) as HTMLInputElement).value).toBe('')
+  })
+})
+
+describe('a registration form left open past the time of what came from the last person', () => {
+  const value = (role: 'textbox' | 'combobox', name: RegExp) => (screen.getByRole(role, { name }) as HTMLInputElement).value
+  const TAKEN_OFF = 'What came from the last person was too long ago, so it was taken off. Check this form, then save.'
+  async function openForm() {
+    renderDept(<Outreach />)
+    await press(await screen.findByRole('button', { name: 'New registration' }))
+    fill(screen.getByRole('combobox', { name: /language/i }), 'yo')
+    await register('Kemi Balogun', { area: 'Surulere' })
+    await onPerson('Kemi Balogun')
+    await screen.findByRole('button', { name: 'Save health checks' })
+    await press(top())
+    await newForm()
+    await screen.findByRole('group', { name: 'Same as last person' })
+  }
+
+  it.each([['the hour', NEXT_PERSON_KEEP_MS + 5000], ['the night', 26 * NEXT_PERSON_KEEP_MS]])('past %s, what is untouched goes and the page says so; what was typed stays', async (_name, wait) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await openForm()
+    fill(screen.getByRole('textbox', { name: /Full name/ }), 'Bola Adewale')
+    fill(screen.getByRole('combobox', { name: /Campaign/ }), 'campaign-1')
+    await act(async () => { await vi.advanceTimersByTimeAsync(wait) })
+    expect(screen.queryByRole('group', { name: 'Same as last person' })).toBeNull()
+    expect(screen.getByText(TAKEN_OFF)).toBeTruthy()
+    expect(value('textbox', /Area, town or LGA/)).toBe('')
+    expect(value('combobox', /language/i)).toBe('en')
+    expect(value('textbox', /Full name/)).toBe('Bola Adewale')
+    expect(value('combobox', /Campaign/)).toBe('campaign-1')
+    // Nor does this tab's copy of the form keep it.
+    expect(JSON.stringify(Object.values(sessionStorage))).not.toContain('Surulere')
+    await register('Bola Adewale')
+    await onPerson('Bola Adewale')
+    expect(api.createOutreachCase.mock.calls.at(-1)![1]).toMatchObject({ campaignId: 'campaign-1', fullName: 'Bola Adewale' })
+    expect(api.createOutreachCase.mock.calls.at(-1)![1].area).toBeUndefined()
+    expect(api.createOutreachCase.mock.calls.at(-1)![1].consent.language).toBe('en')
+  })
+
+  it('on a phone that slept through it, the save is held once, with the form as it is now', async () => {
+    await openForm()
+    const now = Date.now
+    Date.now = () => now() + 26 * NEXT_PERSON_KEEP_MS
+    await register('Bola Adewale')
+    expect(api.createOutreachCase).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(TAKEN_OFF)).toBeTruthy()
+    expect(value('textbox', /Full name/)).toBe('Bola Adewale')
+    fill(screen.getByRole('combobox', { name: /Campaign/ }), 'campaign-1')
+    await press(screen.getByRole('button', { name: 'Save registration' }))
+    await onPerson('Bola Adewale')
+    expect(api.createOutreachCase.mock.calls.at(-1)![1].area).toBeUndefined()
+  })
+
+  it('once sent for this person it stays theirs: the same registration is sent again', async () => {
+    await openForm()
+    api.createOutreachCase.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
+    await register('Bola Adewale')
+    const now = Date.now
+    Date.now = () => now() + 26 * NEXT_PERSON_KEEP_MS
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    await press(screen.getByRole('button', { name: 'Save registration' }))
+    await onPerson('Bola Adewale')
+    const [, first, second] = api.createOutreachCase.mock.calls
+    expect(second!.slice(1)).toEqual(first!.slice(1))
+    expect(second![1].area).toBe('Surulere')
   })
 })
 
@@ -705,6 +774,114 @@ describe('medicines and complaint from the last person', () => {
   })
 })
 
+describe('typing kept in this tab while the health checks are not on screen', () => {
+  const HIGH = async () => {
+    await press(rowButton('Vital signs'))
+    fill(field(/^Blood pressure, top/), '200')
+    fill(field(/^Blood pressure, bottom/), '125')
+  }
+  const ASK = 'You have health checks that aren’t saved. Leave anyway?'
+  /** 200/125 typed and not saved, then the page reloaded and the person opened again. */
+  async function openedAgain() {
+    await firstPerson()
+    await HIGH()
+    cleanup()
+    act(() => { forgetLastReadChecks() })
+    confirm.mockClear()
+    renderDept(<Outreach />)
+    await press(await screen.findByRole('button', { name: /^Kemi Balogun/ }))
+    await onPerson('Kemi Balogun')
+  }
+
+  it('still loading: “Next person” stays and says it isn’t saved, Back asks, and once loaded the warning is said first', async () => {
+    let land = () => {}
+    api.outreachScreening.mockImplementationOnce(async () => ({ screening: null }))
+    await firstPerson()
+    await HIGH()
+    cleanup()
+    act(() => { forgetLastReadChecks() })
+    api.outreachScreening.mockImplementationOnce(async () => { await new Promise<void>(resolve => { land = resolve }); return { screening: null } })
+    renderDept(<Outreach />)
+    await press(await screen.findByRole('button', { name: /^Kemi Balogun/ }))
+    await onPerson('Kemi Balogun')
+    await press(top())
+    expect(screen.queryByText(/Kemi Balogun is saved/)).toBeNull()
+    expect(screen.getByText('What you typed for this person isn’t saved yet. Wait until their health checks have loaded.')).toBeTruthy()
+    await press(screen.getAllByRole('button', { name: 'Back to list' })[0]!)
+    expect(confirm).toHaveBeenCalledWith(ASK)
+    await act(async () => { land() })
+    await waitFor(() => expect(rowButton('Vital signs').textContent).toContain('BP 200/125'))
+    expect(screen.queryByText(/Wait until their health checks have loaded/)).toBeNull()
+    await press(top())
+    await waitFor(() => expect(held()).not.toBeNull())
+    expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200, bpDiastolic: 125 })
+    expect(screen.getByRole('heading', { level: 1, name: 'Kemi Balogun' })).toBeTruthy()
+  })
+
+  it('not loaded (403): “Next person” asks first, and the next page never says that they are saved', async () => {
+    api.outreachScreening.mockImplementationOnce(async () => ({ screening: null })).mockRejectedValueOnce(new HidApiError(403, 'x', { code: 'FORBIDDEN' }))
+    await openedAgain()
+    await screen.findByRole('button', { name: 'Try again' })
+    await press(top())
+    expect(confirm).toHaveBeenCalledWith(ASK)
+    expect(screen.getByRole('heading', { level: 1, name: 'Kemi Balogun' })).toBeTruthy()
+    confirm.mockReturnValue(true)
+    await press(top())
+    await newForm()
+    expect(screen.getByText('Not everything recorded for Kemi Balogun is in Health ID. Go back to see why.')).toBeTruthy()
+    expect(screen.queryByText(/Kemi Balogun is saved/)).toBeNull()
+    expect(health.checks.size).toBe(0)
+  })
+})
+
+describe('one tap too many on “Save registration”', () => {
+  /** Stops the clock; `pass` moves it on. */
+  const stopClock = () => { let at = Date.now(); Date.now = () => at; return (ms: number) => { at += ms } }
+
+  it.each([['an adult', '30'], ['a child', '9']])('%s after an adult: nothing is saved in the first second, and a tap in it starts it again', async (_name, age) => {
+    await firstPerson()
+    await giveMedicines()
+    await press(both())
+    await newForm()
+    const pass = stopClock()
+    await screen.findByRole('option', { name: 'Ajegunle health week' })
+    fill(screen.getByRole('textbox', { name: /Full name/ }), 'Bola Adewale')
+    fill(screen.getByRole('spinbutton', { name: /Age in years/ }), age)
+    if (Number(age) < 18) fill(screen.getByRole('textbox', { name: /Parent or guardian/ }), 'Kunle Adewale')
+    await quickPress(screen.getByRole('button', { name: 'Save registration' }))
+    await onPerson('Bola Adewale')
+    await screen.findByRole('button', { name: 'Save health checks' })
+    const nothing = () => {
+      expect(screen.getByRole('heading', { level: 1, name: 'Bola Adewale' })).toBeTruthy()
+      expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1)
+      expect(carriedLine()?.textContent).toContain('Paracetamol')
+    }
+    await quickPress(both())
+    nothing()
+    pass(900)
+    await quickPress(screen.getByRole('button', { name: 'Save health checks' }))
+    nothing()
+    pass(900)
+    await quickPress(top())
+    nothing()
+    pass(900)
+    await quickPress(within(carriedLine() as HTMLElement).getByRole('button', { name: 'Remove' }))
+    nothing()
+    pass(1000)
+    await quickPress(both())
+    await newForm()
+    expect(health.checks.get('case-2')).toMatchObject({ mainComplaint: 'Headache' })
+  })
+
+  it('a clock put back meanwhile never keeps the buttons from working', async () => {
+    await firstPerson()
+    const now = Date.now
+    Date.now = () => now() - 3 * NEXT_PERSON_KEEP_MS
+    await quickPress(top())
+    await newForm()
+  })
+})
+
 describe('with no signal', () => {
   it('where earlier checks can’t be shown, no row says that nothing was done', async () => {
     await firstPerson()
@@ -774,6 +951,7 @@ describe('with no signal', () => {
     await press(rowButton('Vital signs'))
     fill(field(/^Pulse/), '72')
     const button = both()
+    aSecondLater()
     await act(async () => { fireEvent.click(button); fireEvent.click(button) })
     await newForm()
     expect(await store.list()).toHaveLength(1)
@@ -933,6 +1111,38 @@ describe('with no signal', () => {
     await newForm()
     await act(async () => { window.dispatchEvent(new Event('online')) })
     await waitFor(() => expect(health.checks.get('case-2')).toMatchObject({ pulseBpm: 72, mainComplaint: 'Headache', medicinesGiven: MEDICINES }))
+  })
+
+  it.each([['after a while', 40], ['at once', 0]])('200/125 saved for a waiting person and sent as the signal comes back (answered %s): the row keeps it, and “Next person” stays with the warning', async (_name, wait) => {
+    const store = { ...memoryChecksStore(), durable: true }
+    setOutreachChecksStore(store)
+    await waitingPerson()
+    await press(rowButton('Vital signs'))
+    fill(field(/^Blood pressure, top/), '200')
+    fill(field(/^Blood pressure, bottom/), '125')
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
+    await waitFor(async () => expect(await store.list()).toHaveLength(1))
+    const answered = async () => { if (wait) await new Promise(resolve => { setTimeout(resolve, wait) }) }
+    api.createOutreachCase.mockImplementation(async (_facility: string, input: Record<string, unknown>) => {
+      await answered()
+      const created = { ...input, id: 'case-2', status: 'identity_resolution_pending', temporaryPatientId: 'tmp_case-2', createdAt: '2026-12-29T09:00:00.000Z', rowVersion: 1 }
+      health.cases = [created, ...health.cases]
+      return created
+    })
+    api.outreachScreening.mockImplementation(async (_facility: string, caseId: string) => { await answered(); return { screening: health.checks.get(caseId) ?? null } })
+    api.saveOutreachScreening.mockImplementation(async (_facility: string, caseId: string, input: Record<string, unknown>) => { await answered(); return { screening: checksOf(caseId, input) } })
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(health.checks.get('case-2')).toMatchObject({ bpSystolic: 200, bpDiastolic: 125 }))
+    await waitFor(async () => expect(await store.list()).toHaveLength(0))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)) })
+    expect(rowButton('Vital signs').textContent).toContain('BP 200/125')
+    expect(rowButton('Vital signs').textContent).not.toContain('Not done')
+    await press(top())
+    await waitFor(() => expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure))
+    expect(screen.getByRole('heading', { level: 1, name: 'Bola Adewale' })).toBeTruthy()
+    await later()
+    await press(top())
+    await newForm()
   })
 
   it('a medicine changed after a save is not taken for saved as the phone sends the save by itself', async () => {

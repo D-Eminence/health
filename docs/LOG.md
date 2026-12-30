@@ -3483,3 +3483,16 @@ On `feature/outreach-next-person-live`, from the clinical lead's review of `38e5
 - **Earlier checks that can't be shown:** an empty row says "Can't be shown right now", not "Not done".
 - **A pregnancy test chosen now** brings an earlier reactive syphilis result into what is said before the next person.
 - **Tests:** in `NextPerson.test.tsx`, `CheckRows.test.tsx` and `OfflineOutreach.test.tsx`, each seen to fail first. Made-up people only.
+
+The rest of both reviews (the clinical lead's second part, and the reader's), on `feature/outreach-np-round2`:
+
+- **Health checks and test results are saved each by themselves.** Half a blood pressure, or health checks that were refused, no longer hold back a test result: "Save", "Save and next person" and "Next person" save both, then stay. Beside Save it says what became of each. With both unsaved, Back asks "You have health checks and test results that aren't saved. Leave anyway?"
+- **"Results saved." goes as soon as anything is typed**, and before every save. It has the green sign. "Unsaved changes" counts test results too.
+- **Typing kept in the tab is never said to be saved.** While the health checks are still loading, "Next person" stays and says to wait. Where they couldn't be loaded it asks, and the next page says that not everything is in Health ID. Back asks in both cases.
+- **One tap too many on "Save registration"** saves nothing: a person's page takes no tap in its first second, and a tap in that second starts it again.
+- **A registration form left open past the hour, or into the next day,** loses the campaign, area and language that came along and are untouched, and says so. Once it was sent for this person they stay, so the same registration is sent again.
+- **Test results' rows:** one kept on the phone that can't be sent says "Not sent" and "Check this", not "Recorded". Someone else's result that came in with a save opens its row.
+- **A page under 500 px tall** (a keyboard that shortens it): the bar at the foot is not pinned, so it doesn't cover the box being typed in.
+- **Half a value:** "Finish what is marked in red, or empty it, then save again."
+- **The signal back on a waiting person's page** has its own test: 200/125 stays in its row, and "Next person" stays with the warning.
+- **Tests:** in `CheckRows.test.tsx`, `NextPerson.test.tsx` and `HealthChecksPhone.test.tsx`. Made-up people only.

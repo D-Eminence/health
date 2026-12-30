@@ -1,7 +1,7 @@
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
-import { DEMO_HOSPITAL_ID, renderDept } from '../harness'
+import { aSecondLater, clockBack, DEMO_HOSPITAL_ID, renderDept } from '../harness'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import {
@@ -72,6 +72,7 @@ beforeEach(() => {
   api.outreachScreening.mockRejectedValue(new HidApiError(404, 'Not found', { code: 'API_ROUTE_NOT_FOUND' }))
 })
 afterEach(() => {
+  clockBack()
   setOutreachQueueStore(null)
   setOutreachChecksStore(null)
   Reflect.deleteProperty(navigator, 'onLine')
@@ -246,6 +247,7 @@ describe('a hospital outreach team’s health checks with no signal', () => {
     api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
     await openCase()
     fireEvent.change(within(region()).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '80' } })
+    aSecondLater()
     await press(screen.getByRole('button', { name: 'Save health checks' }))
     expect(await screen.findByText(SCREENING_QUEUED)).toBeTruthy()
     expect(SCREENING_QUEUED).toBe('No signal. These health checks are saved on this device and are sent when you have signal. Nothing is saved twice.')
@@ -267,6 +269,7 @@ describe('a hospital outreach team’s health checks with no signal', () => {
       api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(status, 'x', { code }))
       await openCase()
       fireEvent.change(within(region()).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '80' } })
+      aSecondLater()
       await press(screen.getByRole('button', { name: 'Save health checks' }))
       expect(await screen.findByText(SCREENING_QUEUED_UNAVAILABLE)).toBeTruthy()
       expect(await checks.list()).toHaveLength(1)
@@ -277,6 +280,7 @@ describe('a hospital outreach team’s health checks with no signal', () => {
       recordedByMembershipId: 'membership-demo-1', updatedAt: '2026-12-14T10:00:00.000Z' } })
     await openCase()
     fireEvent.change(within(region()).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '80' } })
+    aSecondLater()
     await press(screen.getByRole('button', { name: 'Save health checks' }))
     expect(await screen.findByText(SCREENING_SAVED)).toBeTruthy()
     expect(await checks.list()).toEqual([])
@@ -290,6 +294,7 @@ describe('a hospital outreach team’s health checks with no signal', () => {
     await press(screen.getAllByRole('button', { name: 'Add health checks' })[0]!)
     await screen.findByRole('button', { name: 'Save health checks' })
     fireEvent.change(within(region()).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '72' } })
+    aSecondLater()
     await press(screen.getByRole('button', { name: 'Save health checks' }))
     await waitFor(async () => expect(await checks.list()).toHaveLength(1))
     expect((await checks.list())[0]).toMatchObject({ facilityId: DEMO_HOSPITAL_ID, target: { localCommandId: commands()[0]!.localCommandId } })
