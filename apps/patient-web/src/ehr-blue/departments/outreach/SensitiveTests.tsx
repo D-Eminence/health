@@ -799,7 +799,7 @@ export type ResultsKept = 'none' | 'waiting' | 'stuck'
 /**
  * What the page around does before it leaves this person: saves the results typed. 'saved' or 'device' only where every
  * one went, or is kept on this device, with nothing for the volunteer to read first; 'ask' where nothing is typed but this
- * page alone holds some, and 'off' where all that is left is for a test switched off here, said before: leaving is asked about.
+ * page alone holds some, and 'off' where all that is left is for a test switched off here, said before, or has no result chosen: leaving is asked about.
  */
 export interface SensitiveHandle {
   readonly save: () => Promise<'saved' | 'device' | 'stay' | 'ask' | 'off'>
@@ -874,6 +874,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   const [off, setOff] = useState<ReadonlySet<string>>(new Set())
   // Those of them said to be typed and not saved: from then on nothing here stops the page being left, once it has asked.
   const offSaid = useRef<ReadonlySet<string>>(new Set())
+  const noResultSaid = useRef<ReadonlySet<string>>(new Set())
   // Results the phone sent while this page was open, with who tested, counselled and agreed as typed here: still corrected from here.
   const sentHere = useRef<ReadonlyMap<string, { readonly row: OutreachSensitiveTestInput; readonly from: OutreachSensitiveTestInput | null }>>(new Map())
   // Gone from this phone, and not known yet what became of them: past their 14 days, by another page, or only added to a result.
@@ -1357,15 +1358,19 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     const offTyped = typedHere.filter(code => offHere(code) && draft.tests[code]?.form.result)
     const offNew = offTyped.filter(code => !offSaid.current.has(code))
     offSaid.current = new Set([...offSaid.current, ...offTyped])
+    // Counselling ticked for a test with no result chosen: nothing of it can be saved, so it isn't passed as saved with the rest. Said once, as above.
+    const noResult = typedHere.filter(code => !draft.tests[code]?.form.result && !same.includes(code) && !back.some(({ test }) => test === code))
+    const noResultNew = noResult.some(code => !noResultSaid.current.has(code))
+    noResultSaid.current = new Set(noResult)
     if (body.length === 0 && back.length === 0 && again.length === 0 && waitingHere.length === 0) {
       setDraft(current => settled(current, new Set(same), false))
       // Kept results someone else's beat are said under the form already.
       if (clashHere.length === 0) {
         const refused = shown.filter(code => offHere(code) && draft.tests[code]?.form.result)
-        setFormError(refused.length ? testOffText(...labelsOf(refused)) : !rows.length ? SENSITIVE_NOTHING : unused ? SENSITIVE_NAMES_ALONE : SENSITIVE_UNCHANGED)
+        setFormError(refused.length ? testOffText(...labelsOf(refused)) : !rows.length || noResult.length ? SENSITIVE_NOTHING : unused ? SENSITIVE_NAMES_ALONE : SENSITIVE_UNCHANGED)
       }
       focus(errorId)
-      return offTyped.length && !offNew.length && clashHere.length === 0 ? 'off' : 'stay'
+      return offTyped.length + noResult.length > 0 && !offNew.length && !noResultNew && clashHere.length === 0 ? 'off' : 'stay'
     }
     setBusy(true)
     own.current += 1
@@ -1427,8 +1432,8 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       if (went.count) { holdOwn(waited); holdKept(result.kept) }
       const allSent = went.count > 0 && !went.undone.length && !went.named.length && result.outcome.kind === 'none'
       came = sayResult(result, change, same, used, store === page ? null : store, old, [
-        allSent ? SENSITIVE_SENT : '', stuck.length ? notTakenOffText(labelsOf(stuck)) : '', old.length ? notReplacedText(labelsOf(old)) : '', unused ? SENSITIVE_NAMES_NOT_USED : '', offNew.length ? testOffText(...labelsOf(offNew)) : ''])
-      if (came !== 'stay' && offTyped.length) came = 'off'
+        allSent ? SENSITIVE_SENT : '', stuck.length ? notTakenOffText(labelsOf(stuck)) : '', old.length ? notReplacedText(labelsOf(old)) : '', unused ? SENSITIVE_NAMES_NOT_USED : '', offNew.length ? testOffText(...labelsOf(offNew)) : '', noResult.length ? notSavedYetText(labelsOf(noResult)) : ''])
+      if (came !== 'stay' && offTyped.length + noResult.length) came = 'off'
       nameBack(names)
       if (went.undone.length || went.named.length) undone = went
       reread = (gone || went.count > 0) && result.held === undefined

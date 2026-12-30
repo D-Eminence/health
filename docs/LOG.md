@@ -3505,5 +3505,7 @@ The last corrections before release, on `feature/outreach-next-person-live`:
 - **Beside Save,** "to be sent" goes once the phone has sent the results, and changes to "Read what is said about the test results under Sensitive tests." once Health ID refused them. The section's own "Save results" clears that line.
 - **"Next person" is the one way from a person's page to a new registration.** "Register another person" is off that page: it did the same without stopping for a warning. Back to list is as it was.
 - **What is for the person today comes first,** above "Saved on this device" and "Health checks saved.". What could not be saved still comes before it.
+- **Counselling ticked for a test with no result chosen** is said ("Not saved yet") when the rest is saved, and leaving asks.
+- **What was sent stays sent.** Opened again after the phone sent the rest by itself, the page brings back only what was not in it, on top of what Health ID holds now.
 - **"Today" is Nigeria's day,** not the phone's own time zone, for what goes on to the next person.
 - **Tests:** `NextPersonUnsaved.test.tsx`, `ResultsBesideSave.test.tsx`, `HealthChecks.test.tsx`, `nextPersonCarried.test.ts`. Made-up people only.

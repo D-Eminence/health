@@ -241,6 +241,8 @@ interface Draft {
   readonly changes: Partial<ScreeningForm>
   /** The medicines as read when the medicines in `changes` were typed: what was added and removed is worked out from them. */
   readonly baseMedicines?: ReadonlyArray<{ readonly name: string; readonly dose: string }>
+  /** What this device kept of them to send: once sent, it is no longer this volunteer's to save again. */
+  readonly kept?: OutreachScreeningInput
   readonly unsure: Unsure | null
   readonly attempt: { readonly signature: string; readonly key: string } | null
 }
@@ -610,7 +612,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   const errorId = id('error')
 
   /** What a reload kept of the typing, on top of the checks as now read; null when nothing was. Restores a lost save's key. */
-  const restoreDraft = useCallback((): ScreeningForm | null => {
+  const restoreDraft = useCallback((sent = false): ScreeningForm | null => {
     // Typed before a reload and not saved: back on top of the checks as saved, as Reload keeps them after a clash.
     const draft = draftKey ? readTab<Draft>(draftKey) : null
     const changes = draft?.changes && typeof draft.changes === 'object' ? draft.changes : {}
@@ -621,6 +623,12 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       attempt.current = draft.attempt ?? null
     }
     if (!kept.length) return null
+    if (sent && draft?.kept) {
+      // Sent since: only what was typed beyond it goes on top of what Health ID holds now.
+      const before = formOfInput(draft.kept)
+      const { form: merged } = mergeOnto(base.current, { ...before, ...changes, ...(Array.isArray(changes.medicines) ? { medicines: changes.medicines.map(({ name, dose }) => medicineRow(String(name ?? ''), String(dose ?? ''))) } : {}) }, before)
+      return sameForm(merged, base.current) ? null : merged
+    }
     let restored = { ...base.current, ...Object.fromEntries(kept.map(key => [key, changes[key as keyof ScreeningForm]])) } as ScreeningForm
     if (kept.includes('medicines')) {
       // New keys for the rows brought back (the row counter starts again on a reload), and merged with the medicines
@@ -653,7 +661,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     const left = untouchedOf(carriedRef.current, formRef.current)
     // Read again while they work: the form stays as they left it, with what is left of it, unless checks were recorded meanwhile.
     if (left && theirs !== 'some') return ''
-    const restored = restoreDraft()
+    const restored = restoreDraft(theirs === 'some')
     const held = offer.current
     const from = theirs === 'none' && !restored && !unsure.current && held?.key === offerKey && held.tab === forgotten && held.left && held.left.until > Date.now() ? held.left : null
     if (held && from) held.left = null
@@ -916,7 +924,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     if (keptHere) { writeTab(draftKey, null); return }
     const changes = changesFrom(toSave, base.current)
     writeTab(draftKey, Object.keys(changes).length || unsure.current
-      ? { changes, unsure: unsure.current, attempt: attempt.current,
+      ? { changes, unsure: unsure.current, attempt: attempt.current, ...(kept && keptInput.current ? { kept: keptInput.current } : {}),
         ...('medicines' in changes ? { baseMedicines: base.current.medicines.map(({ name, dose }) => ({ name, dose })) } : {}) } satisfies Draft : null)
   }, [draftKey, read, form, carried, busy, keptHere])
   // Back asks before leaving checks not saved, and so does closing or reloading the page: what this tab keeps is lost

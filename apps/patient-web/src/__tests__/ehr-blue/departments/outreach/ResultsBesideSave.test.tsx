@@ -92,6 +92,26 @@ describe('Test results beside Save, and the way on', () => {
 
     expect(go).toHaveBeenCalled()
   })
+  it.each([['on', false], ['switched off meanwhile', true]])('counselling ticked with no result chosen, another result saved: said, and asked before leaving (%s)', async (_what, off) => {
+    await open(true)
+    api.saveOutreachSensitiveTests.mockImplementation(async (_f: string, caseId: string, tests: { test: string }[]) => (
+      { sensitiveTests: { caseId, version: 1, tests: tests.map(test => ({ ...test, version: 1, recordedAt: '2026-12-29T09:30:00.000Z', recordedByMembershipId: 'membership-demo-1', updatedAt: '2026-12-29T09:30:00.000Z' })) },
+        offers: { sensitiveTests: off ? ['hbsag', 'genotype'] : ['hiv', 'hbsag', 'genotype'] } }))
+    await press(row(HIV, SENSITIVE).button)
+    await press(field('Pre-test counselling given', SENSITIVE))
+    type(`${HBSAG} result`, 'non_reactive', SENSITIVE)
+    confirm.mockReturnValue(false)
+    await waitFor(async () => { await tap(); expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1) })
+    expect(region(SENSITIVE).textContent).toContain('Not saved yet: HIV rapid test.')
+    expect(go).not.toHaveBeenCalled()
+    await tap()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(go).not.toHaveBeenCalled()
+    confirm.mockReturnValue(true)
+    for (let i = 0; i < 3 && !go.mock.calls.length; i += 1) await tap()
+    expect(go).toHaveBeenCalled()
+    expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1)
+  })
   it('kept on the phone, then refused by itself while the page is open: the foot no longer says it waits to be sent', async () => {
     await open(true)
     api.saveOutreachSensitiveTests.mockRejectedValue(NO_SIGNAL); api.outreachSensitiveTests.mockRejectedValue(NO_SIGNAL)

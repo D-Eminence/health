@@ -230,4 +230,36 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     await press(both()); await settle()
     expect(screen.queryByText(/Bola Adewale is saved/)).toBeNull()
   })
+
+  const colleagueCorrects = async () => {
+    api.outreachScreening.mockImplementation(async (_f: string, id: string) => ({ screening: health.checks.get(id) ?? null }))
+    api.saveOutreachScreening.mockImplementation(async (_f: string, id: string, input: Record<string, unknown>, { version }: { version?: number }) => {
+      if (health.checks.has(id) && version !== health.checks.get(id)?.version) throw new HidApiError(409, 'x', { code: 'OUTREACH_SCREENING_EXISTS' })
+      return { screening: checksOf(id, input) }
+    })
+    await act(async () => { window.dispatchEvent(new Event('online')) }); await settle(); await settle()
+    await waitFor(() => expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 }))
+    checksOf('case-1', { bpSystolic: 120, bpDiastolic: 80 }, 'membership-other')
+    await press((await screen.findAllByRole('button', { name: /^Kemi Balogun/ }))[0]!)
+    await onPerson('Kemi Balogun'); await screen.findByRole('button', { name: 'Save health checks' }); await settle()
+  }
+  it.each([
+    ['half a pulse', '7', '72', async () => { confirm.mockReturnValue(true); await press(screen.getAllByRole('button', { name: 'Back to list' })[0]!); await settle() }],
+    ['a pulse typed after the save', '', '72', async () => { cleanup(); act(() => { forgetLastReadChecks() }) }],
+  ])('sent since, and corrected by someone else: %s comes back, the reading that was sent does not', async (_what, first, whole, leave) => {
+    await firstPerson()
+    api.outreachScreening.mockRejectedValue(NO_SIGNAL); api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+    await press(rowButton('Vital signs')); HIGH(); if (first) fill(field(/^Pulse/), first)
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    if (!first) fill(field(/^Pulse/), whole)
+    await leave()
+    if (!first) renderDept(<Outreach />)
+    await colleagueCorrects()
+    expect(rowButton('Vital signs').textContent).toContain('BP 120/80')
+    expect(rowButton('Vital signs').textContent).toContain(`Pulse ${first || whole}`)
+    if (rowButton('Vital signs').getAttribute('aria-expanded') !== 'true') await press(rowButton('Vital signs'))
+    fill(field(/^Pulse/), whole)
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 120, bpDiastolic: 80, pulseBpm: 72 })
+  })
 })
