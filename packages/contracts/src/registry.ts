@@ -846,9 +846,9 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'STAFF_INVITATION_RATE_LIMITED, 410 STAFF_INVITATION_SUPERSEDED, _EXPIRED or _WITHDRAWN, 409 '
     + `STAFF_INVITATION_ALREADY_ACCEPTED. ${STAFF_INVITATIONS_CLOSED}`)),
   proposed(r('enrollment.staffInvitationAccept','enrollment','/api/v1/identity/staff-invitations/accept',P,true,undefined,
-    `${STAFF_P4B_NOVU} Accountless; Origin and the hid_staff_invitation cookie that open sets. Body { password } (12 to `
+    `${STAFF_P4B_NOVU} Accountless; Origin and the hid_staff_invitation cookie that open sets. Body { password } (8 to `
     + '256). 200 { accepted: true, facilityName, roleCode }: the cookie cleared and no session cookie; the person signs '
-    + 'in on their role\'s host. 401 STAFF_INVITATION_SESSION_INVALID, 410 _EXPIRED or _WITHDRAWN, 409 _ACCOUNT_EXISTS, '
+    + 'in on their role\'s host. 400 PASSWORD_TOO_COMMON, 401 STAFF_INVITATION_SESSION_INVALID, 410 _EXPIRED or _WITHDRAWN, 409 _ACCOUNT_EXISTS, '
     + `_ACCOUNT_CHANGED, _PATIENT_ACCOUNT or _ACCOUNT_UNAVAILABLE. ${STAFF_INVITATIONS_CLOSED}`)),
   // Clinician self sign-up and its status page (hid-system ADR-066, branch
   // claude/clinician-self-signup at fa58e2b, re-checked at 9e981e4, and P3's
@@ -1490,9 +1490,9 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${OUTREACH_SIGNUP} Accountless; the sign-up cookie. Body { challengeId, code (6 digits) }. 200 { verified: true }; 400 `
     + 'OTP_INVALID, 410 OTP_EXPIRED, 429 OTP_ATTEMPTS_EXHAUSTED, 401 OUTREACH_ORGANISER_SIGNUP_SESSION_INVALID.')),
   proposed(r('enrollment.outreachOrganiserActivate','enrollment','/api/v1/identity/outreach-organisers/activate',P,true,undefined,
-    `${OUTREACH_SIGNUP} Accountless; the sign-up cookie. Body { termsVersion: '2026-11-01', acceptTerms: true, password (12 `
+    `${OUTREACH_SIGNUP} Accountless; the sign-up cookie. Body { termsVersion: '2026-11-01', acceptTerms: true, password (8 `
     + 'to 256) }. Signs the organiser in as a staff sign-in does: 200 { activated, organizationId, facilityId, accountId, '
-    + 'organiserStatus: \'active\', label: \'Unverified organiser\', actor, expiresAt }. 409 OUTREACH_ORGANISER_TERMS_REQUIRED '
+    + 'organiserStatus: \'active\', label: \'Unverified organiser\', actor, expiresAt }. 400 PASSWORD_TOO_COMMON, 409 OUTREACH_ORGANISER_TERMS_REQUIRED '
     + 'when the terms accepted are not the ones Identity holds now (the page asks for a reload). '
     + 'No Health ID check follows: the group\'s campaigns can go live at once (owner decision Q38).')),
   proposed(r('identity.outreachGroupAvailability','identity','/api/v1/identity/outreach-organisers/for-my-account/availability',G,false,undefined,
@@ -1511,6 +1511,13 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'expiresAt, deliveryOutcome, replayed: false }. Not replayed: the same person again answers 409 '
     + 'OUTREACH_INVITATION_ALREADY_SENT. 429 OUTREACH_INVITATION_PENDING_LIMIT, 409 OUTREACH_INVITEE_ALREADY_MEMBER, 423 '
     + 'OUTREACH_ORGANISER_SUSPENDED.')),
+  proposed(r('identity.outreachTeamMemberRemove','identity','/api/v1/identity/outreach-team/:membershipId/remove',P,false,
+    one('POST','outreach.campaign.write'),
+    `${OUTREACH_SIGNUP} The organiser at the X-Facility-ID outreach group only (403), no password. Body {} or { reason (at `
+    + 'most 300) }. 200 { membershipId, status: \'ended\', endedAt, campaignsHandedOver }: the helper\'s membership and '
+    + 'its roles end, their login and all they recorded stay, and the organiser becomes an admin of each open campaign only '
+    + 'they were running. The same answer when asked again. 404 OUTREACH_TEAM_MEMBER_NOT_FOUND, 409 '
+    + 'OUTREACH_TEAM_MEMBER_ORGANISER (an organiser, the caller included).')),
   proposed(r('identity.outreachInvitationRevoke','identity','/api/v1/identity/outreach-invitations/:invitationId/revoke',P,false,
     { POST: ['outreach.campaign.write'] },
     `${OUTREACH_SIGNUP} The organiser at the X-Facility-ID outreach group cancels an invitation still waiting: no body fields; 200 { `
@@ -1520,8 +1527,14 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${OUTREACH_SIGNUP} Accountless (409 OUTREACH_INVITATION_REQUIRES_SIGN_OUT when signed in); Origin and Turnstile action `
     + 'outreach-invitation. Body { invitationId, token } (the link only: the email has no code), with password, turnstileAction and '
     + 'turnstileToken. Signs the helper in: 200 { accepted, facilityId, membershipId, roleCode, actor, expiresAt } (no group '
-    + 'name). 409 OUTREACH_INVITATION_SIGN_IN_REQUIRED for an email that already has a login, 409 '
+    + 'name). 400 PASSWORD_TOO_COMMON, 409 OUTREACH_INVITATION_SIGN_IN_REQUIRED for an email that already has a login, 409 '
     + 'OUTREACH_INVITATION_PATIENT_LOGIN for a patient\'s login.')),
+  proposed(r('enrollment.outreachInvitationAcceptWithLogin','enrollment','/api/v1/identity/outreach-invitations/accept/with-login',P,true,undefined,
+    `${OUTREACH_SIGNUP} As outreachInvitationAccept, for anyone with a staff login (owner, 30 December 2026): body { `
+    + 'invitationId, token, email, password, turnstileAction, turnstileToken }, and the same 200. 401 AUTHENTICATION_REQUIRED as '
+    + 'at sign-in, counted with it, before anything of the invitation is said; then 403 OUTREACH_INVITATION_WRONG_ACCOUNT, 409 '
+    + 'OUTREACH_INVITATION_ALREADY_ACCEPTED or OUTREACH_INVITEE_ALREADY_MEMBER (an ordinary sign-in works), 403 '
+    + 'OUTREACH_INVITATION_NOT_ELIGIBLE.')),
   proposed(r('identity.outreachInvitationSignedInAccept','identity','/api/v1/identity/outreach-invitations/signed-in/accept',P,false,undefined,
     `${OUTREACH_SIGNUP} A signed-in account, no X-Facility-ID. Body { invitationId, token } (the link only). 200 { accepted, `
     + 'facilityId, membershipId, roleCode } (no group name). 403 OUTREACH_INVITATION_WRONG_ACCOUNT, 409 '

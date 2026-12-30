@@ -15,7 +15,9 @@ import {
   changeSensitive, memorySensitiveStore, setOutreachSensitiveStore, typedAt, type PendingSensitiveTests, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach/screening'
-import { clearedText, OutreachClearedNote, queueSyncText, removeText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
+import { clearedText } from '../../../../ehr-blue/departments/outreach/clearedText'
+import { OutreachClearedNote } from '../../../../ehr-blue/departments/outreach/OutreachClearedNote'
+import { queueSyncText, removeText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
 import { clearedFor, forgetCleared, forgetOutreachTab, noteCleared } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import type { OutreachSensitiveTestInput } from '../../../../staff/api'
 

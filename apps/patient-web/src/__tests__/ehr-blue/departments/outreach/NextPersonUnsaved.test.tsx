@@ -2,12 +2,12 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { aSecondLater, clockBack, renderDept } from '../harness'
-import { forgetLastReadChecks, NEXT_TAP_AFTER_MS, SCREENING_CLEAR_HOW, SCREENING_INVALID, SCREENING_TAKEN_OFF } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { forgetLastReadChecks, NEXT_TAP_AFTER_MS, savedExceptText, SCREENING_CLEAR_HOW, SCREENING_INVALID, SCREENING_SAVED, SCREENING_TAKEN_OFF } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { NOT_ACCEPTED } from '../../../../ehr-blue/departments/outreach/OutreachNew'
 import { forgetOutreachServed, noteOutreachRegistrations } from '../../../../ehr-blue/departments/outreach/outreachServed'
-import { claimChecks, memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { claimChecks, keepHealthChecks, memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { TYPE_AGAIN } from '../../../../ehr-blue/departments/outreach/typedWhileSaving'
 
@@ -479,5 +479,145 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     await press(top()); await newForm()
     await press(await screen.findByRole('button', { name: 'Open the list' })); await settle()
     expect(screen.getByRole('region', { name: 'Saved on this device' }).textContent).toContain('Ada Eze')
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Saved on this device' }))
+  })
+
+  const saveChecks = async () => { await press(screen.getByRole('button', { name: 'Save health checks' })); await settle() }
+  /** A read of the health checks that answers `screening` only when told to. */
+  function slowRead(screening: Record<string, unknown> | null) {
+    let land = () => {}
+    api.outreachScreening.mockImplementationOnce(async () => { await new Promise<void>(resolve => { land = resolve }); return { screening } })
+    return async () => { await act(async () => { land() }); await settle() }
+  }
+
+  it('put back as it was after a save whose answer was lost: saved as put back, and never said to be someone else’s', async () => {
+    await firstPerson()
+    await press(rowButton('Vital signs')); fill(field(/^Pulse/), '72')
+    await saveChecks()
+    // It lands, and the phone never hears.
+    api.saveOutreachScreening.mockImplementationOnce(async (_f: string, id: string, input: Record<string, unknown>) => { checksOf(id, input); throw NO_SIGNAL })
+    fill(field(/^Pulse/), '90')
+    await saveChecks()
+    expect(health.checks.get('case-1')).toMatchObject({ pulseBpm: 90 })
+    fill(field(/^Pulse/), '72')
+    await saveChecks()
+    expect(health.checks.get('case-1')).toMatchObject({ pulseBpm: 72 })
+    expect(field(/^Pulse/).value).toBe('72')
+    expect(region().textContent).not.toMatch(/someone else/i)
+  })
+  it('the same, back to the reading whose answer was lost: the later one kept on the phone never goes over it', async () => {
+    const store = { ...memoryChecksStore(), durable: true }
+    setOutreachChecksStore(store)
+    await firstPerson()
+    await press(rowButton('Vital signs')); fill(field(/^Pulse/), '72')
+    await saveChecks()
+    api.saveOutreachScreening.mockImplementationOnce(async (_f: string, id: string, input: Record<string, unknown>) => { checksOf(id, input); throw NO_SIGNAL })
+    fill(field(/^Pulse/), '90')
+    await saveChecks()
+    const reads = api.outreachScreening.getMockImplementation()!
+    api.outreachScreening.mockRejectedValue(NO_SIGNAL); fill(field(/^Pulse/), '95')
+    await saveChecks()
+    expect((await store.list())[0]).toMatchObject({ input: { pulseBpm: 95 }, previous: { input: { pulseBpm: 90 } } })
+    api.outreachScreening.mockImplementation(reads); fill(field(/^Pulse/), '90')
+    await saveChecks()
+    await signalBack()
+    expect(await store.list()).toEqual([])
+    expect(health.checks.get('case-1')).toMatchObject({ pulseBpm: 90 })
+    expect(field(/^Pulse/).value).toBe('90')
+    expect(region().textContent).not.toMatch(/someone else/i)
+  })
+
+  it('a slow read from before a save lands after it: the reading and its warning stay', async () => {
+    await firstPerson()
+    await press(screen.getAllByRole('button', { name: 'Back to list' })[0]!)
+    act(() => { forgetLastReadChecks() })
+    const reads = api.outreachScreening.getMockImplementation()!
+    api.outreachScreening.mockRejectedValue(NO_SIGNAL)
+    await press((await screen.findAllByRole('button', { name: /^Kemi Balogun/ }))[0]!)
+    await onPerson('Kemi Balogun'); await screen.findByRole('button', { name: 'Save health checks' }); await settle()
+    api.outreachScreening.mockImplementation(reads)
+    const land = slowRead(null)
+    await signalBack()
+    await press(rowButton('Vital signs')); HIGH()
+    await saveChecks()
+    await signalBack()
+    await waitFor(() => expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 })); await settle()
+    await land()
+    expect(rowButton('Vital signs').textContent).toContain('BP 200/125')
+    expect(region().textContent).toContain(FINDING_TEXT.bloodPressure)
+    fill(field(/^Pulse/), '72')
+    await saveChecks()
+    expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200, pulseBpm: 72, version: 2 })
+  })
+  it('a read slow to answer after the phone sent a save, and another save meanwhile: the later one stays', async () => {
+    await firstPerson()
+    api.saveOutreachScreening.mockRejectedValueOnce(NO_SIGNAL)
+    await press(rowButton('Vital signs')); HIGH()
+    await saveChecks()
+    const land = slowRead({ ...NULLS, bpSystolic: 200, bpDiastolic: 125, caseId: 'case-1', version: 1, recordedAt: '2026-12-29T09:30:00.000Z', recordedByMembershipId: 'membership-demo-1', updatedAt: '2026-12-29T09:30:00.000Z' })
+    await signalBack()
+    await waitFor(() => expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 }))
+    fill(field(/^Pulse/), '72')
+    await saveChecks()
+    await waitFor(() => expect(health.checks.get('case-1')).toMatchObject({ pulseBpm: 72 }))
+    await land()
+    expect(field(/^Pulse/).value).toBe('72')
+  })
+
+  /** Bola's registration goes, and what is kept for them is then refused: on their page, "Next person" says so, then goes. */
+  const sentAndRefused = async () => {
+    await waitingPerson()
+    await press(rowButton('Vital signs')); fill(field(/^Pulse/), '72')
+    await saveChecks()
+  }
+  it('"Go back" to a person whose registration was sent while the phone is still sending the rest: never said to be waiting', async () => {
+    // As Outreach answers: the registration keeps the number the phone gave it.
+    api.createOutreachCase.mockImplementation(async (_facility: string, input: Record<string, unknown>) => {
+      const { consent: _consent, ...rest } = input
+      const created = { ...rest, id: `case-${health.cases.length + 1}`, status: 'identity_resolution_pending', createdAt: '2026-12-29T09:00:00.000Z', rowVersion: 1 }
+      health.cases = [created, ...health.cases]
+      return created
+    })
+    await sentAndRefused()
+    let land = () => {}
+    api.saveOutreachScreening.mockImplementationOnce(async (_f: string, id: string, input: Record<string, unknown>) => { await new Promise<void>(resolve => { land = resolve }); return { screening: checksOf(id, input) } })
+    await press(both()); await newForm()
+    await signalBack()
+    await waitFor(() => expect(health.cases).toHaveLength(2)); await settle()
+    await press(screen.getByRole('button', { name: 'Go back to Bola Adewale' })); await settle()
+    expect(screen.queryByText(/waiting to be sent/)).toBeNull()
+    await act(async () => { land() }); await settle()
+  })
+  it('"Go back" to a person whose registration was not accepted: the list says why, never that it waits to be sent', async () => {
+    await waitingPerson()
+    api.createOutreachCase.mockRejectedValue(new HidApiError(409, 'x', { code: 'OUTREACH_CAMPAIGN_NOT_ACTIVE' }))
+    await signalBack()
+    await press(both()); await settle(); await newForm()
+    await press(screen.getByRole('button', { name: 'Go back to Bola Adewale' })); await settle()
+    expect(screen.queryByText(/waiting to be sent/)).toBeNull()
+    expect(screen.getByRole('region', { name: 'Saved on this device' }).textContent).toContain('Not accepted')
+  })
+
+  it('what another tab kept for them while this one saved is found: never "is saved."', async () => {
+    await firstPerson()
+    api.saveOutreachScreening.mockImplementationOnce(async (_f: string, id: string, input: Record<string, unknown>) => {
+      await keepHealthChecks({ accountId: 'staff-demo-1', facilityId: '0e7c0000-0000-4000-8000-000000000001', target: { caseId: id }, personName: 'Kemi Balogun', input: { ...NULLS, weightKg: 70 } as never,
+        idempotencyKey: 'other-tab', baseVersion: null, base: null, form: { weightKg: '70' } as never, attempted: false })
+      return { screening: checksOf(id, input) }
+    })
+    await press(rowButton('Vital signs')); fill(field(/^Pulse/), '72')
+    await press(both()); await newForm()
+    expect(screen.queryByText('Kemi Balogun is saved.')).toBeNull()
+    expect(screen.getByText('Kemi Balogun is saved on this device.')).toBeTruthy()
+  })
+
+  it('half a pressure kept for a person waiting, and the rest sent: said to be saved except that', async () => {
+    await waitingPerson()
+    await press(rowButton('Vital signs')); fill(field(/^Blood pressure, top/), '130'); fill(field(/^Pulse/), '72')
+    await saveChecks()
+    await signalBack()
+    await waitFor(() => expect(health.checks.get('case-2')).toMatchObject({ pulseBpm: 72 })); await settle()
+    expect(region().textContent).toContain(savedExceptText(['blood pressure']))
+    expect(region().textContent).not.toContain(SCREENING_SAVED)
   })
 })

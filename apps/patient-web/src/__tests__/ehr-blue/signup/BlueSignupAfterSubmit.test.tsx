@@ -196,7 +196,7 @@ describe('Create your provider account (today’s password step, after the code)
     await toPassword()
     expect(document.getElementById('hid-ehr-signup-registering')?.textContent).toBe('You’re registering the organization with '
       + 'CAC number RC123456. Check that this is your organization’s number before you create the account.')
-    expect(document.getElementById('hid-ehr-signup-password-hint')?.textContent).toBe('Choose a password of at least 12 '
+    expect(document.getElementById('hid-ehr-signup-password-hint')?.textContent).toBe('Choose a password of at least 8 '
       + `characters. You’ll use it with ${EMAIL} to sign in. Once your account is created, you go straight into the Provider `
       + 'Portal as your facility’s administrator.')
     expect(screen.getByLabelText('Password').getAttribute('aria-describedby')).toContain('hid-ehr-signup-password-hint')
@@ -251,14 +251,16 @@ describe('Create your provider account (today’s password step, after the code)
     expect(await screen.findByText('Demo Hospital Limited')).toBeTruthy()
   })
 
-  it('needs at least 12 characters, matching the confirmation, and sends the password alone', async () => {
+  it('needs at least 8 characters, matching the confirmation, and sends the password alone', async () => {
     await toPassword()
     const password = screen.getByLabelText('Password') as HTMLInputElement
-    expect(password.minLength).toBe(12)
+    expect(password.minLength).toBe(8)
     expect(password.maxLength).toBe(256)
     expect(password.getAttribute('autocomplete')).toBe('new-password')
-    fireEvent.change(password, { target: { value: 'too-short' } })
+    fireEvent.change(password, { target: { value: '7 chars' } })
     expect(button('Create provider account').disabled).toBe(true)
+    fireEvent.change(password, { target: { value: '8 chars.' } })
+    expect(button('Create provider account').disabled).toBe(false)
     choosePassword('a-long-enough-password', 'a-different-password')
     expect(screen.getByText('Passwords do not match.')).toBeTruthy()
     expect(api.activate).not.toHaveBeenCalled()
@@ -266,6 +268,25 @@ describe('Create your provider account (today’s password step, after the code)
     await screen.findByRole('heading', { level: 1, name: 'Your facility is set up' })
     expect(api.activate).toHaveBeenCalledTimes(1)
     expect(api.activate).toHaveBeenCalledWith('a-long-enough-password')
+  })
+
+  it.each([
+    ['a very common password', 'PASSWORD_TOO_COMMON', 'This password is too easy to guess. Choose another one.'],
+    ['a password of 9 characters that can’t be taken just now', 'VALIDATION_FAILED', 'This password couldn’t be taken right now. Try a longer one, with 12 characters or more, or try again later.'],
+  ])('says %s at its field, and creates the account with another one', async (_what, code, words) => {
+    api.activate.mockRejectedValueOnce(new HidApiError(400, 'x', { code }))
+    await toPassword()
+    choosePassword('password1', 'password1')
+    const refusal = await screen.findByText(words)
+    const password = screen.getByLabelText('Password')
+    expect(password.getAttribute('aria-describedby')?.split(' ')).toContain(refusal.id)
+    expect(password.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(password)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect((password as HTMLInputElement).value).toBe('password1')
+    choosePassword('yellow kettle by the window', 'yellow kettle by the window')
+    await screen.findByRole('heading', { level: 1, name: 'Your facility is set up' })
+    expect(api.activate).toHaveBeenLastCalledWith('yellow kettle by the window')
   })
 
   it('shows the password on request, and masks it again when the form is sent', async () => {

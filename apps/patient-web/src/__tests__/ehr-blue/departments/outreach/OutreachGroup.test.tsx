@@ -11,7 +11,8 @@ import { CHECKS_ORPHANED, formOfInput, keptForm } from '../../../../ehr-blue/dep
 import { CHECKS_MOVE_LATER, CHECKS_REGISTRATION_REFUSED, checksMovedText } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { CHECKS_NOT_SENT_REFUSED, openFromListText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
 import { clearedFor, noteCleared } from '../../../../ehr-blue/departments/outreach/tabMemory'
-import { clearedText, queueSyncText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
+import { queueSyncText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
+import { clearedText } from '../../../../ehr-blue/departments/outreach/clearedText'
 import { changeSensitive, memorySensitiveStore, sensitiveChanged, setOutreachSensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import type { OutreachSensitiveTestInput } from '../../../../staff/api'
 
@@ -639,6 +640,19 @@ describe('the offline queue', () => {
   /** Saved this many minutes ago. Dated from now: the queue sweeps entries over 14 days old against the real clock. */
   const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
 
+  it('says that access to the group has ended, never to sign in again, and keeps the new registration waiting', async () => {
+    const store = memoryQueueStore()
+    setOutreachQueueStore(store)
+    api.createOutreachCase.mockRejectedValue(new HidApiError(401, 'x', { code: 'OUTREACH_MEMBERSHIP_ENDED' }))
+    await openNewRegistration()
+    fillPerson()
+    await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
+    await press(screen.getByRole('button', { name: 'Save registration' }))
+    await waitFor(() => expect(document.body.textContent).toContain('Your access to this group has ended. What is saved on this phone is not sent yet. Ask the organiser for a new invitation: after you accept it, it is sent by itself. After 14 days it can be deleted from this phone. Then it is gone.'))
+    expect(document.body.textContent).not.toMatch(/sign in again/i)
+    expect(await store.list()).toMatchObject([{ state: 'waiting', input: { fullName: 'Kemi Balogun' } }])
+  })
+
   it('says when Health ID isn’t available, rather than “No connection”', async () => {
     api.createOutreachCase.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'SERVICE_UNAVAILABLE' }))
     await openNewRegistration()
@@ -1009,22 +1023,22 @@ describe('the campaigns a volunteer can register into', () => {
     api.outreachCampaigns.mockResolvedValue([{ ...CAMPAIGN, startsAt: new Date(STARTS).toISOString() }])
     await openForm()
     await waitFor(() => expect(api.outreachCampaignMembers).toHaveBeenCalled())
-    await waitFor(() => expect(campaignHint()).toBe('You haven’t been added to a running campaign yet. Ask your organiser to add you to the campaign, then press Refresh on the list.'))
+    await waitFor(() => expect(campaignHint()).toBe('Your group has no open campaign now. Ask your organiser to open one, then press Refresh on the list.'))
 
     now = STARTS + 60_000
     act(() => { document.dispatchEvent(new Event('visibilitychange')) })
     expect(await screen.findByRole('option', { name: 'Ajegunle health week' })).toBeTruthy()
   })
 
-  it('tells a helper who isn’t in a running campaign to ask the organiser to add them, and saves nothing', async () => {
+  it('tells a helper with no running campaign to ask the organiser to open one, and saves nothing', async () => {
     api.outreachCampaignMembers.mockResolvedValue([])
     await openForm()
-    await waitFor(() => expect(campaignHint()).toBe('You haven’t been added to a running campaign yet. Ask your organiser to add you to the campaign, then press Refresh on the list.'))
+    await waitFor(() => expect(campaignHint()).toBe('Your group has no open campaign now. Ask your organiser to open one, then press Refresh on the list.'))
     fillPerson()
     await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
     await press(screen.getByRole('button', { name: 'Save registration' }))
     expect(document.getElementById('outreach-case-campaign-error')?.textContent)
-      .toBe('You can register people only once your organiser adds you to a running campaign. Ask them, then press Refresh on the list.')
+      .toBe('Your group has no open campaign now. Ask your organiser to open one, then press Refresh on the list.')
     expect(api.createOutreachCase).not.toHaveBeenCalled()
   })
 

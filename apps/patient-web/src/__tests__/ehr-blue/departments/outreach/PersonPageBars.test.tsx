@@ -11,7 +11,7 @@ import { AtFoot, PersonPage } from '../../../../ehr-blue/departments/outreach/Pe
  */
 
 /** How tall the window and each part is, in px. The name's bar is 65 as drawn at 360px; the bar at the foot without warnings 129. */
-const tall = { window: 640, name: 65, foot: 129, warnings: [] as number[] }
+const tall = { window: 640, name: 65, foot: 129, warnings: [] as number[], shorterInPage: 0 }
 const GAP = 8
 const spies: { mockRestore: () => void }[] = []
 const scrolled = vi.fn()
@@ -22,11 +22,11 @@ function heightOf(element: HTMLElement): number {
   const words = tall.warnings.reduce((sum, height, index) => sum + height + (index ? GAP : 0), 0)
   const room = parseFloat(element.closest<HTMLElement>('.hid-ehr-dept-outreach-person')?.style.getPropertyValue('--outreach-warnings') || '0')
   const held = element.closest('[data-foot-in-page]') ? words : Math.min(words, room)
-  return element.matches('[data-before-next]') ? held : element.matches('[data-form-actions]') ? tall.foot + (tall.warnings.length ? held : 0) : 0
+  return element.matches('[data-before-next]') ? held : element.matches('[data-form-actions]') ? tall.foot + (tall.warnings.length ? held : 0) - (element.closest('[data-foot-in-page]') ? tall.shorterInPage : 0) : 0
 }
 
 beforeEach(() => {
-  Object.assign(tall, { window: 640, name: 65, foot: 129, warnings: [] })
+  Object.assign(tall, { window: 640, name: 65, foot: 129, warnings: [], shorterInPage: 0 })
   scrolled.mockClear()
   Element.prototype.scrollIntoView = scrolled
   spies.push(vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return heightOf(this) }),
@@ -101,6 +101,16 @@ describe('the bars of a person’s page', () => {
     draw()
     expect(page().hasAttribute('data-foot-in-page')).toBe(true)
     expect(page().hasAttribute('data-more-warnings')).toBe(true)
+  })
+
+  it('stay where they are when the one at the foot measures a pixel less at the end of the page (320x568), and pin it again once there is clear room', () => {
+    Object.assign(tall, { warnings: [327], shorterInPage: 1 })
+    draw()
+    const places = Array.from({ length: 6 }, () => { resize(); return page().hasAttribute('data-foot-in-page') })
+    expect(new Set(places)).toEqual(new Set([true]))
+    tall.window = 660
+    resize()
+    expect(page().hasAttribute('data-foot-in-page')).toBe(false)
   })
 
   it('bring what was just said into view as the bar goes to the end of the page, and nothing while a box is typed in', () => {

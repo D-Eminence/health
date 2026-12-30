@@ -206,7 +206,7 @@ describe('provider enrollment', () => {
       + 'reviewed by our team before activation.')).toBeTruthy()
   })
 
-  it('verifies the six-digit code, then activates with a password of at least 12 characters', async () => {
+  it('verifies the six-digit code, then activates with a password of at least 8 characters', async () => {
     const reload = vi.fn()
     // An Identity before hid-system #71 signs the administrator in at activation, so the page reloads into the workspace.
     vi.stubGlobal('location', { ...window.location, hostname: 'localhost', reload })
@@ -228,13 +228,13 @@ describe('provider enrollment', () => {
     // It can be shown (@hid/ui PasswordInput), and the step's hint describes it.
     expect(screen.getByRole('button', { name: 'Show password', pressed: false }).getAttribute('aria-controls')).toBe(password.id)
     expect(password.getAttribute('aria-describedby')).toBe('provider-password-hint')
-    fireEvent.change(password, { target: { value: 'short-pass' } })
+    fireEvent.change(password, { target: { value: '7 chars' } })
     expect((screen.getByRole('button', { name: 'Create provider account' }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.change(password, { target: { value: 'a-long-enough-password' } })
+    fireEvent.change(password, { target: { value: '8 chars.' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create provider account' }))
 
     expect(await screen.findByRole('heading', { name: 'Provider workspace' })).toBeTruthy()
-    expect(api.activate).toHaveBeenCalledWith('a-long-enough-password')
+    expect(api.activate).toHaveBeenCalledWith('8 chars.')
     // The browser holds the session the activation answered with: the other tabs are told.
     expect(TabChannel.posted).toEqual([TOLD])
     expect(TabChannel.open.size).toBe(0)
@@ -487,7 +487,7 @@ describe('facility self sign-up on Novu (P4)', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: 'Email verification code' }), { target: { value: '123456' } })
     fireEvent.click(screen.getByRole('button', { name: 'Verify email' }))
     expect((await screen.findByLabelText('Password')).getAttribute('aria-describedby')).toBe('provider-password-hint')
-    expect(document.getElementById('provider-password-hint')?.textContent).toBe('Choose a password of at least 12 characters. '
+    expect(document.getElementById('provider-password-hint')?.textContent).toBe('Choose a password of at least 8 characters. '
       + 'You’ll use it with ada@example.test to sign in. Once your account is created, you go straight into the Provider Portal '
       + 'as your facility’s administrator.')
     expect(screen.queryByText(/authenticator/i)).toBeNull()
@@ -496,6 +496,26 @@ describe('facility self sign-up on Novu (P4)', () => {
     const username = document.querySelector('input[autocomplete="username"]') as HTMLInputElement
     expect(username.value).toBe('ada@example.test')
     expect(username.hidden).toBe(true)
+  })
+
+  it.each([
+    ['a very common password', 'PASSWORD_TOO_COMMON', 'This password is too easy to guess. Choose another one.'],
+    ['a password of 9 characters that can’t be taken just now', 'VALIDATION_FAILED', 'This password couldn’t be taken right now. Try a longer one, with 12 characters or more, or try again later.'],
+  ])('says %s at its field, and creates the account with another one', async (_what, code, words) => {
+    api.activate.mockRejectedValueOnce(new HidApiError(400, 'x', { code }))
+    await toPassword()
+    const password = screen.getByLabelText('Password')
+    fireEvent.change(password, { target: { value: 'password1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create provider account' }))
+    const refusal = await screen.findByText(words)
+    expect(password.getAttribute('aria-describedby')?.split(' ')).toContain(refusal.id)
+    expect(password.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(password)
+    expect((password as HTMLInputElement).value).toBe('password1')
+    fireEvent.change(password, { target: { value: 'yellow kettle by the window' } })
+    expect(screen.queryByText(words)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Create provider account' }))
+    await waitFor(() => expect(api.activate).toHaveBeenLastCalledWith('yellow kettle by the window'))
   })
 
   // P4b: what opens depends on the facility's type, once Health ID support has checked it; a laboratory's and a

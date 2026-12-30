@@ -764,6 +764,12 @@ describe('health checks kept on this device', () => {
     expect(await store.list()).toEqual([{ ...before, target: { caseId: 'case-9' } }])
     await undoHealthChecks([entry], null)
     expect(await store.list()).toHaveLength(1)
+    // Joined with what another tab kept (a new key, kept at the same moment): left alone, unless it is what a campaign's end left.
+    const [there] = await store.list()
+    await store.change(() => ({ put: [{ ...there!, idempotencyKey: 'k-joined' }], result: undefined }))
+    await undoHealthChecks([before], null)
+    expect(await store.list()).toHaveLength(1)
+    await store.change(() => ({ put: [there!], result: undefined }))
     await undoHealthChecks([before], null)
     expect(await store.list()).toEqual([])
     // Two saves given up together, and the storage fails once: neither comes back.

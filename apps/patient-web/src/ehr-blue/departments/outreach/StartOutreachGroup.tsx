@@ -8,12 +8,19 @@ import { useStaff } from '../../../staff/App'
 import { OUTREACH_TERMS_PATH, PRODUCT_SITE_NAMES, startOutreachGroupHere, startOutreachGroupHref } from '../../../productHostname'
 import { ORGANISER_TERMS_SUMMARY, ORGANISER_TERMS_VERSION, organiserTermsAheadOfPage } from '../../../outreachTerms'
 import { GROUP_DETAILS_INVALID, isOutreachProblem, outreachProblemText, SIGNUP_CLOSED, signupClosed, TERMS_CHANGED } from '../../../outreachProblems'
+import { OUTREACH_ACCESS_ENDED } from '../../../staff/outreachAccess'
 import { GROUP_NAME_HINT, groupDetailsProblems } from '../../../outreachGroupDetails'
 import { loginOpensSite, siteElsewhere, siteHref, startOutreachGroupRunsHere } from '../../../productSites'
+import { outreachWorkKept } from './offlineQueue'
+import { OutreachClearedNote } from './OutreachClearedNote'
+import { clearedFor, forgetCleared, type ClearedCounts } from './tabMemory'
 import { controlProps, ErrorBox, OutreachField } from './outreachParts'
 
 type Field = 'groupName' | 'phone' | 'registrationNumber' | 'terms'
 const FAILED = 'Your outreach group could not be started. Please try again.'
+/** To a login in no facility and no group: a new one, or a helper whose group ended their access (the session tells no more). */
+const NOT_IN_A_GROUP = 'If you were helping a group, its organiser may have ended your access. Ask them to invite you again.'
+const OWN_GROUP_ONLY = 'You only need this page to start a group of your own.'
 
 /**
  * "Start an outreach group" (owner decision 5 of 11 November 2026): someone who already has a Health ID staff login,
@@ -40,6 +47,21 @@ export function StartOutreachGroup() {
   const outreachHere = startOutreachGroupHere(window.location.hostname)
   const here = startOutreachGroupRunsHere(window.location.hostname, state.status === 'ready' ? state.session.actor.products : undefined)
   const outreachSite = outreachHere ? null : siteElsewhere('outreach')
+
+  // Work of theirs still waits on this phone, for a group they are not in any more: that is said, and what becomes of it.
+  const helper = state.status === 'ready' && state.session.actor.facilities.length === 0 ? state.session.actor.id : null
+  const [workWaits, setWorkWaits] = useState(false)
+  // What went from this phone past its 14 days, until it is read: nowhere else would tell them.
+  const [cleared, setCleared] = useState<ClearedCounts | null>(null)
+  useEffect(() => {
+    if (!helper) return
+    let active = true
+    const look = () => void outreachWorkKept(helper).then(kept => { if (active) { setWorkWaits(kept === true); setCleared(clearedFor(helper)) } })
+    look()
+    // One being saved as the access ended may be kept a moment after.
+    const timer = window.setInterval(look, 5_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [helper])
 
   // Fails safe: the form shows only once Identity says it is open.
   useEffect(() => {
@@ -118,14 +140,20 @@ export function StartOutreachGroup() {
         + `the group runs on ${PRODUCT_SITE_NAMES.outreach}. Your hospital work here stays exactly as it is.`
       : 'Run outreach events with your own volunteer group, using the login you already have. Your hospital '
         + 'work stays exactly as it is: use Switch facility to move between them.'
-  if (open === null) return <FormPage title="Start an outreach group" description={description}><p role="status">Checking that this is open…</p></FormPage>
+  // The same page opens for a helper whose group ended their access: said, or they would take it for the way back in.
+  const noGroup = accountOnly ? <><Alert intent={workWaits ? 'warning' : 'info'} title="You aren’t in an outreach group"
+    live={false}>{workWaits ? OUTREACH_ACCESS_ENDED : NOT_IN_A_GROUP} {OWN_GROUP_ONLY}</Alert>
+    <OutreachClearedNote cleared={cleared} onRead={() => { forgetCleared(state.session.actor.id); setCleared(null) }} /></> : null
+  if (open === null) return <FormPage title="Start an outreach group" description={description}>{noGroup}<p role="status">Checking that this is open…</p></FormPage>
   if (!open) {
     return <FormPage title="Start an outreach group" description={description}>
+      {noGroup}
       <Alert intent="info" title="Not open yet">{SIGNUP_CLOSED}</Alert>
     </FormPage>
   }
   if (termsChanged) {
     return <FormPage title="Start an outreach group" description={description}>
+      {noGroup}
       <Alert intent="info" title="The terms have changed">{TERMS_CHANGED}</Alert>
       <FormActions sticky={false} align="start"><Button variant="primary" onClick={() => window.location.reload()}>Reload the page</Button></FormActions>
     </FormPage>
@@ -159,6 +187,7 @@ export function StartOutreachGroup() {
 
   return (
     <FormPage title="Start an outreach group" description={description}>
+      {noGroup}
       <form className="flex flex-col gap-4" noValidate onSubmit={event => void submit(event)}>
         <p className="m-0 text-caption text-ink-3">Fields marked * are required.</p>
         <Step n={1} title="Your group">

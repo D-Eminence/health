@@ -1037,6 +1037,7 @@ describe('a registration case', () => {
   })
 
   it('offers no link for a case already resolved', async () => {
+    api.outreachScreening.mockResolvedValue({ screening: null, offers: { fields: [] } })
     renderPage()
     await casesList()
     await showTab('Linked')
@@ -1044,7 +1045,18 @@ describe('a registration case', () => {
     expect(screen.queryByRole('button', { name: 'Link existing patient' })).toBeNull()
     expect(screen.queryByText('Waiting to link')).toBeNull()
     expect(screen.getByRole('heading', { name: 'Already linked' })).toBeTruthy()
+    expect(await screen.findByRole('region', { name: 'Health checks' })).toBeTruthy()
     expect(screen.getByText('This registration is linked. Check their health checks below.')).toBeTruthy()
+  })
+
+  it('a case already resolved, where health checks aren’t served: only that it is linked, as there are none below', async () => {
+    renderPage()
+    await casesList()
+    await showTab('Linked')
+    await openCase('Patient Two')
+    expect(await screen.findByText('This registration is linked.')).toBeTruthy()
+    expect(screen.queryByText(/health checks below/)).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Health checks' })).toBeNull()
   })
 
   it('says a record the list no longer holds is not found', async () => {

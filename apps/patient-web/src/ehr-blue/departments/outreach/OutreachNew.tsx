@@ -7,7 +7,7 @@ import { Modal } from '../../../kasuwa/interactive'
 import { staffApi, type OutreachCampaign, type OutreachCase, type OutreachCaseInput, type OutreachConsentLanguage, type OutreachConsentMethod } from '../../../staff/api'
 import { CONSENT_LANGUAGES, CONSENT_METHODS, OUTREACH_NOTES_LIMIT, REGISTRATION_NOTICE_VERSION, registrationNotice } from '../../../outreachTerms'
 import { isOutreachProblem, outreachProblemText } from '../../../outreachProblems'
-import { waitReason, waitsForNetwork, waitsForSignIn, type PendingRegistration, type WaitReason } from './offlineQueue'
+import { sessionWait, waitReason, waitsForNetwork, waitsForSignIn, type PendingRegistration, type SessionWait, type WaitReason } from './offlineQueue'
 import { useFocusById } from '../../../staff/focus'
 import { SAME_AS_LAST } from './CheckRow'
 import { NEXT_TAP_AFTER_MS } from './HealthChecks'
@@ -167,7 +167,7 @@ export interface OutreachDeviceQueue {
   readonly onQueued: (queued: {
     readonly fullName: string
     readonly localCommandId: string
-    readonly reason: WaitReason | 'session'
+    readonly reason: WaitReason | SessionWait
     /** Their age as entered: under 18, the sign-up shown meanwhile says a parent or guardian must agree. */
     readonly ageYears: number
   }) => void
@@ -178,6 +178,11 @@ export interface OutreachGroupForm extends OutreachDeviceQueue {
   readonly name: string
 }
 
+/** At an outreach group with no campaign to register in: its helpers are in every campaign it runs, so one has to be opened. */
+export const NO_RUNNING_CAMPAIGN = 'Your group has no open campaign now. Ask your organiser to open one, then press Refresh on the list.'
+/** On the form "Next person" opened from someone whose campaign has ended: said before anything is typed. */
+export const WRITE_DOWN_FIRST = 'Write down what you have typed first.'
+export const LAST_CAMPAIGN_ENDED = 'The last person’s campaign has ended, so nobody else can be registered in it.'
 /** Why no campaign is listed, at an outreach group, when it isn't that the person is in none. */
 const GROUP_CAMPAIGNS_UNREAD: Readonly<Record<CampaignsUnread, string>> = {
   loading: 'Your campaigns are still loading.',
@@ -276,7 +281,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   const [startedWith] = useState<CarriedRegistration | null>(() => {
     const last = keeper && !continued ? carriedRegistration(keeper, facilityId) : null
     // Their campaign has ended, or is no longer this volunteer's: another event, so nothing of it is carried.
-    return last?.campaignId && campaigns.length && !campaigns.some(({ id }) => id === last.campaignId) ? null : last
+    return last?.campaignId && (saved?.campaignEnded || campaigns.length) && !campaigns.some(({ id }) => id === last.campaignId) ? null : last
   })
   const [asCame, setAsCame] = useState<CarriedRegistration>(startedWith ?? {})
   const [startedUntil] = useState(() => (startedWith && keeper ? carriedRegistrationUntil(keeper, facilityId) : 0))
@@ -344,6 +349,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   }
 
   /** What is on the form now, as kept for later; null when nothing was typed or chosen. */
+  // Whether something is typed, for the way back to the list beside a campaign that has ended (keepTyped).
+  const [typed, setTyped] = useState(false)
   function typedDraft(): NewRegistrationDraft | null {
     const element = formRef.current
     if (!element) return null
@@ -366,6 +373,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
    * typed: only "Keep it for later" keeps it, in the page's memory.
    */
   function keepTyped() {
+    if (saved?.campaignEnded && formRef.current) setTyped(typedDraft() !== null)
     if (!keeper || where !== 'tab' || busy || !formRef.current) return
     keepDraft(typedDraft())
   }
@@ -465,7 +473,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       else if (guardianName && guardianName.length < 2) errors.guardian = 'Enter at least 2 characters.'
       else if (guardianName && guardianName.length > GUARDIAN_NAME_LIMIT) errors.guardian = `Keep the name to ${GUARDIAN_NAME_LIMIT} characters.`
       if (!campaignId) errors.campaign = campaigns.length ? 'Choose the campaign this person is being registered in.'
-        : campaignsUnread ? GROUP_CAMPAIGNS_UNREAD[campaignsUnread] : 'You can register people only once your organiser adds you to a running campaign. Ask them, then press Refresh on the list.'
+        : campaignsUnread ? GROUP_CAMPAIGNS_UNREAD[campaignsUnread] : NO_RUNNING_CAMPAIGN
       if (operationalNotes !== undefined && operationalNotes.length > groupNotesLimit) {
         errors.notes = `Keep notes to ${groupNotesLimit} characters. Record health check results in Health checks, not in the notes. ${SENSITIVE_NOT_HERE}`
       }
@@ -537,7 +545,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
           attempt.current = null
           clearForm(element)
           noteRegistered(`pending-${command.localCommandId}`, input)
-          device.onQueued({ fullName, localCommandId: command.localCommandId, reason: session ? 'session' : waitReason(caught), ageYears })
+          device.onQueued({ fullName, localCommandId: command.localCommandId, reason: session ? sessionWait(caught, facilityId) : waitReason(caught), ageYears })
           return
         } catch { /* the device could not keep it: said as the refusal below */ }
       }
@@ -671,6 +679,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
           ? <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} aria-label={`Go back to ${saved.name}`} onClick={() => leave(onBackToSaved)}>Go back</Button> : undefined}>{null}</Alert> : null}
         {notAccepted ? <Alert intent="warning" title={NOT_ACCEPTED} action={
           <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={() => leave(onOpenList)}>Open the list</Button>}>{null}</Alert> : null}
+        {saved?.campaignEnded && (group || showCampaign) ? <Alert intent="warning" title={[LAST_CAMPAIGN_ENDED, campaigns.length ? 'Check the campaign below before you save.'
+          : campaignsUnread ? '' : group ? `${typed ? `${WRITE_DOWN_FIRST} ` : ''}Ask your organiser to open a new one, then go back to the list and press Refresh.` : 'You can save without one.'].filter(Boolean).join(' ')}>{null}</Alert> : null}
         {keptNote ? <Alert intent="info" live={false} title={keptNote}>{null}</Alert> : null}
         {tookOff ? <div id={TOOK_OFF_ID} tabIndex={-1} className="outline-none"><Alert intent="warning" title={CARRIED_TAKEN_OFF}>{null}</Alert></div> : null}
         {same.length ? (
@@ -729,7 +739,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
           {group ? (
             <OutreachField id={FIELD_ID.campaign} label="Campaign" required {...field('campaign')}
               hint={campaigns.length ? sameHint(sameCampaign, 'Only running registration campaigns you belong to are listed.')
-                : campaignsUnread ? GROUP_CAMPAIGNS_UNREAD[campaignsUnread] : 'You haven’t been added to a running campaign yet. Ask your organiser to add you to the campaign, then press Refresh on the list.'}>
+                : campaignsUnread ? GROUP_CAMPAIGNS_UNREAD[campaignsUnread] : NO_RUNNING_CAMPAIGN}>
               <EhrSelect name="campaignId" required {...controlProps(FIELD_ID.campaign, fieldError('campaign'), true)}>
                 {campaigns.length !== 1 ? <option value="">Choose a campaign</option> : null}
                 {campaigns.map(campaign => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}

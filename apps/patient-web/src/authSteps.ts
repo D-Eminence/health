@@ -67,6 +67,27 @@ export function sentFromField(event: { currentTarget: EventTarget | null }): boo
 /** Refusals sent as 400 that are not about the value typed: the security check, the request's own key. */
 const NOT_ABOUT_THE_VALUE = new Set(['TURNSTILE_REQUIRED', 'IDEMPOTENCY_KEY_INVALID'])
 
+/** What every page with a new password says beside its field when Identity refuses a very common one. */
+export const PASSWORD_TOO_COMMON = 'This password is too easy to guess. Choose another one.'
+
+/** What they say when a password of 8 to 11 characters can't be taken just now (while a release is under way, say). */
+export const PASSWORD_NOT_TAKEN_NOW = 'This password couldn’t be taken right now. Try a longer one, with 12 characters or more, or try again later.'
+
+/**
+ * What a page with a new password says beside its field when the password sent was refused, or undefined when the refusal
+ * is about something else: a very common one (400 PASSWORD_TOO_COMMON), or one of 8 to 11 characters answered 400
+ * VALIDATION_FAILED, unless the answer names other fields only. Either is refused before a code, a link or an invitation
+ * is used up, so the page keeps what was typed and another password can be sent at once.
+ */
+export function newPasswordRefusal(reason: unknown, password: string): string | undefined {
+  if (!isHidApiError(reason) || reason.status !== 400) return undefined
+  if (reason.code === 'PASSWORD_TOO_COMMON') return PASSWORD_TOO_COMMON
+  if (reason.code !== 'VALIDATION_FAILED' || passwordLength(password) < 8 || passwordLength(password) > 11) return undefined
+  const named = Array.isArray(reason.details) ? (reason.details as ReadonlyArray<{ readonly field?: unknown } | null>).map(entry => entry?.field)
+    .filter(field => typeof field === 'string') : []
+  return named.length === 0 || named.includes('password') ? PASSWORD_NOT_TAKEN_NOW : undefined
+}
+
 /** A password-reset step's own words, for the patient and staff resets alike. Never Identity's own text. */
 export const RECOVERY_FAILED = 'We couldn’t complete that step. Please try again.'
 const RECOVERY_CODES: Readonly<Record<string, string>> = {
@@ -79,9 +100,9 @@ const RECOVERY_STATUSES: Readonly<Partial<Record<number, string>>> = {
   422: 'Check what you entered and try again.',
 }
 
-/** What a refused password-reset step says, in plain words. */
-export function recoveryRefusal(reason: unknown, audience: 'patient' | 'facility' = 'patient'): string {
-  return plainErrorText(reason, RECOVERY_FAILED, { codes: RECOVERY_CODES, statuses: RECOVERY_STATUSES, audience })
+/** What a refused password-reset step says, in plain words. `password`: the new one sent, on the last step. */
+export function recoveryRefusal(reason: unknown, audience: 'patient' | 'facility' = 'patient', password = ''): string {
+  return newPasswordRefusal(reason, password) ?? plainErrorText(reason, RECOVERY_FAILED, { codes: RECOVERY_CODES, statuses: RECOVERY_STATUSES, audience })
 }
 
 /**
@@ -95,6 +116,20 @@ export function isFieldProblem(reason: unknown, stepCodes: readonly string[] = [
   if (!isHidApiError(reason)) return false
   if (stepCodes.includes(reason.code)) return true
   return (reason.status === 400 || reason.status === 422) && !NOT_ABOUT_THE_VALUE.has(reason.code)
+}
+
+/**
+ * How many characters a new password has, as Identity counts them (class-validator's length): an emoji is one, with or
+ * without its variation selector, where JavaScript's length gives two or three. The page never sends one it would refuse.
+ */
+export function passwordLength(password: string): number {
+  return [...password.replace(/([^\uFE0E\uFE0F])[\uFE0E\uFE0F]/g, '$1')].length
+}
+
+/** What is wrong with a new password's length (Identity takes 8 to 256 characters), or nothing. */
+export function newPasswordProblem(password: string): string | undefined {
+  const length = passwordLength(password)
+  return length < 8 ? 'Use at least 8 characters.' : length > 256 ? 'Use at most 256 characters.' : undefined
 }
 
 /** The aria-describedby value for ids that may be absent. */

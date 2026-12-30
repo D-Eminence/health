@@ -6,7 +6,7 @@ import { PasswordInput } from '@hid/ui'
 import { Turnstile } from '../Turnstile'
 import { AuthLayout } from '../AuthLayout'
 import { useSession } from '../session'
-import { describedBy, isFieldProblem, recoveryRefusal, useDocumentTitle, useStepFocus } from '../authSteps'
+import { describedBy, isFieldProblem, newPasswordProblem, recoveryRefusal, useDocumentTitle, useStepFocus } from '../authSteps'
 import { CodeBoxes, codeComplete } from '../CodeBoxes'
 import { CODE_BUDGET_HINT, useCodeBudgetNote, useResendWait } from './recoveryWait'
 import { Alert, Button, Field } from '../kasuwa/ui'
@@ -24,7 +24,7 @@ export function Recovery() {
   const [code, setCode] = useState('')
   // Typed once, with Show to check it (the review of 2026-10-31): no second field to match.
   const [password, setPassword] = useState('')
-  const [tooShort, setTooShort] = useState(false)
+  const [badLength, setBadLength] = useState(false)
   const [challengeId, setChallengeId] = useState('')
   const [verificationToken, setVerificationToken] = useState('')
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
@@ -47,7 +47,7 @@ export function Recovery() {
     catch (reason) {
       if (isHidApiError(reason) && reason.code === 'OTP_INVALID_OR_EXPIRED') budget.refused(signInPrincipal(identifier))
       const aboutField = isFieldProblem(reason, stepCodes)
-      setError(recoveryRefusal(reason))
+      setError(recoveryRefusal(reason, 'patient', password))
       setFieldError(aboutField)
       setErrorAlert(!aboutField || fromField)
     } finally { setBusy(false); stepFocus.focus() }
@@ -86,7 +86,7 @@ export function Recovery() {
   const complete = (event: FormEvent) => {
     event.preventDefault()
     if (!verificationToken || busy) return
-    if (password.length < 12) { setTooShort(true); stepFocus.focus(); return }
+    if (newPasswordProblem(password)) { setBadLength(true); stepFocus.focus(); return }
     void run(async () => {
       await api.recoveryComplete(challengeId, verificationToken, password)
       setVerificationToken(''); setPassword(''); setStep('complete')
@@ -99,7 +99,7 @@ export function Recovery() {
   const restart = () => {
     if (busy) return
     setStep('start'); setError(null); setFieldError(false); setCode(''); setChallengeId(''); setVerificationToken('')
-    setPassword(''); setTooShort(false); resend.reset()
+    setPassword(''); setBadLength(false); resend.reset()
     stepFocus.focus()
   }
 
@@ -134,12 +134,12 @@ export function Recovery() {
       <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || !codeComplete(code)}>{busy ? 'Checking…' : 'Verify code'}</Button>
       {budget.shown && <p className="m-0 text-[13px] text-ink-3">{CODE_BUDGET_HINT}</p>}</form>}
     {step === 'password' && <form onSubmit={complete} noValidate className="flex flex-col gap-4">
-      <Field label="New password" htmlFor="recovery-password" hintId="recovery-password-hint" hint="At least 12 characters. Tap Show to check it."
-        errorId={fieldError ? errorId : tooShort ? 'recovery-short' : undefined}
-        error={fieldError ? problem : tooShort && password.length < 12 ? 'Use at least 12 characters.' : undefined}>
-        <PasswordInput id="recovery-password" toggleLabel="Show new password" ref={stepFocus.target} required autoComplete="new-password" minLength={12} value={password}
-          onChange={event => { setPassword(event.target.value); if (event.target.value.length >= 12) setTooShort(false) }}
-          aria-invalid={invalid ?? (tooShort || undefined)} aria-describedby={describedBy('recovery-password-hint', errorId, tooShort && 'recovery-short')} />
+      <Field label="New password" htmlFor="recovery-password" hintId="recovery-password-hint" hint="At least 8 characters. Tap Show to check it."
+        errorId={fieldError ? errorId : badLength ? 'recovery-length' : undefined}
+        error={fieldError ? problem : badLength ? newPasswordProblem(password) : undefined}>
+        <PasswordInput id="recovery-password" toggleLabel="Show new password" ref={stepFocus.target} required autoComplete="new-password" minLength={8} value={password}
+          onChange={event => { setPassword(event.target.value); if (!newPasswordProblem(event.target.value)) setBadLength(false) }}
+          aria-invalid={invalid ?? (badLength || undefined)} aria-describedby={describedBy('recovery-password-hint', errorId, badLength && 'recovery-length')} />
       </Field>
       <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy}>{busy ? 'Saving…' : 'Reset password'}</Button></form>}
     {step === 'complete' && <div role="status" className="flex flex-col gap-4"><h2 ref={stepFocus.target} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">Your password is reset.</h2>

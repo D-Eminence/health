@@ -190,6 +190,30 @@ describe('a staff sign-out whose workspace closes while it waits', () => {
   })
 })
 
+describe('a sign-out from a page with no workspace (an invitation) while another window refreshes', () => {
+  it('ends the session the browser holds, whoever’s it is', async () => {
+    const other = turnHeldUntilReleased()
+    const calls = serve({ [SESSION]: [() => json(staff('staff-2'))], [LOGOUT]: [() => new Response(null, { status: 204 })] })
+    const { staffApi } = await import('./api')
+
+    const signedOut = staffApi.logout()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(calls).toEqual([])
+    other.release()
+    await signedOut
+    expect(calls).toContain(LOGOUT)
+  })
+
+  it('never says it is done while that sign-out is refused by a server that couldn’t end it', async () => {
+    const other = turnHeldUntilReleased()
+    serve({ [LOGOUT]: [() => json({ status: 503, code: 'UNAVAILABLE' }, 503)] })
+    const { staffApi } = await import('./api')
+    const signedOut = staffApi.logout()
+    other.release()
+    await expect(signedOut).rejects.toBeTruthy()
+  })
+})
+
 describe('provider enrollment activation while another window signs out', () => {
   it('waits its turn, so that sign-out cannot clear or end the new session', async () => {
     const other = lockHeldElsewhere()

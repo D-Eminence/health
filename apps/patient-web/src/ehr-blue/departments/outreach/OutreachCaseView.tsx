@@ -120,6 +120,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   // A Health ID being made, or a claim code shown and not yet printed or written down: nothing here leaves the view.
   const [healthIdHold, setHealthIdHold] = useState<HealthIdHold>(null)
   const [healthIdToCheck, setHealthIdToCheck] = useState(false)
+  const [checksServed, setChecksServed] = useState(true)
   const { print, area: slipArea } = useSlipPrint()
   const printSlip = () => {
     if (healthIdHold === 'claim') setHealthIdHold(null)
@@ -235,7 +236,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   const nextRef = useRef<(() => void) | null>(null)
   const next = onNew && {
     ref: nextRef, held, first: healthIdToCheck ? HEALTH_ID_TO_CHECK : undefined,
-    go: (left: LeftAs, said?: Pick<SavedPerson, 'medicines' | 'noChecks'>) => {
+    go: (left: LeftAs, said?: Pick<SavedPerson, 'medicines' | 'noChecks' | 'campaignEnded'>) => {
       if (holdNow.current.hold === 'claim') focus(`outreach-health-id-${item.id}-made`)
       if (!holdNow.current.held) onNew(savedPerson(caseName(item), left, said))
     },
@@ -261,7 +262,8 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
             ? 'This registration is now joined to the verified Health ID patient. Their care continues under their Health ID.'
             : joined
               // Never "no further step": what their health checks ask for today is said below (Lane D, 30 Dec 2026).
-              ? 'This registration is linked. Check their health checks below.'
+              // Where health checks aren't served, there are none below to check.
+              ? `This registration is linked.${checksServed ? ' Check their health checks below.' : ''}`
               : `This registration is ${statusLabel(item.status).toLowerCase()}. No further step is needed here.`}</p>
         </div>
       </Card>
@@ -350,8 +352,8 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
         <div className="grid gap-4 @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] @3xl:items-start">
           <div className="flex min-w-0 flex-col gap-4">
             {nextStep}
-            <HealthChecks facilityId={facilityId} caseId={item.id} canWrite={canWrite} ageYears={item.ageYears} sex={item.sex} onSaved={() => { void onChanged() }}
-              keepOffline={keepOffline} personName={caseName(item)} campaignId={item.campaignId} next={next} />
+            <HealthChecks facilityId={facilityId} caseId={item.id} canWrite={canWrite} ageYears={item.ageYears} sex={item.sex} onSaved={() => { void onChanged() }} onServed={setChecksServed}
+              keepOffline={keepOffline} personName={caseName(item)} campaignId={item.campaignId} campaign={campaign} next={next} />
             {/* While the registration waits for a Health ID: the person can make their own now, on their phone. */}
             {/* Where Outreach can make the Health ID (its registrations carry healthId), that comes first, and the person's own
                 sign-up is the fallback; elsewhere the sign-up is the way, while the registration waits for a Health ID. */}

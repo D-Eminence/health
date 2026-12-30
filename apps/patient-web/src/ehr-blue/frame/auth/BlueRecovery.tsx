@@ -12,7 +12,7 @@ function BlueResetLayout({ title, titleId, steps, stepsLabel, children }: WorkEm
  * The staff password reset on each product site (ehr., lab., pharmacy., migrate., outreach.), looking and working as
  * app.'s does (owner's answer to Q89, 17 Nov 2026; routes/WorkEmailRecovery.tsx): the work email with Turnstile
  * (staff-reset, which hid-system accepts on each product site), a neutral answer whether or not the account exists, six
- * code boxes, then one new password of at least 12 characters. On a site that serves no staff pages (the production
+ * code boxes, then one new password of at least 8 characters. On a site that serves no staff pages (the production
  * patient portal, an admin site) it opens the EHR site's at once. App.tsx opens it at /provider/recover (BLUE_FOR_ALL).
  */
 export function BlueRecovery() {

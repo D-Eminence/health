@@ -177,7 +177,8 @@ describe('creating a campaign', () => {
       services: ['registration', 'vaccination'], startsAt: '2026-11-19T23:00:00.000Z', endsAt: '2026-11-20T22:59:59.000Z' }]])
     expect(heading().textContent).toBe('Demo market outreach')
     expect(document.activeElement).toBe(heading())
-    expect(screen.getByText('Campaign created')).toBeTruthy()
+    // A hospital's admins still add people themselves.
+    expect(screen.getByText('Campaign created').parentElement!.textContent).toContain('Add the people who will work on it')
     expect(api.outreachCampaigns.mock.calls.length).toBeGreaterThan(reads)
   })
 
@@ -252,10 +253,14 @@ describe('a campaign’s admin', () => {
     expect(within(actions()).queryByRole('button', { name: 'Open campaign' })).toBeNull()
     await press(within(actions()).getByRole('button', { name: 'Close campaign' }))
     const form = screen.getByRole('form', { name: 'Close campaign' })
+    // What to do first, and what closing stops, on the form and again as they confirm (the clinical lead's words).
+    const first = 'Ask everyone first to open Outreach with signal and wait until nothing is waiting to be sent. After closing, nobody can be registered in this campaign, and volunteers can’t change results that are saved. Counselling and referral can still be recorded.'
+    expect(within(form).getByText(first)).toBeTruthy()
     fireEvent.change(within(form).getByLabelText(/^Why it is closing/), { target: { value: 'The work is done.' } })
     await press(within(form).getByRole('button', { name: 'Close campaign' }))
     const sheet = await screen.findByRole('dialog', { name: 'Close this campaign?' })
     expect(sheet.textContent).toContain('can’t be opened again')
+    expect(sheet.textContent).toContain(first)
     await press(within(sheet).getByRole('button', { name: 'Cancel' }))
     expect(api.setOutreachCampaignStatus).not.toHaveBeenCalled()
     await press(within(form).getByRole('button', { name: 'Close campaign' }))
@@ -320,8 +325,8 @@ describe('a campaign’s admin', () => {
 })
 
 /*
- * Helpers who join an outreach group are in no campaign until an admin adds them, so at an outreach group an admin can
- * add everyone not in it yet at once, each as an enumerator, one after another.
+ * Health ID puts an outreach group's helpers in its campaigns (hid-system 0178). For any it did not (a Health ID before
+ * that, say), an admin at the group can still add everyone not in it yet at once, each as an enumerator, one after another.
  */
 describe('adding everyone who has joined', () => {
   const PORTER = { membershipId: 'membership-demo-4', name: 'Demo Porter', campaignRole: null }
@@ -338,6 +343,21 @@ describe('adding everyone who has joined', () => {
   })
   afterEach(() => {
     setOutreachQueueStore(null)
+  })
+
+  it('is not asked of the organiser after a new campaign: the helpers who have joined can work on it once it is open', async () => {
+    api.createOutreachCampaign.mockResolvedValue({ ...campaign('campaign-9', 'Demo market outreach', 'planned', '2026-11-19T23:00:00.000Z'), rowVersion: 1 })
+    renderDept(<Outreach />)
+    await press(await screen.findByRole('button', { name: 'New campaign' }))
+    expect(document.body.textContent).toContain('You become the campaign’s first admin: you can open it, close it and add people to it.')
+    const form = screen.getByRole('button', { name: 'Create campaign' }).closest('form') as HTMLFormElement
+    fireEvent.change(within(form).getByLabelText(/^Campaign name/), { target: { value: 'Demo market outreach' } })
+    fireEvent.change(within(form).getByLabelText(/^Start date/), { target: { value: '2026-11-20' } })
+    fireEvent.click(within(form).getByLabelText(/^No end date/))
+    await press(within(form).getByRole('button', { name: 'Create campaign' }))
+    const said = screen.getByText('Campaign created').parentElement!.textContent
+    expect(said).toContain('Open it once it has started: the helpers who have joined your group can then work on it.')
+    expect(said).not.toContain('Add the people')
   })
 
   it('adds each person not in the campaign yet as an enumerator, one at a time, then reads the campaign’s people again', async () => {

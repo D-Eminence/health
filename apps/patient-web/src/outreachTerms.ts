@@ -238,3 +238,6 @@ export const SENSITIVE_CONSENT_METHODS: ReadonlyArray<{ readonly value: 'self' |
   { value: 'self', label: 'They agreed themselves' },
   { value: 'guardian', label: 'Their parent or legal guardian agreed' },
 ]
+
+/** Said before a campaign is closed, by its admin or by Health ID support (the clinical lead's words, 30 December 2026). */
+export const BEFORE_CLOSING_CAMPAIGN = 'Ask everyone first to open Outreach with signal and wait until nothing is waiting to be sent. After closing, nobody can be registered in this campaign, and volunteers can’t change results that are saved. Counselling and referral can still be recorded.'

@@ -1,4 +1,5 @@
 import { isHidApiError, plainErrorText } from '@hid/http'
+import { OUTREACH_ACCESS_ENDED, OUTREACH_MEMBERSHIP_ENDED_CODE } from './staff/outreachAccess'
 
 /*
  * The refusals of open sign-up on outreach. (identity-api outreach organisers and invitations, outreach-api's outreach
@@ -28,6 +29,9 @@ export const GROUP_DETAILS_INVALID = 'Some of these details can’t be used. Che
  * group may not invite, hid-system 0123 G9q): not the link the helper opens, which the same code means on accepting.
  */
 export const INVITATION_NOT_SENDABLE = 'This invitation can’t be sent to that address. Check their name and email, or invite a different email.'
+
+/** 409 OUTREACH_INVITEE_ALREADY_MEMBER to the person accepting: the same code tells the organiser that the helper is in the team. */
+export const ALREADY_IN_GROUP = 'You are already in this group. Sign in to start helping.'
 
 const OUTREACH_PROBLEMS: Readonly<Record<string, string>> = {
   OUTREACH_ORGANISER_SIGNUP_UNAVAILABLE: SIGNUP_CLOSED,
@@ -72,13 +76,18 @@ const OUTREACH_PROBLEMS: Readonly<Record<string, string>> = {
   OUTREACH_INVITATION_SUPERSEDED: 'A newer invitation was sent to you. Use the link in the newest email.',
   OUTREACH_INVITATION_REVOKED: 'This invitation was withdrawn. Ask the organiser if you should still join.',
   OUTREACH_INVITATION_ALREADY_ACCEPTED: 'This invitation has already been accepted. Sign in to start helping.',
-  OUTREACH_INVITATION_SIGN_IN_REQUIRED: 'This email already has a Health ID login. Sign in with it, then open the invitation link again.',
-  OUTREACH_INVITATION_REQUIRES_SIGN_OUT: 'You are signed in to Health ID. Accept with your login below, or sign out first.',
-  OUTREACH_INVITATION_WRONG_ACCOUNT: 'This invitation was sent to another email. Sign in with the login for that email.',
+  OUTREACH_INVITATION_SIGN_IN_REQUIRED: 'This email already has a Health ID login. Use the form for people who already have a login on this page.',
+  OUTREACH_INVITATION_REQUIRES_SIGN_OUT: 'You are signed in to Health ID. Use the form for people who already have a login on this page, or sign out first.',
+  OUTREACH_INVITATION_WRONG_ACCOUNT: 'This invitation was sent to another email. Use the login for that email.',
+  OUTREACH_INVITATION_NOT_ELIGIBLE: 'This login can’t join an outreach group. Contact Health ID support.',
   OUTREACH_INVITATION_LOCKED: 'Too many wrong tries. Wait a while, then open the link from the email again.',
-  OUTREACH_INVITATION_RATE_LIMITED: 'Too many tries from this network. Please wait an hour and try again.',
+  OUTREACH_INVITATION_RATE_LIMITED: 'Many people joined from this network just now. Wait an hour, or use mobile data, then try again.',
   OUTREACH_INVITATION_PATIENT_LOGIN: INVITED_PATIENT_LOGIN,
   OUTREACH_INVITATION_UNAVAILABLE: 'Invitations aren’t working right now. Please try again in a few minutes.',
+  // The login is in no group any more (its organiser ended the access) while the page was open.
+  NO_ACTIVE_FACILITY_MEMBERSHIP: 'You are not in this outreach group any more. If you still help there, ask its organiser to invite you again.',
+  // Someone whose access to the group has ended: signing in again changes nothing.
+  [OUTREACH_MEMBERSHIP_ENDED_CODE]: OUTREACH_ACCESS_ENDED,
   // Registering at an outreach group (outreach-api).
   OUTREACH_TENANT_NO_HEALTH_ID_LINK: 'Outreach groups can’t link people to a Health ID. The person can link their own Health ID later, from their own account.',
   OUTREACH_CONSENT_GUARDIAN_REQUIRED: 'This person is under 18. Enter the name of the parent or guardian who agreed.',
@@ -94,10 +103,33 @@ export function signupClosed(error: unknown): boolean {
     || error.status === 404 && (error.code === 'NOT_FOUND' || error.code === 'API_ROUTE_NOT_FOUND'))
 }
 
-/** An outreach refusal in plain words; anything else as the shared helper says it. */
-export function outreachProblemText(error: unknown, fallback: string): string {
+/**
+ * Identity's answers to a login that is not in the outreach group or team it names: in no group, in another facility, or
+ * only in one that does no outreach work. Never a helper whose access to the group was ended (OUTREACH_ACCESS_ENDED): that is no
+ * refusal of the work, which waits.
+ */
+const NOT_IN_TEAM: ReadonlySet<string> = new Set(['NO_ACTIVE_FACILITY_MEMBERSHIP', 'FACILITY_ACCESS_DENIED', 'PRODUCT_NOT_AUTHORISED'])
+/**
+ * What work kept on a phone says when it was refused for that. The words stay with it, so they hold when the helper is
+ * back in the team too: when it was sent, never how things are now. Nothing is said to be wrong with what was typed.
+ */
+const REFUSED_NOT_IN_TEAM = {
+  registration: 'Health ID didn’t take this registration, because you were not in this outreach team when it was sent. '
+    + 'It is not sent again by itself. If you are in the team now, register this person again.',
+  checks: 'Health ID didn’t take these health checks, because you were not in this outreach team when they were sent. '
+    + 'They are not sent again by themselves. If you are in the team now, open this person’s registration and save them again.',
+  results: 'Health ID didn’t take these results, because you were not in this outreach team when they were sent. '
+    + 'They are not sent again by themselves. If you are in the team now, open this person’s registration and save them again.',
+} as const
+/** Those words for what was refused, or null when it was refused for something else. */
+export function refusedNotInTeam(error: unknown, what: keyof typeof REFUSED_NOT_IN_TEAM): string | null {
+  return isHidApiError(error) && error.status === 403 && NOT_IN_TEAM.has(error.code) ? REFUSED_NOT_IN_TEAM[what] : null
+}
+
+/** An outreach refusal in plain words; anything else in the page's own words for its status (`statuses`), or as the shared helper says it. */
+export function outreachProblemText(error: unknown, fallback: string, statuses?: Readonly<Partial<Record<number, string>>>): string {
   if (isHidApiError(error) && Object.hasOwn(OUTREACH_PROBLEMS, error.code)) return OUTREACH_PROBLEMS[error.code]!
-  return plainErrorText(error, fallback)
+  return plainErrorText(error, fallback, statuses ? { statuses } : {})
 }
 
 /** A refusal of sending a helper's invitation in plain words: OUTREACH_INVITATION_INVALID in the send step's own words. */

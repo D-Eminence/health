@@ -3,12 +3,13 @@ import './signup.css'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { EhrButton, EhrField, EhrInput, EhrSelect } from '@hid/ui/ehr'
-import { useDocumentTitle } from '../../authSteps'
+import { newPasswordProblem, newPasswordRefusal, useDocumentTitle } from '../../authSteps'
 import {
   hospitalSignUpHref, OUTREACH_TERMS_PATH, outreachSignUpHere, outreachSignUpHref, resolveStaffProductHostname, STAFF_SIGN_IN_PATH,
   staffSignInHref,
 } from '../../productHostname'
 import { outreachOrganiserApi } from '../../staff/api'
+import { announceStaffSessionChange } from '../../staff/session'
 import { Turnstile } from '../../Turnstile'
 import { ORGANISER_TERMS_SUMMARY, ORGANISER_TERMS_VERSION, organiserTermsAheadOfPage } from '../../outreachTerms'
 import { EMAIL_HAS_LOGIN, isOutreachProblem, outreachProblemText, SIGNUP_CLOSED, signupClosed, TERMS_CHANGED } from '../../outreachProblems'
@@ -165,8 +166,8 @@ function SignUpSteps() {
     if (busy) return
     setError(null)
     const found: Record<string, string> = {}
-    if (password.length < 12) found.password = 'Use at least 12 characters.'
-    else if (password.length > 256) found.password = 'Use at most 256 characters.'
+    const passwordProblem = newPasswordProblem(password)
+    if (passwordProblem) found.password = passwordProblem
     if (confirm !== password) found.confirm = 'The two passwords are not the same.'
     setProblems(found)
     if (Object.keys(found).length > 0) return
@@ -175,12 +176,18 @@ function SignUpSteps() {
       await outreachOrganiserApi.activate({ termsVersion: ORGANISER_TERMS_VERSION, password })
       setPassword('')
       setConfirm('')
+      // Signed in here now: this browser's other tabs ask whose session they have.
+      announceStaffSessionChange()
       setStage('done')
     } catch (caught) {
       // Terms changed since this page was loaded (Identity, or its database, no longer takes this version, and the box was
       // ticked): the new text needs a reload, so nothing more is sent from here.
       if (isOutreachProblem(caught, 'OUTREACH_ORGANISER_TERMS_REQUIRED')) { setAccepted(false); setPassword(''); setConfirm(''); setStage('terms-changed'); return }
-      refused(caught)
+      const refusal = newPasswordRefusal(caught, password)
+      if (refusal) {
+        setProblems({ password: refusal })
+        document.getElementById('outreach-signup-password')?.focus()
+      } else refused(caught)
     } finally { setBusy(false) }
   }
 
@@ -282,7 +289,7 @@ function SignUpSteps() {
       {stage === 3 && <form className="hid-ehr-signup-form" noValidate onSubmit={event => void activate(event)} aria-labelledby="outreach-signup-step">
         <h2 id="outreach-signup-step" ref={stepHeading} tabIndex={-1} className="hid-ehr-signup-step-title">{STEPS[3]}</h2>
         <PasswordField label={<Required>Password</Required>} controlId="outreach-signup-password" error={field('password')}
-          hint="At least 12 characters. Don’t use a password you use anywhere else." autoComplete="new-password"
+          hint="At least 8 characters. Don’t use a password you use anywhere else." autoComplete="new-password"
           value={password} onChange={event => setPassword(event.target.value)} />
         <PasswordField label={<Required>Type the password again</Required>} controlId="outreach-signup-confirm" error={field('confirm')}
           toggleLabel="Show password confirmation" autoComplete="new-password"

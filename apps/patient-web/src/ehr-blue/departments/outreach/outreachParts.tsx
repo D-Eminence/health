@@ -315,7 +315,7 @@ export interface MembersRead {
 
 /** The design's ErrorBox: a refusal after an action, or a read that failed. */
 export function ErrorBox({ message, id }: { readonly message: string; readonly id?: string }) {
-  return message ? <div id={id} role="alert" className="hid-ehr-dept-outreach-error">{message}</div> : null
+  return message ? <div id={id} role="alert" className="hid-ehr-dept-outreach-error break-words">{message}</div> : null
 }
 
 /**

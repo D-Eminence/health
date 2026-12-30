@@ -3517,6 +3517,85 @@ The last corrections before release, on `feature/outreach-next-person-live`:
 - **"Today" is Nigeria's day,** not the phone's own time zone, for what goes on to the next person.
 - **Tests:** `NextPersonUnsaved.test.tsx`, `ResultsBesideSave.test.tsx`, `HealthChecks.test.tsx`, `nextPersonCarried.test.ts`. Made-up people only.
 
+## 2026-12-29: an organiser can remove a helper from an outreach group
+
+Branch `feature/outreach-remove-volunteer`. Needs the backend's `POST identity/outreach-team/:membershipId/remove`; without it the page says that removing people can't be done right now.
+
+- **Your team** (`TeamMembers.tsx`): each active helper has Remove, never an organiser or oneself. It asks first (Remove, Keep), sends one request, says who was removed and how many campaigns the organiser now runs in their place, and reads the list again. Someone removed is shown as Removed under the others, and only when Health ID said so. Without an answer the page says that it couldn't check, and that pressing again is safe. Keep then reads the list again.
+- **Work still on the helper's phone** can't be sent once they are removed. The server answers `401 OUTREACH_MEMBERSHIP_ENDED`: the work stays waiting on the phone, goes by itself after they accept a new invitation, and is deleted 14 days after it was saved. The helper reads that in the clinical lead's words (`ACCESS_ENDED`), and the question to the organiser says the same and asks to have it sent first. A login that is not in the team for another reason (403, `refusedNotInTeam`) is refused, and that work doesn't go by itself.
+- **The helper** who is in no other facility comes to Start an outreach group, which now says that they aren't in a group and whom to ask.
+- **Campaigns:** the page no longer tells the organiser to add helpers by hand (hid-system 0178 does it). Add everyone who has joined stays for anyone still missing.
+
+## 2026-12-29: a new password needs 8 characters, not 12
+
+Branch `feature/password-eight`. Owner's decision of 29 December 2026: the shortest password is 8 characters in every Health ID product. The longest stays 256, and there is no other new rule.
+
+- **Changed** on every page that sets a password, in its hint, its check, its button and its error: patient sign-up (with and without a NIN), the reset for patients, staff and administrators, facility sign-up, staff invitations, clinician sign-up, outreach organiser sign-up and outreach invitations. The blog's sign-up guide too. Signing in is as before.
+- **Release order: the server first** (hid-system, same branch name). With this website on a server that still asks for 12, a password of 8 to 11 characters is refused after the page said it was fine. The other way round nothing breaks: until this release the pages go on asking for 12, which the server takes.
+- **Counted as the server counts:** an emoji is one character (`passwordLength` and `newPasswordProblem` in `authSteps.ts`), so no page sends a password the server then refuses. The patient reset and the outreach invitation now also say so when a password is over 256.
+- **Tests:** 7 characters are refused and 8 accepted on these pages. Four emoji and 257 characters are refused on the patient reset and the outreach invitation. Fictional data only.
+
+## 2026-12-30: a new password that is very common is refused
+
+Branch `feature/passwords-common-list`, on top of the 8-character rule. Owner's decision of 30 December 2026: very common passwords are refused, and there is no rule about capitals, numbers or symbols.
+
+- **Identity decides** (hid-system, same branch name): it answers `400 PASSWORD_TOO_COMMON` before a code, a link or an invitation is used up, so the person can send another password at once. The list stays on the server; no page holds one.
+- **Every page that sets a password** then says "This password is too easy to guess. Choose another one." beside the field: patient sign-up (with and without a NIN), the reset for patients, staff and administrators, facility sign-up (both looks), staff invitations (both looks), clinician sign-up, outreach organiser sign-up and outreach invitations. The words and the check are `PASSWORD_TOO_COMMON` and `newPasswordRefusal` in `authSteps.ts`.
+- **Signing in is as before.** A password someone already has is never checked.
+- **Release order: the server first is fine.** A page from before this release shows its own general words for a refused password, and the person can try another. This website on an older server changes nothing.
+- **Tests:** on each of these pages the refusal is shown at the field, and on all but the sign-up with a NIN the test then sends a plain phrase without capital, number or symbol. Fictional data only.
+
+## 2026-12-30: Outreach, second part: removing helpers, passwords and joining with a login, together
+
+Branch `feature/outreach-part-two`: `feature/outreach-remove-volunteer`, the password changes of `feature/password-eight` and `feature/passwords-common-list` (their entries are above), and what follows. **It goes live about 20 minutes before the server release that holds the rest** (see the end). No service worker, offline store or saved format changes.
+
+- **Joining with a login** (`OutreachInvitation.tsx`; hid-system `POST identity/outreach-invitations/accept/with-login`). "Already have a Health ID login?" is now a form of its own: email, password, security check. The link goes with them in one request, and the person is signed in and starts at the group, also when their login has a hospital too. The rules for a new password are not applied to a password someone already has.
+- **What it says.** A wrong email or password is said as at sign-in, and no more. Someone who is in the group already gets the sign-in link beside the words, also when a second try after a lost answer finds that out. A session that had ended on this device (a helper who was removed) is cleared, and one more press joins. If the same answer comes twice in a row, it says to use another browser, and names clearing this site's data only when no outreach work is kept on the device. Signed in as somebody else: a Sign out button on the page, which keeps the invitation and what was typed; work waiting on the phone stays. Too many people joining from one network (429): wait an hour or use mobile data.
+- **Sign out on the page** always reaches Health ID, also while another tab of the browser is refreshing its session (the two staff invitation pages too: `signOutStaffSession`). Before it deletes a registration or health checks typed in this tab and not saved, it asks, in the words of the workspace's own sign-out.
+- **Joining, or starting a group, tells the browser's other tabs** that the session has changed, so each asks whose it is.
+- **While the one-step join isn't there yet**, someone whose login doesn't open Outreach is told to open the link again later today.
+- **A sign-out made with no signal** no longer ends the session someone has just joined with, whichever way they joined.
+- **Repaired:** "Join with my login" never sent anything. Its request waited for a workspace, and this page has none. The browser's own session now accepts when Health ID says that it is signed in, or when it doesn't have the new route yet.
+- **The organiser** reads beside the invitation form that helpers will see everyone registered in the group's open campaigns, including test results.
+- **`page_build` is out of `config/production.json`**, as portal pages change.
+- **Order: next-person pages, then this, then the server about 20 minutes later.** Until the server has its part: a new password of 8 to 11 characters answered `400 VALIDATION_FAILED` says that it couldn't be taken right now, and to try 12 characters or more, or later (`newPasswordRefusal`); what was typed stays, and no code, link or invitation is used up. Removing says that it can't be done right now and that nobody was removed. Joining with a login says to sign in first. The team page says that helpers can register people in all open campaigns, which is so once the server puts them there. This replaces the release order in the two password entries above.
+- **Tests:** `OutreachOrganiserSignUp.test.tsx`, `outreachSignupApi.test.ts`, `OutreachRemoveHelper.test.tsx`, `AccountOnlyOutreach.test.tsx`, `passwordLength.test.ts`, `boundaries.test.ts`, and the test of each page that sets a password. Made-up people only.
+
+## 2026-12-30: once an outreach campaign has ended, volunteers can't change saved results
+
+Branch `feature/outreach-closed-page`, the pages for the owner's rule in contract 48.9. They go live before the backend that applies it. One more read is made, of the list of campaigns, and only where checks typed with no signal differ from saved ones. What a phone keeps gains three optional fields (`campaignId`, `corrects`, `notTaken`); an older page still reads and sends it, without telling of `notTaken`. The words are the clinical lead's, but for one new line under "Outcome or advice" that waits for their yes.
+
+- **An ended campaign** (closed; or past its end, where a time Health ID wrote says so, never the phone's own clock): someone without `outreach.campaign.write` reads saved results without changing them, with "This campaign has ended. Saved results can’t be changed here…". Empty fields, a test that was "Not done", counselling and referral stay open. Whoever has that right sees no change. The pages follow the rule; the backend decides.
+- **409 `OUTREACH_CAMPAIGN_ENDED`** on health checks and on sensitive results: the saved result comes back on screen, and what was typed is listed under "What you typed, not saved", on the page and on the phone, with what to do. It is never said to be saved and is not sent again. What may still be saved with it is sent without the refused value or test, under a new Idempotency-Key, from the page and from the phone's own sending alike.
+- **401 `OUTREACH_MEMBERSHIP_ENDED`**: "Your access to this group has ended…" in place of "Sign in again to send them", also on the page the person lands on. What they saved stays on the phone, waiting, until it can be sent or its 14 days are over. Only the group's id is remembered, for the tab, until sign-out.
+- **Before a campaign is closed**, its admin and Health ID support read what to do first and what closing stops.
+- **A campaign's staff list** says "no longer in the group" beside someone whose access has ended, for the group's organiser once their own team list has been read.
+- **What was refused stays beside the form, never in it.** The phone keeps only that, on what Health ID holds once the rest was saved, so an old referral, clinician or medicine never goes back over a later correction. What is typed last is what is sent.
+- **Something typed later on the same phone** is kept and sent by itself. What was refused before stays beside it (`notTaken`), is told on the page and in the phone's own list, and is never part of what is sent.
+- **Two pages of one phone open on the same person**: what each had refused is kept together. A later save on either, with signal or with none, leaves both on the phone, and that page then tells both.
+- **"Outcome or advice"** can still be added to, by the backend's rule: the saved text in full, a full stop, comma or semicolon directly after it if there is one, a space and more; and a blood group in its place, over none or over "Not known", with an old genotype kept before it and none typed by hand. Both can go in one save. The saved text is shown fixed, above a box for what is added. The rule is one function, `outcomeMayBecome` (screening.ts), with its table in `screening.test.ts`.
+- **The blood group from one person and the advice from another** are joined when a phone sends late, as on the open page, in a running campaign too. Never where both have a different blood group or a different advice, where a blood group is written by hand in the advice, or where both are too long together: those are checked by a person.
+- **Checks typed with no signal that differ from a saved value:** once the campaign has ended, the first values and the referral go, and only the field that differs stays on the phone, to be told. Whether it has ended is read from Health ID's list of campaigns. In a running campaign, for someone who may correct saved results, or where that can't be told, all of them wait to be checked, as before.
+- **Follow-up that someone else recorded otherwise** stays theirs. The one typed here is told, and is not sent unless it is typed again.
+- **A medicine corrected here that someone else changed too** (500 mg read, 1 g typed, 2 g saved meanwhile): once the campaign has ended, theirs stays and the one typed here is told. It is never sent as one more medicine. In a running campaign both are saved, as before, and can be put right.
+- **Checks kept by an older page** (the whole visit, not saying what was saved): opened once the campaign has ended, what nobody has saved yet is sent, nothing saved is changed, and what isn't taken stays on the phone, listed. Until they are sent, the form shows what is saved, with only the first values of the older visit on it. Not opened, they wait as before.
+- **The same sensitive result, with another tester's name or agreement:** the counselling and the referral are saved with the name and agreement on record, and only the name or agreement not taken stays on the phone, with why.
+- **Someone who works in two groups:** access ended in one no longer holds back what they saved for the other.
+- **Tests:** `CampaignEnded.test.tsx`, `campaignEndedRule.test.ts` (the page's rule against the backend's, over made-up records), `screening.test.ts`, `staff/OutreachAccessEnded.test.tsx`, and the closing words in `OutreachCampaignAdmins.test.tsx` and `NovuOutreachOrganisers.test.tsx`. Made-up people only.
+
+## 2026-12-30: Outreach: the next-person pages, the second part and the ended campaign, in one release
+
+Branch `feature/outreach-second-part`: the next-person pages, then `feature/outreach-part-two` and `feature/outreach-closed-page` merged in (their entries are above), and what only the three together need. **It goes live before the server release that holds the rest**, as those entries say. No service worker, build file or saved format changes beyond the optional fields named above.
+
+- **"Next person" from someone whose campaign has ended** still saves what is typed, and stays with every warning and with whatever wasn't taken, before it goes. The new registration then says at the top that their campaign has ended, and what to do: check the campaign for this person, or, with none running, ask the organiser to open one. The way back to the person and the list stay. A campaign Health ID has said has ended is no longer offered, also where the list was read before that.
+- **Beside Save**, the page now says in the clinical lead's words that the campaign or the access to the group has ended, for health checks and for sensitive results, once for both. "Save and next person" stays there for that to be read. Before, results were only said to wait to be sent.
+- **What wasn't taken and is on this page only** (the hospital EHR's site) is asked about before "Next person" goes on, and the next page never says that all of it is saved.
+- **What to do for the person stays with what wasn't taken.** A reading or a result that Health ID refuses because the campaign has ended leaves the form, and its warning ("Refer today", "Make sure a clinician sees this person…", "Needs a confirmation test and referral.") now stands under "What you typed, not saved". It is said again before the next person, also when kept checks are opened another day, and under the readings opened from the phone's own list.
+- **Medicines and complaint of the last person** are never put in once the campaign has ended.
+- **No campaign to register in, at an outreach group:** "Your group has no running campaign yet. Ask your organiser to open one, then press Refresh on the list." Helpers are put in every campaign of their group by the server, so nobody is told to ask to be added. In the minutes before that server release, a helper who is not in a running campaign reads this too.
+- **"Your access to this group has ended…"** is said once on Start an outreach group, also for something kept on the phone a moment after.
+- **Tests:** `NextPersonCampaignEnded.test.tsx`, `AccountOnlyOutreach.test.tsx`, `OutreachGroup.test.tsx`. Made-up people only.
+
 ## 2026-12-30: Outreach, "Refer today" beside a plain Save
 
 - After a plain Save (Enter in a box too), the words "Save and next person" stays for are shown beside Save, with the
@@ -3542,6 +3621,30 @@ The last corrections before release, on `feature/outreach-next-person-live`:
 - **"Next person" stops once more** when something is in red under "Create Health ID". The next press goes on.
 - **Tests:** `CheckRows.test.tsx`, `CreateHealthId.test.tsx`, `HealthChecks.test.tsx`, `NextPersonUnsaved.test.tsx`,
   `ResultsBesideSave.test.tsx`. Made-up people only.
+- Small ways out of place on a person's page, put right with no new words: a switched-off test's typed result beside a
+  result that can't be saved no longer keeps "Next person" from working; a reading put back after a lost answer is saved as
+  put back; a slow old read never goes over a later save; typed results stay when they can't be read again; medicines taken
+  off after their hour hold "Next person" once; the bar shows "Saving…" while results go.
+- "Go back" opens the person's registration once it was sent, and the list where it was not accepted; "Open the list"
+  gives the focus to what waits; what another tab kept is never passed as "saved"; a part left out is named once the
+  rest is sent.
+
+## 2026-12-30: Outreach, nothing typed is lost when the session or access ends
+
+- Health checks and a sensitive result saved in one press are both kept on the phone when the answer says that the session, or
+  the person's access to the group, has ended and the page closes by itself. Not after a sign-out, nor for someone who left the page.
+- Health checks put on top of someone else's save by the phone are kept with those values on the form too, so opening them again
+  after a lost answer never takes the other person's values off.
+- Once a campaign has ended, a saved medicine stays read only after a save that left something out, and when opened again from the phone.
+- 320x568: the bar at the foot no longer goes in and out of the page by itself. A field put right no longer keeps the words for a
+  reactive result from being said beside Save, someone else's warning is said there at once, and why a result was refused is said again.
+- Joined with "Refer today" beside a plain Save (above): a sensitive result typed beside the health checks is kept on the phone too
+  when the person's access to the group ends at that save, or while someone else's save is read. The page says so once beside Save, and never to
+  sign in again. A browser that can't keep them says to write them on paper.
+- A linked registration says "Check their health checks below." only where health checks are served. Elsewhere it says only that it is linked.
+- A box that is read only for good, as the campaign has ended, no longer asks to type something in it again.
+- What a volunteer leaves ("Leave anyway?", "Sign out and delete") stops there too: once a campaign has ended, nothing more is sent
+  without the refused part, and nothing of it stays on the phone. Also where the page went by itself while the question was open.
 
 ## 2026-12-30: Outreach, what is given up isn't saved after all
 

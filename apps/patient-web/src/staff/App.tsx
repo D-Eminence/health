@@ -3,9 +3,10 @@ import { NavLink, Navigate, Outlet, Route, Routes, useHref, useLinkClickHandler,
 import { BrandLogo } from '../BrandLogo'
 import { Badge, Button, ButtonLink, Card, EmptyState, Select } from '@hid/ui'
 import { isHidApiError, PLAIN, PlainError, plainErrorText } from '@hid/http'
-import { staffApi, type PatientLookup, type StaffEnrollmentCodeSent, type StaffLoginResult, type StaffMfaActivation, type StaffMfaEnrollment, type StaffSession } from './api'
+import { staffApi, type Facility, type PatientLookup, type StaffEnrollmentCodeSent, type StaffLoginResult, type StaffMfaActivation, type StaffMfaEnrollment, type StaffSession } from './api'
 import { facilityChoiceNeeded, type FacilityChoiceReason } from './facilitySelection'
 import { opensAccountOnly } from './accountOnly'
+import { OUTREACH_ACCESS_ENDED, useOutreachAccessEnded } from './outreachAccess'
 import {
   announceStaffSessionChange, endsStaffSession, onOtherTabSessionChange, onStaffSessionEnded, onStaffSessionRead, setStaffSessionActor,
   setStaffSessionFacilities, setStaffSessionReady, staffReturnPath, staffSessionEndReason, staffSessionGeneration, staffSignInPath, startStaffSessionGeneration,
@@ -35,11 +36,13 @@ import { focusPageHeading, useFocusOnPageChange } from '../pageFocus'
 import { blueForAll, demoFacilitySiteFrom, resetClassicEhr, showsBlueEhr, useClassicEhrChosen } from '../ehr-blue/blueFacilities'
 import {
   checksEntriesLeftFor, checksSendable, healthIdUnavailable, noConnection, noConnectionAtAll, outreachEntriesLeftFor, removeOutreachChecksEntries, sensitiveSendable,
-  removeOutreachQueueEntries, sendWaitingOutreachEntriesFor, sweepOutreachQueue, type PendingHealthChecks, type PendingRegistration,
+  clearEndedOutreach, removeOutreachQueueEntries, sendWaitingOutreachEntriesFor, sweepOutreachQueue, type PendingHealthChecks, type PendingRegistration,
 } from '../ehr-blue/departments/outreach/offlineQueue'
 import { clearSentSensitive, removeSensitiveEntriesFor, sensitiveEntriesLeftFor, type PendingSensitiveTests } from '../ehr-blue/departments/outreach/sensitiveQueue'
 import { keepNextPersonFor } from '../ehr-blue/departments/outreach/nextPerson'
-import { dropExpiredClaimCodes, forgetOutreachTab, giveUpWork, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor, unsavedTestResults } from '../ehr-blue/departments/outreach/tabMemory'
+import { isOutreachGroup } from '../ehr-blue/departments/outreach/outreachRoles'
+import { accessEndedFor, clearedFor, dropExpiredClaimCodes, forgetCleared, forgetOutreachTab, giveUpWork, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor, unsavedTestResults, type ClearedCounts } from '../ehr-blue/departments/outreach/tabMemory'
+import { clearedText } from '../ehr-blue/departments/outreach/clearedText'
 import { NoSignalBanner } from '../ehr-blue/departments/outreach/noSignal'
 import {
   clearOutreachSnapshot, clearOutreachSnapshotUnlessFor, forgetOfflineSignOut, OFFLINE_SIGN_OUT_KEY, offlineSignOutPending, offlineStartFacilityIds,
@@ -328,7 +331,12 @@ export function StaffProvider({ children }: { children: ReactNode }) {
   // whatever page is open: as a session starts, what is past them is sent, and what still can't be is cleared
   // (ehr-blue/departments/outreach/offlineQueue.ts).
   const sessionActorId = state.status === 'ready' ? state.session.actor.id : null
-  useEffect(() => { void sweepOutreachQueue(sessionActorId) }, [state.status, sessionActorId])
+  const sessionFacilities = state.status === 'ready' ? state.session.actor.facilities.map(facility => facility.id).join(' ') : ''
+  useEffect(() => {
+    // Signed out, only of someone removed from their group: they may never sign in here again. Not while the session is being read.
+    if (state.status === 'signed-out' || state.status === 'ended') void clearEndedOutreach()
+    else void sweepOutreachQueue(sessionActorId, sessionFacilities ? sessionFacilities.split(' ') : [])
+  }, [state.status, sessionActorId, sessionFacilities])
   // In the commit that opens the workspace, not an effect a task later: a check made as soon as it opens finds the focus given back.
   useLayoutEffect(() => {
     if (lock !== null) return
@@ -915,8 +923,10 @@ function SessionEnded({ reason, accountId }: { reason?: StaffSessionEndReason; a
   useEffect(() => {
     let open = true
     void Promise.all([outreachEntriesLeftFor(accountId), checksEntriesLeftFor(accountId), sensitiveEntriesLeftFor(accountId)]).then(([left, checks, sensitive]) => {
-      const kept = [left.some(entry => entry.state === 'waiting') ? 'registrations' : '',
-        checks.some(entry => checksSendable(entry, left)) || sensitive.some(entry => sensitiveSendable(entry, left)) ? 'results' : ''].filter(Boolean).join(' and ')
+      // Signing in sends nothing for a group they are not in any more.
+      const theirs = (entry: { readonly facilityId: string }) => !accessEndedFor(accountId, entry.facilityId)
+      const kept = [left.some(entry => theirs(entry) && entry.state === 'waiting') ? 'registrations' : '',
+        checks.some(entry => theirs(entry) && checksSendable(entry, left)) || sensitive.some(entry => theirs(entry) && sensitiveSendable(entry, left)) ? 'results' : ''].filter(Boolean).join(' and ')
       if (open && kept) setUnsent(`${kept[0]!.toUpperCase()}${kept.slice(1)} saved on this phone aren’t sent yet. Sign in with the same account to send them.`)
     })
     return () => { open = false }
@@ -1131,14 +1141,53 @@ function Gate({ children }: { children: ReactNode }) {
   // A staff login with no facility yet: on outreach. it opens "Start an outreach group" and nothing else; anywhere else
   // identity-api refuses its sign-in, and a session that still arrives (a platform administrator's) is told so here.
   const accountOnly = opensAccountOnly(state.session)
-  if (state.session.actor.facilities.length === 0 && !accountOnly) return <main className="staff-centered"><BrandLogo className="staff-state-logo" /><EmptyState titleAs="h1" title="No facility assignment" description="Your account has no active facility membership. Ask your organization administrator for access." /></main>
+  const facilityIds = state.session.actor.facilities.map(facility => facility.id)
+  if (facilityIds.length === 0 && !accountOnly) return <main className="staff-centered"><BrandLogo className="staff-state-logo" /><EmptyState titleAs="h1" title="No facility assignment" description="Your account has no active facility membership. Ask your organization administrator for access." />
+    <OutreachAccessEnded accountId={state.session.actor.id} facilityIds={facilityIds} /></main>
   // Locked, the workspace is hidden and inert but stays mounted: nothing reloads,
   // and a session the server still accepts gets it back as it was.
   return <>{lock && <SessionCheck unconfirmed={lock === 'unconfirmed'} />}{noSignal && lock === null && <NoSignalBanner />}
+    {/* Start an outreach group says it itself (StartOutreachGroup.tsx). */}
+    {lock === null && !accountOnly && <OutreachAccessEnded accountId={state.session.actor.id} facilityIds={facilityIds} facility={state.session.actor.facility} />}
     {signOutQuestion && <SignOutPrompt question={signOutQuestion} />}
     <div hidden={lock !== null} inert={lock !== null || signOutQuestion !== null}>{accountOnly
       ? <Suspense fallback={<main className="staff-centered"><p role="status">Opening Start an outreach group…</p></main>}><AccountOnlyOutreach /></Suspense>
       : children}</div></>
+}
+
+/**
+ * Whatever shows once this person's access to an outreach group has ended (their other facilities, or none): why what they
+ * saved on this phone isn't sent, and what to do. Only where something of theirs for that group is still kept here; never
+ * who or what.
+ */
+function OutreachAccessEnded({ accountId, facilityIds, facility }: { readonly accountId: string; readonly facilityIds: readonly string[]; readonly facility?: Facility | null }) {
+  const gone = useOutreachAccessEnded(facilityIds).join(' ')
+  const [kept, setKept] = useState('')
+  // What went from this phone past its 14 days, until it is read. Outreach says it on its own page where it keeps work on the phone (OutreachClearedNote).
+  const [cleared, setCleared] = useState<ClearedCounts | null>(null)
+  const ownNote = /^\/provider\/outreach(\/|$)/.test(useLocation().pathname) && Boolean(facility && (isOutreachGroup(facility) || facility.permissions.includes('outreach.registration.write')))
+  useEffect(() => {
+    const look = () => setCleared(clearedFor(accountId))
+    look()
+    const timer = window.setInterval(look, 5_000)
+    return () => window.clearInterval(timer)
+  }, [accountId])
+  useEffect(() => {
+    if (!gone) return undefined
+    let open = true
+    const look = () => void Promise.all([outreachEntriesLeftFor(accountId), checksEntriesLeftFor(accountId), sensitiveEntriesLeftFor(accountId)]).then(all => {
+      if (open) setKept(all.flat().some(entry => gone.split(' ').includes(entry.facilityId)) ? gone : '')
+    })
+    look()
+    // One being saved as the access ended may be kept a moment after.
+    const timer = window.setInterval(look, 5_000)
+    return () => { open = false; window.clearInterval(timer) }
+  }, [gone, accountId])
+  return <>
+    {gone && kept === gone ? <p role="alert" className="staff-no-signal">{OUTREACH_ACCESS_ENDED}</p> : null}
+    {cleared && !ownNote ? <div role="note" aria-label="Removed from this device" className="staff-no-signal staff-cleared-note">{clearedText(cleared)}{' '}
+      <Button onClick={() => { forgetCleared(accountId); setCleared(null) }}>OK, I’ve read this</Button></div> : null}
+  </>
 }
 
 /**

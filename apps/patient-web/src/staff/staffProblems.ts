@@ -120,7 +120,7 @@ export function joinProblemText(caught: unknown, facility: string | null): strin
     case 'STAFF_INVITATION_EMAIL_MISMATCH': return 'This invitation is for another email address. Sign in with the account for '
       + 'the invited email.'
     case 'STAFF_INVITATION_ALREADY_MEMBER': return `You already work at ${theFacility} on Health ID.`
-    case 'PASSWORD_INVALID': return 'Choose a password of 12 to 256 characters.'
+    case 'PASSWORD_INVALID': return 'Choose a password of 8 to 256 characters.'
     case 'ORIGIN_DENIED': return 'This site isn’t allowed to open Health ID invitations. Open the link in the invitation email '
       + 'again.'
     case 'VALIDATION_FAILED': return 'Check the email address and the 6-digit code from the invitation email.'
