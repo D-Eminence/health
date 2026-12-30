@@ -835,3 +835,8 @@
 /* No grey flash over a whole card or button when it is tapped (iPhone Safari, Android Chrome): what is tapped shows
    its own pressed or hover state instead. */
 :where(a, button, label, summary, [role='button']) { -webkit-tap-highlight-color: transparent; }
+
+/* A number box shows no small up and down arrows: held or pressed by accident they change what was typed (numberBoxes.ts). */
+input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }

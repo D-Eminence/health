@@ -7,6 +7,7 @@ import { AppErrorBoundary } from './AppErrorBoundary'
 import { listenForBack } from './browserBack'
 import { rootErrorOptions, startPortalErrorReporting } from './errorReporting'
 import { listenForInstallPrompt } from './installPrompt'
+import { keepTypedNumbers } from './numberBoxes'
 import '@fontsource-variable/figtree'
 import './index.css'
 import './print.css'
@@ -37,6 +38,9 @@ listenForInstallPrompt(window)
 
 // Before the router: a page with something unfinished asks before the browser's Back leaves it (browserBack.ts).
 listenForBack(window)
+
+// Scrolling the page never changes a number already typed (numberBoxes.ts).
+keepTypedNumbers(window)
 
 createRoot(container, rootErrorOptions(errorReporter)).render(
   <StrictMode>
