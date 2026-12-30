@@ -27,21 +27,36 @@
     color: #000 !important;
     font: 11pt/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif !important;
   }
+  /* Two can be on the page (the last one's browser never said that it had printed): the one that prints now, alone. */
+  body:has(> [data-clinical-print][data-print-chosen]) > [data-clinical-print]:not([data-print-chosen]) { display: none !important; }
   body > [data-clinical-print='prescription'] { page: clinical-a5; padding: 10mm !important; }
   body > [data-clinical-print='discharge'], body > [data-clinical-print='lab-result'] { page: clinical-a4; padding: 14mm !important; }
 }
 
 .hid-clinical-paper { display: flex; flex-direction: column; gap: 4mm; color: #000; background: #fff; }
+/* These two hold more since the allergies are on them: closer together, so that a short one still fits on one sheet. */
+.hid-clinical-paper[data-paper='prescription'], .hid-clinical-paper[data-paper='discharge'] { gap: 3mm; }
+/* A word too long for its line breaks at the edge. Not `anywhere`: that would let a table cut a short result in two. */
+.hid-clinical-paper { overflow-wrap: break-word; }
+.hid-clinical-paper p, .hid-clinical-paper li, .hid-clinical-paper dd, .hid-clinical-paper-line { min-width: 0; }
 .hid-clinical-paper h1, .hid-clinical-paper h2, .hid-clinical-paper p { margin: 0; }
 .hid-clinical-paper > .hid-ehr.hid-clinical-paper-brand { margin: 0; }
 .hid-clinical-paper-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6mm; border-bottom: .5pt solid #666; padding-bottom: 2mm; }
 .hid-clinical-paper-kind { font-size: 11pt; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-.hid-clinical-paper-patient { display: grid; grid-template-columns: auto 1fr; column-gap: 4mm; row-gap: 1mm; }
+.hid-clinical-paper-patient { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 4mm; row-gap: 1mm; }
 .hid-clinical-paper-patient dt { font-weight: 600; }
 .hid-clinical-paper-patient dd { margin: 0; }
 .hid-clinical-paper h2 { font-size: 11pt; font-weight: 700; border-bottom: .5pt solid #666; padding-bottom: 1mm; margin-bottom: 1.5mm; }
 .hid-clinical-paper section { break-inside: avoid; page-break-inside: avoid; }
-.hid-clinical-paper ol, .hid-clinical-paper ul { margin: 0; padding-left: 5mm; }
+/*
+ * A long list of allergies starts under the patient's name, on the first page, and runs on. The medicines of a prescription
+ * start under the allergies too, rather than move to a sheet of their own that names none; no medicine is cut in two.
+ */
+.hid-clinical-paper [data-paper-allergies], .hid-clinical-paper[data-paper='prescription'] > section { break-inside: auto; page-break-inside: auto; }
+.hid-clinical-paper h2 { break-after: avoid; page-break-after: avoid; }
+.hid-clinical-paper [data-pdf-lost] { display: none; }
+.hid-clinical-paper ol, .hid-clinical-paper ul { margin: 0; padding-left: 6mm; list-style: disc outside; }
+.hid-clinical-paper ol { list-style-type: decimal; }
 .hid-clinical-paper li { margin-bottom: 1.5mm; break-inside: avoid; page-break-inside: avoid; }
 .hid-clinical-paper-drug { font-weight: 700; }
 .hid-clinical-paper table { width: 100%; border-collapse: collapse; text-align: left; }
@@ -49,7 +64,9 @@
 .hid-clinical-paper th { border-bottom: 1pt solid #000; }
 .hid-clinical-paper-note { white-space: pre-wrap; }
 .hid-clinical-paper-lines { white-space: pre-line; }
-.hid-clinical-paper-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm 8mm; margin-top: 6mm; }
+.hid-clinical-paper-sign { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4mm 8mm; margin-top: 6mm; break-inside: avoid; page-break-inside: avoid; }
+.hid-clinical-paper[data-paper='prescription'] .hid-clinical-paper-sign, .hid-clinical-paper[data-paper='discharge'] .hid-clinical-paper-sign { gap: 1.5mm 8mm; margin-top: 1mm; }
+.hid-clinical-paper-for { grid-column: 1 / -1; }
 .hid-clinical-paper-line { border-bottom: .75pt solid #000; min-height: 8mm; display: flex; align-items: flex-end; padding-bottom: .5mm; }
 .hid-clinical-paper-caption { font-size: 9pt; }
 .hid-clinical-paper-foot { font-size: 8.5pt; border-top: .5pt solid #666; padding-top: 1.5mm; }

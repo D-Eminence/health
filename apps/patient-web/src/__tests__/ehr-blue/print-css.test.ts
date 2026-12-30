@@ -44,6 +44,18 @@ describe('print without a web address', () => {
     }
   })
 
+  it('never cuts a short word or a result in two on a clinical paper, keeps the medicines with the allergies, and prints one paper at a time', () => {
+    const css = read('ehr-blue/clinical/parts/clinicalPrint.css')
+    // `anywhere` lets a table squeeze "Haemoglobin" or "125.4" into two lines; `break-word` only a word too long for its line.
+    expect(css).not.toMatch(/overflow-wrap:\s*anywhere/)
+    expect(css).toMatch(/\.hid-clinical-paper \{[^}]*overflow-wrap:\s*break-word/)
+    // The medicines start under the allergies, not on a sheet of their own that names none; a heading stays with its first line.
+    expect(css).toMatch(/\.hid-clinical-paper\[data-paper='prescription'\] > section\s*\{\s*break-inside:\s*auto/)
+    expect(css).toMatch(/\.hid-clinical-paper h2\s*\{\s*break-after:\s*avoid/)
+    // Not another paper still on the page, whose browser never said that it had printed.
+    expect(css).toMatch(/> \[data-clinical-print\]:not\(\[data-print-chosen\]\)\s*\{\s*display:\s*none !important/)
+  })
+
   it('leaves the app’s own sidebar, top bar and phone tabs off a page printed as it is', () => {
     const shell = read('kasuwa/AppShell.tsx')
     expect(shell).toMatch(/<aside className=\{cx\('[^']*print:hidden!/)

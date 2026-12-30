@@ -66,7 +66,7 @@ describe('the shared print header', () => {
 
 describe('every printed paper carries it, and no web address', () => {
   it('a prescription', () => {
-    const { container } = render(<PrescriptionPaper facility="Demo Hospital" patient={PATIENT} drugs={[DRUG]} prescriber={null} printedAt="23 Nov 2026, 09:00" />)
+    const { container } = render(<PrescriptionPaper facility="Demo Hospital" patient={PATIENT} allergies={{ state: 'unread' }} drugs={[DRUG]} prescriber={null} printedAt="23 Nov 2026, 09:00" />)
     expectHeader(container, 'Demo Hospital')
     expect(container.textContent).toContain('Prescription')
     expect(container.textContent).not.toMatch(URL_LIKE)
@@ -74,7 +74,7 @@ describe('every printed paper carries it, and no web address', () => {
 
   it('a discharge summary', () => {
     const { container } = render(<DischargeSummaryPaper summary={{
-      facility: 'Demo Hospital', patient: PATIENT, visitType: 'Outpatient', startedAt: '2026-11-22T08:00:00.000Z', status: 'Completed',
+      facility: 'Demo Hospital', patient: PATIENT, allergies: { state: 'unread' }, visitType: 'Outpatient', startedAt: '2026-11-22T08:00:00.000Z', status: 'Completed',
       complaint: 'Fever', diagnoses: shown(['Malaria (fictional)']), note: shown(null), tests: shown([]), drugs: shown([DRUG]), held: [],
       clinician: null, printedAt: '23 Nov 2026, 09:00',
     }} />)

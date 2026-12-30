@@ -27,11 +27,23 @@ export interface PaperPrint {
   readonly kind: string
 }
 
+/** Why no tab shows the PDF: it couldn't be made, so the `page` prints itself; or the tab was `closed` before it was made. */
+export type PdfLost = 'page' | 'closed'
+
 export interface PrintJob {
-  /** Prints `root`, the paper as it is on the page now; `done` once it no longer needs to be there. Returns an undo. */
-  run(root: Element | null, done: () => void): () => void
+  /** Whether the paper is made into a PDF in its own tab (Safari): it stays on the page, as it is, until that is made. */
+  readonly inTab: boolean
+  /**
+   * Prints `root`, the paper as it is on the page now; `done` once it no longer needs to be there. `tell`: what became of
+   * a PDF that isn't shown. Returns an undo.
+   */
+  run(root: Element | null, done: () => void, tell?: (what: PdfLost) => void): () => void
+  /** Whether the tab opened for its PDF has been closed. */
+  tabClosed?(): boolean
   /** Drops a job that will not be run (the paper could not be made ready): closes its PDF tab, prints nothing. */
   cancel(): void
+  /** Lets go of a PDF that is still being made, as what is on it has changed: its tab closes. False where none is. */
+  drop?(): boolean
 }
 
 const logger = createLogger({ minLevel: 'warn', baseContext: { app: 'patient-web', part: 'print' } })
@@ -48,6 +60,14 @@ export function closePrintTabs(): void {
     try { if (!tab.closed) tab.close() } catch { /* already gone */ }
   }
   printTabs.clear()
+  for (const listener of [...whenClosed]) listener()
+}
+
+const whenClosed = new Set<() => void>()
+/** Called when nothing more may be printed or stay open (closePrintTabs); returns an undo. */
+export function onPrintsClosed(listener: () => void): () => void {
+  whenClosed.add(listener)
+  return () => { whenClosed.delete(listener) }
 }
 
 if (typeof window !== 'undefined') window.addEventListener('pagehide', closePrintTabs)
@@ -68,6 +88,7 @@ export function facilityOf(root: Element | null): string | null {
  */
 function pagePrint(paper: PaperPrint, pageMargins: boolean): PrintJob {
   return {
+    inTab: false,
     run(root, done) {
       const before = document.title
       const undo: Array<() => void> = []
@@ -113,15 +134,20 @@ function pagePrint(paper: PaperPrint, pageMargins: boolean): PrintJob {
   }
 }
 
-/** The new tab's page while the PDF is made: its title, and a line to say what is coming. */
-function showWaiting(tab: Window, title: string) {
+/** For a paper that waits for a read: out of view, its page may send nothing until someone is back on it (staff/App.tsx). */
+const GO_BACK = 'If nothing opens after a few seconds, go back to the page where you pressed Print.'
+
+/** The new tab's page while the PDF is made: its title, and what is coming. `reading`: the paper isn't on the page yet. */
+function showWaiting(tab: Window, title: string, reading = false) {
   try {
     const page = tab.document
     page.title = title
-    const line = page.createElement('p')
-    line.textContent = 'Getting the paper ready to print…'
-    line.setAttribute('style', 'margin:48px auto;max-width:28rem;padding:0 16px;font:500 17px/1.5 system-ui,-apple-system,sans-serif;color:#1570ef;text-align:center')
-    page.body.replaceChildren(line)
+    page.body.replaceChildren(...['Getting the paper ready to print…', ...(reading ? [GO_BACK] : [])].map((words, index) => {
+      const line = page.createElement('p')
+      line.textContent = words
+      line.setAttribute('style', `margin:${index ? 12 : 48}px auto 0;max-width:28rem;padding:0 16px;font:500 17px/1.5 system-ui,-apple-system,sans-serif;color:${index ? '#4b5565' : '#1570ef'};text-align:center`)
+      return line
+    }))
   } catch {
     // A tab this page may not write to still gets the PDF.
   }
@@ -137,8 +163,17 @@ function showPdf(tab: Window, pdf: Blob) {
 /** The paper as a PDF in `tab`; the page prints itself instead if the PDF cannot be made. */
 function pdfPrint(paper: PaperPrint, tab: Window): PrintJob {
   let started = false
+  // Ends the paper while its PDF is made, and not once it is shown or the page prints itself.
+  let making: (() => void) | null = null
+  const close = () => {
+    printTabs.delete(tab)
+    try { if (!tab.closed) tab.close() } catch { /* already gone */ }
+  }
+  const tabClosed = () => { try { return tab.closed } catch { return true } }
   return {
-    run(root, done) {
+    inTab: true,
+    tabClosed,
+    run(root, done, tell) {
       // Run once: a second run (React's development double effect) would make the PDF twice.
       if (started) return () => {}
       started = true
@@ -150,16 +185,22 @@ function pdfPrint(paper: PaperPrint, tab: Window): PrintJob {
       }
       const title = paperTitle(facilityOf(root), paper.kind)
       showWaiting(tab, title)
+      making = done
       void import('./paperPdf')
         .then(({ paperPdf }) => paperPdf(root, { size: paper.size, title }))
         .then(pdf => {
-          if (!tab.closed) showPdf(tab, pdf)
+          if (!making) return
+          making = null
+          if (tabClosed()) tell?.('closed')
+          else showPdf(tab, pdf)
           done()
         })
         .catch((error: unknown) => {
+          if (!making) return
+          making = null
           logger.warn('A paper could not be made into a PDF; the page prints itself.', { reason: error instanceof Error ? error.name : 'unknown' })
-          printTabs.delete(tab)
-          if (!tab.closed) tab.close()
+          close()
+          tell?.('page')
           pagePrint(paper, true).run(root, done)
         })
       return () => {}
@@ -167,8 +208,15 @@ function pdfPrint(paper: PaperPrint, tab: Window): PrintJob {
     cancel() {
       if (started) return
       started = true
-      printTabs.delete(tab)
-      try { if (!tab.closed) tab.close() } catch { /* already gone */ }
+      close()
+    },
+    drop() {
+      const done = making
+      if (!done) return false
+      making = null
+      close()
+      done()
+      return true
     },
   }
 }
@@ -185,7 +233,7 @@ export function startPrint(paper: PaperPrint): PrintJob {
   if (!tab) return pagePrint(paper, true)
   printTabs.add(tab)
   // Said at once: the paper may be ready only after a read, and its facility is named once it is (run).
-  showWaiting(tab, paperTitle(null, paper.kind))
+  showWaiting(tab, paperTitle(null, paper.kind), true)
   try { tab.opener = null } catch { /* the tab keeps no hold on this page either way */ }
   return pdfPrint(paper, tab)
 }

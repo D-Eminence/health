@@ -14,7 +14,7 @@ import {
 import { TriageWorkspace } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
 import { NO_WRITE as TRIAGE_NO_WRITE } from '../../../ehr-blue/clinical/triage/records'
 import { consultationLabel } from '../../../plainLabels'
-import { ENCOUNTER_ID, FACILITY_ID, PATIENT_HID, PATIENT_ID, activePatient, allowedLookup, labelled, renderPage } from './harness'
+import { ENCOUNTER_ID, FACILITY_ID, PATIENT_HID, PATIENT_ID, activePatient, allowedLookup, labelled, renderPage, pressPrint } from './harness'
 
 /**
  * The consultation's parity rows (docs/BLUE_EHR_PARITY_2026-11-01.md, group "consultation"), each as classic's
@@ -36,7 +36,7 @@ vi.mock('../../../staff/App', async () => {
   const harness = await import('./harness')
   return { useStaff: () => harness.staffValue(staff as never) }
 })
-vi.mock('../../../staff/session', () => ({ staffSessionGeneration: () => 1, untilStaffSessionReady: async () => {} }))
+vi.mock('../../../staff/session', () => ({ staffSessionGeneration: () => 1, untilStaffSessionReady: async () => {}, staffSessionActor: () => null }))
 vi.mock('../../../staff/env', () => ({ getEnvironment: () => ({ name: 'test' }) }))
 vi.mock('../../../ehr-blue/clinical/consult/orders', () => ({
   EncounterOrders: () => <p>Connected orders</p>,
@@ -316,7 +316,7 @@ describe('row 25: a visit reads each record list only once its card is in view',
       const section = screen.getByRole('heading', { level: 2, name: 'Actions' }).closest('section')!
       const entry = watched.find(item => item.element.contains(section))!
       act(() => entry.callback([{ isIntersecting: true, target: entry.element } as IntersectionObserverEntry], entry.observer))
-      fireEvent.click(await actions.findByRole('button', { name: 'Print prescription' }))
+      await pressPrint(await actions.findByRole('button', { name: 'Print prescription' }))
       expect(printSpy).toHaveBeenCalledTimes(1)
       expect(papers[0]).toMatch(/^prescription: .*Paracetamol/)
       act(() => { window.dispatchEvent(new Event('afterprint')) })
