@@ -17,7 +17,7 @@ export type OrganizationType = 'clinic' | 'hospital' | 'laboratory' | 'pharmacy'
 // ProviderEnrollment.tsx:25-30
 export const products: Array<{ code: Product; label: string }> = [
   { code: 'ehr', label: 'Health ID EHR' },
-  { code: 'laboratory', label: 'Health ID Laboratory' },
+  { code: 'laboratory', label: 'Health ID Lab' },
   { code: 'pharmacy', label: 'Health ID Pharmacy' },
   { code: 'migrate', label: 'Health ID Migrate' },
 ]

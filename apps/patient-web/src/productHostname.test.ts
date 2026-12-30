@@ -288,11 +288,11 @@ describe('facilitySignUpScope', () => {
     ])
     expect(otherFacilitySignUps('pharmacy.staging.healthidentitydirectory.com')).toEqual([
       { kind: 'hospital', name: 'Health ID EHR', href: 'https://ehr.staging.healthidentitydirectory.com/provider/enroll' },
-      { kind: 'laboratory', name: 'Health ID Laboratory', href: 'https://lab.staging.healthidentitydirectory.com/provider/enroll' },
+      { kind: 'laboratory', name: 'Health ID Lab', href: 'https://lab.staging.healthidentitydirectory.com/provider/enroll' },
     ])
     for (const hostname of ['ehr.healthidentitydirectory.com', 'migrate.healthidentitydirectory.com', 'outreach.healthidentitydirectory.com']) {
       expect(otherFacilitySignUps(hostname), hostname).toEqual([
-        { kind: 'laboratory', name: 'Health ID Laboratory', href: 'https://lab.healthidentitydirectory.com/provider/enroll' },
+        { kind: 'laboratory', name: 'Health ID Lab', href: 'https://lab.healthidentitydirectory.com/provider/enroll' },
         { kind: 'pharmacy', name: 'Health ID Pharmacy', href: 'https://pharmacy.healthidentitydirectory.com/provider/enroll' },
       ])
     }

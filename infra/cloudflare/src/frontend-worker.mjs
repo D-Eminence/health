@@ -72,7 +72,7 @@ const PERMISSIONS_BY_APP = Object.freeze({
  */
 const PRODUCT_LANDING_PAGES = Object.freeze({
   ehr: Object.freeze({ slug: 'ehr', name: 'Health ID EHR' }),
-  lab: Object.freeze({ slug: 'laboratory', name: 'Health ID Laboratory' }),
+  lab: Object.freeze({ slug: 'laboratory', name: 'Health ID Lab' }),
   pharmacy: Object.freeze({ slug: 'pharmacy', name: 'Health ID Pharmacy' }),
   ocr: Object.freeze({ slug: 'migrate', name: 'Health ID Migrate' }),
   outreach: Object.freeze({ slug: 'outreach', name: 'Health ID Outreach' }),

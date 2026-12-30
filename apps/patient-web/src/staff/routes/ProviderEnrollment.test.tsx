@@ -139,11 +139,11 @@ describe('provider enrollment', () => {
     ['lab.healthidentitydirectory.com', ['Laboratory'], ['laboratory'],
       'Registering a hospital or clinic? Use Health ID EHR. Registering a pharmacy? Use Health ID Pharmacy.'],
     ['pharmacy.healthidentitydirectory.com', ['Pharmacy'], ['pharmacy'],
-      'Registering a hospital or clinic? Use Health ID EHR. Registering a laboratory? Use Health ID Laboratory.'],
+      'Registering a hospital or clinic? Use Health ID EHR. Registering a laboratory? Use Health ID Lab.'],
     ['ehr.healthidentitydirectory.com', ['Hospital', 'Clinic', 'Other healthcare provider'], ['ehr'],
-      'Registering a laboratory? Use Health ID Laboratory. Registering a pharmacy? Use Health ID Pharmacy.'],
+      'Registering a laboratory? Use Health ID Lab. Registering a pharmacy? Use Health ID Pharmacy.'],
     ['migrate.healthidentitydirectory.com', ['Hospital', 'Clinic', 'Other healthcare provider'], ['migrate'],
-      'Registering a laboratory? Use Health ID Laboratory. Registering a pharmacy? Use Health ID Pharmacy.'],
+      'Registering a laboratory? Use Health ID Lab. Registering a pharmacy? Use Health ID Pharmacy.'],
   ])('on %s, offers %o with %o only, and names the other sites', (hostname, types, products, others) => {
     vi.stubGlobal('location', { ...window.location, hostname, replace: vi.fn() })
     open()
@@ -1885,7 +1885,7 @@ describe('provider enrollment opened on a site that serves no staff pages', () =
   it.each([
     ['admin.healthidentitydirectory.com', '/provider/enroll', 'https://ehr.healthidentitydirectory.com/provider/enroll', 'Health ID EHR'],
     ['app.healthidentitydirectory.com', '/provider/enroll?product=laboratory',
-      'https://lab.healthidentitydirectory.com/provider/enroll?product=laboratory', 'Health ID Laboratory'],
+      'https://lab.healthidentitydirectory.com/provider/enroll?product=laboratory', 'Health ID Lab'],
     ['admin.staging.healthidentitydirectory.com', '/provider/enroll?product=pharmacy',
       'https://pharmacy.staging.healthidentitydirectory.com/provider/enroll?product=pharmacy', 'Health ID Pharmacy'],
     ['app.healthidentitydirectory.com', '/provider/enroll?product=https://evil.example',

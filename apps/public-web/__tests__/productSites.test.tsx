@@ -50,7 +50,7 @@ describe('product sites', () => {
     vi.stubEnv('NEXT_PUBLIC_HID_APP_ORIGIN', window.location.origin)
     const assign = vi.fn()
     vi.stubGlobal('location', { ...window.location, origin: window.location.origin, assign })
-    await search('Health ID Laboratory')
+    await search('Health ID Lab')
     expect(assign).toHaveBeenCalledWith('https://lab.healthidentitydirectory.com/')
     expect(push).not.toHaveBeenCalled()
   })

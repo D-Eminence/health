@@ -90,7 +90,7 @@ const POSTS: readonly BlogPost[] = [
       { type: 'h2', text: 'When a person needs to look' },
       { type: 'p', text: 'Some sign-ups can’t finish automatically: for example when your CAC number is already linked to Health ID, including for another product, when the registry record is missing details or doesn’t show the company as active, or when another sign-up for that number is in progress or recently closed. Setup then stops and asks you to contact Health ID support.' },
       { type: 'p', text: 'Health ID support also checks every new facility within one working day of its sign-up.' },
-      { type: 'p', text: 'Laboratories start with Health ID Laboratory and pharmacies with Health ID Pharmacy. Hospitals, clinics and other providers can start with EHR, Laboratory, Pharmacy or Migrate.' },
+      { type: 'p', text: 'Laboratories start with Health ID Lab and pharmacies with Health ID Pharmacy. Hospitals, clinics and other providers can start with EHR, Lab, Pharmacy or Migrate.' },
     ],
   },
   {

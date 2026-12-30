@@ -38,7 +38,7 @@ export const HEALTH_ID_MODULES: readonly HealthIDModule[] = [
     href: ROUTES.product('migrate'), cta: 'Explore Migrate', visual: null,
   },
   {
-    slug: 'laboratory', name: 'Health ID Laboratory', shortName: 'Laboratory',
+    slug: 'laboratory', name: 'Health ID Lab', shortName: 'Lab',
     statement: 'Investigations, samples, results and verification.',
     description: 'Receive requests, track every sample, and return verified results to the patient they belong to.',
     href: ROUTES.product('laboratory'), cta: 'Explore Laboratory', visual: null,
