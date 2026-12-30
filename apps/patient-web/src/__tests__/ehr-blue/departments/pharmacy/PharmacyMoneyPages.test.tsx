@@ -167,8 +167,8 @@ describe('the Pay page and what was already recorded', () => {
     let bill = sale()
     commerceApi.bill = async () => ok(bill)
     await toPay(/Take payment/)
-    // Closed without paying, then taken from the payment step's own button.
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    // Closed without paying, then taken from the payment step's own button. Until the bill is read, the drawer's button says "Close".
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Cancel' }))
     bill = sale({ status: 'part_paid', dueKobo: 15000, pendingCheckKobo: 5000, payments: [half], version: 2 })
     commerceApi.recordPayment = async () => {
       bill = sale({ status: 'paid', dueKobo: 0, paidKobo: 15000, pendingCheckKobo: 5000, payments: [half, cash({ amountKobo: 15000 })], version: 3 })
