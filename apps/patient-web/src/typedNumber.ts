@@ -1,0 +1,19 @@
+/**
+ * The number typed in a text box that shows a number keyboard, or null when it isn't one. A browser's own number box
+ * hands the page an empty value for what it can't read ("4,1"), so a value on the screen looked like none; a text box
+ * keeps it, to be put right. A comma is the decimal point, as many phones type it ("4,1"), but never where it can mean
+ * thousands: "150,000" read as 150 would be another result. That one is null, and hasComma tells which words to say.
+ * `noThousands`: where no number of the form reaches 1000, "3,255" can only be 3.255.
+ */
+export function typedNumber(typed: string, noThousands = false): number | null {
+  const text = typed.trim()
+  const plain = /^[+-]?\d+,\d+$/.test(text) && (noThousands || !/,\d{3}$/.test(text) || /^[+-]?0,/.test(text)) ? text.replace(',', '.') : text
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(plain)) return null
+  const number = Number(plain)
+  return Number.isFinite(number) ? number : null
+}
+
+export const hasComma = (typed: string): boolean => typed.includes(',')
+
+/** Whether a number has more than `places` decimal places. */
+export const finerThan = (number: number, places: number): boolean => Number(number.toFixed(places)) !== number

@@ -11,10 +11,11 @@ import {
 import { useFocusById } from '../../../staff/focus'
 import { sampleCheckText } from '../../../staff/orderRoutes'
 import { sameScientistCheck } from '../../../staff/labRevisions'
+import { hasComma, typedNumber } from '../../../typedNumber'
 import { errorText } from '../parts/errors'
 import { dateText } from '../parts/format'
 import {
-  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, REASON_MIN, REASON_SHORT,
+  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, parseRange, REASON_MIN, REASON_SHORT,
   RESULT_WORDS, revisionText, SPECIMEN_WORDS,
 } from './labText'
 
@@ -357,6 +358,31 @@ function reasonLength(reason: string): number {
   return [...reason.trim()].length
 }
 
+const RESULT_COMMA = 'Use a point for decimals, like 4.1, and no comma for thousands, like 150000.'
+const RESULT_ONLY_NUMBER = 'Type only the number, without spaces or the unit, like 4.1 or 150000.'
+const RESULT_IN_WORDS = 'This isn’t a number. To write words, or a result like <0.1 or 1:80, choose “Text” above.'
+/** Said once the range is typed: it names no flag, and one that is missing looks like a normal result. */
+const RANGE_UNREAD = 'This reference range can’t be read as numbers, so no flag was set. Choose one.'
+/** A saved flag that the number and its range don't give stays, but never without a word. */
+const FLAG_UNCHECKED = 'This reference range can’t be read as numbers. Check that this flag is right.'
+const FLAG_EARLIER = 'This flag was saved with the earlier result. Check that it is still right.'
+const FLAG_GONE = 'The earlier flag was taken off. Choose one if the result is abnormal.'
+
+/** The flags a range gives; the others are always somebody's own. */
+const RANGE_FLAGS: ReadonlySet<LabAbnormalFlag> = new Set(['normal', 'high', 'low'])
+
+/** The flag a saved number and its range give. */
+const flagOf = (revision: LabResultRevision): LabAbnormalFlag =>
+  (revision.resultType === 'numeric' ? flagFromRange(revisionText(revision), revision.referenceRange ?? '') : null) ?? 'unknown'
+
+/** What is wrong with a number as typed. */
+function numberProblem(typed: string): string {
+  if (!typed.trim()) return 'Enter a valid numeric result.'
+  if (hasComma(typed) && /^[\s\d.,+-]+$/.test(typed)) return RESULT_COMMA
+  // Figures, then at most a unit. Not a titre, a grade ("2+"), "5-10" or "less than 5": they aren't a number.
+  return /^\s*[+-]?\d[\d\s'’]*(?:[.,]\d+)?\s*(?:(?:[a-zµμ%°]|\/\s*[a-zµμ]).*)?$/i.test(typed) ? RESULT_ONLY_NUMBER : RESULT_IN_WORDS
+}
+
 type ResultErrors = Partial<Record<'value' | 'unit' | 'reason', string>>
 
 /**
@@ -374,20 +400,32 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
   const [value, setValue] = useState(current ? revisionText(current) : '')
   const [unit, setUnit] = useState(current?.unit ?? '')
   const [range, setRange] = useState(current?.referenceRange ?? '')
-  const [flag, setFlag] = useState<LabAbnormalFlag>(current?.abnormalFlag ?? 'unknown')
-  const [chosen, setChosen] = useState(Boolean(current))
+  // Chosen by hand here; null while the flag follows the number and its range.
+  const [chosen, setChosen] = useState<LabAbnormalFlag | null>(null)
+  const [typingRange, setTypingRange] = useState(false)
   const [revisionKind, setRevisionKind] = useState<'correction' | 'amendment'>('correction')
   const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<ResultErrors>({})
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  const follow = (nextValue: string, nextRange: string) => {
-    if (chosen || kind !== 'numeric') return
-    const fromRange = flagFromRange(nextValue, nextRange)
-    if (fromRange) setFlag(fromRange)
-  }
-  const auto = !chosen && kind === 'numeric' && flagFromRange(value, range) !== null
+  const number = typedNumber(value)
+  const fromRange = kind === 'numeric' ? flagFromRange(value, range) : null
+  const rangeUnread = kind === 'numeric' && number !== null && Boolean(range.trim()) && !parseRange(range)
+  // A saved flag that its number and range give follows them still: the number put right (71 to 7.1), it is worked out
+  // again. One they don't give was chosen by hand and stays, unless its range can't be read: then it may come from a wrong
+  // reading of it ("150,000" as 150), and goes once the number or the range is changed.
+  const changed = Boolean(current) && (kind !== current!.resultType || value !== revisionText(current!) || range !== (current!.referenceRange ?? ''))
+  const misread = Boolean(current?.resultType === 'numeric' && current.referenceRange?.trim() && !parseRange(current.referenceRange) && RANGE_FLAGS.has(current.abnormalFlag))
+  const kept = current && current.abnormalFlag !== flagOf(current) && !(changed && misread) ? current.abnormalFlag : null
+  const flag = chosen ?? kept ?? fromRange ?? 'unknown'
+  const against = fromRange && RANGE_FLAGS.has(flag) && flag !== fromRange ? `The reference range gives ${FLAG_WORDS[fromRange]}. Check this flag.` : undefined
+  const flagHint = chosen ? against
+    : kept ? (rangeUnread ? FLAG_UNCHECKED : against ?? (changed ? FLAG_EARLIER : undefined))
+      : fromRange ? 'Set from the reference range. You can change it.'
+        // Its place is kept while the range is typed, so that the button under it doesn't move away from the finger.
+        : rangeUnread ? <span className={typingRange ? 'invisible' : undefined}>{RANGE_UNREAD}</span>
+          : current && current.abnormalFlag !== 'unknown' && (kind === 'text' || number !== null) ? FLAG_GONE : undefined
   // Told before the result is entered (audit rank 22), only when Lab says the facility is two-person; else today's form.
   // A first entry has no result of its own yet, so the switch comes from a sibling result in the same record.
   const twoPerson = (result?.onePersonLab ?? execution.onePersonLab ?? facilityOnePerson) === false
@@ -395,7 +433,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
   function check(event: FormEvent) {
     event.preventDefault()
     const found: ResultErrors = {}
-    if (kind === 'numeric' && (!value.trim() || !Number.isFinite(Number(value)))) found.value = 'Enter a valid numeric result.'
+    if (kind === 'numeric' && number === null) found.value = numberProblem(value)
     if (kind === 'text' && !value.trim()) found.value = 'Enter the text result.'
     // A number without its unit can't be read safely (mg/dL or mmol/L?): the unit is required.
     if (kind === 'numeric' && !unit.trim()) found.unit = 'Enter the unit, like g/dL or mmol/L.'
@@ -409,7 +447,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
   async function save() {
     if (busy) return
     const shared = { ...(unit.trim() ? { unit: unit.trim() } : {}), ...(range.trim() ? { referenceRange: range.trim() } : {}), abnormalFlag: flag }
-    const entry: LabResultValue = kind === 'numeric' ? { resultType: 'numeric', numericValue: Number(value), ...shared } : { resultType: 'text', textValue: value.trim(), ...shared }
+    const entry: LabResultValue = kind === 'numeric' ? { resultType: 'numeric', numericValue: number!, ...shared } : { resultType: 'text', textValue: value.trim(), ...shared }
     setBusy(true); setProblem('')
     try {
       if (result) await staffApi.correctLabResult(facilityId, execution, result, entry, reason.trim(), revisionKind)
@@ -435,15 +473,15 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
     </div>
     {kind === 'numeric' ? <div className="grid gap-4 @md:grid-cols-2 @xl:grid-cols-3">
       <Field label="Numeric value" htmlFor={`lab-value-${id}`} error={errors.value} errorId={`lab-value-${id}-error`}>
-        <Input {...control('value')} type="number" step="any" inputMode="decimal" value={value} className="h-12 text-[17px] font-semibold tabular"
-          onChange={event => { setValue(event.target.value); setErrors({}); follow(event.target.value, range) }} />
+        <Input {...control('value')} type="text" inputMode="decimal" autoComplete="off" value={value.replace(/\s*[\r\n]\s*/g, ' ')} className="h-12 text-[17px] font-semibold tabular"
+          onChange={event => { setValue(event.target.value); setErrors({}) }} />
       </Field>
       <Field label="Unit" htmlFor={`lab-unit-${id}`} error={errors.unit} errorId={`lab-unit-${id}-error`}>
         <Input {...control('unit')} value={unit} maxLength={80} autoComplete="off" placeholder="g/dL" className="h-12" onChange={event => { setUnit(event.target.value); setErrors({}) }} />
       </Field>
       <Field label="Reference range" htmlFor={`lab-range-${id}`} optional>
         <Input id={`lab-range-${id}`} value={range} maxLength={240} autoComplete="off" placeholder="12-16" className="h-12"
-          onChange={event => { setRange(event.target.value); follow(value, event.target.value) }} />
+          onFocus={() => setTypingRange(true)} onBlur={() => setTypingRange(false)} onChange={event => setRange(event.target.value)} />
       </Field>
     </div> : <>
       <Field label="Text value" htmlFor={`lab-value-${id}`} error={errors.value} errorId={`lab-value-${id}-error`}>
@@ -458,9 +496,9 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
         </Field>
       </div>
     </>}
-    <Field label="Abnormal flag" htmlFor={`lab-flag-${id}`} hint={auto ? 'Set from the reference range. You can change it.' : undefined} hintId={`lab-flag-${id}-hint`}>
-      <Select id={`lab-flag-${id}`} value={flag} aria-describedby={auto ? `lab-flag-${id}-hint` : undefined} className="[&>select]:h-11"
-        onChange={event => { setFlag(event.target.value as LabAbnormalFlag); setChosen(true) }}>
+    <Field label="Abnormal flag" htmlFor={`lab-flag-${id}`} hint={flagHint} hintId={`lab-flag-${id}-hint`}>
+      <Select id={`lab-flag-${id}`} value={flag} aria-describedby={flagHint ? `lab-flag-${id}-hint` : undefined} className="[&>select]:h-11"
+        onChange={event => setChosen(event.target.value as LabAbnormalFlag)}>
         {ABNORMAL_FLAGS.map(option => <option key={option} value={option}>{FLAG_WORDS[option]}</option>)}
       </Select>
     </Field>
@@ -478,7 +516,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
       <Button type="submit" variant="primary" size="lg" icon={Save}>{saveLabel}</Button>
     </FormActions>
     <ConfirmSheet open={asking} onClose={() => setAsking(false)} title={saveLabel} subject={subject.banner} busy={busy}
-      effect={<>Save <strong className={kind === 'text' ? 'tabular whitespace-pre-line' : 'tabular'}>{value.trim()}{unit.trim() ? ` ${unit.trim()}` : ''}</strong> as the {execution.test.name} result for <strong>{subject.name}</strong>?</>}
+      effect={<>Save <strong className={kind === 'text' ? 'tabular whitespace-pre-line' : 'tabular'}>{kind === 'numeric' ? number : value.trim()}{unit.trim() ? ` ${unit.trim()}` : ''}</strong> as the {execution.test.name} result for <strong>{subject.name}</strong>? Flag: <strong>{FLAG_WORDS[flag]}</strong>.</>}
       undo="It is checked and released in the next step; until then only the lab sees it." confirmLabel={saveLabel} onConfirm={() => void save()} />
   </form>
 }
