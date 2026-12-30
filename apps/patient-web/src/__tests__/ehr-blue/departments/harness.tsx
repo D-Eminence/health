@@ -74,6 +74,17 @@ export function staffContext(facility: FakeFacility | undefined) {
   }
 }
 
+const dateNow = Date.now
+/** Moves the clock on a second: a person's page at an outreach takes no tap in its first (HealthChecks.tsx FIRST_TAP_AFTER_MS). */
+export function aSecondLater() {
+  const before = Date.now
+  Date.now = () => before() + 1000
+}
+/** Puts the clock right again, after a test. */
+export function clockBack() {
+  Date.now = dateNow
+}
+
 /** Renders a page as the frame would: inside the .hid-ehr root, under a router. */
 export function renderDept(ui: ReactElement, { route = '/ehr' }: { route?: string } = {}) {
   return render(<MemoryRouter initialEntries={[route]}><div className="hid-ehr">{ui}</div></MemoryRouter>)

@@ -2,7 +2,7 @@ import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } f
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
-import { renderDept } from '../harness'
+import { aSecondLater, clockBack, renderDept } from '../harness'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
@@ -78,6 +78,7 @@ beforeEach(() => {
 afterEach(() => {
   setOutreachQueueStore(null)
   vi.useRealTimers()
+  clockBack()
   Reflect.deleteProperty(navigator, 'onLine')
 })
 
@@ -1149,6 +1150,7 @@ describe('health checks kept on this device', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Amaka Nwosu' })).toBeTruthy()
     const section = screen.getByRole('region', { name: 'Health checks' })
     fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '72' } })
+    aSecondLater()
     await press(screen.getByRole('button', { name: 'Save health checks' }))
     expect(await screen.findByText('Saved on this device. They are sent after Amaka Nwosu’s registration, when you have signal.')).toBeTruthy()
     expect((await checks.list())[0]).toMatchObject({ target: { localCommandId: WAITING.localCommandId, temporaryPatientId: 'tmp_31' },

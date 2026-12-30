@@ -114,14 +114,14 @@ describe('M4: what a save came to, beside Save', () => {
     // One blood pressure number is not saved on its own; the rest is (a blood sugar with its unit chosen: none is
     // preselected, hid-system#258, 17 Dec 2026).
     const text = savedExceptText(['blood pressure'])
-    expect(text).toBe('Health checks saved, except blood pressure. 1 part was left out. Finish what is marked in red and save again, or leave it.')
+    expect(text).toBe('Health checks saved, except blood pressure. 1 part was left out. Finish what is marked in red, or empty it, then save again.')
     expect(await within(bar()).findByText(text)).toBeTruthy()
     // The part left out, at the box still to fill: the bottom number.
     await waitFor(() => expect(document.activeElement).toBe(box(/bottom number/)))
     expect(scrolled).toHaveBeenCalledWith({ block: 'center' })
     expect(scrolled.mock.contexts.at(-1)).toBe(box(/bottom number/))
-    expect(savedExceptText(['pulse', 'blood sugar'])).toBe('Health checks saved, except pulse and blood sugar. 2 parts were left out. Finish what is marked in red and save again, or leave it.')
-    expect(savedExceptText(['blood sugar'])).toBe('Health checks saved, except blood sugar. 1 part was left out. Finish what is marked in red and save again, or leave it.')
+    expect(savedExceptText(['pulse', 'blood sugar'])).toBe('Health checks saved, except pulse and blood sugar. 2 parts were left out. Finish what is marked in red, or empty it, then save again.')
+    expect(savedExceptText(['blood sugar'])).toBe('Health checks saved, except blood sugar. 1 part was left out. Finish what is marked in red, or empty it, then save again.')
   })
 
   it('with no signal at an outreach group, says what is kept on this device and what was left out, beside Save, and focuses it', async () => {
@@ -134,7 +134,7 @@ describe('M4: what a save came to, beside Save', () => {
     type(/top number/, '120')
     await press(saveButton())
     const text = `${SCREENING_QUEUED} ${keptExceptText(['blood pressure'])}`
-    expect(keptExceptText(['blood sugar'])).toBe('1 part was left out: blood sugar. Finish what is marked in red and save again, or leave it.')
+    expect(keptExceptText(['blood sugar'])).toBe('1 part was left out: blood sugar. Finish what is marked in red, or empty it, then save again.')
     expect(await within(bar()).findByText(text)).toBeTruthy()
     // The field marked in red: the blood pressure number still to type.
     await waitFor(() => expect(document.activeElement).toBe(box(/bottom number/)))
@@ -288,6 +288,18 @@ describe('M6: Save pinned on a phone, with “Unsaved changes”', () => {
     const phone = /@media \(max-width: 639px\), \(pointer: coarse\) and \(max-height: 500px\) and \(min-width: 560px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? ''
     expect(phone).toMatch(/\.hid-ehr \.hid-ehr-dept-outreach-unsaved\s*\{\s*display:\s*inline;\s*\}/)
     expect(phone).toMatch(/\.hid-ehr \.hid-ehr-dept-outreach-checks\s*\{\s*overflow:\s*clip;\s*\}/)
+  })
+})
+
+describe('a page shortened by the keyboard', () => {
+  it('under 500px tall, the bar at the foot of a person’s page is not pinned over the box being typed in', () => {
+    // Drawn after the rules that pin it and that keep room for it, so these win.
+    const pinned = css.indexOf(":root .hid-ehr .hid-ehr-dept-outreach-person [data-form-actions='sticky'] {")
+    const low = /@media \(max-height: 500px\) \{([\s\S]*?)\n\}/.exec(css)
+    expect(css.slice(pinned)).toMatch(/^[^}]*position: sticky;/)
+    expect(low?.[1]).toMatch(/:root \.hid-ehr \.hid-ehr-dept-outreach-person \[data-form-actions='sticky'\] \{ position: static; \}/)
+    expect(low!.index).toBeGreaterThan(css.lastIndexOf('scroll-padding-bottom: calc('))
+    expect(low![1]).toMatch(/\[data-from-last-person\][\s\S]*\[data-before-next\][\s\S]*scroll-padding-bottom: 8px/)
   })
 })
 

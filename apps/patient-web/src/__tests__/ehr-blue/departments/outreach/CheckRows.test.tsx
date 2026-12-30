@@ -2,9 +2,9 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
-import { renderDept } from '../harness'
+import { aSecondLater, clockBack, renderDept } from '../harness'
 import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
-import { ALSO_SAVED, CARRIED_LEFT_OUT, forgetLastReadChecks, HealthChecks, leaveHealthChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT, REFER_TODAY, SCREENING_KEPT, SEE_CLINICIAN } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { ALSO_SAVED, CARRIED_LEFT_OUT, forgetLastReadChecks, HealthChecks, leaveHealthChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT, REFER_TODAY, SCREENING_KEPT, SEE_CLINICIAN, UNSAVED_CHANGES } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { checksSaved, personRegistered, takeCarriedChecks } from '../../../../ehr-blue/departments/outreach/nextPerson'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
@@ -54,7 +54,7 @@ beforeEach(() => {
   offers: { sensitiveTests: ['hiv', 'hbsag', 'genotype'] } }))
   confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
 })
-afterEach(() => { confirm.mockRestore(); setOutreachSensitiveStore(null) })
+afterEach(() => { confirm.mockRestore(); setOutreachSensitiveStore(null); clockBack() })
 
 const press = async (button: HTMLElement) => { await act(async () => { fireEvent.click(button) }) }
 const region = (name = 'Health checks') => screen.getByRole('region', { name })
@@ -68,6 +68,7 @@ const open = async (sensitive = false) => {
   renderDept(<HealthChecks facilityId={GROUP_ID} caseId="case-1" canWrite ageYears={40} sex="female" next={next} keepOffline keepSensitive accountId="staff-demo-1" />)
   await within(await screen.findByRole('region', { name: 'Health checks' })).findByRole('button', { name: 'Save health checks' })
   if (sensitive) await waitFor(() => expect(row('HIV rapid test', 'Sensitive tests')).toBeTruthy())
+  aSecondLater()
 }
 const SENSITIVE = 'Sensitive tests'
 const HIV = 'HIV rapid test'
@@ -409,6 +410,7 @@ describe('“Save and next person” with something to do for this person today'
     api.outreachScreening.mockRejectedValue(new HidApiError(403, 'x', { code: 'FORBIDDEN' }))
     renderDept(<HealthChecks facilityId={GROUP_ID} caseId="case-1" canWrite ageYears={40} sex="female" next={next} keepOffline keepSensitive accountId="staff-demo-1" />)
     await screen.findByRole('button', { name: 'Try again' })
+    aSecondLater()
     await act(async () => { next.ref.current!() })
     await waitFor(() => expect(held()?.textContent).toContain(NOT_ALL_SENT))
     expect(held()!.textContent).toContain('Not accepted, demo')
@@ -538,14 +540,128 @@ describe('the sensitive tests', () => {
     await waitFor(() => expect(go).toHaveBeenCalledWith('device', {}))
   })
 
-  it('health checks refused: nothing of the results is sent before they are put right', async () => {
+})
+
+describe('health checks and test results are saved each by themselves, and each is said', () => {
+  const HBSAG = 'Hepatitis B rapid test (HBsAg)'
+  const foot = () => document.querySelector('[data-save-result]') as HTMLElement
+  const saveButton = () => within(region()).getByRole('button', { name: 'Save health checks' })
+  const buttons = {
+    'Save': async () => { await press(saveButton()) },
+    'Save and next person': async () => { await press(document.querySelector('[data-next-person]') as HTMLElement) },
+    'Next person at the top': async () => { await act(async () => { next.ref.current!() }) },
+  }
+  const refused = (status: number) => new HidApiError(status, 'x', { code: status === 400 ? 'VALIDATION_FAILED' : 'FORBIDDEN' })
+
+  it.each(Object.entries(buttons))('%s: half a blood pressure never holds back a reactive result, and both are said', async (_name, tap) => {
     await open(true)
-    await press(row('Vital signs').button)
-    type(/^Pulse/, '7200')
-    type(`${HIV} result`, 'non_reactive', SENSITIVE)
-    await act(async () => { next.ref.current!() })
+    type(/top number/, '130')
+    type(/^Pulse/, '72')
+    type(`${HIV} result`, 'reactive', SENSITIVE)
+    await tap()
+    await waitFor(() => expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1))
+    expect(api.saveOutreachSensitiveTests.mock.calls[0]![2]).toMatchObject([{ test: 'hiv', result: 'reactive' }])
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ pulseBpm: 72, bpSystolic: null })
+    await waitFor(() => expect(foot().textContent).toContain('Health checks saved, except blood pressure. 1 part was left out. Finish what is marked in red, or empty it, then save again. Results saved.'))
+    expect(foot().querySelector('[data-intent]')!.getAttribute('data-intent')).toBe('warning')
     expect(go).not.toHaveBeenCalled()
-    expect(api.saveOutreachSensitiveTests).not.toHaveBeenCalled()
+    expect(field(/top number/).value).toBe('130')
+    // What is left to save is the blood pressure alone.
+    leaveHealthChecks()
+    expect(confirm).toHaveBeenCalledWith('You have health checks that aren’t saved. Leave anyway?')
+  })
+
+  it.each([400, 403, 423].flatMap(status => Object.entries(buttons).map(([name, tap]) => [status, name, tap] as const)))('health checks refused (%s), %s: the result is saved, and the page stays and says both', async (status, _name, tap) => {
+    await open(true)
+    api.saveOutreachScreening.mockRejectedValue(refused(status))
+    type(/^Pulse/, '72')
+    type(`${HIV} result`, 'reactive', SENSITIVE)
+    await tap()
+    await waitFor(() => expect(foot().textContent).toContain('The health checks aren’t saved. Results saved.'))
+    expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1)
+    expect(go).not.toHaveBeenCalled()
+    expect(field(/^Pulse/).value).toBe('72')
+  })
+
+  it('a result refused never undoes what is said of the health checks', async () => {
+    await open(true)
+    api.saveOutreachSensitiveTests.mockRejectedValue(refused(400))
+    type(/^Pulse/, '72')
+    type(`${HIV} result`, 'reactive', SENSITIVE)
+    await buttons.Save()
+    await waitFor(() => expect(foot().textContent).toContain('Health checks saved. The test results aren’t saved. See why under Sensitive tests.'))
+    expect(foot().querySelector('[data-intent]')!.getAttribute('data-intent')).toBe('warning')
+    await buttons['Save and next person']()
+    expect(go).not.toHaveBeenCalled()
+    leaveHealthChecks()
+    expect(confirm).toHaveBeenCalledWith('You have results that aren’t saved. Leave anyway?')
+  })
+
+  it('both refused: neither is said to be saved, and leaving asks about both', async () => {
+    await open(true)
+    api.saveOutreachScreening.mockRejectedValue(refused(403))
+    api.saveOutreachSensitiveTests.mockRejectedValue(refused(400))
+    type(/^Pulse/, '72')
+    type(`${HIV} result`, 'reactive', SENSITIVE)
+    await buttons['Save and next person']()
+    await waitFor(() => expect(foot().textContent).toContain('The health checks aren’t saved. The test results aren’t saved.'))
+    expect(go).not.toHaveBeenCalled()
+    expect(leaveHealthChecks()).toBe(false)
+    expect(confirm).toHaveBeenCalledWith('You have health checks and test results that aren’t saved. Leave anyway?')
+  })
+
+  it('“Results saved.” has the green sign, and goes as another is typed; one refused is never said to be saved', async () => {
+    await open(true)
+    type(`${HIV} result`, 'non_reactive', SENSITIVE)
+    expect(within(region()).getByText(UNSAVED_CHANGES)).toBeTruthy()
+    await buttons.Save()
+    await waitFor(() => expect(foot().textContent).toContain('Results saved.'))
+    expect(foot().querySelector('[data-intent]')!.getAttribute('data-intent')).toBe('success')
+    expect(within(region()).queryByText(UNSAVED_CHANGES)).toBeNull()
+    type(`${HBSAG} result`, 'reactive', SENSITIVE)
+    expect(foot().textContent).toBe('')
+    expect(within(region()).getByText(UNSAVED_CHANGES)).toBeTruthy()
+    api.saveOutreachSensitiveTests.mockRejectedValue(refused(400))
+    await buttons.Save()
+    await waitFor(() => expect(foot().textContent).toContain('The test results aren’t saved.'))
+    expect(foot().textContent).not.toContain('Results saved.')
+    expect(within(region()).getByText(UNSAVED_CHANGES)).toBeTruthy()
+  })
+
+  it('a result kept on the phone and then refused: its closed row says so, never “Recorded”', async () => {
+    const store = { ...memorySensitiveStore(), durable: true }
+    setOutreachSensitiveStore(store)
+    await open(true)
+    api.saveOutreachSensitiveTests.mockRejectedValue(NO_SIGNAL)
+    api.outreachSensitiveTests.mockRejectedValue(NO_SIGNAL)
+    type(`${HIV} result`, 'non_reactive', SENSITIVE)
+    await buttons.Save()
+    await waitFor(async () => expect(await store.list()).toHaveLength(1))
+    expect(row(HIV, SENSITIVE).button.textContent).toContain('Recorded')
+    cleanup()
+    await store.change(all => ({ put: all.map(entry => ({ ...entry, state: 'refused' as const, refusal: 'Not accepted, demo', stopped: { hiv: { refusal: 'Not accepted, demo' } } })), result: undefined }))
+    await open(true)
+    await waitFor(() => expect(row(HIV, SENSITIVE).button.textContent).toContain('Not sent'))
+    expect(row(HIV, SENSITIVE).button.textContent).toContain('Check this')
+    expect(row(HIV, SENSITIVE).button.textContent).not.toContain('Recorded')
+  })
+
+  it('someone else’s result that came in with this one opens its row', async () => {
+    await open(true)
+    const at = { version: 1, recordedAt: '2026-12-29T09:30:00.000Z', updatedAt: '2026-12-29T09:30:00.000Z' }
+    const theirs = { test: 'hbsag', result: 'reactive', ...at, recordedByMembershipId: 'membership-other' }
+    const offers = { sensitiveTests: ['hiv', 'hbsag', 'genotype'] }
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TESTS_EXIST' }))
+    api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: { caseId: 'case-1', version: 1, tests: [theirs] }, offers })
+    api.saveOutreachSensitiveTests.mockImplementation(async (_facility: string, caseId: string, tests: Record<string, unknown>[]) => ({ sensitiveTests: { caseId, version: 2,
+      tests: [theirs, ...tests.filter(({ test }) => test !== 'hbsag').map(test => ({ ...test, ...at, recordedByMembershipId: 'membership-demo-1' }))] }, offers }))
+    type(`${HIV} result`, 'non_reactive', SENSITIVE)
+    await buttons['Save and next person']()
+    await waitFor(() => expect(row(HBSAG, SENSITIVE).button.getAttribute('aria-expanded')).toBe('true'))
+    expect(row(HIV, SENSITIVE).button.getAttribute('aria-expanded')).toBe('false')
+    expect(field(`${HBSAG} result`, SENSITIVE).value).toBe('reactive')
+    expect(foot().textContent).toContain('Read what is said about the test results under Sensitive tests.')
+    expect(go).not.toHaveBeenCalled()
   })
 })
 
@@ -556,6 +672,7 @@ describe('what came from the last person, at a hospital’s outreach team (nothi
     personRegistered('staff-demo-1', GROUP_ID, 'case-1', {})
     renderDept(<HealthChecks facilityId={GROUP_ID} caseId="case-1" canWrite ageYears={40} sex="female" next={next} />)
     await within(await screen.findByRole('region', { name: 'Health checks' })).findByText(ALSO_SAVED)
+    aSecondLater()
   }
   const both = () => within(region()).getByRole('button', { name: 'Save and next person' })
 
@@ -601,6 +718,7 @@ describe('what came from the last person, at a hospital’s outreach team (nothi
     }
     renderDept(<Page />)
     await within(await screen.findByRole('region', { name: 'Health checks' })).findByText(ALSO_SAVED)
+    aSecondLater()
     return async () => {
       await act(async () => { again() })
       await waitFor(() => expect(api.outreachScreening).toHaveBeenCalledTimes(2))

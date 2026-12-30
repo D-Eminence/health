@@ -1342,6 +1342,14 @@
 @media (pointer: coarse) and (max-height: 500px) and (min-width: 560px) {
   :root:has(.hid-ehr .hid-ehr-dept-outreach-person) { scroll-padding-top: 76px; scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
+/* Under 500px tall (a keyboard that shortens the page, a phone on its side) the bar at the foot, which can hold what came
+   from the last person or a warning, would cover the box being typed in: it stays at the end of the page. */
+@media (max-height: 500px) {
+  :root .hid-ehr .hid-ehr-dept-outreach-person [data-form-actions='sticky'] { position: static; }
+  :root:has(.hid-ehr .hid-ehr-dept-outreach-person),
+  :root:has(.hid-ehr .hid-ehr-dept-outreach-person [data-from-last-person]),
+  :root:has(.hid-ehr .hid-ehr-dept-outreach-person :is([data-save-result]:not(:empty), [data-before-next])) { scroll-padding-bottom: 8px; }
+}
 
 /* ---- Staff & access ---------------------------------------------------------- */
 
