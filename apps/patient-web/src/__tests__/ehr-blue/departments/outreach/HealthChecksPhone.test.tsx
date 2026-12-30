@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,6 +18,8 @@ import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreac
  * giving them a warning border (M5); Save pinned at the foot of a phone's screen with "Unsaved changes" (M6); names typed
  * as names. jsdom lays nothing out: where CSS does the work, its rules are read. Fictional data only.
  */
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 
 const GROUP_ID = '0e7c0000-0000-4000-8000-000000000001'
 const CASE_ID = 'case-1'

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
@@ -6,6 +6,8 @@ import { forgetLastReadChecks, HealthChecks } from '../../../../ehr-blue/departm
 import { memoryChecksStore, sendSensitiveNow, setOutreachChecksStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { memorySensitiveStore, sensitiveChanged, setOutreachSensitiveStore, type SensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 // Fictional data only. A small stand-in for outreach-api.
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext } = await import('../harness')
   return { useStaff: () => staffContext(fakeFacility(['outreach.registration.read', 'outreach.registration.write', 'outreach.sensitive-test.read', 'outreach.sensitive-test.write'], { id: 'group-1', name: 'Demo Outreach', roles: ['clinician'] })) }

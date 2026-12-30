@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { DEMO_HOSPITAL_ID, renderDept } from '../harness'
@@ -21,6 +21,8 @@ import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tab
  * optional campaign, "Save without the campaign", and Health ID linking. Fictional data only.
  */
 
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 const session = vi.hoisted(() => ({ permissions: ['outreach.campaign.read', 'outreach.registration.read', 'outreach.registration.write'] as string[] }))
 vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext, DEMO_HOSPITAL_ID: hospital } = await import('../harness')
@@ -237,15 +239,15 @@ describe('a hospital outreach team’s health checks with no signal', () => {
   async function openCase() {
     renderDept(<Outreach />)
     await press(await screen.findByRole('button', { name: /^Patient Seven/ }))
-    await within(region()).findByRole('button', { name: 'Save health checks' })
+    await screen.findByRole('button', { name: 'Save health checks' })
   }
 
   it('a save with no signal is kept on this device for this account and hospital, and sent with the same key', async () => {
     api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
     await openCase()
     fireEvent.change(within(region()).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '80' } })
-    await press(within(region()).getByRole('button', { name: 'Save health checks' }))
-    expect(await within(region()).findByText(SCREENING_QUEUED)).toBeTruthy()
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
+    expect(await screen.findByText(SCREENING_QUEUED)).toBeTruthy()
     expect(SCREENING_QUEUED).toBe('No signal. These health checks are saved on this device and are sent when you have signal. Nothing is saved twice.')
     const [entry] = await checks.list()
     expect(entry).toMatchObject({ accountId: ACCOUNT, facilityId: DEMO_HOSPITAL_ID, target: { caseId: 'case-7' }, input: { ...NULLS, pulseBpm: 80 },
@@ -265,8 +267,8 @@ describe('a hospital outreach team’s health checks with no signal', () => {
       api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(status, 'x', { code }))
       await openCase()
       fireEvent.change(within(region()).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '80' } })
-      await press(within(region()).getByRole('button', { name: 'Save health checks' }))
-      expect(await within(region()).findByText(SCREENING_QUEUED_UNAVAILABLE)).toBeTruthy()
+      await press(screen.getByRole('button', { name: 'Save health checks' }))
+      expect(await screen.findByText(SCREENING_QUEUED_UNAVAILABLE)).toBeTruthy()
       expect(await checks.list()).toHaveLength(1)
     })
 
@@ -275,8 +277,8 @@ describe('a hospital outreach team’s health checks with no signal', () => {
       recordedByMembershipId: 'membership-demo-1', updatedAt: '2026-12-14T10:00:00.000Z' } })
     await openCase()
     fireEvent.change(within(region()).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '80' } })
-    await press(within(region()).getByRole('button', { name: 'Save health checks' }))
-    expect(await within(region()).findByText(SCREENING_SAVED)).toBeTruthy()
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
+    expect(await screen.findByText(SCREENING_SAVED)).toBeTruthy()
     expect(await checks.list()).toEqual([])
   })
 
@@ -286,9 +288,9 @@ describe('a hospital outreach team’s health checks with no signal', () => {
     await press(fill(form, { fullName: 'Patient One', age: '34' }))
     await screen.findByRole('region', { name: 'Saved on this device' })
     await press(screen.getAllByRole('button', { name: 'Add health checks' })[0]!)
-    await within(region()).findByRole('button', { name: 'Save health checks' })
+    await screen.findByRole('button', { name: 'Save health checks' })
     fireEvent.change(within(region()).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '72' } })
-    await press(within(region()).getByRole('button', { name: 'Save health checks' }))
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
     await waitFor(async () => expect(await checks.list()).toHaveLength(1))
     expect((await checks.list())[0]).toMatchObject({ facilityId: DEMO_HOSPITAL_ID, target: { localCommandId: commands()[0]!.localCommandId } })
     expect(api.saveOutreachScreening).not.toHaveBeenCalled()

@@ -28,6 +28,7 @@ import type { PendingSensitiveTests } from './sensitiveQueue'
 import { showKeptResults } from './SensitiveTests'
 import { checksMovedText, KeptHealthChecksPage, leaveHealthChecks, PendingHealthChecksPage, sensitiveKeptOnThisSite, sensitiveOfferedFor } from './HealthChecks'
 import { keptCampaign, offlineStartFor, outreachSnapshotOf, readOutreachSnapshot, saveOutreachSnapshot } from './offlineStart'
+import { savedPerson, type SavedPerson } from './nextPerson'
 import { noteOutreachRegistrations, outreachServed } from './outreachServed'
 import { historyEntryOf, markHistoryEntry, newHistoryEntry, pushHistoryEntry, type LeaveGuard } from './outreachHistory'
 import { NO_SIGNAL_DEVICE_TEXT, NoSignalBanner, readFailedForLackOfNetwork } from './noSignal'
@@ -76,12 +77,13 @@ function useMinuteClock(enabled: boolean) {
 type View =
   | { kind: 'list'; section?: Section }
   /** `resume`: opened by "Continue the registration you started", so the registration kept for later goes back on it. */
-  | { kind: 'new'; resume?: true }
+  /** `saved`: opened with "Next person" from the person just saved, and the view to go back to them. */
+  | { kind: 'new'; resume?: true; saved?: SavedPerson & { readonly back: View } }
   | { kind: 'case'; id: string; snapshot: OutreachCase; created: boolean; from?: { kind: 'campaign'; id: string; snapshot: OutreachCampaign } }
   | { kind: 'campaign'; id: string; snapshot: OutreachCampaign; created?: boolean }
   | { kind: 'newCampaign' }
   /** Health checks for a registration still waiting on this device. */
-  | { kind: 'checks'; localCommandId: string; temporaryPatientId: string; name: string; ageYears?: number; sex?: string }
+  | { kind: 'checks'; localCommandId: string; temporaryPatientId: string; name: string; ageYears?: number; sex?: string; campaignId?: string }
   /** Health checks kept on this device that can't be sent where they are, read only. */
   | { kind: 'kept'; entryId: string }
 
@@ -436,7 +438,7 @@ export function Outreach() {
   // Health checks can be recorded for a registration still on this device where Outreach takes them (outreachServed.ts).
   const addChecks = canWrite && healthChecksServed
     ? (entry: Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>) => open({ kind: 'checks', localCommandId: entry.localCommandId,
-      temporaryPatientId: entry.temporaryPatientId, name: entry.input.fullName, ageYears: entry.input.ageYears, sex: entry.input.sex })
+      temporaryPatientId: entry.temporaryPatientId, name: entry.input.fullName, ageYears: entry.input.ageYears, sex: entry.input.sex, campaignId: entry.input.campaignId })
     : undefined
   // Health checks someone else's beat to Health ID: their registration is opened, to check them there. Only one in the
   // list loaded can be (Outreach reads no single registration): for any other the panel says how to find it.
@@ -519,10 +521,26 @@ export function Outreach() {
     else open({ kind: 'list', section: next }, focusId)
   }
 
+  // Back to the person saved before a "Next person". One registered with no signal may have been sent since: they are
+  // opened where they are now, else the list says what became of them.
+  const backToSaved = (to: View) => {
+    if (to.kind !== 'checks' || queue.entries.some(entry => entry.localCommandId === to.localCommandId)) { swap(to); return }
+    const sent = cases.value?.find(item => item.temporaryPatientId === to.temporaryPatientId)
+    if (sent) swap({ kind: 'case', id: sent.id, snapshot: sent, created: false })
+    else back()
+  }
+
+  /** New registration in place of the person on screen (`person`, to go back to); nothing once they have been left, as a slow save lands. */
+  const toNew = (person: View, saved?: SavedPerson) => {
+    if (opened.current[opened.current.length - 1]!.view !== view) return
+    swap({ kind: 'new', ...(saved && { saved: { ...saved, back: person } }) })
+  }
+
   let content: ReactNode
   if (view.kind === 'new' && canWrite) {
     content = <OutreachNew facilityId={facilityId} accountId={actorId} showCampaign={canReadCampaigns} campaigns={caseCampaigns} campaignsUnread={campaignsUnread}
       attempt={caseAttempt} group={groupForm} keep={group ? undefined : deviceQueue} healthChecksServed={healthChecksServed} resume={view.resume}
+      saved={view.saved} onBackToSaved={view.saved && (() => backToSaved(view.saved!.back))}
       onBack={() => back()} leaveRef={leaveRef} onSending={() => { clearCreatedNote(); setQueuedNote(null); setSendNote(null) }} onCreated={onCreated} />
   } else if (view.kind === 'case' && (canReadCases || view.created)) {
     const listed = cases.value?.find(item => item.id === view.id)
@@ -537,11 +555,15 @@ export function Outreach() {
     content = item
       ? <OutreachCaseView key={item.id} facilityId={facilityId} item={item} campaign={campaignOf(item.campaignId)} canLink={canWrite && !group} canWrite={canWrite} group={group}
         keepOffline={keepsOnDevice} created={view.created} listError={cases.error} onBack={caseBack} backLabel={caseBackLabel} leaveRef={leaveRef}
-        onNew={canWrite ? () => swap({ kind: 'new' }) : undefined}
+        onNew={canWrite ? saved => toNew({ kind: 'case', id: item.id, snapshot: item, created: false, from: view.from }, saved) : undefined}
         onChanged={cases.refresh} onFocusHeading={focusHeadingIfLost} />
       : <RecordNotFound onBack={caseBack} backLabel={caseBackLabel} />
   } else if (view.kind === 'checks' && canWrite) {
-    content = <PendingHealthChecksPage facilityId={facilityId} registration={view} onBack={() => back()} />
+    content = <PendingHealthChecksPage facilityId={facilityId} registration={view} onBack={() => back()} onNext={saved => {
+      // Sent while their page was open, and not accepted: said on the new form, as the list is not passed on the way.
+      const refused = queue.entries.some(entry => entry.localCommandId === view.localCommandId && entry.state === 'refused')
+      toNew(view, refused ? savedPerson(saved.name, 'stuck') : saved)
+    }} />
   } else if (view.kind === 'kept' && keepsOnDevice && queue.checks.some(entry => entry.entryId === view.entryId)) {
     const entry = queue.checks.find(item => item.entryId === view.entryId)!
     content = <KeptHealthChecksPage entry={entry} {...keptChecksProps(entry, queue.entries, queue.checks)} onBack={() => back()}

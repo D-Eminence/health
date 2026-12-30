@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
@@ -27,6 +27,8 @@ import { listenForReports } from '../../../reports'
  * and a membership that may read them, online only, never kept on this device. Fictional data only.
  */
 
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 const GROUP_ID = '0e7c0000-0000-4000-8000-000000000001'
 const CASE_ID = 'case-1'
 const READ = 'outreach.sensitive-test.read'

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
@@ -23,6 +23,8 @@ import { REGISTRATION_NOTICE_VERSION, registrationNotice, registrationNotice2026
  * screening saved with a key per save attempt and If-Match after the first save, every refusal in plain words, nothing
  * typed lost without signal. With the registration's area and the list's "Health checks recorded". Fictional data only.
  */
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 
 const GROUP_ID = '0e7c0000-0000-4000-8000-000000000001'
 const CASE_ID = 'case-1'
@@ -106,7 +108,7 @@ describe('Health checks', () => {
     await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
     await press(screen.getByRole('button', { name: 'Save registration' }))
     expect(await screen.findByText('Registration saved')).toBeTruthy()
-    await within(region()).findByRole('button', { name: 'Save health checks' })
+    await screen.findByRole('button', { name: 'Save health checks' })
     for (const group of ['Vital signs', 'Blood sugar', 'Malaria test', 'Hearing', 'Consultation', 'Medicines given', 'Referral']) {
       expect(within(region()).getByRole('group', { name: group })).toBeTruthy()
     }
@@ -121,7 +123,7 @@ describe('Health checks', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: /Age in years/ }), { target: { value: '30' } })
     await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
     await press(screen.getByRole('button', { name: 'Save registration' }))
-    await within(region()).findByRole('button', { name: 'Save health checks' })
+    await screen.findByRole('button', { name: 'Save health checks' })
     type(/top number/, '182')
     type(/bottom number/, '117')
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
@@ -154,7 +156,7 @@ describe('Health checks', () => {
     await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
     await press(screen.getByRole('button', { name: 'Save registration' }))
     expect(await screen.findByRole('heading', { name: 'Nothing more to do' })).toBeTruthy()
-    await within(region()).findByRole('button', { name: 'Save health checks' })
+    await screen.findByRole('button', { name: 'Save health checks' })
     // Only the done state's button: the link under the page is for a registration still waiting.
     expect(screen.getAllByRole('button', { name: 'Register another person' })).toHaveLength(1)
     type(/top number/, '182')

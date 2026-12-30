@@ -142,6 +142,17 @@ describe('PEHR-02: Switch facility confirms it', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: /Good to see you/ })))
   })
 
+  it('forgets what Outreach carries from one person registered to the next', async () => {
+    await openPatient({ [FACILITY]: [sessionAt(IKEJA)], [REQUESTS]: [() => json([])] })
+    const { carriedRegistration, personRegistered } = await import('../ehr-blue/departments/outreach/nextPerson')
+    personRegistered('staff-1', 'facility-1', 'case-1', { area: 'Yaba' })
+    fireEvent.change(list(), { target: { value: 'facility-2' } })
+    expect(carriedRegistration('staff-1', 'facility-1')).toEqual({ area: 'Yaba' })
+    fireEvent.click(screen.getByRole('button', { name: 'Switch facility' }))
+    await waitFor(() => expect(where()).toBe('/provider'))
+    expect(carriedRegistration('staff-1', 'facility-1')).toBeNull()
+  })
+
   it('sends one request however often it is pressed while the switch runs, keeping focus on it', async () => {
     let answer: (response: Response) => void = () => {}
     const sent = await openPatient({ [FACILITY]: [() => new Promise<Response>(resolve => { answer = resolve })], [REQUESTS]: [() => json([])] })

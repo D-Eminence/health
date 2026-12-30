@@ -477,9 +477,9 @@ describe('health checks in "No signal" mode', () => {
     await act(async () => { fireEvent.click(within(queue).getByRole('button', { name: 'Add health checks' })) })
     expect(await screen.findByRole('heading', { level: 1, name: 'Bola Adewale' })).toBeTruthy()
     const section = await screen.findByRole('region', { name: 'Health checks' })
-    fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '81' } })
-    await act(async () => { fireEvent.click(within(section).getByRole('button', { name: 'Save health checks' })) })
-    expect(await within(section).findByText('Saved on this device. They are sent after Bola Adewale’s registration, when you have signal.')).toBeTruthy()
+    fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/, hidden: true }), { target: { value: '81' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save health checks' })) })
+    expect(await screen.findByText('Saved on this device. They are sent after Bola Adewale’s registration, when you have signal.')).toBeTruthy()
     expect((await checksStore.list())[0]).toMatchObject({ accountId: 'staff-demo-1', facilityId: 'group-1',
       target: { localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier' }, input: { pulseBpm: 81 }, state: 'waiting' })
 
@@ -487,6 +487,40 @@ describe('health checks in "No signal" mode', () => {
     const after = await screen.findByRole('region', { name: 'Saved on this device' })
     expect(await within(after).findByText('Health checks: waiting to send')).toBeTruthy()
     expect(within(after).getByText(/Needs signal to send/)).toBeTruthy()
+    expect(sent).toEqual([])
+  })
+
+  it('“Save and next person” with no signal: kept on this device, then a new registration that starts with what the last person had', async () => {
+    const raw = JSON.stringify(outreachSnapshotOf({ actorId: 'staff-demo-1', displayName: 'Demo Volunteer', facilityId: 'group-1',
+      facilityName: 'Ilorin Health Volunteers', healthChecksServed: true, campaigns: [CAMPAIGN], now: NOW }))
+    localStorage.setItem(OUTREACH_SNAPSHOT_KEY, raw)
+    await store.put({ localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier', accountId: 'staff-demo-1', facilityId: 'group-1',
+      input: { fullName: 'Bola Adewale', sex: 'female', ageYears: 41, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
+    online.value = false
+    const sent = serve({})
+    await openStaffApp('/provider/outreach')
+    const press = (button: HTMLElement) => act(async () => { fireEvent.click(button) })
+    await press(within(await screen.findByRole('region', { name: 'Saved on this device' })).getByRole('button', { name: 'Add health checks' }))
+    expect(await screen.findByText('41 years · Female')).toBeTruthy()
+    const section = await screen.findByRole('region', { name: 'Health checks' })
+    fireEvent.change(within(section).getByRole('textbox', { name: /Main complaint/, hidden: true }), { target: { value: 'Headache' } })
+    await press(screen.getByRole('button', { name: 'Save and next person' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'New registration' })).toBeTruthy()
+    expect(screen.getByText('Bola Adewale is saved on this device.')).toBeTruthy()
+    expect((await checksStore.list())[0]).toMatchObject({ target: { localCommandId: 'cmd-earlier' }, input: { mainComplaint: 'Headache' }, state: 'waiting' })
+    // The next one, registered with no signal too, starts with it.
+    fireEvent.change(screen.getByRole('textbox', { name: /Full name/ }), { target: { value: 'Sade Ojo' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Age in years/ }), { target: { value: '30' } })
+    await press(screen.getByRole('button', { name: 'Save registration' }))
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    await press(within(within(queue).getByText('Sade Ojo').closest('li')!).getByRole('button', { name: 'Add health checks' }))
+    expect(await screen.findByText(/Also saved for this person:/)).toBeTruthy()
+    await press(screen.getByRole('button', { name: 'Next person' }))
+    // Nothing typed for her: nothing kept, and said so, and the way back opens her page again.
+    expect(await screen.findByText('Sade Ojo is saved on this device. No health checks or medicines were saved for them.')).toBeTruthy()
+    expect(await checksStore.list()).toHaveLength(1)
+    await press(screen.getByRole('button', { name: 'Go back to Sade Ojo' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sade Ojo' })).toBeTruthy()
     expect(sent).toEqual([])
   })
 

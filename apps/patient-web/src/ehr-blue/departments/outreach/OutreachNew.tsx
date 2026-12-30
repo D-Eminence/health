@@ -9,6 +9,8 @@ import { CONSENT_LANGUAGES, CONSENT_METHODS, OUTREACH_NOTES_LIMIT, REGISTRATION_
 import { isOutreachProblem, outreachProblemText } from '../../../outreachProblems'
 import { waitReason, waitsForNetwork, waitsForSignIn, type PendingRegistration, type WaitReason } from './offlineQueue'
 import { useFocusById } from '../../../staff/focus'
+import { SAME_AS_LAST } from './CheckRow'
+import { carriedRegistration, forgetCarriedRegistration, personRegistered, type CarriedRegistration, type SavedPerson } from './nextPerson'
 import { keepNewRegistration, newRegistrationToContinue, type NewRegistrationDraft, type NewRegistrationPlace } from './tabMemory'
 import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import { errorText } from '../parts/errors'
@@ -75,6 +77,11 @@ function consentMethodFor(ageText: string, current: OutreachConsentMethod | '', 
  * may have gone meanwhile, so the volunteer checks it is them before saving.
  */
 export const NEW_REGISTRATION_KEPT = 'The registration you were typing is back. Check it is still the same person, then save. To start again, press Cancel, then Discard.'
+/** On the form "Next person" opened: the person before is saved, and where while their work waits for signal. */
+export function savedPersonText({ name, where, medicines, noChecks, stuck }: SavedPerson): string {
+  if (stuck) return `Not everything recorded for ${name} is in Health ID. Go back to see why.`
+  return [`${name} is saved${where ? ` ${where}` : ''}.`, medicines ? `Medicines saved: ${medicines}.` : '', noChecks ? 'No health checks or medicines were saved for them.' : ''].filter(Boolean).join(' ')
+}
 /** Said in "Discard this registration?" about where a registration kept for later waits, by where it is kept. */
 const KEPT_FOR_LATER: Readonly<Record<NewRegistrationPlace, string>> = {
   tab: 'Keep it for later to finish it from the list. It is kept in this tab for up to an hour.',
@@ -179,7 +186,7 @@ const GROUP_CAMPAIGNS_UNREAD: Readonly<Record<CampaignsUnread, string>> = {
  * before sending (CreateRegistrationCaseDto), and the same command for the same case. The case is then opened, with
  * its next step: linking it to a verified Health ID patient.
  */
-export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, keep, healthChecksServed = false, offline = false, resume = false, onBack, onSending, onCreated, leaveRef }: {
+export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, keep, healthChecksServed = false, offline = false, resume = false, onBack, onSending, onCreated, leaveRef, saved, onBackToSaved }: {
   readonly facilityId: string
   /**
    * The signed-in account. With it, at an outreach group, what is typed is kept for this tab, account and facility
@@ -233,6 +240,9 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   /** A case is being sent: what the last one said no longer applies. */
   readonly onSending: () => void
   readonly onCreated: (created: OutreachCase) => void
+  /** Opened with "Next person" from the person just saved: said at the top, with the way back to them. */
+  readonly saved?: SavedPerson
+  readonly onBackToSaved?: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -251,6 +261,16 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   const owns = useRef(where === 'tab' || resume)
   const [continued] = useState(() => keeper && owns.current ? newRegistrationToContinue(keeper, facilityId, where) : null)
   const [keptDraft] = useState(() => restoredDraft(continued?.draft ?? null))
+  // The campaign, area and language of the last person registered here (owner, 29 Dec 2026; nextPerson.ts), on a form that
+  // puts nothing back: each as it came until it is changed. They are no typing of this person's: with nothing else typed
+  // the form is still empty.
+  const [startedWith] = useState<CarriedRegistration | null>(() => {
+    const last = keeper && !continued ? carriedRegistration(keeper, facilityId) : null
+    // Their campaign has ended, or is no longer this volunteer's: another event, so nothing of it is carried.
+    return last?.campaignId && campaigns.length && !campaigns.some(({ id }) => id === last.campaignId) ? null : last
+  })
+  const [asCame, setAsCame] = useState<CarriedRegistration>(startedWith ?? {})
+  const startLanguage = (group && asCame.language) || 'en'
   // One the No-signal page kept in this tab, continued at a hospital with signal: from now on in the page's memory only.
   useEffect(() => {
     if (!keeper || !continued || continued.from === where) return
@@ -261,8 +281,9 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   const [keptNote, setKeptNote] = useState(keptDraft ? NEW_REGISTRATION_KEPT : '')
   // The fields kept and not yet put back on the form: a campaign waits for the campaigns to be listed, the area for
   // Outreach to be known to take one. Typed over (or chosen again), a field's kept value goes.
-  const unplaced = useRef<Partial<Record<string, string>>>({ ...keptDraft?.fields })
-  const [language, setLanguage] = useState<OutreachConsentLanguage>(keptDraft?.language ?? 'en')
+  const unplaced = useRef<Partial<Record<string, string>>>({ ...keptDraft?.fields,
+    ...(startedWith?.campaignId ? { campaignId: startedWith.campaignId } : {}), ...(startedWith?.area ? { area: startedWith.area } : {}) })
+  const [language, setLanguage] = useState<OutreachConsentLanguage>(keptDraft?.language ?? startLanguage)
   // Read aloud is chosen by default (Q76); a guardian is chosen for an age under 18, and the volunteer's own choice
   // (a guardian too, for an adult a guardian agreed for) comes back if the age is corrected to 18 or over. A registration
   // kept for a reload comes back the same way: the volunteer's choice, or a guardian for the age kept if under 18.
@@ -317,8 +338,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       const value = String(form.get(name) ?? '') || unplaced.current[name] || ''
       if (value) fields[name] = value
     }
-    const typed = TYPED_FIELDS.some(name => fields[name]?.trim()) || (fields.sex !== undefined && fields.sex !== 'unknown')
-      || language !== 'en' || chosenMethod.current !== 'verbal_read_aloud'
+    const typed = TYPED_FIELDS.some(name => fields[name]?.trim() && !(name === 'area' && fields.area === asCame.area)) || (fields.sex !== undefined && fields.sex !== 'unknown')
+      || language !== startLanguage || chosenMethod.current !== 'verbal_read_aloud'
     return typed ? { fields, language, chosenMethod: chosenMethod.current } : null
   }
 
@@ -353,6 +374,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   function clearForm(element: HTMLFormElement) {
     element.reset()
     resetConsent()
+    setAsCame({})
     unplaced.current = {}
     keepDraft(null)
   }
@@ -413,7 +435,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       // At an outreach group, as Outreach and the database check: how the person agreed, a guardian for anyone under 18
       // (or when a guardian agreed), a campaign, and notes of OUTREACH_NOTES_LIMIT (1000) characters at most.
       const minor = isMinorAge(age)
-      if (!method) errors.method = 'Choose how the person agreed.'
+      if (!method) errors.method = 'Say how the person agreed.'
       else if (minor && method !== 'guardian') errors.method = UNDER_18_METHOD
       if (!guardianName && (minor || method === 'guardian')) errors.guardian = minor
         ? 'This person is under 18. Enter the name of the parent or guardian who agreed.'
@@ -452,6 +474,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
         await device.queue({ ...command, input })
         attempt.current = null
         clearForm(element)
+        noteRegistered(`pending-${command.localCommandId}`, input)
         device.onQueued({ fullName, localCommandId: command.localCommandId, reason: 'connection', ageYears })
       } catch {
         setError(KEEP_FAILED)
@@ -479,6 +502,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       attempt.current = null
       clearForm(element)
       release?.()
+      if (created?.id) noteRegistered(created.id, input)
       onCreated(created)
     } catch (caught) {
       release?.()
@@ -491,6 +515,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
           if (!kept) await device.queue({ ...command, input })
           attempt.current = null
           clearForm(element)
+          noteRegistered(`pending-${command.localCommandId}`, input)
           device.onQueued({ fullName, localCommandId: command.localCommandId, reason: session ? 'session' : waitReason(caught), ageYears })
           return
         } catch { /* the device could not keep it: said as the refusal below */ }
@@ -514,6 +539,34 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     } finally {
       setBusy(false)
     }
+  }
+
+  /** Saved: what the next registration, and this person's empty health checks, may start with (nextPerson.ts). */
+  function noteRegistered(subject: string, input: OutreachCaseInput) {
+    if (keeper) personRegistered(keeper, facilityId, subject, { campaignId: input.campaignId, area: input.area, language: input.consent?.language })
+  }
+
+  // What came from the last person and shows on this form, untouched: a campaign only once it is listed (it still runs, and
+  // this volunteer is in it), the area where Outreach takes one, the language where the form asks for it.
+  const sameCampaign = asCame.campaignId && (group || showCampaign) ? campaigns.find(campaign => campaign.id === asCame.campaignId) : undefined
+  const sameArea = healthChecksServed ? asCame.area : undefined
+  const sameLanguage = group && asCame.language ? CONSENT_LANGUAGES.find(option => option.value === asCame.language) : undefined
+  const same = [sameCampaign?.name, sameArea, sameLanguage?.label].filter(Boolean)
+  const sameHint = (kept: unknown, hint: string) => (kept ? `${SAME_AS_LAST}. ${hint}` : hint)
+  /** Takes it off this form, and off the ones after it. */
+  function removeSame() {
+    if (busy) return
+    const boxes = formRef.current?.elements
+    const campaign = boxes?.namedItem('campaignId')
+    const area = boxes?.namedItem('area')
+    if (sameCampaign && campaign instanceof HTMLSelectElement && [...campaign.options].some(option => option.value === '')) campaign.value = ''
+    if (sameArea && area instanceof HTMLInputElement) area.value = ''
+    delete unplaced.current.campaignId
+    delete unplaced.current.area
+    if (sameLanguage) setLanguage('en')
+    setAsCame({})
+    if (keeper) forgetCarriedRegistration(keeper, facilityId)
+    focus(group ? 'outreach-consent-language' : FIELD_ID.name)
   }
 
   function resetConsent() {
@@ -565,11 +618,29 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
           // Typed over or chosen again: a kept value not yet put back no longer applies.
           const name = (event.target as { name?: unknown }).name
           if (typeof name === 'string') delete unplaced.current[name]
+          // Chosen for this person now, no longer as it came.
+          if ((name === 'campaignId' || name === 'area') && asCame[name]) setAsCame(({ [name]: _changed, ...rest }) => rest)
           keepTyped()
         }}>
+        {saved ? <Alert intent={saved.stuck ? 'warning' : 'success'} title={savedPersonText(saved)} action={onBackToSaved
+          ? <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} aria-label={`Go back to ${saved.name}`} onClick={() => leave(onBackToSaved)}>Go back</Button> : undefined}>{null}</Alert> : null}
         {keptNote ? <Alert intent="info" live={false} title={keptNote}>{null}</Alert> : null}
+        {same.length ? (
+          <div role="group" aria-labelledby="outreach-same-as-last" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-notice-line bg-notice px-4 py-3">
+            <div className="min-w-0 flex-[1_1_12rem]">
+              <p id="outreach-same-as-last" className="m-0 text-sm font-medium text-ink">{SAME_AS_LAST}</p>
+              <p className="m-0 text-[13.5px] break-words text-ink-2">{same.join(' · ')}</p>
+            </div>
+            <div className="flex gap-2">
+              <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined}
+                onClick={() => { if (!busy) focus(sameCampaign ? FIELD_ID.campaign : sameArea ? FIELD_ID.area : 'outreach-consent-language') }}>Change</Button>
+              <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={removeSame}>Remove</Button>
+            </div>
+          </div>
+        ) : null}
         <p className="m-0 text-caption text-ink-3">Fields marked * are required.</p>
-        {group ? <ConsentStep group={group.name} language={language} method={shownMethod} minor={minorAge} onLanguage={setLanguage}
+        {group ? <ConsentStep group={group.name} language={language} method={shownMethod} minor={minorAge} sameLanguage={Boolean(sameLanguage)}
+          onLanguage={choice => { setLanguage(choice); setAsCame(({ language: _changed, ...rest }) => rest) }}
           onMethod={choice => { setMethod(choice); chosenMethod.current = choice }}
           methodError={fieldError('method')} methodAlert={problems.alert === 'method'} guardian={field('guardian')} /> : null}
         <Step n={group ? 2 : 1} title="Who they are" hint={group ? 'As they say it.' : 'As they say it. You can correct it when you link their Health ID.'}>
@@ -601,7 +672,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
             <EhrInput name="phone" type="tel" inputMode="tel" minLength={3} maxLength={32} autoComplete="off" enterKeyHint="next" {...controlProps(FIELD_ID.phone, fieldError('phone'), true)} />
           </OutreachField>
           {healthChecksServed ? (
-            <OutreachField id={FIELD_ID.area} label="Area, town or LGA" hint="Where they live, so the team can follow up nearby." {...field('area')}>
+            <OutreachField id={FIELD_ID.area} label="Area, town or LGA" hint={sameHint(sameArea, 'Where they live, so the team can follow up nearby.')} {...field('area')}>
               <EhrInput name="area" maxLength={AREA_LIMIT} autoComplete="off" autoCorrect="off" enterKeyHint="next" {...controlProps(FIELD_ID.area, fieldError('area'), true)} />
             </OutreachField>
           ) : null}
@@ -609,7 +680,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
         <Step n={group ? 4 : 3} title="Campaign and notes">
           {group ? (
             <OutreachField id={FIELD_ID.campaign} label="Campaign" required {...field('campaign')}
-              hint={campaigns.length ? 'Only running registration campaigns you belong to are listed.'
+              hint={campaigns.length ? sameHint(sameCampaign, 'Only running registration campaigns you belong to are listed.')
                 : campaignsUnread ? GROUP_CAMPAIGNS_UNREAD[campaignsUnread] : 'You haven’t been added to a running campaign yet. Ask your organiser to add you to the campaign, then press Refresh on the list.'}>
               <EhrSelect name="campaignId" required {...controlProps(FIELD_ID.campaign, fieldError('campaign'), true)}>
                 {campaigns.length !== 1 ? <option value="">Choose a campaign</option> : null}
@@ -618,7 +689,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
             </OutreachField>
           ) : showCampaign && (
             <OutreachField id={CAMPAIGN_FIELD} label="Campaign"
-              hint={campaigns.length ? 'Only active registration campaigns you belong to are listed.'
+              hint={campaigns.length ? sameHint(sameCampaign, 'Only active registration campaigns you belong to are listed.')
                 : campaignsUnread === 'loading' ? 'Campaigns are still loading. You can save without one.'
                   : campaignsUnread ? 'Campaigns couldn’t be loaded. You can save without one.' : 'You aren’t in an active registration campaign. You can save without one.'}>
               <EhrSelect name="campaignId" {...controlProps(CAMPAIGN_FIELD, undefined, true)}>
@@ -693,9 +764,11 @@ export function ContinueRegistration({ accountId, facilityId, where, onContinue 
  * was read aloud in that language), how they agreed, and the name of the parent or guardian who agreed for anyone under
  * 18.
  */
-function ConsentStep({ group, language, method, minor, onLanguage, onMethod, methodError, methodAlert, guardian }: {
+function ConsentStep({ group, language, sameLanguage, method, minor, onLanguage, onMethod, methodError, methodAlert, guardian }: {
   readonly group: string
   readonly language: OutreachConsentLanguage
+  /** As it came from the last person. */
+  readonly sameLanguage: boolean
   readonly method: OutreachConsentMethod | ''
   /** The age entered is under 18: only a parent or guardian can agree. */
   readonly minor: boolean
@@ -711,7 +784,7 @@ function ConsentStep({ group, language, method, minor, onLanguage, onMethod, met
         {registrationNotice(group).map(line => <p key={line} className="m-0 mb-2 last:mb-0">{line}</p>)}
       </div>
       <OutreachField id="outreach-consent-language" label="Language the notice was given in" required
-        hint={language === 'en' ? 'Choose another language if you read it aloud in that language.' : 'You read the notice aloud in this language.'}>
+        hint={`${sameLanguage ? `${SAME_AS_LAST}. ` : ''}${language === 'en' ? 'Choose another language if you read it aloud in that language.' : 'You read the notice aloud in this language.'}`}>
         <EhrSelect name="consentLanguage" value={language} onChange={event => onLanguage(event.target.value as OutreachConsentLanguage)}
           {...controlProps('outreach-consent-language', undefined, true)}>
           {CONSENT_LANGUAGES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}

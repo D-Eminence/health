@@ -750,6 +750,71 @@ export function readingsOf(kept: KeptScreeningForm | null | undefined): Array<{ 
   return rows
 }
 
+/** One medicine as it is said: "Paracetamol, 500 mg twice a day". */
+export function medicineText(row: { readonly name: string; readonly dose?: string | null }): string {
+  return [row.name.trim(), (row.dose ?? '').trim()].filter(Boolean).join(', ')
+}
+
+/** The groups of the Health checks form, as they are drawn (HealthChecks.tsx). */
+export type ChecksGroup = 'vitals' | 'glucose' | 'cholesterol' | 'blood-count' | 'urine' | 'malaria' | 'blood-tests' | 'hearing' | 'consultation' | 'medicines' | 'referral'
+
+const GROUP_FIELDS: Readonly<Record<Exclude<ChecksGroup, 'medicines'>, readonly Exclude<keyof ScreeningForm, 'medicines'>[]>> = {
+  vitals: ['bpSystolic', 'bpDiastolic', 'pulseBpm', 'respiratoryRate', 'spo2Percent', 'temperatureC', 'weightKg', 'heightCm'],
+  glucose: ['glucoseValue', 'glucoseUnit', 'glucoseTiming', 'glucoseMeterLimit'],
+  cholesterol: ['cholesterolValue', 'cholesterolUnit', 'cholesterolMeterLimit'],
+  'blood-count': ['haemoglobinGDl', 'haemoglobinMeterLimit', 'pcvPercent'],
+  urine: ['urineProtein', 'urineGlucose'],
+  malaria: ['malariaRdt'],
+  'blood-tests': ['bloodGroup'],
+  hearing: ['hearingLeft', 'hearingRight'],
+  consultation: ['mainComplaint', 'seenByClinician', 'clinicianName', 'outcome'],
+  referral: ['referred', 'referredTo'],
+}
+/** The group a field of the form (or a medicine's row) is in. */
+export function groupOfField(field: string): ChecksGroup {
+  if (field.startsWith('medicine')) return 'medicines'
+  return (Object.keys(GROUP_FIELDS) as Exclude<ChecksGroup, 'medicines'>[]).find(group => (GROUP_FIELDS[group] as readonly string[]).includes(field)) ?? 'vitals'
+}
+
+/** The groups someone else changed: what `now` says in them that `before` didn't. */
+export function changedGroups(before: ScreeningForm, now: ScreeningForm): ChecksGroup[] {
+  const changed = (Object.keys(GROUP_FIELDS) as Exclude<ChecksGroup, 'medicines'>[]).filter(group => GROUP_FIELDS[group].some(key => meant(before, key) !== meant(now, key)))
+  return sameField('medicines', before.medicines, now.medicines) ? changed : [...changed, 'medicines']
+}
+
+/** What a closed group's row says is filled in, each reading with its unit ("BP 124/78 mmHg · Pulse 72 a minute"); '' when nothing is. */
+export function groupSummary(group: ChecksGroup, form: ScreeningForm): string {
+  const word = (choices: ReadonlyArray<{ readonly value: string; readonly label: string }>, value: string) => choices.find(choice => choice.value === value)?.label ?? value
+  const said = (value: string, before: string, after = '') => (value.trim() ? `${before}${value.trim()}${after}` : '')
+  const meter = (limit: '' | OutreachMeterLimit) => (limit === 'below' ? 'LO on the meter' : limit === 'above' ? 'HI on the meter' : '')
+  const reading = (value: string, unit: string, limit: '' | OutreachMeterLimit) => (value.trim() ? `${value.trim()} ${unit || '(no unit chosen)'}` : meter(limit))
+  const parts: Readonly<Record<ChecksGroup, readonly string[]>> = {
+    vitals: [
+      form.bpSystolic.trim() || form.bpDiastolic.trim() ? `BP ${form.bpSystolic.trim() || '?'}/${form.bpDiastolic.trim() || '?'} mmHg` : '',
+      said(form.pulseBpm, 'Pulse ', ' a minute'), said(form.respiratoryRate, 'Breathing ', ' a minute'), said(form.spo2Percent, 'Oxygen ', ' %'), said(form.temperatureC, '', ' °C'),
+      said(form.weightKg, '', ' kg'), said(form.heightCm, '', ' cm'),
+    ],
+    // Fasting or random says nothing without a reading, and is not saved without one: the row is still not done.
+    glucose: [reading(form.glucoseValue, form.glucoseUnit, form.glucoseMeterLimit),
+      form.glucoseTiming && (form.glucoseValue.trim() || form.glucoseMeterLimit) ? word(GLUCOSE_TIMINGS, form.glucoseTiming) : ''],
+    cholesterol: [reading(form.cholesterolValue, form.cholesterolUnit, form.cholesterolMeterLimit)],
+    'blood-count': [said(reading(form.haemoglobinGDl, 'g/dL', form.haemoglobinMeterLimit), 'Haemoglobin '), said(form.pcvPercent, 'PCV ', ' %')],
+    urine: [form.urineProtein ? `Protein ${word(URINE_DIPSTICK, form.urineProtein)}` : '', form.urineGlucose ? `Glucose ${word(URINE_DIPSTICK, form.urineGlucose)}` : ''],
+    malaria: [form.malariaRdt ? word(MALARIA, form.malariaRdt) : ''],
+    'blood-tests': [form.bloodGroup],
+    hearing: [form.hearingLeft ? `Left ear: ${word(HEARING, form.hearingLeft)}` : '', form.hearingRight ? `Right ear: ${word(HEARING, form.hearingRight)}` : ''],
+    consultation: [
+      form.mainComplaint.trim(),
+      form.seenByClinician === 'yes' ? (form.clinicianName.trim() ? `Seen by ${form.clinicianName.trim()}` : 'Seen by a clinician')
+        : form.seenByClinician === 'no' ? 'Not seen by a clinician' : '',
+      form.outcome.trim(),
+    ],
+    medicines: form.medicines.map(medicineText),
+    referral: [form.referred === 'yes' ? (form.referredTo.trim() ? `Referred to ${form.referredTo.trim()}` : 'Referred') : form.referred === 'no' ? 'Not referred' : ''],
+  }
+  return parts[group].filter(Boolean).join(' · ')
+}
+
 /** Health checks kept on this device for a registration that is no longer on it (deleted, or past its 14 days). */
 export const CHECKS_ORPHANED = 'The registration these health checks belong to is no longer on this device.'
 

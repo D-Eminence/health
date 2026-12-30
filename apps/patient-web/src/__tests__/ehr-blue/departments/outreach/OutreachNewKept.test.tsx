@@ -42,6 +42,8 @@ const created = { id: 'case-1', campaignId: 'campaign-2', status: 'identity_reso
   temporaryPatientId: 'tmp_case-1', createdAt: '2026-11-14T09:00:00.000Z', rowVersion: 1 }
 
 beforeEach(() => {
+  // What one person registered leaves the next (nextPerson.ts) never reaches another test.
+  forgetOutreachTab()
   sessionStorage.clear()
   localStorage.clear()
   forgetOutreachServed()
