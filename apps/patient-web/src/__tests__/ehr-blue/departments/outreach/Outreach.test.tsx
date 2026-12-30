@@ -5,7 +5,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Link, MemoryRouter } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
-import { DEMO_HOSPITAL_ID, renderDept } from '../harness'
+import { aSecondLater, clockBack, DEMO_HOSPITAL_ID, renderDept } from '../harness'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { CaseCard } from '../../../../ehr-blue/departments/outreach/OutreachCaseList'
 import type { PendingSensitiveTests } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
@@ -88,6 +88,7 @@ const LOOKED_UP = { authorization: { decision: 'allow', scope: 'read_records' },
 
 let setItem: ReturnType<typeof vi.spyOn>
 
+afterEach(() => { clockBack() })
 beforeEach(() => {
   // What Outreach serves is remembered for the session (outreachServed.ts): each test starts knowing nothing.
   forgetOutreachServed()
@@ -742,8 +743,9 @@ describe('creating a registration case', () => {
     api.createOutreachCase.mockResolvedValueOnce(createdCase)
     await press(fill(form, { age: '43' }))
     await waitFor(() => expect(heading().textContent).toBe('Patient One'))
-    // The next case, though its details match the last: from the case made, "Register another person".
-    await press(screen.getByRole('button', { name: 'Register another person' }))
+    // The next case, though its details match the last: from the case made, "Next person".
+    aSecondLater()
+    await press(screen.getByRole('button', { name: 'Next person' }))
     form = screen.getByRole('button', { name: 'Save registration' }).closest('form') as HTMLFormElement
     api.createOutreachCase.mockResolvedValueOnce(createdCase)
     await press(fill(form, { fullName: 'Patient One', sex: 'female', age: '43' }))

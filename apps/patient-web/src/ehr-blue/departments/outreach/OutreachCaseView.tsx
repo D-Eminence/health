@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import { isHidApiError } from '@hid/http'
 import { EhrInput, EhrTextarea } from '@hid/ui/ehr'
-import { ArrowLeft, ArrowRight, CircleCheck, Link2, Printer, UserPlus } from 'lucide-react'
+import { ArrowLeft, CircleCheck, Link2, Printer } from 'lucide-react'
 import { FormActions } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader } from '../../../kasuwa/ui'
 import { useConfirm } from '../../clinical/parts/confirm'
@@ -227,9 +227,8 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   const held = busy || healthIdHold !== null
   const back = () => leave(onBack)
   useLeaveGuard(leaveRef, leave)
-  const registerAnother = onNew ? () => leave(() => onNew()) : undefined
   // "Next person" (owner, 29 Dec 2026): what is typed is saved first (HealthChecks.tsx), and then the same holds as any way
-  // out: as they are by then, a Health ID being made or its claim code having come while the save was under way.
+  // out: the one way from here to a new registration, so none goes round what it waits for. As they are by then, a Health ID being made or its claim code having come while the save was under way.
   const holdNow = useRef({ hold: healthIdHold, held })
   holdNow.current = { hold: healthIdHold, held }
   const nextRef = useRef<(() => void) | null>(null)
@@ -259,12 +258,6 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
           <p className="m-0 max-w-md text-body text-ink-2">{linked
             ? 'This registration is now joined to the verified Health ID patient. Their care continues under their Health ID.'
             : `This registration is ${statusLabel(item.status).toLowerCase()}. No further step is needed here.`}</p>
-          {registerAnother ? (
-            <FormActions sticky={false} align="start" className="mt-2">
-              <Button variant="primary" icon={UserPlus} className="hid-ehr-dept-outreach-unavailable" aria-disabled={held || undefined}
-                onClick={registerAnother}>Register another person</Button>
-            </FormActions>
-          ) : null}
         </div>
       </Card>
     )
@@ -372,8 +365,6 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
             </Card>
           </div>
         </div>
-        {registerAnother && pending && !linked ? <Button variant="link" iconRight={ArrowRight} className="hid-ehr-dept-outreach-unavailable self-start"
-          aria-disabled={held || undefined} onClick={registerAnother}>Register another person</Button> : null}
         <Button icon={ArrowLeft} className="hid-ehr-dept-outreach-unavailable self-start" aria-disabled={held || undefined} onClick={back}>{backLabel}</Button>
       </div>
       {sheet}

@@ -179,6 +179,16 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     await press(top()); await settle()
     expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure); onKemi()
   })
+  it('no signal: "Refer today" comes before what the save came to', async () => {
+    await firstPerson()
+    api.outreachScreening.mockRejectedValue(NO_SIGNAL); api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+    await press(rowButton('Vital signs')); HIGH()
+    await press(both()); await settle()
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+    const said = document.querySelector('[data-save-result]')!
+    expect(said.textContent).toContain('saved on this device')
+    expect(held()!.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
   it('saved, warning seen nowhere: 200/125 Save then Next', async () => {
     await firstPerson()
     await press(rowButton('Vital signs')); HIGH()

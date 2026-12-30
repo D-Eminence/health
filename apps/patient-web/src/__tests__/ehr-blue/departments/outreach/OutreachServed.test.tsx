@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
-import { renderDept } from '../harness'
+import { aSecondLater, clockBack, renderDept } from '../harness'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { memoryQueueStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
@@ -31,6 +31,7 @@ const CAMPAIGN = { id: 'campaign-1', name: 'Ajegunle health week', status: 'acti
 const pending = (id: string, extra: Record<string, unknown> = {}) => ({ id, campaignId: 'campaign-1', status: 'identity_resolution_pending', fullName: NAME,
   ageYears: 30, sex: 'female', temporaryPatientId: `tmp_${id}`, createdAt: '2026-11-14T09:00:00.000Z', rowVersion: 1, ...extra })
 
+afterEach(() => { clockBack() })
 beforeEach(() => {
   // Each test is a fresh tab: nothing typed in an earlier test's New registration is kept for it (tabMemory.ts).
   sessionStorage.clear()
@@ -94,7 +95,8 @@ describe('health checks served, remembered for the session', () => {
     await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
     await press(screen.getByRole('button', { name: 'Save registration' }))
     await screen.findByText('Registration saved')
-    await press(screen.getAllByRole('button', { name: 'Register another person' })[0]!)
+    aSecondLater()
+    await press(screen.getAllByRole('button', { name: 'Next person' })[0]!)
     await waitFor(() => expect(screen.getByRole('option', { name: 'Ajegunle health week' })).toBeTruthy())
     expect(areaBox()).toBeTruthy()
   })

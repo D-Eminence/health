@@ -1582,6 +1582,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     </div>
   ) : null
   // The bar at the foot, with this in it, is drawn with the form only.
+  // First what is for the person today, then what the save came to; but what isn't saved comes before both.
+  const holdFirst = hold !== null && footIntent !== 'warning' && !(kept && !kept.durable) && !Object.keys(problems.errors).length
   const footDrawn = read.kind === 'ready' && !redacted && canWrite
 
   let body: ReactNode
@@ -1743,10 +1745,11 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           <AtFoot atFoot={Boolean(next)}>
             <FormActions>
               <div data-foot-bar className="flex min-w-0 flex-col gap-2 sm:items-end">
+                {holdFirst ? holdNote : null}
                 <div role="status" id={id('result')} data-save-result className="empty:-mb-2 sm:not-empty:min-w-72">
                   {footText ? <Alert size="sm" intent={footIntent} live={false} title={footText}>{null}</Alert> : null}
                 </div>
-                {holdNote}
+                {holdFirst ? null : holdNote}
                 {/* What the last person had, still on this form: named in full where it is saved, right above the button. */}
                 {untouched ? (
                   <div role="group" id={id('carried')} tabIndex={-1} aria-label={SAME_AS_LAST} aria-describedby={id('from-last')} data-from-last-person className="flex w-full outline-none flex-wrap items-center justify-end gap-x-2 rounded-lg border border-notice-line bg-notice py-1 pr-1 pl-3 sm:w-auto sm:max-w-full">
