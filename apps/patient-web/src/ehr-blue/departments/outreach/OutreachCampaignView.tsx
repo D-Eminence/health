@@ -71,7 +71,7 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
   readonly group?: boolean
   /** Opened from "New campaign", which made it. */
   readonly created?: boolean
-  /** "Export" for this campaign's registrations (OutreachExport.tsx), for those who can read them. */
+  /** "Export" for this campaign's registrations (OutreachExport.tsx), for the group's organiser or the hospital's administrator. */
   readonly exportAction?: ReactNode
   /** For those who can read registrations: this campaign's, newest first, with "Show more" and a way to open each. */
   readonly registrations?: {

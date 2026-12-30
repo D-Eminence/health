@@ -23,6 +23,7 @@ import { GetHealthIdNow } from './GetHealthIdNow'
 import { OutreachExport } from './OutreachExport'
 import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachDeviceQueue, type OutreachGroupForm } from './OutreachNew'
 import { isOrganiser, isOutreachGroup, keptChecksProps, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
+import { mayExportRegistrations } from './outreachRoles'
 import { OutreachClearedNote } from './OutreachClearedNote'
 import { checksSendable, claimSend, noConnection, useOutreachQueue, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult } from './offlineQueue'
 import type { PendingSensitiveTests } from './sensitiveQueue'
@@ -152,9 +153,9 @@ export function Outreach() {
   const canReadCases = permissions.includes('outreach.registration.read')
   const canReadCampaigns = permissions.includes('outreach.campaign.read')
   const canWrite = permissions.includes('outreach.registration.write')
-  // Export puts every registration's personal and health details in a file: at an outreach group, for its organiser only
-  // (as the session's roles say it), never a helper; a hospital's outreach team keeps it with reading registrations.
-  const canExport = canReadCases && (!group || organiser)
+  // Export puts every registration's personal and health details in a file: for the group's organiser or the hospital's
+  // administrator only, as the session's roles say it.
+  const canExport = canReadCases && mayExportRegistrations(facility)
   // Work kept on this device with no signal (offlineQueue.ts; owner, 14 Dec 2026: "outreach ... suppose to work 100%
   // offline"): at an outreach group, and at a hospital's outreach team for a membership that may register people. A
   // hospital membership that only reads opens nothing on the device.
@@ -759,7 +760,7 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
   readonly tab: CaseTab
   readonly onTab: (tab: CaseTab) => void
   readonly canReadCases: boolean
-  /** Export is offered: reading registrations, and at an outreach group, its organiser. */
+  /** Export is offered: the group's organiser, or the hospital's administrator. */
   readonly canExport: boolean
   /** An outreach group's own Outreach (open sign-up on outreach.): nobody here links a Health ID. */
   readonly group: boolean

@@ -6,7 +6,7 @@ import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/
 
 /*
  * "Export" puts every registration's personal and health details in a file: at an outreach group it is offered to the
- * group's organiser only, never to a helper (outreach volunteer). A hospital's outreach team keeps it as before.
+ * group's organiser only, never to a helper (outreach volunteer), and at a hospital to its administrator only.
  * Fictional data only.
  */
 
@@ -62,6 +62,11 @@ describe('Export at an outreach group', () => {
     expect(await exportOffered()).toEqual([false, false])
   })
 
+  it('is not offered to a helper who administers a facility elsewhere: the group is what counts', async () => {
+    who.roles = ['outreach_volunteer', 'admin']
+    expect(await exportOffered()).toEqual([false, false])
+  })
+
   it('is offered to the organiser, on the list and on a campaign', async () => {
     who.roles = ['outreach_organiser']
     expect(await exportOffered()).toEqual([true, true])
@@ -69,8 +74,19 @@ describe('Export at an outreach group', () => {
 })
 
 describe('Export at a hospital', () => {
-  it('is offered as before, to a membership that reads registrations', async () => {
-    who.roles = ['nurse']
+  it.each(['org_admin', 'org_admin_awaiting_review', 'admin'])('is offered to its administrator (%s)', async role => {
+    who.roles = [role]
     expect(await exportOffered()).toEqual([true, true])
   })
+
+  it('stays with an administrator who also works there as a nurse', async () => {
+    who.roles = ['nurse', 'org_admin']
+    expect(await exportOffered()).toEqual([true, true])
+  })
+
+  it.each(['nurse', 'clinician', 'doctor', 'receptionist', 'community_health_worker'])(
+    'is not offered to a %s, on the list or a campaign, even one they run', async role => {
+      who.roles = [role]
+      expect(await exportOffered()).toEqual([false, false])
+    })
 })

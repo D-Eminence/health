@@ -30,7 +30,7 @@ vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext, DEMO_HOSPITAL_ID: hospital } = await import('../harness')
   return {
     useStaff: () => staffContext(session.facility === 'none' ? undefined : fakeFacility(session.permissions, {
-      id: session.facility === 'other' ? 'facility-other' : hospital, name: 'Demo Hospital', roles: ['outreach_officer'],
+      id: session.facility === 'other' ? 'facility-other' : hospital, name: 'Demo Hospital', roles: ['org_admin'],
       ...(session.selfService ? { selfService: session.selfService } : {}),
     })),
   }
