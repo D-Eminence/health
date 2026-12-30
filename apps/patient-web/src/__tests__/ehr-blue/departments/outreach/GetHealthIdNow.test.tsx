@@ -8,7 +8,7 @@ import { memoryQueueStore, setOutreachQueueStore } from '../../../../ehr-blue/de
 import { QrCode } from '../../../../mfa/OtpauthQr'
 import { patientSignUpHref } from '../../../../productSites'
 import { LINKS_LATER } from '../../../../ehr-blue/departments/outreach/outreachGroup'
-import { ONE_WAY_QUEUED } from '../../../../ehr-blue/departments/outreach/GetHealthIdNow'
+import { GUARDIAN_MUST_AGREE, ONE_WAY_QUEUED } from '../../../../ehr-blue/departments/outreach/GetHealthIdNow'
 
 /*
  * "Get a Health ID now": after a registration is saved, on its case view, and while a registration waits on this device,
@@ -208,18 +208,9 @@ describe('the sign-up as the fallback', () => {
     expect(screen.queryByRole('region', { name: 'Get a Health ID now' })).toBeNull()
   })
 
-  it('leaves out “use one way only” for under-18s, for whom Create Health ID is not offered', async () => {
-    api.outreachCases.mockResolvedValue([{ ...pending('case-8'), ageYears: 15, healthId: null }])
-    renderDept(<Outreach />)
-    await press(await screen.findByRole('button', { name: new RegExp(NAME) }))
-    await screen.findByRole('heading', { level: 1, name: NAME })
-    const details = screen.getByText('Or a parent or guardian can get them a Health ID on their own phone').closest('details')!
-    expect(details.textContent).not.toContain('Use one way only')
-  })
 })
 
-const GUARDIAN_WORDS = 'A parent or guardian must agree. They can make it with them on their phone, now or later.'
-const CHILD_STEP = 'They enter their name, email address and phone number, choose a password, and type in the code sent to their email.'
+const SIGN_UP_STEP = 'They enter their name, email address and phone number, choose a password, and type in the code sent to their email.'
 
 describe('under-18s and the sign-up QR code', () => {
   async function openCase(item: Record<string, unknown>) {
@@ -229,11 +220,22 @@ describe('under-18s and the sign-up QR code', () => {
     await screen.findByRole('heading', { level: 1, name: NAME })
   }
 
-  it('at 17, says a parent or guardian must agree instead of steps addressed to the child, and keeps the QR code', async () => {
-    await openCase({ ...pending('case-17'), ageYears: 17 })
+  const noSignUp = () => {
+    expect(screen.queryByRole('img', { name: 'QR code that opens the Health ID sign-up page', hidden: true })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Get a Health ID now' })).toBeNull()
+    expect(document.body.textContent).not.toContain('on their own phone')
+  }
+
+  it('at 17, there is none: their Health ID is made here', async () => {
+    await openCase({ ...pending('case-17'), ageYears: 17, healthId: null })
+    noSignUp()
+  })
+
+  it('at 17, where Outreach makes no Health IDs, it is for the parent or guardian, without the steps addressed to the child', async () => {
+    await openCase({ ...pending('case-17b'), ageYears: 17 })
     const region = screen.getByRole('region', { name: 'Get a Health ID now' })
-    expect(region.textContent).toContain(GUARDIAN_WORDS)
-    expect(region.textContent).not.toContain(CHILD_STEP)
+    expect(region.textContent).toContain(GUARDIAN_MUST_AGREE)
+    expect(region.textContent).not.toContain(SIGN_UP_STEP)
     expect(within(region).queryAllByRole('listitem')).toEqual([])
     expect(within(region).getByRole('img', { name: 'QR code that opens the Health ID sign-up page' })).toBeTruthy()
   })
@@ -241,27 +243,15 @@ describe('under-18s and the sign-up QR code', () => {
   it('at 18, shows the steps as for any adult', async () => {
     await openCase({ ...pending('case-18'), ageYears: 18 })
     const region = screen.getByRole('region', { name: 'Get a Health ID now' })
-    expect(region.textContent).not.toContain(GUARDIAN_WORDS)
-    expect(region.textContent).toContain(CHILD_STEP)
+    expect(region.textContent).toContain(SIGN_UP_STEP)
   })
 
-  it('at 17, under “Create Health ID” too, where it can’t be made here for them', async () => {
-    await openCase({ ...pending('case-17b'), ageYears: 17, healthId: null })
-    const details = screen.getByText('Or a parent or guardian can get them a Health ID on their own phone').closest('details')!
-    expect(details.textContent).toContain(GUARDIAN_WORDS)
-    expect(details.textContent).not.toContain(CHILD_STEP)
-    expect(within(details).getByRole('img', { name: 'QR code that opens the Health ID sign-up page', hidden: true })).toBeTruthy()
-  })
-
-  it('at 17, while their registration waits on this device', async () => {
+  it('at 17, while their registration waits on this device: only that it is made once it is sent', async () => {
     api.createOutreachCase.mockRejectedValue(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
     await register('17')
     await screen.findByRole('region', { name: 'Saved on this device' })
-    const region = screen.getByRole('region', { name: 'Get a Health ID now' })
-    expect(region.textContent).toContain(GUARDIAN_WORDS)
-    expect(region.textContent).not.toContain(CHILD_STEP)
-    // A Health ID can't be created at outreach for under-18s, so the team is not told to open it for that.
-    expect(region.textContent).not.toContain(OPEN_WHEN_SENT)
+    noSignUp()
+    expect(document.body.textContent).toContain(OPEN_WHEN_SENT)
   })
 
   it('at 18, while their registration waits on this device', async () => {
@@ -269,8 +259,7 @@ describe('under-18s and the sign-up QR code', () => {
     await register('18')
     await screen.findByRole('region', { name: 'Saved on this device' })
     const region = screen.getByRole('region', { name: 'Get a Health ID now' })
-    expect(region.textContent).not.toContain(GUARDIAN_WORDS)
-    expect(region.textContent).toContain(CHILD_STEP)
+    expect(region.textContent).toContain(SIGN_UP_STEP)
     // Both ways are offered here (sign up now, or Create Health ID once sent): only one may be used.
     expect(region.textContent).toContain(ONE_WAY_QUEUED)
     expect(ONE_WAY_QUEUED).toBe('Use one way only: if they sign up on their phone now, don’t press Create Health ID once it is sent.')
@@ -315,13 +304,10 @@ describe('a registration with a Health ID made at outreach', () => {
     expect(main).not.toContain(LINKS_LATER)
   })
 
-  it('for under-18s with none yet, says a parent or guardian must agree instead of pointing to Create Health ID', async () => {
+  it('for under-18s with none yet, points to Create Health ID too', async () => {
     const card = await openFromList({ ...pending('case-h6'), ageYears: 16, healthId: null })
     await openCard(card)
-    const main = document.body.textContent ?? ''
-    expect(main).toContain('No Health ID yet')
-    expect(main).toContain(GUARDIAN_WORDS)
-    expect(main).not.toContain('If they want one, use Create Health ID below.')
+    expect(screen.getByText('Use Create Health ID below.').closest('[role]')!.textContent).toContain('No Health ID yet')
   })
 
   it('keeps “links their own Health ID later” where Outreach makes none (no healthId on its reads)', async () => {
@@ -331,15 +317,6 @@ describe('a registration with a Health ID made at outreach', () => {
     await openCard(card)
     expect(document.body.textContent).toContain(LINKS_LATER)
     expect(document.body.textContent).not.toContain('No Health ID yet')
-  })
-
-  it('after saving an under-18, says only health checks come next, and offers the sign-up for a parent or guardian', async () => {
-    api.createOutreachCase.mockResolvedValue({ ...pending('case-h7'), ageYears: 15, healthId: null })
-    await register('15')
-    const saved = (await screen.findByText('Registration saved')).closest('[role]')!
-    expect(saved.textContent).toContain('Next: their health checks.')
-    expect(saved.textContent).not.toContain('then a Health ID if they want one')
-    expect(document.body.textContent).not.toContain('Or, instead, they can sign up on their own phone')
   })
 
   it('after saving, says to check their Health ID below and give the slip, then health checks, where Outreach makes them', async () => {

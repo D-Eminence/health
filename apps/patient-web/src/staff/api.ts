@@ -2014,9 +2014,9 @@ export interface OutreachHealthIdCreated {
   registration: OutreachCase
 }
 
-/** An unverified Health ID (health-id/create-unverified): with its claim code, answered this once only. */
+/** An unverified Health ID (health-id/create-unverified): with its claim code, answered this once only; null under 18, who get none. */
 export interface OutreachUnverifiedHealthId extends OutreachHealthIdCreated {
-  claimCode: string
+  claimCode: string | null
 }
 
 /**

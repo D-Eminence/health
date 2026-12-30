@@ -405,6 +405,8 @@ export function caseTone(status: string): Tone {
 export const HAS_HEALTH_ID = 'Has a Health ID'
 /** A registration's Health ID made at outreach, as its card and case view say it. */
 export const healthIdMadeText = (healthId: string) => `Health ID made: ${healthId}`
+/** Under 18, by the age as saved now. */
+export const isMinor = ({ ageYears }: Pick<OutreachCase, 'ageYears'>): boolean => typeof ageYears === 'number' && ageYears < 18
 /** Where Outreach makes Health IDs (its reads carry `healthId`) and this registration has none yet. */
 export const NO_HEALTH_ID_YET = 'No Health ID yet'
 

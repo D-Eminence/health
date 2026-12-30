@@ -5,7 +5,7 @@ import { renderDept } from '../harness'
 import { OutreachCaseView } from '../../../../ehr-blue/departments/outreach/OutreachCaseView'
 import { forgetUnservedHealthIdWays, MADE_BEFORE } from '../../../../ehr-blue/departments/outreach/CreateHealthId'
 import {
-  CHECKS_RECORDED, eventDateText, FORGOT_PASSWORD, GET_HEALTH_ID_LATER, GET_HEALTH_ID_LATER_MINOR, KEEP_SLIP, OutreachSlip,
+  CHECKS_RECORDED, eventDateText, FORGOT_PASSWORD, GET_HEALTH_ID_LATER, GET_HEALTH_ID_LATER_MINOR, KEEP_SLIP, KEEP_SLIP_MINOR, NONE_HERE_MINOR, OutreachSlip,
 } from '../../../../ehr-blue/departments/outreach/OutreachSlip'
 
 /*
@@ -85,12 +85,33 @@ describe('the outreach slip', () => {
     expect(text).not.toContain('Claim code')
   })
 
-  it('says a parent or guardian can get a Health ID later for anyone under 18 (17), and the person themselves at 18', () => {
-    expect(GET_HEALTH_ID_LATER_MINOR).toBe('A parent or guardian can get them a Health ID later at any Health ID facility or on the Health ID app.')
+  it.each([0, 17])('at %i, says it is the child’s Health ID and where to show it, never a claim code', ageYears => {
+    expect(KEEP_SLIP_MINOR).toBe('Keep this slip. This is the child’s Health ID. Show it at any hospital that uses Health ID.')
+    // An adult's code, their age corrected since: it is not printed while they are under 18.
+    const { container } = render(<OutreachSlip groupName="Demo Outreach Group" campaign={CAMPAIGN} item={{ ...ITEM, ageYears } as never} healthId="HID-UNVER1" claimCode="K7Q-4MZ" claimExpiresAt="2027-05-14T12:00:00.000Z" />)
+    expect(container.textContent).toContain('HID-UNVER1')
+    expect(container.textContent).toContain(KEEP_SLIP_MINOR)
+    expect(container.textContent).not.toMatch(/K7Q-4MZ|code/i)
+    // No web address on the paper (owner, 23 Nov 2026).
+    expect(container.textContent).not.toMatch(/https?:|www\.|\.com\b/i)
+  })
+
+  it('at 18 with a Health ID and no code, says nothing of a child or a code', () => {
+    const { container } = render(<OutreachSlip groupName="Demo Outreach Group" campaign={CAMPAIGN} item={{ ...ITEM, ageYears: 18 } as never} healthId="HID-UNVER1" />)
+    expect(container.textContent).toContain('HID-UNVER1')
+    expect(container.textContent).not.toMatch(/child|code/i)
+  })
+
+  it('without one, says a parent or guardian can ask for it at this outreach for anyone under 18 (17), and the person themselves later at 18', () => {
+    expect(GET_HEALTH_ID_LATER_MINOR).toBe('A parent or guardian can ask for a Health ID for them at this outreach.')
     const minor = render(<OutreachSlip groupName="Demo Outreach Group" campaign={CAMPAIGN} item={{ ...ITEM, ageYears: 17 } as never} healthId={null} />)
     expect(minor.container.textContent).toContain(GET_HEALTH_ID_LATER_MINOR)
     expect(minor.container.textContent).not.toContain(GET_HEALTH_ID_LATER)
     minor.unmount()
+    const none = render(<OutreachSlip groupName="Demo Hospital" campaign={CAMPAIGN} item={{ ...ITEM, ageYears: 17 } as never} healthId={null} noneForMinor />)
+    expect(none.container.textContent).toContain(NONE_HERE_MINOR)
+    expect(none.container.textContent).not.toContain(GET_HEALTH_ID_LATER_MINOR)
+    none.unmount()
     const adult = render(<OutreachSlip groupName="Demo Outreach Group" campaign={CAMPAIGN} item={{ ...ITEM, ageYears: 18 } as never} healthId={null} />)
     expect(adult.container.textContent).toContain(GET_HEALTH_ID_LATER)
     expect(adult.container.textContent).not.toContain(GET_HEALTH_ID_LATER_MINOR)

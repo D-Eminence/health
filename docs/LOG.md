@@ -3958,3 +3958,23 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   administrator (owner, 30 Dec 2026). A group's volunteers never had it; at a hospital, nurses, clinicians, receptionists and community
   health workers no longer do. They register and read as before. The rule is `mayExportRegistrations` in `outreachRoles.ts`.
 - **Tests:** `OutreachExportRole.test.tsx`, on the list and on a campaign's page, for each role.
+
+## 2026-12-30: Outreach, a Health ID for people under 18 too
+
+- **Owner, 30 December 2026:** "we need health id for under age cause we are documenting their health records", and no new step or notice
+  for the volunteers or the parents: the agreement given at the registration covers it.
+- **Made by itself** as the registration is saved, exactly where it is for an adult with no email; for a child registered earlier, or with
+  no signal, with the usual "Create Health ID" button. The card asks nothing else: no tick, no email, no claim code. The sign-up QR code is
+  no longer shown for them where their Health ID is made, so nobody gets a second one that way.
+- **At a hospital,** where Outreach makes no Health IDs, a child's page stays as it was: no button, and the QR code for the parent or guardian.
+- **Afterwards:** "Their Health ID has been made. Print their slip, or write the Health ID on it." The slip says it is the child's Health ID and to
+  show it at any hospital that uses Health ID. A slip without one says a parent or guardian can ask for it at this outreach.
+- **An age corrected across 18** keeps the Health ID, and the words follow the age. Someone whose Health ID was made under 18 is never told
+  of a claim code. An adult's claim code is not shown or printed while they are under 18, and is there again if they are 18 or over after all.
+- **The answer lost:** pressed again, "already created" is shown as made, as there is no code to lose.
+- **An Outreach that doesn't make them yet** (422 `OUTREACH_HEALTH_ID_UNDER_18`): the card says "A Health ID can't be created here for under-18s yet.",
+  with nothing in red, the QR code and the slip's old sentence stay, and that person is not asked for again while the page stays open. So the website can be released before or after it.
+- **What it needs of outreach-api** (0181): `health-id/create-unverified` for under-18s with a parent's or guardian's name on the registration (422
+  `OUTREACH_GUARDIAN_REQUIRED` without), `claimCode` null, and `healthIdStatus` "made" on the registration. And `possibleDuplicate` without the phone under 18: brothers and
+  sisters share the parent's, and nobody marked as a possible duplicate gets a Health ID by itself.
+- **Tests:** `HealthIdUnder18.test.tsx`, `OutreachSlip.test.tsx`, `GetHealthIdNow.test.tsx`. Made-up people only.

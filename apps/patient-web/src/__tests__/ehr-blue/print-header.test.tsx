@@ -107,13 +107,13 @@ describe('every printed paper carries it, and no web address', () => {
   })
 
   it('an outreach registration slip for someone with no Health ID yet: where to get one, with no web address', () => {
-    for (const ageYears of [30, 15]) {
+    for (const [ageYears, where] of [[30, 'Health ID later at any Health ID facility or on the Health ID app.'], [15, 'ask for a Health ID for them at this outreach.']] as const) {
       const { container, unmount } = render(<OutreachSlip groupName="Demo Outreach" item={{
         id: 'case-1', campaignId: 'campaign-1', status: 'completed', fullName: 'Patient One', ageYears, sex: 'female',
         createdAt: '2026-11-14T08:30:00.000Z', rowVersion: 1, healthId: null, hasScreening: false,
       } as never} campaign={{ name: 'Demo screening day', startsAt: '2026-11-14T07:00:00.000Z', endsAt: '2026-11-14T15:00:00.000Z' }} healthId={null} />)
       expectHeader(container, 'Demo Outreach')
-      expect(container.textContent).toMatch(/Health ID later at any Health ID facility or on the Health ID app\./)
+      expect(container.textContent).toContain(where)
       expect(container.textContent).not.toMatch(URL_LIKE)
       unmount()
     }
