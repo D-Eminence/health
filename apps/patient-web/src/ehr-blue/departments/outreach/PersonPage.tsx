@@ -40,8 +40,13 @@ function useBars() {
       const bar = page.current?.querySelector<HTMLElement>('[data-foot-bar]')?.closest<HTMLElement>('[data-form-actions]')
       const hold = bar?.querySelector<HTMLElement>('[data-before-next]')
       const [first, last] = [hold?.firstElementChild, hold?.lastElementChild] as (HTMLElement | null | undefined)[]
-      const warnings = height - top - FREE_FOR_BOXES - ((bar?.offsetHeight ?? 0) - (hold?.offsetHeight ?? 0))
-      const inPage = height <= SHORT_WINDOW || warnings < (first?.offsetHeight ?? 0) + (first === last ? 0 : MORE_LINE)
+      const room = height - top - FREE_FOR_BOXES - ((bar?.offsetHeight ?? 0) - (hold?.offsetHeight ?? 0))
+      const least = (first?.offsetHeight ?? 0) + (first === last ? 0 : MORE_LINE)
+      const inPage = height <= SHORT_WINDOW || room < least
+      // Why a save was refused has the focus: as much of it as can be stays clear of the bar, beside the first warning.
+      const refused = document.activeElement as HTMLElement | null
+      const taller = refused?.matches('[data-refused]') && page.current?.contains(refused) ? Math.max(0, refused.offsetHeight + 16 - FREE_FOR_BOXES) : 0
+      const warnings = inPage ? room : Math.max(least, room - taller)
       const said = first && last ? last.offsetTop + last.offsetHeight - first.offsetTop : 0
       const now = { under, top, warnings: Math.max(0, warnings), inPage, said,
         more: said > (inPage ? height - top - 16 : Math.min(warnings, height * 0.6)), foot: inPage ? 0 : bar?.offsetHeight ?? 0 }
@@ -59,11 +64,13 @@ function useBars() {
   }, [])
   // At the end of the page, what the bar has just said (it has the focus) is brought into view there: from its start, where
   // all of it doesn't fit.
-  const { inPage, said, more } = bars
+  const { inPage, said, more, foot } = bars
   useLayoutEffect(() => {
     const focused = document.activeElement
     if (inPage && focused?.closest('[data-foot-bar]') && page.current?.contains(focused)) focused.scrollIntoView?.({ block: said && more ? 'start' : 'nearest' })
-  }, [inPage, said, more])
+    // Why a save was refused has the focus, and the bar has just grown over it with the words for today: clear of the bar again.
+    else if (said && focused?.matches('[data-refused]') && page.current?.contains(focused)) focused.scrollIntoView?.({ block: 'nearest' })
+  }, [inPage, said, more, foot])
   return { page, ...bars }
 }
 

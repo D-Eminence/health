@@ -1690,7 +1690,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
             <ul className="m-0 flex list-none flex-col gap-3 p-0 text-body text-ink">{elsewhere.map(savedLine)}</ul>
           </div>
         ) : null}
-        <div id={errorId} tabIndex={-1} className="flex flex-col items-start gap-3 outline-none">
+        <div id={errorId} tabIndex={-1} data-refused className="flex flex-col items-start gap-3 outline-none">
           <ErrorBox message={conflict ? SENSITIVE_CLASH : formError || (clashHere.length === 0 ? refusedText
             // Said of what was read since the phone stopped it: before that, this volunteer's own earlier result is what is known here.
             : readHere && clashHere.every(code => ownRecorded(heldRow(saved, code), membershipId)) ? clashHere.every(code => beaten.includes(code)) ? SENSITIVE_KEPT_CLASH_OWN : SENSITIVE_KEPT_CLASH_UNREAD

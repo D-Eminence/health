@@ -1039,15 +1039,17 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   /**
    * After a plain Save, the same words beside it as "Next person" stays for: on a small phone the warning in its row can be
    * out of sight (Lane D, 30 Dec 2026). Shown so, the next tap on "Next person" goes on. Said when the save was refused too:
-   * what they need today doesn't wait for it, and the reason keeps the focus. Not over a field that has to be put right: once
-   * it is, the next save says it.
+   * what they need today doesn't wait for it. The reason keeps the focus then, and as the words can be further down the page
+   * than it, "Next person" still stays for them once. Not over a field that has to be put right: once it is, the next save
+   * says it.
    */
   function sayToday(saved: boolean) {
     const words = touched.current && !toPutRight.current ? toDoToday() : []
     if (!words.length) return
-    heldFor.current = JSON.stringify(words)
     setHold({ words, at: Date.now() })
-    if (saved) focus(id('hold'))
+    if (!saved) return
+    heldFor.current = JSON.stringify(words)
+    focus(id('hold'))
   }
 
   /** Saves the results typed, whatever became of the health checks, and says it beside Save too. */
@@ -1152,7 +1154,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         else if (outcome === 'device' && left === 'saved') left = 'device'
         savedNow = true
       }
-      if (stays || !leaveHealthChecks(checksHere, resultsHere || resultsOff)) return
+      if (stays) { sayToday(false); return }
+      if (!leaveHealthChecks(checksHere, resultsHere || resultsOff)) return
       if (resultsOff) left = 'stuck'
       else if (checksHere || resultsHere) left = 'page'
       setLeaving('all')
@@ -1836,7 +1839,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
             </OutreachField>
           ) : null}
         </Group>
-        <div id={errorId} tabIndex={-1} className="flex flex-col items-start gap-3 outline-none">
+        <div id={errorId} tabIndex={-1} data-refused className="flex flex-col items-start gap-3 outline-none">
           <ErrorBox message={conflict ? reloadError || SCREENING_RELOADED : formError} />
           {conflict ? <Button aria-busy={busy || undefined} onClick={() => { if (!busy) void reloadKeeping() }}>Show their checks</Button> : null}
         </div>
@@ -1850,8 +1853,6 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           <AtFoot atFoot={Boolean(next)}>
             <FormActions>
               <div data-foot-bar className="flex min-w-0 flex-col gap-2 sm:items-end">
-                {/* Refused: why, above the words for today, which can cover the place it is said. */}
-                {hold && formError && !conflict ? <Alert size="sm" intent="warning" live={false} title={formError}>{null}</Alert> : null}
                 {holdFirst ? holdNote : null}
                 <div role="status" id={id('result')} data-save-result className="empty:-mb-2 sm:not-empty:min-w-72">
                   {footText ? <Alert size="sm" intent={footIntent} live={false} title={footText}>{null}</Alert> : null}

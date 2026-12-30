@@ -222,14 +222,27 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
     expect(health.checks.get('case-1')).toBeUndefined()
     expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
-    expect(document.activeElement).not.toBe(held())
-    const why = within(document.querySelector('[data-foot-bar]') as HTMLElement).getByText(SCREENING_INVALID)
-    expect(why.compareDocumentPosition(held()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // Never past what isn't saved: the next press saves it, and as the words were seen it goes on.
+    expect((document.activeElement as HTMLElement).textContent).toContain(SCREENING_INVALID)
+    expect(document.activeElement!.matches('[data-refused]')).toBe(true)
+    // Never past what isn't saved: the next press saves it. The words can have been further down the page than the reason,
+    // which had the focus: it stays for them once.
     await later()
     await press(both()); await settle()
     expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 })
+    expect(document.activeElement).toBe(held())
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+    await later()
+    await press(both())
     await newForm()
+  })
+  it('"Save and next person" refused: the same words, and it stays', async () => {
+    await firstPerson()
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
+    await press(rowButton('Vital signs')); HIGH()
+    await press(both()); await settle()
+    expect(health.checks.get('case-1')).toBeUndefined()
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+    expect(document.activeElement).not.toBe(held())
   })
   it('a field to put right comes first: nothing over it, and the next save says the warning', async () => {
     await firstPerson()
