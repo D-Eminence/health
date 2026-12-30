@@ -84,7 +84,7 @@ const POSTS: readonly BlogPost[] = [
       { type: 'list', items: [
         'Organization. Choose your facility type and the first product you need, then enter your CAC number and administrator details. We check the number against the official registry.',
         'Email confirmation. The administrator enters the six-digit code we send to their email.',
-        'Password. The administrator chooses a password of at least 12 characters, then goes straight into the Provider Portal.',
+        'Password. The administrator chooses a password of at least 8 characters, then goes straight into the Provider Portal.',
       ] },
       { type: 'p', text: 'Before the password, we show the organisation’s registered name from the CAC record, with the facility type and administrator. If the name isn’t your organisation’s, go back and check the CAC number: one wrong digit can name another company.' },
       { type: 'h2', text: 'When a person needs to look' },

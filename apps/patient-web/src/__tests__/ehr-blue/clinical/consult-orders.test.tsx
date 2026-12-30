@@ -119,6 +119,7 @@ beforeEach(() => {
   api.allergies.mockRejectedValue(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
   api.allergyCheck.mockRejectedValue(new HidApiError(404, 'Cannot POST', { code: 'NOT_FOUND' }))
   api.duplicateMedicineCheck.mockResolvedValue({ checked: true, matches: [], message: null })
+  routes.routes.mockResolvedValue({ items: [] })
   routes.attestation.mockImplementation(async (_facility: string, kind: string) => kind === 'lab_request'
     ? { kind, version: 'order-route-lab-attestation-v1', text: 'I confirm that {patient} agreed that {orderingFacility} sends this test request to {receivingFacility}.' }
     : { kind, version: 'order-route-prescription-attestation-v1', text: 'I confirm that {patient} agreed that {orderingFacility} sends this prescription to {receivingFacility}.' })
@@ -1779,7 +1780,7 @@ describe('Where each order stands, under its row in the orders list', () => {
       completedAt: ENDED_AT, receivingFacility: { id: PHARMACY_ID, name: 'Demo Pharmacy', available: true } }) })], [], { crossFacilityOrders: true })
     const { row } = await rowOf('Pharmacy · Amoxicillin')
     expect(within(row).getByText('Sent to a pharmacy')).toBeTruthy()
-    expect(within(row).getByText(/^Dispensed by Demo Pharmacy on .+\.$/)).toBeTruthy()
+    expect(within(row).getByText(/^Dispensed by Demo Pharmacy on .+\. Open the order to see if it was taken back\.$/)).toBeTruthy()
   })
 
   it('parity row 5: shows classic’s detail line and when each order was recorded (Clinical.tsx recordDetail, :1818-1852)', async () => {
@@ -1869,6 +1870,55 @@ describe('Where each order stands, under its row in the orders list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show details and results' }))
     expect(await screen.findByText(`Earlier: ${UNKNOWN_STATE}`)).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/paused/)
+  })
+
+  describe('a prescription dispensed there, on the order’s page', () => {
+    const done = { kind: 'prescription', effectiveState: 'completed', acceptedAt: ACCEPTED_AT, completedAt: ENDED_AT,
+      receivingFacility: { id: PHARMACY_ID, name: 'Demo Pharmacy', available: true } } as const
+    const view = (...kinds: string[]) => ({ ...route(done), events: [], attestation: { textVersion: 'v1', attestedByName: 'Demo Clinician', attestedAt: ACCEPTED_AT, receivingFacilityName: 'Demo Pharmacy' },
+      dispensings: kinds.map(kind => ({ dispensingId: 'd1', kind, medication: { codeSystem: null, code: null, display: null }, quantityDispensed: null, quantityUnit: null, occurredAt: ENDED_AT })) })
+    const status = () => document.querySelector('.hid-ehr-clinical-orders-route-status')!
+    const show = async () => {
+      setLists([prescription({ status: 'active', rowVersion: 4, orderRoute: route(done) })], [], { crossFacilityOrders: true })
+      await openOrder('pharmacy', RX)
+    }
+    it.each([
+      ['dispensed', ['dispensed'], /^Dispensed by Demo Pharmacy on [^.]+\.$/, 'positive'],
+      ['taken back', ['dispensed', 'reversed'], /^Demo Pharmacy took this back on .+\. The patient may not have this medicine: ask them, or contact Demo Pharmacy\.$/, 'caution'],
+    ])('%s: checked at once, and read once also when the details are opened', async (_name, kinds, words, tone) => {
+      const answer = deferred<{ items: unknown[] }>()
+      routes.routes.mockReturnValue(answer.promise)
+      await show()
+      expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on .+\. Checking if it was taken back…$/)
+      await act(async () => { answer.answer({ items: [view(...kinds)] }) })
+      expect(status().textContent).toMatch(words)
+      expect(status().className).toBe(`hid-ehr-clinical-orders-route-status hid-ehr-clinical-orders-tone-${tone}`)
+      fireEvent.click(screen.getByRole('button', { name: 'Show details and dispensing' }))
+      expect(await screen.findByText(/^Dispensed by Demo Pharmacy: quantity not recorded on /)).toBeTruthy()
+      expect(routes.routes).toHaveBeenCalledTimes(1)
+    })
+    it('opened more than a minute later: read again, so a dispensing taken back since is said', async () => {
+      routes.routes.mockResolvedValueOnce({ items: [view('dispensed')] }).mockResolvedValue({ items: [view('dispensed', 'reversed')] })
+      await show()
+      await waitFor(() => expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on [^.]+\.$/))
+      const now = Date.now()
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 61_000)
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Show details and dispensing' }))
+        await waitFor(() => expect(status().textContent).toMatch(/^Demo Pharmacy took this back on /))
+        fireEvent.click(screen.getByRole('button', { name: 'Hide details' }))
+        clock.mockReturnValue(now + 200_000)
+        expect(status().textContent).toMatch(/^Demo Pharmacy took this back on /)
+        expect(routes.routes).toHaveBeenCalledTimes(2)
+      } finally { clock.mockRestore() }
+    })
+    it('not readable: says so, and opening the details reads them again', async () => {
+      routes.routes.mockRejectedValueOnce(UNAVAILABLE()).mockResolvedValue({ items: [view('dispensed')] })
+      await show()
+      await waitFor(() => expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on .+\. We couldn’t check if it was taken back: open the details, or contact Demo Pharmacy\.$/))
+      fireEvent.click(screen.getByRole('button', { name: 'Show details and dispensing' }))
+      await waitFor(() => expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on [^.]+\.$/))
+    })
   })
 
   it('draws the order page’s status line in the same tone as the row’s', async () => {

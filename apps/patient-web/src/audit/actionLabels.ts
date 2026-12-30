@@ -235,6 +235,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'identity.organization.self-service.submit': 'Facility sign-up started',
   'identity.organization.self-service.withdraw': 'Facility sign-up withdrawn by applicant',
   'identity.outreach-invitation.accept': 'Outreach group invitation accepted',
+  'identity.outreach-invitation.accept-with-login': 'Outreach group invitation accepted with a login',
   'identity.outreach-invitation.create': 'Invited someone to an outreach group',
   'identity.outreach-invitation.revoke': 'Cancelled an outreach group invitation',
   'identity.outreach-organiser.activate': 'Outreach group set up',

@@ -231,6 +231,7 @@ export const BACKEND_AUDIT_ACTIONS: readonly string[] = [
   'identity.organization.self-service.submit',
   'identity.organization.self-service.withdraw',
   'identity.outreach-invitation.accept',
+  'identity.outreach-invitation.accept-with-login',
   'identity.outreach-invitation.create',
   'identity.outreach-invitation.revoke',
   'identity.outreach-organiser.activate',

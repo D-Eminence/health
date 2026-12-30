@@ -23,7 +23,7 @@ const anonymous = { state: { status: 'anonymous', principal: null } } as const
 const SERVED = { open: true, online: true, facility: false, signup: true }
 const PROGRESS = { stage: 'verify_contact', contactChannel: 'email', maskedContact: 'a•••@example.com', challengeId: 'challenge-1',
   expiresInSeconds: 600, resendAfterSeconds: 0, expiresAt: '2026-10-28T10:00:00.000Z' }
-const PASSWORD = 'correct horse battery'
+const PASSWORD = '8 chars.'
 
 /** Identity serving the sign-up: no registration in progress, and `other` for every other request. */
 function gateway(other: Handler, availability: unknown = SERVED): Handler {
@@ -128,7 +128,7 @@ describe('the sign-up without a NIN (owner decision, 2026-10-27)', () => {
     expect(field('Last name').getAttribute('aria-invalid')).toBeNull()
   })
 
-  it('needs a password of at least 12 characters, typed once, and the security check', async () => {
+  it('needs a password of at least 8 characters, typed once, and the security check', async () => {
     const { sent } = renderPortal(<Enrollment />, gateway(happy), anonymous)
     await toPassword()
     expect((screen.getByRole('button', { name: 'Create account' }) as HTMLButtonElement).disabled).toBe(true)
@@ -136,10 +136,10 @@ describe('the sign-up without a NIN (owner decision, 2026-10-27)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Complete check' }))
     expect(screen.queryByLabelText('Confirm password')).toBeNull()
-    type('Password', 'too short')
+    type('Password', '7 chars')
     await press(screen.getByRole('button', { name: 'Create account' }))
     expect(document.activeElement).toBe(field('Password'))
-    expect(described(field('Password'))).toContain('Choose a password of at least 12 characters.')
+    expect(described(field('Password'))).toContain('Choose a password of at least 8 characters.')
     expect(field('Password').getAttribute('aria-invalid')).toBe('true')
 
     expect(sent.filter(request => request.method === 'POST')).toEqual([])
@@ -147,6 +147,28 @@ describe('the sign-up without a NIN (owner decision, 2026-10-27)', () => {
     // Back keeps what was typed.
     await press(screen.getByRole('button', { name: 'Back' }))
     expect((field('First name') as HTMLInputElement).value).toBe('Ada')
+  })
+
+  it.each([
+    ['a very common password', 'PASSWORD_TOO_COMMON', 'This password is too easy to guess. Choose another one.'],
+    ['a password of 9 characters that can’t be taken just now', 'VALIDATION_FAILED', 'This password couldn’t be taken right now. Try a longer one, with 12 characters or more, or try again later.'],
+  ])('says %s at its field, and creates the account with another one, the email still proved', async (_what, code, words) => {
+    let tries = 0
+    const { sent } = renderPortal(<Enrollment />, gateway((path, method, body) => path === `${BASE}/activate` && ++tries === 1
+      ? problem(400, code, 'x') : happy(path, method, body)), anonymous)
+    await toPassword()
+    await sendPassword('password1')
+    await enterCode(await screen.findByLabelText('Code'), '123456')
+    await screen.findByRole('heading', { name: 'Create a password' })
+    await waitFor(() => expect(described(field('Password'))).toContain(words))
+    expect(field('Password').getAttribute('aria-invalid')).toBe('true')
+    expect((field('Password') as HTMLInputElement).value).toBe('password1')
+    type('Password', 'yellow kettle by the window')
+    await press(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByText('HID-NEW234')).toBeTruthy()
+    expect(sent.filter(request => request.path === `${BASE}/activate`).map(request => request.body))
+      .toEqual([expect.objectContaining({ password: 'password1' }), expect.objectContaining({ password: 'yellow kettle by the window' })])
+    expect(sent.filter(request => request.path === `${BASE}/contact/verify`)).toHaveLength(1)
   })
 
   it('offers Female, Male and Other, as hid-1.0 did, and sends Other as Identity takes it', async () => {

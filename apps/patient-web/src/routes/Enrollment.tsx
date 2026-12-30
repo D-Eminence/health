@@ -10,7 +10,7 @@ import { googleClientId } from '../googleClient'
 import { Turnstile } from '../Turnstile'
 import { AuthLayout } from '../AuthLayout'
 import { useSession } from '../session'
-import { isFieldProblem, sentFromField, useDocumentTitle, useStepFocus } from '../authSteps'
+import { isFieldProblem, newPasswordRefusal, passwordLength, sentFromField, useDocumentTitle, useStepFocus } from '../authSteps'
 import { useActionFocus } from './actionFocus'
 import { useResendWait } from './recoveryWait'
 import { NinStep } from './enrollment/NinStep'
@@ -81,7 +81,7 @@ const ENROLLMENT_REFUSALS: Readonly<Record<string, string>> = {
   ASSISTED_REGISTRATION_UNAVAILABLE: 'Registration at a facility isn’t available right now.',
   ASSISTED_DESK_CODE_LIMITED: 'Too many desk codes were made for this registration. Start again or try later.',
   DATE_OF_BIRTH_INVALID: DATE_OF_BIRTH_RULE,
-  PASSWORD_INVALID: 'This password can’t be used. Choose a password of at least 12 characters that isn’t easy to guess.',
+  PASSWORD_INVALID: 'This password can’t be used. Choose a password of at least 8 characters that isn’t easy to guess.',
   ENROLLMENT_PROFILE_REQUIRED: 'Fill in this detail to continue.',
   ENROLLMENT_PROFILE_FIELD_VERIFIED: 'This detail comes from your NIN record and can’t be changed here.',
 }
@@ -783,7 +783,7 @@ export function Enrollment() {
     // Enter in the password field keeps focus there, so a refusal must be an alert to be read.
     const fromField = sentFromField(event)
     const missing = profileFields.some(field => field === 'dateOfBirth' ? dateOfBirth === '' : gender === '')
-    if (busy || password.length < 12 || missing) return
+    if (busy || passwordLength(password) < 8 || missing) return
     if (googleRequired && !googlePending) { setError('Reconnect Google before activation.'); setFieldError(false); return }
     if (profileFields.includes('dateOfBirth') && !plausibleDateOfBirth(dateOfBirth)) {
       setProfileError('dateOfBirth'); setError(DATE_OF_BIRTH_RULE); setFieldError(true); setErrorAlert(fromField); stepFocus.focus()
@@ -846,6 +846,8 @@ export function Enrollment() {
         // Activation's limit counts this registration's own tries, not the network's: mobile data would not help.
         if (enrollmentRateLimited(reason)) { setError(plainErrorText(reason, STEP_FAILED)); setFieldError(false); setErrorAlert(true); return }
       }
+      const refusal = newPasswordRefusal(reason, password)
+      if (refusal) { setError(refusal); setFieldError(true); setErrorAlert(fromField); return }
       displayError(reason, fromField)
     }
     finally { release(); stepFocus.focus() }

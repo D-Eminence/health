@@ -12,9 +12,12 @@ import { offlineCampaigns, type OutreachSnapshot } from './offlineStart'
 import { NO_SIGNAL_DEVICE_TEXT, NoSignalBanner } from './noSignal'
 import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachGroupForm } from './OutreachNew'
 import { checksMovedText, KeptHealthChecksPage, PendingHealthChecksPage } from './HealthChecks'
+import type { SavedPerson } from './nextPerson'
+import { knownEndedCampaign } from './outreachServed'
 import type { PendingRegistration } from './offlineQueue'
 import { showKeptResults } from './SensitiveTests'
-import { keptChecksProps, OutreachClearedNote, OutreachQueuePanel, queuedText } from './outreachGroup'
+import { keptChecksProps, OutreachQueuePanel, queuedText } from './outreachGroup'
+import { OutreachClearedNote } from './OutreachClearedNote'
 import { campaignOpenNow } from './outreachParts'
 
 /** How often the page asks whether there is signal again, while it is shown. */
@@ -60,6 +63,8 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
 }) {
   const [view, setView] = useState<'list' | 'new' | { readonly kept: string } | Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>>('list')
   const [note, setNote] = useState<{ text: string; localCommandId: string; moved?: true } | null>(null)
+  // Opened with "Next person": the person just saved, said on the new registration with the way back to them.
+  const [saved, setSaved] = useState<(SavedPerson & { readonly back: Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'> }) | undefined>()
   const [, setTick] = useState(0)
   const attempt = useRef<CaseAttempt>(null)
   const queue = useOutreachQueue(snapshot.actorId, snapshot.facilityId, useCallback(() => undefined, []), { offline: true })
@@ -75,7 +80,7 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
     return () => window.clearInterval(timer)
   }, [])
 
-  const campaigns = offlineCampaigns(snapshot).filter(campaign => campaignOpenNow(campaign))
+  const campaigns = offlineCampaigns(snapshot).filter(campaign => campaignOpenNow(campaign) && !knownEndedCampaign(campaign.id))
   // The campaigns could not all be read the last time Outreach was open with signal (offlineStart.ts `campaignsUnread`):
   // an empty list then says they couldn't be loaded, and what to do, never that the volunteer is in no campaign.
   const campaignsUnread = snapshot.campaignsUnread ? 'offline' : undefined
@@ -110,18 +115,19 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
         ) : typeof view === 'object' && 'localCommandId' in view ? (
           <PendingHealthChecksPage facilityId={snapshot.facilityId} accountId={snapshot.actorId} knownFields={snapshot.screeningOffers ?? []}
             knownSensitiveTests={snapshot.sensitiveTests ?? []} onBack={() => setView('list')}
+            onNext={person => { setSaved({ ...person, back: view }); setNote(null); setView('new') }}
             registration={{ localCommandId: view.localCommandId, temporaryPatientId: view.temporaryPatientId, name: view.input.fullName, ageYears: view.input.ageYears,
-              sex: view.input.sex }} />
+              sex: view.input.sex, campaignId: view.input.campaignId }} />
         ) : view === 'new' ? (
           <OutreachNew facilityId={snapshot.facilityId} accountId={snapshot.actorId} showCampaign campaigns={campaigns} campaignsUnread={campaignsUnread} attempt={attempt} group={group} offline
-            healthChecksServed={snapshot.healthChecksServed} onBack={() => setView('list')} onSending={() => setNote(null)} onCreated={() => setView('list')} />
+            healthChecksServed={snapshot.healthChecksServed} saved={saved} onBackToSaved={saved && (() => setView(saved.back))} onBack={() => setView('list')} onSending={() => setNote(null)} onCreated={() => setView('list')} />
         ) : (
           <DeptPage title="Outreach" description={`${snapshot.facilityName}${snapshot.displayName ? ` · ${snapshot.displayName}` : ''}`}
-            primaryAction={<Button variant="primary" icon={UserPlus} onClick={() => setView('new')}>New registration</Button>}>
+            primaryAction={<Button variant="primary" icon={UserPlus} onClick={() => { setSaved(undefined); setView('new') }}>New registration</Button>}>
             <div className="flex flex-col gap-6">
               <OutreachClearedNote cleared={queue.cleared} onRead={queue.dismissCleared} />
               {/* A New registration left with "Keep it for later", or kept for a reload: the way back to it. */}
-              <ContinueRegistration accountId={snapshot.actorId} facilityId={snapshot.facilityId} where="tab" onContinue={() => setView('new')} />
+              <ContinueRegistration accountId={snapshot.actorId} facilityId={snapshot.facilityId} where="tab" onContinue={() => { setSaved(undefined); setView('new') }} />
               {note?.moved ? <Alert intent="success" title="Health checks moved">{note.text}</Alert>
                 : note ? <Alert intent="warning" title="Saved on this device">{note.text}</Alert> : null}
               {note && !note.moved && noted && addChecks ? <Button className="self-start" onClick={() => addChecks(noted)}>Add health checks</Button> : null}

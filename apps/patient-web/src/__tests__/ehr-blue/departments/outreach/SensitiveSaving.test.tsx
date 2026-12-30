@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
@@ -15,7 +15,7 @@ import {
   memorySensitiveStore, sensitiveChanged, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
-import { forgetOutreachTab, unsavedTestResults } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { forgetOutreachTab, noteHeard, unsavedTestResults } from '../../../../ehr-blue/departments/outreach/tabMemory'
 
 /*
  * Saving sensitive results while other people save for the same person, the signal comes and goes, and the phone sends
@@ -23,6 +23,8 @@ import { forgetOutreachTab, unsavedTestResults } from '../../../../ehr-blue/depa
  * through the page against a stand-in that keeps results the way outreach-api does. Fictional data only.
  */
 
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext } = await import('../harness')
   return {
@@ -918,7 +920,7 @@ describe('who tested, who counselled and who agreed', () => {
       health.signal = signal
       await open({ [HIV]: 'reactive' })
       tick(HIV, 'Post-test counselling given')
-      await act(async () => { await purgeExpiredOutreachQueue() })
+      await act(async () => { noteHeard(new Date().toISOString()); await purgeExpiredOutreachQueue() })
       if ((await store.list()).length) await act(async () => { await store.change(all => ({ remove: all.map(({ entryId }) => entryId), result: undefined })); sensitiveChanged() })
       await waitFor(() => expect(box(HIV).value).toBe('reactive'))
       await save()
@@ -2157,7 +2159,7 @@ describe('what the phone did while the person was open', () => {
     await keep({ tests: [input('hiv', 'reactive')], base: { hiv: null }, savedAt: new Date(Date.now() - QUEUE_MAX_AGE_MS - 1000).toISOString() })
     health.signal = false
     await open({ [HIV]: 'reactive' })
-    await act(async () => { await purgeExpiredOutreachQueue() })
+    await act(async () => { noteHeard(new Date().toISOString()); await purgeExpiredOutreachQueue() })
     await waitFor(() => expect(says(SENSITIVE_EXPIRED)).toBe(true))
     expect(says(SENSITIVE_SENT)).toBe(false)
     expect(await kept()).toEqual([])

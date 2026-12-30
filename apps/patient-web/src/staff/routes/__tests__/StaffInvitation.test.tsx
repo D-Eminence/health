@@ -148,24 +148,48 @@ describe('what the invited person does next', () => {
     expect(await screen.findByText(/invited you to join/)).toBeTruthy()
     expect(screen.getByText(/invited you to join/).textContent).toMatch(/^Bola Adewale invited you to join Ikeja Care as a nurse\. The invitation expires on .+\.$/)
     expect(document.querySelector('input[autocomplete="username"]')?.getAttribute('value')).toBe('ngozi@ikejacare.example')
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: '7 chars' } })
     fireEvent.click(screen.getByRole('button', { name: 'Join Ikeja Care' }))
-    expect((await screen.findByRole('alert')).textContent).toBe('Choose a password of at least 12 characters.')
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'a-long-enough-password' } })
-    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'a-long-enough-passwore' } })
+    expect((await screen.findByRole('alert')).textContent).toBe('Choose a password of at least 8 characters.')
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: '8 chars.' } })
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: '8 chars!' } })
     fireEvent.click(screen.getByRole('button', { name: 'Join Ikeja Care' }))
     expect((await screen.findByRole('alert')).textContent).toBe('The two passwords don’t match.')
     expect(api.accept).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'a-long-enough-password' } })
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: '8 chars.' } })
     // Production: a nurse signs in on the EHR site.
     vi.stubGlobal('location', { ...window.location, hostname: 'app.healthidentitydirectory.com' })
     fireEvent.click(screen.getByRole('button', { name: 'Join Ikeja Care' }))
     expect(await screen.findByRole('heading', { name: 'You’ve joined Ikeja Care' })).toBeTruthy()
-    expect(api.accept).toHaveBeenCalledWith('a-long-enough-password')
+    expect(api.accept).toHaveBeenCalledWith('8 chars.')
     expect(screen.getByText('You can now sign in at ehr.healthidentitydirectory.com with ngozi@ikejacare.example and your new '
       + 'password.')).toBeTruthy()
     expect(screen.getByText('Your facility administrator vouched for your licence; Health ID records it.')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Go to staff sign-in' }).getAttribute('href')).toBe('https://ehr.healthidentitydirectory.com/provider/sign-in')
+  })
+
+  it.each([
+    ['a very common password', 'PASSWORD_TOO_COMMON', 'This password is too easy to guess. Choose another one.'],
+    ['a password of 9 characters that can’t be taken just now', 'VALIDATION_FAILED', 'This password couldn’t be taken right now. Try a longer one, with 12 characters or more, or try again later.'],
+  ])('says %s with the password fields, and joins with another one', async (_what, code, words) => {
+    api.accept.mockRejectedValueOnce(new HidApiError(400, 'x', { code }))
+      .mockResolvedValueOnce({ accepted: true, facilityName: 'Ikeja Care', roleCode: 'nurse' })
+    await openWith({})
+    const send = (value: string) => {
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value } })
+      fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value } })
+      fireEvent.click(screen.getByRole('button', { name: 'Join Ikeja Care' }))
+    }
+    await screen.findByLabelText('Password')
+    send('password1')
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(words)
+    expect(alert.closest('form')).toBe(screen.getByLabelText('Password').closest('form'))
+    expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe('password1')
+    expect((screen.getByLabelText('Confirm password') as HTMLInputElement).value).toBe('password1')
+    send('yellow kettle by the window')
+    expect(await screen.findByRole('heading', { name: 'You’ve joined Ikeja Care' })).toBeTruthy()
+    expect(api.accept).toHaveBeenLastCalledWith('yellow kettle by the window')
   })
 
   it.each([
@@ -199,7 +223,7 @@ describe('what the invited person does next', () => {
     await openWith({ accountCase: 'dormant_staff' })
     expect(await screen.findByRole('heading', { name: 'Set a new password' })).toBeTruthy()
     expect(screen.getByText(/isn’t active at any facility now/).textContent).toBe('Your Health ID staff account '
-      + 'ngozi@ikejacare.example isn’t active at any facility now. Choose a new password of at least 12 characters to use it at '
+      + 'ngozi@ikejacare.example isn’t active at any facility now. Choose a new password of at least 8 characters to use it at '
       + 'Ikeja Care. Your old password will stop working.')
   })
 

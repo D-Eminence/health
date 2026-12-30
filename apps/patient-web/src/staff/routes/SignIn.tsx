@@ -19,6 +19,7 @@ import { ClinicianSignUpEntry, PageLink } from '../clinician/ClinicianSignUpEntr
 import { OpenStaffPage } from '../../staffSignIn'
 import { servesClinicianApplications, usesNovuBackend } from '../../backendContract'
 import { capturedStaffInvitation } from '../invitationCapture'
+import { SIGN_IN_CHECK_NOT_LOADED, signInCheckProblem, type SignInCheckProblem } from '../../staffSignInCheck'
 import { NO_FACILITY_YET, productNotAuthorised } from '../../staffSignInRefusals'
 import { opensAccountOnly, START_OUTREACH_GROUP_PATH } from '../accountOnly'
 
@@ -81,12 +82,16 @@ function getStaffLandingPath(search: string, session: StaffSession): string {
   return product ? staffLandingPath(product, session) : '/provider'
 }
 
-const CHALLENGE_UNAVAILABLE = 'Human verification could not load. Refresh the page and try again.'
-
 function TurnstileChallenge({ onToken, resetKey }: { onToken: (token: string) => void; resetKey: number }) {
   const siteKey = getEnvironment().turnstileSiteKey
   const host = useRef<HTMLDivElement>(null)
-  const [error, setError] = useState('')
+  const check = useRef<HTMLDivElement>(null)
+  const retryButton = useRef<HTMLButtonElement>(null)
+  const [problem, setProblem] = useState<SignInCheckProblem | null>(null)
+  // Try again renders a new widget in place, as the patient pages' check does (Turnstile.tsx): what was typed stays.
+  const [attempt, setAttempt] = useState(0)
+  const retried = useRef(false)
+  const onRetry = useRef(false)
   // Read when the widget answers, so a new callback does not render the widget again.
   const tokenTo = useRef(onToken)
   useEffect(() => { tokenTo.current = onToken }, [onToken])
@@ -98,21 +103,52 @@ function TurnstileChallenge({ onToken, resetKey }: { onToken: (token: string) =>
     // The portal's one loader (Turnstile.tsx): this page adds no script of its own.
     void loadTurnstileScript().then(() => {
       if (!active || !host.current || !window.turnstile) return
-      setError('')
+      setProblem(null)
       widgetId = window.turnstile.render(host.current, {
         sitekey: siteKey,
         action: staffLoginAction(window.location.hostname),
         size: turnstileSize(host.current, 'normal'),
-        callback: (token: string) => tokenTo.current(token),
-        'expired-callback': () => tokenTo.current(''),
-        'error-callback': () => { tokenTo.current(''); setError(CHALLENGE_UNAVAILABLE) },
+        // Cloudflare tries again by itself: a token after a failure takes the message away, and focus on Try again goes to
+        // the check. A widget already replaced says nothing more.
+        callback: (token: string) => {
+          if (!active) return
+          onRetry.current = document.activeElement !== null && document.activeElement === retryButton.current
+          retried.current = false
+          setProblem(null)
+          tokenTo.current(token)
+        },
+        'expired-callback': () => { if (active) tokenTo.current('') },
+        'error-callback': (code?: unknown) => { if (active) { tokenTo.current(''); setProblem(signInCheckProblem(code)) } },
       })
-    }).catch(() => { if (active) setError(CHALLENGE_UNAVAILABLE) })
+    }).catch(() => { if (active) setProblem(SIGN_IN_CHECK_NOT_LOADED) })
     return () => { active = false; if (widgetId && window.turnstile) window.turnstile.remove(widgetId) }
-  }, [siteKey, resetKey])
+  }, [siteKey, resetKey, attempt])
+
+  // After Try again, focus waits with the check, and goes to the new Try again if it fails again. Otherwise it stays put.
+  useLayoutEffect(() => {
+    if (!problem && onRetry.current) check.current?.focus()
+    onRetry.current = false
+    if (!problem || !retried.current) return
+    retried.current = false
+    const active = document.activeElement
+    if (active === check.current || active === document.body || active === null) retryButton.current?.focus()
+  }, [problem])
 
   if (!siteKey) return null
-  return <div><div ref={host} />{error && <p role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{error}</p>}</div>
+  const retry = () => {
+    retried.current = true
+    check.current?.focus()
+    setProblem(null)
+    setAttempt(value => value + 1)
+  }
+  return <div ref={check} role="group" aria-label="Security check" tabIndex={-1} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand">
+    <div ref={host} />
+    {problem && <>
+      <p role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{problem.words}</p>
+      {problem.code && <p className="m-0 mt-1 text-[12px] text-ink-3">Code {problem.code}</p>}
+      <button ref={retryButton} type="button" className={buttonClass({ size: 'sm', className: 'mt-2' })} onClick={retry}>Try again</button>
+    </>}
+  </div>
 }
 
 export function SignIn() {

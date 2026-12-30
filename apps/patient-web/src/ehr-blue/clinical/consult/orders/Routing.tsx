@@ -6,9 +6,9 @@ import {
 } from '../../../../staff/api'
 import { destinationLine } from '../../../../staff/components/OrderDestinationPicker'
 import {
-  attestedText, controlledMedicineNote, destinationWord, fillAttestation, lateReportNotice, notCompletedText, routeGuidance,
+  attestedText, controlledMedicineNote, destinationWord, dispensingsRead, fillAttestation, lateReportNotice, needsDispensings, notCompletedText, routeGuidance,
   routeStatusText, routeWaiting, searchRefusal, sendRefusal, sensitiveTestNote, unavailableText, urgentNote, WITHDRAW_REASONS,
-  withdrawRefusal, wrongPatientNotice,
+  withdrawRefusal, wrongPatientNotice, type DispensingsRead,
 } from '../../../../staff/orderRoutes'
 import { choiceProblem, NO_DESTINATION, sendLabel, type DestinationChoice, type RouteContext } from '../../../../staff/routes/OrderRoutes'
 import type { AllergyAcknowledgement } from '../../../../staff/allergies'
@@ -341,10 +341,10 @@ const STATES_IN_WORDS: ReadonlySet<string> = new Set(['sent', 'accepted', 'compl
  * and under its row in the list. For a state this website does not know, today's line prints the stored state itself;
  * here no code is shown on a facility screen. The line says where the order went, that this page can't show what
  * became of it, and to check with that facility, so it does not read as still on its way there (and nothing is sent
- * twice unchecked). Neutral, as today's line.
+ * twice unchecked). Neutral, as today's line. `read`: what the order's page read of its dispensings (dispensedStatus).
  */
-export function routeStatus(route: OrderRouteSummary, patient: string): ReturnType<typeof routeStatusText> {
-  if (STATES_IN_WORDS.has(route.effectiveState)) return routeStatusText(route, patient)
+export function routeStatus(route: OrderRouteSummary, patient: string, read?: DispensingsRead): ReturnType<typeof routeStatusText> {
+  if (STATES_IN_WORDS.has(route.effectiveState)) return routeStatusText(route, patient, read)
   const facility = route.receivingFacility.name?.trim() || 'the other facility'
   return { tone: 'neutral', text: `Sent to ${facility}. This page can’t show what became of it: contact ${facility} to check.` }
 }
@@ -382,10 +382,14 @@ export function RouteNotices({ route, patient }: { route: OrderRouteSummary; pat
   )
 }
 
+/** A page left open can miss that the pharmacy took a dispensing back since. */
+const CHECKED_FOR_MS = 60_000
+
 /**
  * Today's OrderRoutePanel as a card under the order: where its latest route went and what became of it (including
  * what the receiving facility reported: the wrong-patient report, a late report, that it couldn't complete it),
- * Withdraw while it waits, and, when asked (each read is audited), who confirmed and what came back.
+ * Withdraw while it waits, and, when asked (each read is audited), who confirmed and what came back. For a prescription
+ * dispensed there, the details are read at once: only they say whether the pharmacy took it back.
  */
 export function RouteCard({ titleId, kind, route, context, canWithdraw, onWithdraw, loadViews }: {
   titleId: string
@@ -396,7 +400,6 @@ export function RouteCard({ titleId, kind, route, context, canWithdraw, onWithdr
   onWithdraw: (route: OrderRouteSummary, reason: OrderRouteWithdrawReason) => Promise<void>
   loadViews: () => Promise<OrderRouteView[]>
 }) {
-  const status = routeStatus(route, context.patient)
   const [open, setOpen] = useState(false)
   const [views, setViews] = useState<OrderRouteView[] | null>(null)
   const [loading, setLoading] = useState(false)
@@ -408,21 +411,29 @@ export function RouteCard({ titleId, kind, route, context, canWithdraw, onWithdr
   const lab = kind === 'lab_request'
   const reader = useRef(loadViews)
   reader.current = loadViews
+  const checks = needsDispensings(route)
+  const status = routeStatus(route, context.patient, dispensingsRead(route, views, loadError ? 'unreadable' : 'reading'))
+  // When the dispensing was last checked: opening the details soon after shows that read, later they are read again.
+  const checkedAt = useRef(0)
 
   useEffect(() => {
-    if (!open) return
+    if (!(open || checks)) return
+    if (checkedAt.current && (!open || Date.now() - checkedAt.current < CHECKED_FOR_MS)) return
+    checkedAt.current = 0
     let active = true
     setViews(null)
     setLoading(true)
     setLoadError('')
     void reader.current().then(items => {
       learnLateCorrectionFrom(null, Array.isArray(items) ? items : null)
-      if (active) setViews(Array.isArray(items) ? items : [])
+      if (!active) return
+      if (checks) checkedAt.current = Date.now()
+      setViews(Array.isArray(items) ? items : [])
     })
       .catch(caught => { if (active) setLoadError(viewProblem(caught)) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [open])
+  }, [open, checks])
 
   async function withdraw(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -436,7 +447,7 @@ export function RouteCard({ titleId, kind, route, context, canWithdraw, onWithdr
   return (
     <EhrCard title={<span id={titleId} tabIndex={-1}>{lab ? 'Sent to another laboratory' : 'Sent to a pharmacy'}</span>}>
       {route.reference ? <p className="hid-ehr-clinical-orders-muted">Ref {route.reference}</p> : null}
-      <p className={routeStatusClass(status.tone)}>{status.text}</p>
+      <p className={routeStatusClass(status.tone)} role={checks ? 'status' : undefined}>{status.text}</p>
       <RouteNotices route={route} patient={context.patient} />
       <p>
         <EhrButton variant="secondary" aria-expanded={open} onClick={() => setOpen(value => !value)}>
@@ -456,7 +467,7 @@ export function RouteCard({ titleId, kind, route, context, canWithdraw, onWithdr
             const returns = withdrawn ? [] : lab ? resultLines(view.results ?? [], viewFacility) : dispensingLines(view.dispensings ?? [], viewFacility)
             return (
               <div key={view.id} className="hid-ehr-clinical-orders-view">
-                {index > 0 ? <strong>Earlier: {routeStatus(view, context.patient).text}</strong> : null}
+                {index > 0 ? <strong>Earlier: {routeStatus(view, context.patient, view.dispensings ?? 'unreadable').text}</strong> : null}
                 <p>{attestedText(view.attestation.attestedByName, view.attestation.attestedAt, context.patient,
                   view.attestation.receivingFacilityName ?? viewFacility)}</p>
                 {withdrawn && withdrawn.length > 0 ? <WithdrawnResults lines={withdrawn} />

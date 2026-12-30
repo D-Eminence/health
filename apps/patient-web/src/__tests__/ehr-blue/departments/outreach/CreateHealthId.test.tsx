@@ -37,8 +37,9 @@ async function press(button: HTMLElement) {
   await act(async () => { fireEvent.click(button) })
 }
 function renderSection(item: Record<string, unknown> = ITEM, canWrite = true) {
-  return renderDept(<CreateHealthId facilityId={GROUP_ID} item={item as never} canWrite={canWrite} onCreated={onCreated} />)
+  return renderDept(<CreateHealthId facilityId={GROUP_ID} item={item as never} canWrite={canWrite} onCreated={onCreated} onToCheck={onToCheck} />)
 }
+const onToCheck = vi.fn()
 const region = () => screen.getByRole('region', { name: 'Create Health ID' })
 async function want() {
   await press(within(region()).getByRole('checkbox', { name: /They want a Health ID/ }))
@@ -169,6 +170,66 @@ describe('Create Health ID', () => {
     expect(await within(region()).findByText(HEALTH_ID_PROBLEMS[code]!)).toBeTruthy()
   })
 
+  it('something in red is told to the page around, until it is put right', async () => {
+    api.startOutreachHealthId.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'OUTREACH_HEALTH_ID_EMAIL_TAKEN' }))
+    renderSection()
+    await sendEmail()
+    await waitFor(() => expect(onToCheck).toHaveBeenLastCalledWith(true))
+    await press(within(region()).getByRole('radio', { name: /^No email/ }))
+    await press(within(region()).getByRole('button', { name: 'Create Health ID' }))
+    await waitFor(() => expect(onToCheck).toHaveBeenLastCalledWith(false))
+  })
+
+  it.each([['another way is chosen', () => within(region()).getByRole('radio', { name: /^No email/ })], ['none is wanted any more', () => within(region()).getByRole('checkbox', { name: /Health ID/ })]])(
+    'the email’s red note goes once %s, and nothing is left to check', async (_what, box) => {
+      renderSection()
+      await want()
+      await press(within(region()).getByRole('button', { name: 'Send code' }))
+      expect(onToCheck).toHaveBeenLastCalledWith(true)
+      await press(box())
+      expect(onToCheck).toHaveBeenLastCalledWith(false)
+      expect(region().textContent).not.toContain('Enter their email address, like name@example.com.')
+    })
+
+  it('an answer that comes late, a row tapped open meanwhile (some browsers give a tapped button no focus): the page stays where it is', async () => {
+    let answer = () => {}
+    api.createUnverifiedOutreachHealthId.mockImplementation(async () => { await new Promise<void>(done => { answer = done }); return { healthId: 'HID-UNVER1', claimCode: 'K7Q-4MZ', registration: { ...ITEM, healthId: 'HID-UNVER1' } } })
+    renderSection()
+    await want()
+    await press(within(region()).getByRole('radio', { name: /^No email/ }))
+    const create = within(region()).getByRole('button', { name: 'Create Health ID' })
+    create.focus()
+    await press(create)
+    const row = document.body.appendChild(document.createElement('button'))
+    try {
+      fireEvent.pointerUp(row)
+      const before = document.activeElement
+      await act(async () => { answer() })
+      expect(await screen.findByText('K7Q-4MZ')).toBeTruthy()
+      await act(async () => { await new Promise(done => { setTimeout(done, 60) }) })
+      expect(document.activeElement?.id ?? '').not.toMatch(/-made$/)
+      expect([before, document.body]).toContain(document.activeElement)
+    } finally { row.remove() }
+  })
+  it.each([['typing in another box by then', true], ['waiting', false]])('an answer that comes late, the volunteer %s: takes the cursor only from someone waiting', async (_what, elsewhere) => {
+    let answer = () => {}
+    api.createUnverifiedOutreachHealthId.mockImplementation(async () => { await new Promise<void>(done => { answer = done }); return { healthId: 'HID-UNVER1', claimCode: 'K7Q-4MZ', registration: { ...ITEM, healthId: 'HID-UNVER1' } } })
+    renderSection()
+    await want()
+    await press(within(region()).getByRole('radio', { name: /^No email/ }))
+    const create = within(region()).getByRole('button', { name: 'Create Health ID' })
+    create.focus()
+    await press(create)
+    const weight = document.body.appendChild(document.createElement('input'))
+    try {
+      if (elsewhere) weight.focus()
+      await act(async () => { answer() })
+      expect(await screen.findByText('K7Q-4MZ')).toBeTruthy()
+      await act(async () => { await new Promise(done => { setTimeout(done, 60) }) })
+      expect(document.activeElement === weight).toBe(elsewhere)
+      if (!elsewhere) expect(document.activeElement?.id).toMatch(/-made$/)
+    } finally { weight.remove() }
+  })
   it('shows the Health ID a 409 OUTREACH_HEALTH_ID_ALREADY_CREATED names', async () => {
     api.startOutreachHealthId.mockRejectedValue(new HidApiError(409, 'x', { code: 'OUTREACH_HEALTH_ID_ALREADY_CREATED', details: { healthId: 'HID-OLD001' } }))
     renderSection()
@@ -364,6 +425,18 @@ describe('Create Health ID refusals', () => {
     expect(await within(region()).findByText(words)).toBeTruthy()
     expect(region().textContent).not.toContain(DETAIL)
     expect(region().textContent).not.toContain('Please retry')
+  })
+
+  it('an email refused only after “No email” was chosen leaves nothing to put right', async () => {
+    let answer = () => {}
+    api.startOutreachHealthId.mockImplementation(async () => { await new Promise<void>(done => { answer = done }); throw new HidApiError(409, 'x', { code: 'OUTREACH_HEALTH_ID_EMAIL_TAKEN' }) })
+    onToCheck.mockClear()
+    renderSection()
+    await sendEmail()
+    await press(within(region()).getAllByRole('radio')[1]!)
+    await act(async () => { answer() })
+    expect(region().textContent).not.toContain('This email is already used')
+    expect(onToCheck).not.toHaveBeenCalledWith(true)
   })
 
   it('after “Use a different email”, holds Send code for the same wait as Send a new code', async () => {

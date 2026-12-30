@@ -303,7 +303,8 @@ Google sign-up (`patient-login`) as two paths: "Continue with Google" replaces
 the NIN form and its check with Google's, so the two are never on screen
 together. Cloudflare's script loads once for the whole portal through
 `loadTurnstileScript` (`src/Turnstile.tsx`), shared by the patient, provider and
-administration pages; a failed load is removed so the next page tries again. The
+administration pages; a failed load is removed so the next page tries again. On the
+patient pages and the staff sign-in, "Try again" under the check does so in place. The
 public site's demo dialog renders its check only while it is open. Every
 password field (nine, on eight screens) is a `@hid/ui` `PasswordInput`: a Show
 toggle beside the field with `aria-pressed`, named "Show password" (where a
@@ -949,8 +950,19 @@ nothing is cleared for want of signal; another account's past its 14 days is cle
 A date the device's clock got wrong is not taken as an age (`waitedLimit`): what
 is dated from a time the clock was behind what it had read before (`noteClock`),
 from before anything could be kept, or ahead of now has 14 days from when it was
-first looked at with the clock right.
-Nothing is sent or cleared on the sign-in page. What was cleared is said to its
+first looked at with the clock right. Nothing is cleared by a device's clock that is
+more than a day from the time at Health ID as last heard (`noteHeard`, from the
+`Date` of every staff answer). While an answer shows it to be so far off
+(`clockKnownWrong`), the 14 days are counted by Health ID's time instead, from the
+first look that finds an answer heard since the entry was there (`waitedAtHealthId`): never
+sooner than 14 days after it was saved, and later on a device seldom opened. A
+device opened again after longer without signal clears nothing until it hears from
+Health ID again. What someone kept for an outreach group they no longer work at can't be sent, and is cleared past its 14 days once two answers at
+least an hour apart did not show the group, or 14 days have passed since one that
+did not and none since has shown it (`accessSurelyEnded`; both by the time at Health
+ID). While the device's clock is more than a day wrong it goes 14 days after that first
+answer (`accessEndedLongAgo`).
+On the sign-in page nothing is sent, and only that is cleared. What was cleared is said to its
 owner on the Outreach page until they have read it (a count of registrations and
 people by account id in localStorage, `noteCleared` in `tabMemory.ts`). A paused
 outreach group, or Outreach switched off for a time (423), is never a refusal:
@@ -1259,8 +1271,10 @@ just made with no email or phone, for 15 minutes, so the slip can still print it
 after an accidental reload (the screen does not show it again), the outreach group
 this tab last chose, and the tab's own random id. Its only localStorage values are
 the send lock above and, until its owner has read it, how many registrations and
-people's results were cleared past their 14 days (counts by account id, nothing of a person), and what this device's
-clock read (`noteClock`: times and random ids). This is a reviewed exception for field work with patchy
+people's results were cleared past their 14 days (counts by account id, nothing of a person), what this device's
+clock read (`noteClock`: times and random ids), the time at Health ID as last heard (`noteHeard`),
+and, while something unsent of theirs is kept, whose access to which outreach group has ended and since when
+(`noteAccessEnded`: account and facility ids). This is a reviewed exception for field work with patchy
 networks; it needs the owner's sign-off before release.
 Outreach with no signal (owner, 13 November 2026): on Health ID
 Outreach's own site, for an outreach group's members, and (owner, 14 December

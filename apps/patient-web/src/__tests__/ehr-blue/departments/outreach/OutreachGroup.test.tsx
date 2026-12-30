@@ -1,8 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
-import { renderDept } from '../harness'
+import { aSecondLater, clockBack, renderDept } from '../harness'
+import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore, type HealthChecksStore, type PendingHealthChecks } from '../../../../ehr-blue/departments/outreach/offlineQueue'
@@ -10,7 +11,8 @@ import { CHECKS_ORPHANED, formOfInput, keptForm } from '../../../../ehr-blue/dep
 import { CHECKS_MOVE_LATER, CHECKS_REGISTRATION_REFUSED, checksMovedText } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { CHECKS_NOT_SENT_REFUSED, openFromListText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
 import { clearedFor, noteCleared } from '../../../../ehr-blue/departments/outreach/tabMemory'
-import { clearedText, queueSyncText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
+import { queueSyncText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
+import { clearedText } from '../../../../ehr-blue/departments/outreach/clearedText'
 import { changeSensitive, memorySensitiveStore, sensitiveChanged, setOutreachSensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import type { OutreachSensitiveTestInput } from '../../../../staff/api'
 
@@ -22,6 +24,8 @@ import type { OutreachSensitiveTestInput } from '../../../../staff/api'
  * Fictional data only.
  */
 
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 const GROUP_ID = '0e7c0000-0000-4000-8000-000000000001'
 const session = vi.hoisted(() => ({ roles: ['outreach_organiser'] as string[], group: '0e7c0000-0000-4000-8000-000000000001' }))
 vi.mock('../../../../staff/App', async () => {
@@ -45,6 +49,8 @@ const pending = (id: string, fullName: string) => ({ id, campaignId: 'campaign-1
   temporaryPatientId: `tmp_${id}`, createdAt: '2026-11-11T09:00:00.000Z', rowVersion: 1 })
 
 beforeEach(() => {
+  // What one person registered leaves the next (nextPerson.ts) never reaches another test.
+  forgetOutreachTab()
   // Each test is a fresh tab: nothing typed in an earlier test's New registration is kept for it (tabMemory.ts).
   sessionStorage.clear()
   // What Outreach serves is remembered for the session (outreachServed.ts): each test starts knowing nothing.
@@ -73,6 +79,7 @@ beforeEach(() => {
 afterEach(() => {
   setOutreachQueueStore(null)
   vi.useRealTimers()
+  clockBack()
   Reflect.deleteProperty(navigator, 'onLine')
 })
 
@@ -138,8 +145,11 @@ describe('Your team', () => {
     expect(within(within(team).getByRole('list', { name: 'Team members' })).getByText('Joined')).toBeTruthy()
     expect(within(within(team).getByRole('list', { name: 'Team invitations' })).getByText('Tayo Ojo')).toBeTruthy()
     expect(within(team).getByText('Waiting to accept')).toBeTruthy()
-    // Joining adds no one to a campaign: the organiser is told how to add them.
-    expect(within(team).getByText('Helpers who have joined must be added to a campaign before they can register people: open the campaign and press Add everyone who has joined.')).toBeTruthy()
+    // Health ID puts who joins in the group's campaigns: the organiser is not told to add them.
+    expect(within(team).getByText('Helpers who have joined can register people in all open campaigns of the group.')).toBeTruthy()
+    expect(team.textContent).not.toMatch(/must be added|Add everyone/)
+    // Said before anyone is invited: what joining lets them read.
+    expect(team.textContent).toContain('They will see everyone registered in your group’s open campaigns, including test results.')
     fireEvent.change(within(team).getByRole('textbox', { name: /Their name/ }), { target: { value: 'Chinedu Eze' } })
     fireEvent.change(within(team).getByRole('textbox', { name: /Their email/ }), { target: { value: 'chinedu@example.test' } })
     await press(within(team).getByRole('button', { name: 'Send invitation' }))
@@ -182,7 +192,7 @@ describe('Your team', () => {
     renderDept(<Outreach />)
     const team = await screen.findByRole('region', { name: 'Your team' })
     await within(team).findByText('No one invited yet.')
-    expect(within(team).queryByText(/Helpers who have joined must be added to a campaign/)).toBeNull()
+    expect(within(team).queryByText(/Helpers who have joined can register people/)).toBeNull()
   })
 
   it('checks the helper’s name and email before sending anything', async () => {
@@ -319,7 +329,7 @@ describe('registering someone at an outreach group', () => {
     fireEvent.blur(ageBox)
     expect((screen.getByRole('radio', { name: /I read it to them and they said yes/ }) as HTMLInputElement).checked).toBe(true)
     await press(screen.getByRole('button', { name: 'Save registration' }))
-    expect(screen.getByText('You entered a parent or guardian’s name. Choose “Their parent or guardian agreed for them”, or clear the name.')).toBeTruthy()
+    expect(screen.getByText('You entered a parent or guardian’s name. “How they agreed” must then be “Their parent or guardian agreed for them”. If not, clear the name.')).toBeTruthy()
     expect(api.createOutreachCase).not.toHaveBeenCalled()
   })
 
@@ -330,7 +340,8 @@ describe('registering someone at an outreach group', () => {
     fireEvent.change(ageBox, { target: { value: '15' } })
     fireEvent.submit(ageBox.closest('form')!)
     expect(await screen.findByText('This person is under 18. Enter the name of the parent or guardian who agreed.')).toBeTruthy()
-    expect(screen.queryByText('This person is under 18. Choose “Their parent or guardian agreed for them”.')).toBeNull()
+    expect(screen.queryByText(/must be “Their parent or guardian agreed for them”/)).toBeNull()
+    expect(document.querySelector('form')!.textContent).not.toMatch(/choose “/i)
     expect((screen.getByRole('radio', { name: /Their parent or guardian agreed for them/ }) as HTMLInputElement).checked).toBe(true)
     expect(api.createOutreachCase).not.toHaveBeenCalled()
   })
@@ -628,6 +639,19 @@ describe('the offline queue', () => {
     input: { campaignId: 'campaign-1', fullName, sex: 'female', ageYears: 34 } })
   /** Saved this many minutes ago. Dated from now: the queue sweeps entries over 14 days old against the real clock. */
   const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+
+  it('says that access to the group has ended, never to sign in again, and keeps the new registration waiting', async () => {
+    const store = memoryQueueStore()
+    setOutreachQueueStore(store)
+    api.createOutreachCase.mockRejectedValue(new HidApiError(401, 'x', { code: 'OUTREACH_MEMBERSHIP_ENDED' }))
+    await openNewRegistration()
+    fillPerson()
+    await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
+    await press(screen.getByRole('button', { name: 'Save registration' }))
+    await waitFor(() => expect(document.body.textContent).toContain('Your access to this group has ended. What is saved on this phone is not sent yet. Ask the organiser for a new invitation: after you accept it, it is sent by itself. After 14 days it can be deleted from this phone. Then it is gone.'))
+    expect(document.body.textContent).not.toMatch(/sign in again/i)
+    expect(await store.list()).toMatchObject([{ state: 'waiting', input: { fullName: 'Kemi Balogun' } }])
+  })
 
   it('says when Health ID isn’t available, rather than “No connection”', async () => {
     api.createOutreachCase.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'SERVICE_UNAVAILABLE' }))
@@ -999,22 +1023,22 @@ describe('the campaigns a volunteer can register into', () => {
     api.outreachCampaigns.mockResolvedValue([{ ...CAMPAIGN, startsAt: new Date(STARTS).toISOString() }])
     await openForm()
     await waitFor(() => expect(api.outreachCampaignMembers).toHaveBeenCalled())
-    await waitFor(() => expect(campaignHint()).toBe('You haven’t been added to a running campaign yet. Ask your organiser to add you to the campaign, then press Refresh on the list.'))
+    await waitFor(() => expect(campaignHint()).toBe('Your group has no open campaign now. Ask your organiser to open one, then press Refresh on the list.'))
 
     now = STARTS + 60_000
     act(() => { document.dispatchEvent(new Event('visibilitychange')) })
     expect(await screen.findByRole('option', { name: 'Ajegunle health week' })).toBeTruthy()
   })
 
-  it('tells a helper who isn’t in a running campaign to ask the organiser to add them, and saves nothing', async () => {
+  it('tells a helper with no running campaign to ask the organiser to open one, and saves nothing', async () => {
     api.outreachCampaignMembers.mockResolvedValue([])
     await openForm()
-    await waitFor(() => expect(campaignHint()).toBe('You haven’t been added to a running campaign yet. Ask your organiser to add you to the campaign, then press Refresh on the list.'))
+    await waitFor(() => expect(campaignHint()).toBe('Your group has no open campaign now. Ask your organiser to open one, then press Refresh on the list.'))
     fillPerson()
     await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
     await press(screen.getByRole('button', { name: 'Save registration' }))
     expect(document.getElementById('outreach-case-campaign-error')?.textContent)
-      .toBe('You can register people only once your organiser adds you to a running campaign. Ask them, then press Refresh on the list.')
+      .toBe('Your group has no open campaign now. Ask your organiser to open one, then press Refresh on the list.')
     expect(api.createOutreachCase).not.toHaveBeenCalled()
   })
 
@@ -1143,8 +1167,9 @@ describe('health checks kept on this device', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Amaka Nwosu' })).toBeTruthy()
     const section = screen.getByRole('region', { name: 'Health checks' })
     fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '72' } })
-    await press(within(section).getByRole('button', { name: 'Save health checks' }))
-    expect(await within(section).findByText('Saved on this device. They are sent after Amaka Nwosu’s registration, when you have signal.')).toBeTruthy()
+    aSecondLater()
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
+    expect(await screen.findByText('Saved on this device. They are sent after Amaka Nwosu’s registration, when you have signal.')).toBeTruthy()
     expect((await checks.list())[0]).toMatchObject({ target: { localCommandId: WAITING.localCommandId, temporaryPatientId: 'tmp_31' },
       input: { ...NULLS, pulseBpm: 72 }, personName: 'Amaka Nwosu', state: 'waiting' })
     expect(api.saveOutreachScreening).not.toHaveBeenCalled()

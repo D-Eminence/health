@@ -8,7 +8,7 @@ import { GoogleButton } from '../../GoogleButton'
 import { googleClientId } from '../../googleClient'
 import { Turnstile } from '../../Turnstile'
 import { useSession } from '../../session'
-import { describedBy, sentFromField, useStepFocus } from '../../authSteps'
+import { describedBy, newPasswordProblem, newPasswordRefusal, sentFromField, useStepFocus } from '../../authSteps'
 import { CodeBoxes, codeComplete } from '../../CodeBoxes'
 import { useResendWait } from '../recoveryWait'
 import { HospitalPicker } from './HospitalPicker'
@@ -54,9 +54,9 @@ export const SIGNUP_PROBLEMS: Record<DetailsField, string> = {
   hospitalCurrentlyUsing: 'Check the name of the hospital you currently use.',
   terms: 'Agree to the Terms of Service and Privacy Policy to create an account.',
 }
-export const PASSWORD_RULE = 'Choose a password of at least 12 characters.'
+export const PASSWORD_RULE = 'Choose a password of at least 8 characters.'
 /** A password the server refused: the rule again, and a hint that a common password is refused too. */
-const PASSWORD_REFUSED = 'This password can’t be used. Choose a password of at least 12 characters that isn’t easy to guess.'
+const PASSWORD_REFUSED = 'This password can’t be used. Choose a password of at least 8 characters that isn’t easy to guess.'
 /** 409 PATIENT_EMAIL_ALREADY_REGISTERED; shown with a link to sign in. */
 export const EMAIL_TAKEN = 'This email address already has a Health ID account.'
 /** 409 PATIENT_PHONE_ALREADY_REGISTERED. */
@@ -111,7 +111,7 @@ function detailsProblems(details: Details): FieldErrors {
 
 function passwordProblems(password: string): FieldErrors {
   const problems: FieldErrors = {}
-  if (password.length < 12 || password.length > 256) problems.password = PASSWORD_RULE
+  if (newPasswordProblem(password)) problems.password = PASSWORD_RULE
   return problems
 }
 
@@ -231,8 +231,9 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
     setStep('password')
     if (isHidApiError(reason) && (reason.status === 400 || reason.status === 422)) {
       // The password was refused: the rule it must meet, in the page's own words.
-      setFieldErrors({ password: PASSWORD_REFUSED }); setError(null); setErrorAlert(true)
-      if (fromField) sayError(PASSWORD_REFUSED)
+      const refusal = newPasswordRefusal(reason, password) ?? PASSWORD_REFUSED
+      setFieldErrors({ password: refusal }); setError(null); setErrorAlert(true)
+      if (fromField) sayError(refusal)
       return
     }
     // Activation's limit counts this sign-up's own tries, not the network's: mobile data would not help.
@@ -437,7 +438,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
       {verified && <Hint>Your email is verified. Create your account to get your Health ID.</Hint>}
       <Field label="Password" htmlFor="signup-password" hintId="signup-password-hint" hint={`${PASSWORD_RULE} Tap Show to check it.`}
         errorId={errorId('password')} error={fieldError('password')}>
-        <PasswordInput id="signup-password" ref={target('password', passwordFocus)} required autoComplete="new-password" minLength={12} maxLength={256} value={password}
+        <PasswordInput id="signup-password" ref={target('password', passwordFocus)} required autoComplete="new-password" minLength={8} maxLength={256} value={password}
           onChange={event => { setPassword(event.target.value); dropError('password') }}
           aria-invalid={invalid('password')} aria-describedby={describedBy('signup-password-hint', errorId('password'))} /></Field>
       {!verified && <Turnstile action="patient-enrollment" onTokenChange={setTurnstileToken} resetKey={resetKey} />}

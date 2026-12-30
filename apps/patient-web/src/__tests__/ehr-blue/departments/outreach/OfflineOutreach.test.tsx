@@ -7,6 +7,7 @@ import type { HealthChecksStore, OutreachQueueStore } from '../../../../ehr-blue
 import { OFFLINE_SIGN_OUT_KEY, OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot } from '../../../../ehr-blue/departments/outreach/offlineStart'
 import { NEEDS_SIGNAL_EHR } from '../../../../ehr-blue/departments/outreach/OfflineOutreach'
 import { json, openStaffApp, serve as serveRoutes, SESSION, where, type Answer } from '../../frame/blueHarness'
+import { aSecondLater, clockBack } from '../harness'
 import { fakeIndexedDb } from '../../../fakeIndexedDb'
 
 /*
@@ -95,6 +96,7 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, 'onLine')
   vi.unstubAllGlobals()
   vi.useRealTimers()
+  clockBack()
 })
 
 describe('opening Outreach with no signal', () => {
@@ -477,9 +479,10 @@ describe('health checks in "No signal" mode', () => {
     await act(async () => { fireEvent.click(within(queue).getByRole('button', { name: 'Add health checks' })) })
     expect(await screen.findByRole('heading', { level: 1, name: 'Bola Adewale' })).toBeTruthy()
     const section = await screen.findByRole('region', { name: 'Health checks' })
-    fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '81' } })
-    await act(async () => { fireEvent.click(within(section).getByRole('button', { name: 'Save health checks' })) })
-    expect(await within(section).findByText('Saved on this device. They are sent after Bola Adewale’s registration, when you have signal.')).toBeTruthy()
+    fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/, hidden: true }), { target: { value: '81' } })
+    aSecondLater()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save health checks' })) })
+    expect(await screen.findByText('Saved on this device. They are sent after Bola Adewale’s registration, when you have signal.')).toBeTruthy()
     expect((await checksStore.list())[0]).toMatchObject({ accountId: 'staff-demo-1', facilityId: 'group-1',
       target: { localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier' }, input: { pulseBpm: 81 }, state: 'waiting' })
 
@@ -488,6 +491,69 @@ describe('health checks in "No signal" mode', () => {
     expect(await within(after).findByText('Health checks: waiting to send')).toBeTruthy()
     expect(within(after).getByText(/Needs signal to send/)).toBeTruthy()
     expect(sent).toEqual([])
+  })
+
+  it('“Save and next person” with no signal: kept on this device, then a new registration that starts with what the last person had', async () => {
+    const raw = JSON.stringify(outreachSnapshotOf({ actorId: 'staff-demo-1', displayName: 'Demo Volunteer', facilityId: 'group-1',
+      facilityName: 'Ilorin Health Volunteers', healthChecksServed: true, campaigns: [CAMPAIGN], now: NOW }))
+    localStorage.setItem(OUTREACH_SNAPSHOT_KEY, raw)
+    await store.put({ localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier', accountId: 'staff-demo-1', facilityId: 'group-1',
+      input: { fullName: 'Bola Adewale', sex: 'female', ageYears: 41, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
+    online.value = false
+    const sent = serve({})
+    await openStaffApp('/provider/outreach')
+    // Each tap a second after the page it is on: a person's page takes none in its first.
+    const press = (button: HTMLElement) => act(async () => { aSecondLater(); fireEvent.click(button) })
+    await press(within(await screen.findByRole('region', { name: 'Saved on this device' })).getByRole('button', { name: 'Add health checks' }))
+    expect(await screen.findByText('41 years · Female')).toBeTruthy()
+    const section = await screen.findByRole('region', { name: 'Health checks' })
+    fireEvent.change(within(section).getByRole('textbox', { name: /Main complaint/, hidden: true }), { target: { value: 'Headache' } })
+    await press(screen.getByRole('button', { name: 'Save and next person' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'New registration' })).toBeTruthy()
+    expect(screen.getByText('Bola Adewale is saved on this device.')).toBeTruthy()
+    expect((await checksStore.list())[0]).toMatchObject({ target: { localCommandId: 'cmd-earlier' }, input: { mainComplaint: 'Headache' }, state: 'waiting' })
+    // The next one, registered with no signal too, starts with it.
+    fireEvent.change(screen.getByRole('textbox', { name: /Full name/ }), { target: { value: 'Sade Ojo' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Age in years/ }), { target: { value: '30' } })
+    await press(screen.getByRole('button', { name: 'Save registration' }))
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    await press(within(within(queue).getByText('Sade Ojo').closest('li')!).getByRole('button', { name: 'Add health checks' }))
+    expect(await screen.findByText(/Also saved for this person:/)).toBeTruthy()
+    await press(screen.getByRole('button', { name: 'Next person' }))
+    // Nothing typed for her: nothing kept, and said so, and the way back opens her page again.
+    expect(await screen.findByText('Sade Ojo is saved on this device. No health checks or medicines were saved for them.')).toBeTruthy()
+    expect(await checksStore.list()).toHaveLength(1)
+    await press(screen.getByRole('button', { name: 'Go back to Sade Ojo' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sade Ojo' })).toBeTruthy()
+    expect(sent).toEqual([])
+  })
+
+  it('medicines that came from the last person stay as the clock ticks and the phone is unlocked while something is typed, and are kept with their doses', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    localStorage.setItem(OUTREACH_SNAPSHOT_KEY, JSON.stringify(outreachSnapshotOf({ actorId: 'staff-demo-1', displayName: 'Demo Volunteer', facilityId: 'group-1',
+      facilityName: 'Ilorin Health Volunteers', healthChecksServed: true, campaigns: [CAMPAIGN], now: NOW })))
+    await store.put({ localCommandId: 'cmd-next', temporaryPatientId: 'tmp_next', accountId: 'staff-demo-1', facilityId: 'group-1',
+      input: { fullName: 'Sade Ojo', sex: 'female', ageYears: 30, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
+    online.value = false
+    serve({})
+    await openStaffApp('/provider/outreach')
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    const { checksSaved, personRegistered } = await import('../../../../ehr-blue/departments/outreach/nextPerson')
+    checksSaved('staff-demo-1', 'group-1', { mainComplaint: '', medicines: [{ key: 'a', name: 'Amoxicillin', dose: '500 mg three times a day' }] }, { ageYears: 41, campaignId: CAMPAIGN.id })
+    personRegistered('staff-demo-1', 'group-1', 'pending-cmd-next', { campaignId: CAMPAIGN.id })
+    await act(async () => { fireEvent.click(within(queue).getByRole('button', { name: 'Add health checks' })) })
+    expect((await screen.findByText(/Also saved for this person:/)).parentElement!.textContent).toContain('Amoxicillin, 500 mg three times a day')
+    const section = screen.getByRole('region', { name: 'Health checks' })
+    fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/, hidden: true }), { target: { value: '81' } })
+    for (let turn = 0; turn < 2; turn += 1) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(50) })
+    }
+    expect(screen.getByText(/Also saved for this person:/).parentElement!.textContent).toContain('Amoxicillin, 500 mg three times a day')
+    aSecondLater()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save and next person' })) })
+    expect(await screen.findByText('Sade Ojo is saved on this device. Medicines saved: Amoxicillin, 500 mg three times a day.')).toBeTruthy()
+    expect((await checksStore.list())[0]!.input).toMatchObject({ pulseBpm: 81, medicinesGiven: [{ name: 'Amoxicillin', dose: '500 mg three times a day' }] })
   })
 
   it('offers no health checks where Outreach did not take them the last time it was open with signal', async () => {

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
@@ -27,6 +27,8 @@ import { listenForReports } from '../../../reports'
  * and a membership that may read them, online only, never kept on this device. Fictional data only.
  */
 
+// Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
+configure({ defaultHidden: true })
 const GROUP_ID = '0e7c0000-0000-4000-8000-000000000001'
 const CASE_ID = 'case-1'
 const READ = 'outreach.sensitive-test.read'
@@ -217,6 +219,77 @@ describe('the health checks added since 0118', () => {
     await waitFor(async () => expect(await store.list()).toHaveLength(1))
     const [entry] = await store.list()
     expect(entry!.input).toEqual({ ...NULLS, spo2Percent: 98 })
+  })
+
+  /*
+   * After a reload nothing is remembered of what Outreach offers, until it answers. An oxygen level kept on this phone, or typed
+   * and not saved yet, has its box all the same, and stays in the next save.
+   */
+  describe('after a reload, with no answer from Outreach yet', () => {
+    const NO_SIGNAL = new HidApiError(0, 'x', { code: 'NETWORK_ERROR' })
+    const phone = { keepOffline: true, accountId: 'staff-demo-1' }
+    let store: HealthChecksStore
+    const reload = async (unmount: () => void) => {
+      unmount()
+      forgetOutreachServed()
+      forgetLastReadChecks()
+      const view = renderChecks(phone)
+      await waitFor(() => expect(saveChecks()).toBeTruthy())
+      return view
+    }
+    const typedFirst = async (screening: unknown = null) => {
+      store = { ...memoryChecksStore(), durable: true }
+      setOutreachChecksStore(store)
+      api.outreachScreening.mockResolvedValue({ screening, offers: { fields: FIELDS, sensitiveTests: [] } })
+      const view = renderChecks(phone)
+      await waitFor(() => expect(box(/Oxygen level/)).toBeTruthy())
+      return view
+    }
+
+    it.each([['no signal', NO_SIGNAL], ['Health ID unavailable', new HidApiError(503, 'x', { code: 'UNAVAILABLE' })]])(
+      'what is kept here stays whole when another reading is put right (%s)', async (_what, failure) => {
+        const { unmount } = await typedFirst()
+        type(/Oxygen level/, '85')
+        type(/^Haemoglobin/, '5.0')
+        choose(/Blood sugar meter showed LO or HI/, 'above')
+        type(/^Weight/, '60')
+        api.outreachScreening.mockRejectedValue(failure)
+        api.saveOutreachScreening.mockRejectedValue(failure)
+        await press(saveChecks())
+        await waitFor(async () => expect(await store.list()).toHaveLength(1))
+
+        await reload(unmount)
+        await waitFor(() => expect(box(/Oxygen level/).value).toBe('85'))
+        expect(checks().textContent).toContain(REFER_TODAY)
+        type(/^Weight/, '61')
+        await press(saveChecks())
+        await waitFor(async () => expect((await store.list())[0]!.input.weightKg).toBe(61))
+        expect((await store.list())[0]!.input).toEqual({ ...NULLS, ...ADDED_NULLS, spo2Percent: 85, haemoglobinGDl: 5, glucoseMeterLimit: 'above', weightKg: 61 })
+      })
+
+    it('what was typed and not saved goes with the save, and every box that was there is there', async () => {
+      const { unmount } = await typedFirst()
+      type(/^Cholesterol reading/, '9')
+      api.outreachScreening.mockRejectedValue(NO_SIGNAL)
+      await reload(unmount)
+      await waitFor(() => expect(box(/^Cholesterol reading/).value).toBe('9'))
+      choose(/^Cholesterol unit|^Unit of the cholesterol/, 'mmol/L')
+      type(/Oxygen level/, '91')
+      await press(saveChecks())
+      await waitFor(async () => expect(await store.list()).toHaveLength(1))
+      expect((await store.list())[0]!.input).toEqual({ ...NULLS, ...ADDED_NULLS, cholesterolValue: 9, cholesterolUnit: 'mmol/L', spo2Percent: 91 })
+    })
+
+    it('a saved LO keeps its box, so its fasting or random is never emptied beside a LO out of sight', async () => {
+      const { unmount } = await typedFirst(saved(1, { ...ADDED_NULLS, glucoseMeterLimit: 'below', glucoseTiming: 'fasting' }))
+      type(/^Weight/, '60')
+      api.outreachScreening.mockRejectedValue(NO_SIGNAL)
+      api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+      await press(saveChecks())
+      await waitFor(async () => expect(await store.list()).toHaveLength(1))
+      await reload(unmount)
+      await waitFor(() => expect((within(checks()).getByRole('combobox', { name: /Blood sugar meter showed LO or HI/ }) as HTMLSelectElement).value).toBe('below'))
+    })
   })
 })
 

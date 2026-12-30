@@ -30,6 +30,8 @@ import in the route file). The Design tour shows the design's journeys.
 - **Turnstile.** The sign-in's own widget with `staffLoginAction(hostname)`,
   and the shared `Turnstile` with `staff-reset` and `staff-invitation`. A token
   is used once and the widget renews after every attempt.
+  A check that fails says so in the words of `staffSignInCheck.ts`, with Try
+  again in place, on both sign-in pages.
 - **MFA and recovery codes.** `StaffMfaSteps` itself, given a blue `look`.
 - **Refusals.** Identity's message, and the portal's own words where it has
   them: `STAFF_MFA_FACTOR_UNPROVEN`, `STAFF_MFA_UNAVAILABLE`, the clinician

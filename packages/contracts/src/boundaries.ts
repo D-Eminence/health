@@ -184,7 +184,8 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'enrollment.clinicianWithdraw', 'enrollment.clinicianApply', 'enrollment.clinicianSessionEnd',
       // Open sign-up to run outreach on outreach., and a helper accepting an outreach invitation (proposed; 404 until served).
       'enrollment.outreachOrganiserAvailability', 'enrollment.outreachOrganiserStart', 'enrollment.outreachOrganiserVerify',
-      'enrollment.outreachOrganiserActivate', 'enrollment.outreachInvitationAccept'],
+      'enrollment.outreachOrganiserActivate', 'enrollment.outreachInvitationAccept',
+      'enrollment.outreachInvitationAcceptWithLogin'],
     identity: ['identity.patientLookup', 'identity.authorization', 'identity.consentStatus',
       'identity.facilityAudit',
       // Staff patient search and emergency search, and opening this facility's own patient (Release A, 0131 and 0132).
@@ -219,8 +220,10 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'identity.sharedWithMe', 'identity.staffShareInvitations', 'identity.staffShareInvitationAccept',
       // "Start an outreach group" with the same login, an outreach group's team invitations, and accepting one signed in
       // (open sign-up on outreach.; proposed, 404 until served).
-      'identity.outreachGroupAvailability', 'identity.outreachGroupStart', 'identity.outreachInvitations',
+      'identity.outreachGroupAvailability', 'identity.outreachGroupStart', 'identity.outreachInvitations', 'identity.outreachInvitationRevoke',
       'identity.outreachInvitationSignedInAccept',
+      // The organiser ends a helper's access to the group (owner, 29 December 2026; 404 until served).
+      'identity.outreachTeamMemberRemove',
       // Appointments' printable call list, with the phone this facility recorded (hid-system APPT-1, 0156).
       'identity.appointmentCallList'],
     access: ['access.staffRequests', 'access.breakGlass', 'access.verifyPin', 'access.closeOwnGrant'],

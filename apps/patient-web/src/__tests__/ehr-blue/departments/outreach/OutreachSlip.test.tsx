@@ -254,10 +254,10 @@ describe('leaving the case view while a Health ID is made', () => {
     const { onBack, onNew } = renderWithWaysOut()
     const region = await createWithNoEmail()
     expect(backButton().getAttribute('aria-disabled')).toBe('true')
-    // "Register another person" says it is held too, as Back does.
-    expect(screen.getByRole('button', { name: 'Register another person' }).getAttribute('aria-disabled')).toBe('true')
+    // "Next person" says it is held too, as Back does.
+    expect(screen.getByRole('button', { name: 'Next person' }).getAttribute('aria-disabled')).toBe('true')
     await press(backButton())
-    await press(screen.getByRole('button', { name: 'Register another person' }))
+    await press(screen.getByRole('button', { name: 'Next person' }))
     expect(onBack).not.toHaveBeenCalled()
     expect(onNew).not.toHaveBeenCalled()
     // Closing or reloading the page asks first while the answer is awaited.
@@ -268,13 +268,13 @@ describe('leaving the case view while a Health ID is made', () => {
     await act(async () => { answer(MADE) })
     expect(await within(region).findByText('K7Q-4MZ')).toBeTruthy()
     await press(backButton())
-    await press(screen.getByRole('button', { name: 'Register another person' }))
+    await press(screen.getByRole('button', { name: 'Next person' }))
     expect(onBack).not.toHaveBeenCalled()
     expect(onNew).not.toHaveBeenCalled()
 
     await press(within(region).getByRole('button', { name: 'I’ve written it down' }))
     expect(backButton().getAttribute('aria-disabled')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Register another person' }).getAttribute('aria-disabled')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Next person' }).getAttribute('aria-disabled')).toBeNull()
     await press(backButton())
     expect(onBack).toHaveBeenCalledTimes(1)
   })

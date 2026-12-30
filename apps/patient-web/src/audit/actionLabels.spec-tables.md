@@ -2,7 +2,8 @@
 
 The first two columns of the spec's two tables (D-Eminence/health#75), copied as written. actionLabels.test.ts
 checks that actionLabels.ts holds exactly these labels. Change both together when the spec changes. 63 rows were added
-on #265 for actions the backend (hid-system afec3f75) writes that the spec did not list yet; the spec needs them too.
+on #265 for actions the backend (hid-system afec3f75) writes that the spec did not list yet, and one on 30 December
+2026 (`identity.outreach-invitation.accept-with-login`); the spec needs them too.
 
 ## Labels
 
@@ -233,6 +234,7 @@ on #265 for actions the backend (hid-system afec3f75) writes that the spec did n
 | `identity.organization.self-service.submit` | Facility sign-up started |
 | `identity.organization.self-service.withdraw` | Facility sign-up withdrawn by applicant |
 | `identity.outreach-invitation.accept` | Outreach group invitation accepted |
+| `identity.outreach-invitation.accept-with-login` | Outreach group invitation accepted with a login |
 | `identity.outreach-invitation.create` | Invited someone to an outreach group |
 | `identity.outreach-invitation.revoke` | Cancelled an outreach group invitation |
 | `identity.outreach-organiser.activate` | Outreach group set up |

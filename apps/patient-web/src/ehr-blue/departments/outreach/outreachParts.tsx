@@ -315,7 +315,7 @@ export interface MembersRead {
 
 /** The design's ErrorBox: a refusal after an action, or a read that failed. */
 export function ErrorBox({ message, id }: { readonly message: string; readonly id?: string }) {
-  return message ? <div id={id} role="alert" className="hid-ehr-dept-outreach-error">{message}</div> : null
+  return message ? <div id={id} role="alert" className="hid-ehr-dept-outreach-error break-words">{message}</div> : null
 }
 
 /**
@@ -417,6 +417,7 @@ export function caseBadgeTone(item: OutreachCase): Tone {
 
 /** What happens next on a case, said on its card: the one next step, or that it is done. */
 export function nextStepText(item: OutreachCase, canLink: boolean, group = false): string {
+  if (item.status !== PENDING && caseTone(item.status) === 'success') return 'Done: linked to their Health ID'
   if (item.status !== PENDING) return Object.hasOwn(STATUS_LABEL, item.status) ? 'Done: nothing more to do' : 'Nothing else to do here.'
   // A Health ID made at outreach (0119): the registration stays pending identity, but there is nothing to link.
   if (item.healthId) return healthIdMadeText(item.healthId)

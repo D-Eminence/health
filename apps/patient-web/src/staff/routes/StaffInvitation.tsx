@@ -5,7 +5,7 @@ import { isHidApiError } from '@hid/http'
 import { Field, Input, PasswordInput } from '@hid/ui'
 import './providerSetup.css'
 import { AuthLayout } from '../../AuthLayout'
-import { useDocumentTitle } from '../../authSteps'
+import { newPasswordRefusal, passwordLength, useDocumentTitle } from '../../authSteps'
 import { Turnstile } from '../../Turnstile'
 import { STAFF_JOIN_PATH, STAFF_SIGN_IN_PATH, staffHostForInvitation, staffPagesOrigin } from '../../productHostname'
 import { getEnvironment } from '../env'
@@ -147,7 +147,7 @@ function InvitationSteps() {
     event.preventDefault()
     if (busy || !opened) return
     setError(''); setFieldError('')
-    if (password.length < 12) { setFieldError('Choose a password of at least 12 characters.'); return }
+    if (passwordLength(password) < 8) { setFieldError('Choose a password of at least 8 characters.'); return }
     if (password !== confirm) { setFieldError('The two passwords don’t match.'); return }
     setBusy(true)
     try {
@@ -155,10 +155,13 @@ function InvitationSteps() {
       setAccepted({ facilityName: done.facilityName || opened.facilityName, roleCode: done.roleCode || opened.roleCode })
       setPassword(''); setConfirm('')
     } catch (caught) {
+      // The password itself was refused: what was typed stays, to be changed.
+      const refusal = newPasswordRefusal(caught, password)
+      if (refusal) { setFieldError(refusal); return }
       setPassword(''); setConfirm('')
       // The acceptance step has ended (an hour, or five tries): the invitation is opened again first.
       if (isHidApiError(caught) && caught.code === 'STAFF_INVITATION_SESSION_INVALID') setOpened(null)
-      if (isHidApiError(caught) && caught.code === 'VALIDATION_FAILED') setFieldError('Choose a password of 12 to 256 characters.')
+      if (isHidApiError(caught) && caught.code === 'VALIDATION_FAILED') setFieldError('Choose a password of 8 to 256 characters.')
       else setError(joinProblemText(caught, opened.facilityName))
     } finally { setBusy(false) }
   }
@@ -262,17 +265,17 @@ function Opened({ opened, link, busy, password, confirm, onPassword, onConfirm, 
       <FocusedHeading id="staff-invitation-opened-title">{dormant ? 'Set a new password' : 'Choose a password'}</FocusedHeading>
       {intro}
       <p id="staff-invitation-password-hint" className="patient-field-hint">{dormant
-        ? `Your Health ID staff account ${opened.email} isn’t active at any facility now. Choose a new password of at least 12 `
+        ? `Your Health ID staff account ${opened.email} isn’t active at any facility now. Choose a new password of at least 8 `
           + `characters to use it at ${opened.facilityName}. Your old password will stop working.`
-        : `Your Health ID staff account will use ${opened.email}. Choose a password of at least 12 characters.`}</p>
+        : `Your Health ID staff account will use ${opened.email}. Choose a password of at least 8 characters.`}</p>
       {/* Lets a password manager save the new password with its email. */}
       <input type="email" hidden readOnly autoComplete="username" value={opened.email} />
       <Field label="Password" htmlFor="staff-invitation-password">
-        <PasswordInput id="staff-invitation-password" autoComplete="new-password" minLength={12} maxLength={256} value={password}
+        <PasswordInput id="staff-invitation-password" autoComplete="new-password" minLength={8} maxLength={256} value={password}
           aria-describedby="staff-invitation-password-hint" onChange={event => onPassword(event.target.value)} />
       </Field>
       <Field label="Confirm password" htmlFor="staff-invitation-confirm">
-        <PasswordInput id="staff-invitation-confirm" autoComplete="new-password" minLength={12} maxLength={256} value={confirm}
+        <PasswordInput id="staff-invitation-confirm" autoComplete="new-password" minLength={8} maxLength={256} value={confirm}
           onChange={event => onConfirm(event.target.value)} />
       </Field>
       {fieldError && <p role="alert" className="patient-inline-error">{fieldError}</p>}

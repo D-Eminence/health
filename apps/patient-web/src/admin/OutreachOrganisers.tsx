@@ -1,6 +1,7 @@
 import { formatPhone } from '@hid/ui/display'
 import { useCallback, useState, type FormEvent } from 'react'
 import { FilterTabs } from '../kasuwa/ui'
+import { BEFORE_CLOSING_CAMPAIGN } from '../outreachTerms'
 import { adminApi, type AdminActor, type OutreachOrganiser, type OutreachRegistrationFound } from './api'
 import { Page, Refresh, ResourceView, Table, date, has, useGovernedSubmit, useResource, useUrlFilters } from './ui'
 
@@ -189,9 +190,10 @@ function CampaignRescue({ onDone }: { onDone: (text: string) => void }) {
       <small id="outreach-rescue-member-hint" className="admin-note">No screen shows it. Take it from Health ID’s records.</small>
       <label htmlFor="outreach-rescue-reason">Why</label>
       <textarea id="outreach-rescue-reason" rows={3} maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />
+      <p id="outreach-rescue-closing" className="admin-note">Before you close it: {BEFORE_CLOSING_CAMPAIGN}</p>
       <div className="admin-stack">
         <button type="button" className="admin-primary" disabled={governed.busy} onClick={() => void appoint()}>Make admin</button>
-        <button type="button" className="admin-primary" disabled={governed.busy} onClick={() => void close()}>Close campaign</button>
+        <button type="button" className="admin-primary" disabled={governed.busy} aria-describedby="outreach-rescue-closing" onClick={() => void close()}>Close campaign</button>
       </div>
       {governed.error && <p role="alert" className="admin-error">{governed.error}</p>}
     </form>
