@@ -402,6 +402,71 @@ describe('what the next registration starts with', () => {
   })
 })
 
+describe('a registration form left open past the time of what came from the last person', () => {
+  const value = (role: 'textbox' | 'combobox', name: RegExp) => (screen.getByRole(role, { name }) as HTMLInputElement).value
+  const TAKEN_OFF = 'What came from the last person was too long ago, so it was taken off. Check this form, then save.'
+  async function openForm() {
+    renderDept(<Outreach />)
+    await press(await screen.findByRole('button', { name: 'New registration' }))
+    fill(screen.getByRole('combobox', { name: /language/i }), 'yo')
+    await register('Kemi Balogun', { area: 'Surulere' })
+    await onPerson('Kemi Balogun')
+    await screen.findByRole('button', { name: 'Save health checks' })
+    await press(top())
+    await newForm()
+    await screen.findByRole('group', { name: 'Same as last person' })
+  }
+
+  it.each([['the hour', NEXT_PERSON_KEEP_MS + 5000], ['the night', 26 * NEXT_PERSON_KEEP_MS]])('past %s, what is untouched goes and the page says so; what was typed stays', async (_name, wait) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await openForm()
+    fill(screen.getByRole('textbox', { name: /Full name/ }), 'Bola Adewale')
+    fill(screen.getByRole('combobox', { name: /Campaign/ }), 'campaign-1')
+    await act(async () => { await vi.advanceTimersByTimeAsync(wait) })
+    expect(screen.queryByRole('group', { name: 'Same as last person' })).toBeNull()
+    expect(screen.getByText(TAKEN_OFF)).toBeTruthy()
+    expect(value('textbox', /Area, town or LGA/)).toBe('')
+    expect(value('combobox', /language/i)).toBe('en')
+    expect(value('textbox', /Full name/)).toBe('Bola Adewale')
+    expect(value('combobox', /Campaign/)).toBe('campaign-1')
+    // Nor does this tab's copy of the form keep it.
+    expect(JSON.stringify(Object.values(sessionStorage))).not.toContain('Surulere')
+    await register('Bola Adewale')
+    await onPerson('Bola Adewale')
+    expect(api.createOutreachCase.mock.calls.at(-1)![1]).toMatchObject({ campaignId: 'campaign-1', fullName: 'Bola Adewale' })
+    expect(api.createOutreachCase.mock.calls.at(-1)![1].area).toBeUndefined()
+    expect(api.createOutreachCase.mock.calls.at(-1)![1].consent.language).toBe('en')
+  })
+
+  it('on a phone that slept through it, the save is held once, with the form as it is now', async () => {
+    await openForm()
+    const now = Date.now
+    Date.now = () => now() + 26 * NEXT_PERSON_KEEP_MS
+    await register('Bola Adewale')
+    expect(api.createOutreachCase).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(TAKEN_OFF)).toBeTruthy()
+    expect(value('textbox', /Full name/)).toBe('Bola Adewale')
+    fill(screen.getByRole('combobox', { name: /Campaign/ }), 'campaign-1')
+    await press(screen.getByRole('button', { name: 'Save registration' }))
+    await onPerson('Bola Adewale')
+    expect(api.createOutreachCase.mock.calls.at(-1)![1].area).toBeUndefined()
+  })
+
+  it('once sent for this person it stays theirs: the same registration is sent again', async () => {
+    await openForm()
+    api.createOutreachCase.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
+    await register('Bola Adewale')
+    const now = Date.now
+    Date.now = () => now() + 26 * NEXT_PERSON_KEEP_MS
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    await press(screen.getByRole('button', { name: 'Save registration' }))
+    await onPerson('Bola Adewale')
+    const [, first, second] = api.createOutreachCase.mock.calls
+    expect(second!.slice(1)).toEqual(first!.slice(1))
+    expect(second![1].area).toBe('Surulere')
+  })
+})
+
 describe('medicines and complaint from the last person', () => {
   it('go into the next person’s empty health checks, named above Save, and are saved with it', async () => {
     await secondPerson()

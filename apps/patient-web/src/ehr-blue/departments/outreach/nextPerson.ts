@@ -96,6 +96,10 @@ export function carriedRegistration(accountId: string, facilityId: string, now =
   place.registration = lasting(place.registration, now)
   return place.registration?.value ?? null
 }
+/** Until when that holds; 0 with nothing carried. */
+export function carriedRegistrationUntil(accountId: string, facilityId: string): number {
+  return here(accountId, facilityId).registration?.until ?? 0
+}
 /** Its Remove: the registrations after this one start without it too, until another is saved. */
 export function forgetCarriedRegistration(accountId: string, facilityId: string): void {
   here(accountId, facilityId).registration = null

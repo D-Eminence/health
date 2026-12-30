@@ -10,7 +10,7 @@ import { isOutreachProblem, outreachProblemText } from '../../../outreachProblem
 import { waitReason, waitsForNetwork, waitsForSignIn, type PendingRegistration, type WaitReason } from './offlineQueue'
 import { useFocusById } from '../../../staff/focus'
 import { SAME_AS_LAST } from './CheckRow'
-import { carriedRegistration, forgetCarriedRegistration, personRegistered, type CarriedRegistration, type SavedPerson } from './nextPerson'
+import { carriedRegistration, carriedRegistrationUntil, forgetCarriedRegistration, personRegistered, type CarriedRegistration, type SavedPerson } from './nextPerson'
 import { keepNewRegistration, newRegistrationToContinue, type NewRegistrationDraft, type NewRegistrationPlace } from './tabMemory'
 import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import { errorText } from '../parts/errors'
@@ -45,6 +45,9 @@ const KEEP_FAILED = 'This registration couldn’t be saved on this device. Try a
 const CAMPAIGN_FIELD = 'outreach-case-campaign'
 const CAMPAIGN_REFUSED_ID = 'outreach-case-campaign-refused'
 const SAVE_ID = 'outreach-case-save'
+const TOOK_OFF_ID = 'outreach-case-took-off'
+/** The hour, or the day, of what came from the last person passed with the form open. */
+export const CARRIED_TAKEN_OFF = 'What came from the last person was too long ago, so it was taken off. Check this form, then save.'
 
 /**
  * The case last sent, with its command: its localCommandId (also its Idempotency-Key) and
@@ -270,6 +273,10 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     return last?.campaignId && campaigns.length && !campaigns.some(({ id }) => id === last.campaignId) ? null : last
   })
   const [asCame, setAsCame] = useState<CarriedRegistration>(startedWith ?? {})
+  const [startedUntil] = useState(() => (startedWith && keeper ? carriedRegistrationUntil(keeper, facilityId) : 0))
+  const [tookOff, setTookOff] = useState(false)
+  // Sent with it once: it is this person's, and sent again as it was, so they are registered once.
+  const tried = useRef(false)
   const startLanguage = (group && asCame.language) || 'en'
   // One the No-signal page kept in this tab, continued at a hospital with signal: from now on in the page's memory only.
   useEffect(() => {
@@ -400,6 +407,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
 
   async function send(element: HTMLFormElement) {
     if (busy) return
+    if (dropPastTime()) { focus(TOOK_OFF_ID); return }
     const chosenOrShown = shownMethod
     const form = new FormData(element)
     const campaignId = String(form.get('campaignId') ?? '') || undefined
@@ -421,6 +429,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     setError('')
     setRefusedBy(null)
     setKeptNote('')
+    setTookOff(false)
     // The form checks its own fields as Outreach does (CreateRegistrationCaseDto): a phone number as Outreach reads it
     // (normalizeOutreachPhone), and operational notes at 3 characters or more, or none, as sent: trimmed, which a native
     // minLength does not check. A number Outreach would refuse is caught here, before it is sent or kept on this device.
@@ -466,6 +475,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     }
     const { command } = attempt.current
     onSending()
+    tried.current = true
     setBusy(true)
     // "No signal" mode (OfflineOutreach.tsx): kept on this device with its command, and no request is made. It is sent
     // with the same command once the session is confirmed again, so it is registered once.
@@ -553,9 +563,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   const sameLanguage = group && asCame.language ? CONSENT_LANGUAGES.find(option => option.value === asCame.language) : undefined
   const same = [sameCampaign?.name, sameArea, sameLanguage?.label].filter(Boolean)
   const sameHint = (kept: unknown, hint: string) => (kept ? `${SAME_AS_LAST}. ${hint}` : hint)
-  /** Takes it off this form, and off the ones after it. */
-  function removeSame() {
-    if (busy) return
+  /** Takes it off this form. */
+  function clearSame() {
     const boxes = formRef.current?.elements
     const campaign = boxes?.namedItem('campaignId')
     const area = boxes?.namedItem('area')
@@ -565,9 +574,33 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     delete unplaced.current.area
     if (sameLanguage) setLanguage('en')
     setAsCame({})
+    keepTyped()
+  }
+  /** Its Remove: off the forms after this one too. */
+  function removeSame() {
+    if (busy) return
+    clearSame()
     if (keeper) forgetCarriedRegistration(keeper, facilityId)
     focus(group ? 'outreach-consent-language' : FIELD_ID.name)
   }
+
+  /** Past its hour, or its day, what is still as it came goes, and the form says so. True where it did. */
+  function dropPastTime(): boolean {
+    if (busy || tried.current || !Object.keys(asCame).length || Date.now() < startedUntil) return false
+    clearSame()
+    setTookOff(true)
+    return true
+  }
+  const dropRef = useRef(dropPastTime)
+  useEffect(() => { dropRef.current = dropPastTime })
+  useEffect(() => {
+    if (!startedUntil) return undefined
+    // A phone asleep holds the timer back: looked at again as the page is shown, and as it is saved.
+    const look = () => { dropRef.current() }
+    const timer = window.setTimeout(look, Math.max(0, startedUntil - Date.now()) + 50)
+    document.addEventListener('visibilitychange', look)
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', look) }
+  }, [startedUntil])
 
   function resetConsent() {
     setLanguage('en')
@@ -625,6 +658,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
         {saved ? <Alert intent={saved.stuck ? 'warning' : 'success'} title={savedPersonText(saved)} action={onBackToSaved
           ? <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} aria-label={`Go back to ${saved.name}`} onClick={() => leave(onBackToSaved)}>Go back</Button> : undefined}>{null}</Alert> : null}
         {keptNote ? <Alert intent="info" live={false} title={keptNote}>{null}</Alert> : null}
+        {tookOff ? <div id={TOOK_OFF_ID} tabIndex={-1} className="outline-none"><Alert intent="warning" title={CARRIED_TAKEN_OFF}>{null}</Alert></div> : null}
         {same.length ? (
           <div role="group" aria-labelledby="outreach-same-as-last" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-notice-line bg-notice px-4 py-3">
             <div className="min-w-0 flex-[1_1_12rem]">

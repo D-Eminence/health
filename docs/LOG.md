@@ -3490,6 +3490,7 @@ The rest of both reviews (the clinical lead's second part, and the reader's), on
 - **"Results saved." goes as soon as anything is typed**, and before every save. It has the green sign. "Unsaved changes" counts test results too.
 - **Typing kept in the tab is never said to be saved.** While the health checks are still loading, "Next person" stays and says to wait. Where they couldn't be loaded it asks, and the next page says that not everything is in Health ID. Back asks in both cases.
 - **One tap too many on "Save registration"** saves nothing: a person's page takes no tap in its first second, and a tap in that second starts it again.
+- **A registration form left open past the hour, or into the next day,** loses the campaign, area and language that came along and are untouched, and says so. Once it was sent for this person they stay, so the same registration is sent again.
 - **Test results' rows:** one kept on the phone that can't be sent says "Not sent" and "Check this", not "Recorded". Someone else's result that came in with a save opens its row.
 - **A page under 500 px tall** (a keyboard that shortens it): the bar at the foot is not pinned, so it doesn't cover the box being typed in.
 - **Half a value:** "Finish what is marked in red, or empty it, then save again."
