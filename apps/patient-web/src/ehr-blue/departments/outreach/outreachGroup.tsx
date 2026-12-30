@@ -109,7 +109,7 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
     <section aria-labelledby="outreach-team-heading">
       <Card>
         <CardHeader as="h2" icon={UserPlus} iconTone="brand" title="Your team" titleId="outreach-team-heading"
-          description="Invite helpers by email. They register people at your campaigns, and can’t see any hospital’s records." />
+          description="Invite helpers by email. They register people at your campaigns, and can’t see any hospital’s records. They will see everyone registered in your group’s open campaigns, including test results." />
         <div className="flex flex-col gap-4 p-5">
           <form className="grid gap-3 @xl:grid-cols-[1fr_1fr_auto] @xl:items-end" noValidate aria-label="Invite a helper" onSubmit={event => void invite(event)}>
             <OutreachField id="outreach-team-name" label="Their name" required error={errors.name}>
@@ -143,9 +143,9 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
               ))}
             </ul>
           ) : null}
-          {/* Joining the group adds no one to a campaign: until a campaign admin adds them, a helper has none to register into. */}
+          {/* Health ID adds a helper to the group's open campaigns as they join, and to each new one (hid-system 0178). */}
           {team.value?.members.some(member => member.status === 'active' && member.roleCode === 'outreach_volunteer') ? (
-            <p className="m-0 text-caption text-ink-3">Helpers who have joined must be added to a campaign before they can register people: open the campaign and press Add everyone who has joined.</p>
+            <p className="m-0 text-caption text-ink-3">Helpers who have joined can register people in all open campaigns of the group.</p>
           ) : null}
           {team.value ? <TeamInvitations facilityId={facilityId} invitations={team.value.invitations} onRefresh={team.refresh} onAsked={() => setNotice('')} /> : null}
         </div>
