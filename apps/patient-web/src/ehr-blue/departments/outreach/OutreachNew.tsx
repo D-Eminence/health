@@ -59,8 +59,8 @@ export type CaseAttempt = { signature: string; command: { localCommandId: string
 const AREA_LIMIT = 100
 /** A parent or guardian's name, as Outreach and the database take it: 2 to 120 characters. */
 const GUARDIAN_NAME_LIMIT = 120
-const UNDER_18_METHOD = 'This person is under 18. Choose “Their parent or guardian agreed for them”.'
-const GUARDIAN_NAME_WITHOUT_GUARDIAN = 'You entered a parent or guardian’s name. Choose “Their parent or guardian agreed for them”, or clear the name.'
+const UNDER_18_METHOD = 'This person is under 18. “How they agreed” must be “Their parent or guardian agreed for them”.'
+const GUARDIAN_NAME_WITHOUT_GUARDIAN = 'You entered a parent or guardian’s name. “How they agreed” must then be “Their parent or guardian agreed for them”. If not, clear the name.'
 /** An age entered as a whole number under 18. */
 const isMinorAge = (age: string) => age !== '' && Number.isInteger(Number(age)) && Number(age) >= 0 && Number(age) < 18
 /**

@@ -324,7 +324,7 @@ describe('registering someone at an outreach group', () => {
     fireEvent.blur(ageBox)
     expect((screen.getByRole('radio', { name: /I read it to them and they said yes/ }) as HTMLInputElement).checked).toBe(true)
     await press(screen.getByRole('button', { name: 'Save registration' }))
-    expect(screen.getByText('You entered a parent or guardian’s name. Choose “Their parent or guardian agreed for them”, or clear the name.')).toBeTruthy()
+    expect(screen.getByText('You entered a parent or guardian’s name. “How they agreed” must then be “Their parent or guardian agreed for them”. If not, clear the name.')).toBeTruthy()
     expect(api.createOutreachCase).not.toHaveBeenCalled()
   })
 
@@ -335,7 +335,8 @@ describe('registering someone at an outreach group', () => {
     fireEvent.change(ageBox, { target: { value: '15' } })
     fireEvent.submit(ageBox.closest('form')!)
     expect(await screen.findByText('This person is under 18. Enter the name of the parent or guardian who agreed.')).toBeTruthy()
-    expect(screen.queryByText('This person is under 18. Choose “Their parent or guardian agreed for them”.')).toBeNull()
+    expect(screen.queryByText(/must be “Their parent or guardian agreed for them”/)).toBeNull()
+    expect(document.querySelector('form')!.textContent).not.toMatch(/choose “/i)
     expect((screen.getByRole('radio', { name: /Their parent or guardian agreed for them/ }) as HTMLInputElement).checked).toBe(true)
     expect(api.createOutreachCase).not.toHaveBeenCalled()
   })

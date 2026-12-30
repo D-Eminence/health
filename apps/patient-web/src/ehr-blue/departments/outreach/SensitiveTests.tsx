@@ -84,6 +84,8 @@ export const SENSITIVE_TEST_CODES: readonly OutreachSensitiveTestCode[] = ['hiv'
 const FOLLOW_UP_RESULTS: ReadonlySet<string> = new Set(['reactive', 'positive'])
 /** Genotypes whose words send the person to a clinic or a clinician. */
 const GENOTYPE_TO_SEE: ReadonlySet<string> = new Set(['SS', 'SC', 'CC'])
+/** Results the volunteer has to do something about before the person leaves: their words stay in sight, and "Next person" waits for them. */
+const TO_ACT_ON: ReadonlySet<string> = new Set([...FOLLOW_UP_RESULTS, 'invalid', ...GENOTYPE_TO_SEE])
 /** Tests where the page asks who did the test and the counselling ("Tested and counselled by"): an answer, never needed. */
 export const COUNSELLED_TESTS: ReadonlySet<OutreachSensitiveTestCode> = new Set(['hiv', 'syphilis', 'hbsag', 'anti_hcv'])
 /** Results that, for someone under SAFEGUARDING_AGE, follow the facility's safeguarding policy: a pregnancy or an STI. */
@@ -796,8 +798,8 @@ export function useSensitiveKept(accountId: string | undefined, facilityId: stri
  */
 export interface SensitiveHandle {
   readonly save: () => Promise<'saved' | 'device' | 'stay' | 'ask'>
-  /** The reactive and positive results recorded here since the page was opened: each test, and what to do for the person, in full. */
-  readonly reactive: () => ReadonlyArray<{ readonly title: string; readonly lines: readonly string[] }>
+  /** The results to act on (TO_ACT_ON) recorded here since the page was opened: each test, and what to do for the person, in full. */
+  readonly toActOn: () => ReadonlyArray<{ readonly title: string; readonly lines: readonly string[] }>
   /** Results of theirs still on this device: to be sent by themselves, or some that can't be as they are. */
   readonly kept: () => Promise<'none' | 'waiting' | 'stuck'>
 }
@@ -1138,9 +1140,9 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
         const entry = await keptNow()
         return !entry ? 'none' : entry.tests.some(({ test }) => stopOf(entry, test)) ? 'stuck' : 'waiting'
       },
-      reactive: () => shown.flatMap(code => {
+      toActOn: () => shown.flatMap(code => {
         const { result, repeatedAfterInvalid } = form.tests[code]
-        return touched.current.has(code) && FOLLOW_UP_RESULTS.has(result) ? [{ title: SENSITIVE_TESTS[code].label,
+        return touched.current.has(code) && TO_ACT_ON.has(result) ? [{ title: SENSITIVE_TESTS[code].label,
           lines: sensitiveHints(code, result, repeatedAfterInvalid, { ...person, pregnant: pregnancy === 'positive', pregnancyResult: pregnancy === 'positive' || pregnancy === 'negative' }) }] : []
       }),
     }
@@ -1546,7 +1548,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     // it does in the health checks.
     const typedNow = typedHere.includes(code)
     const recorded = typedNow ? SENSITIVE_ROW_TYPED : typed.result === 'not_done' ? NOT_DONE : copyOf(code) || wasSaved ? SENSITIVE_ROW_RECORDED : earlierUnknown ? SENSITIVE_NOT_SHOWN : SENSITIVE_ROW_NONE
-    const toDo = followUp || typed.result === 'invalid' || (code === 'genotype' && GENOTYPE_TO_SEE.has(typed.result))
+    const toDo = TO_ACT_ON.has(typed.result)
     return (
       <CheckRow key={code} id={id(`${code}-legend`)} title={test.label} summary={recorded} done={typedNow || recorded === SENSITIVE_ROW_RECORDED} open={open}
         onToggle={button => row.toggle(code, button, new Set(SENSITIVE_TEST_CODES.filter(other => Object.keys(problems.errors).some(key => key.startsWith(`${other}-`)))))} needsChecking={Object.keys(problems.errors).some(key => key.startsWith(`${code}-`))}

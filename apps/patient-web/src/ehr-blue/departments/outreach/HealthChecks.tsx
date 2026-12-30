@@ -539,8 +539,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   useEffect(() => {
     if (read.kind === 'ready' && canWrite) openRow(...groupsIn(checkScreening(formRef.current, offeredRef.current.fields).errors))
   }, [read, canWrite, openRow])
-  // "Save and next person" with a "Refer today" or a reactive result: saved, and this page stays, with those words and
-  // "Next person" beside them, until they are tapped away. `heldFor`: the words already shown so.
+  // "Save and next person" with any warning, or a sensitive result to act on: saved, and this page stays, with those words
+  // and "Next person" beside them, until they are tapped away. `heldFor`: the words already shown so.
   const [hold, setHold] = useState<{ readonly words: readonly Hold[]; readonly at: number } | null>(null)
   const heldFor = useRef('')
   // Anything typed or chosen for them since the page was opened: what was recorded another day never holds the volunteer.
@@ -934,10 +934,16 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     }
   }
 
-  /** What this volunteer has to do for them today, by what they recorded here: "Refer today" first, then reactive results. */
+  /**
+   * What this volunteer has to do for them today, by what they recorded here: every warning of both levels, "Refer today"
+   * first, then the sensitive results to act on (SensitiveTests.tsx TO_ACT_ON).
+   */
   function toDoToday(): Hold[] {
+    if (read.kind === 'hidden') return []
     const refer = findings.filter(finding => finding.level === 'refer').map(finding => finding.text)
-    return [...(refer.length ? [{ title: REFER_TODAY, lines: refer, refer: true as const }] : []), ...(sensitive.current?.reactive() ?? [])]
+    const see = findings.filter(finding => finding.level !== 'refer').map(finding => finding.text)
+    return [...(refer.length ? [{ title: REFER_TODAY, lines: refer, refer: true as const }] : []), ...(see.length ? [{ title: SEE_CLINICIAN, lines: see }] : []),
+      ...(sensitive.current?.toActOn() ?? [])]
   }
 
   /** What came from the last person is saved only by a press of a button beside it: brings it into view, to check. */
@@ -957,13 +963,15 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       results = !other ? 'none' : other !== 'unreadable' && other.tests.some(({ test }) => stopOf(other, test)) ? 'stuck' : 'waiting'
     }
     const why = !entry || entry.state === 'waiting' ? '' : entry.state === 'clash' ? checksClashText(entry.personName || personName) : entry.refusal || SCREENING_INVALID
-    return { any: entry !== null || results !== 'none', stuck: [why, results === 'stuck' ? RESULTS_NOT_SENT : ''].filter(Boolean) }
+    // Kept here, and can't be read just now: not taken for sent.
+    const unread = !sent && !entry && kept !== null && !await nothingKeptFor(account, facilityId, target)
+    return { any: entry !== null || unread || results !== 'none', stuck: [why, results === 'stuck' ? RESULTS_NOT_SENT : ''].filter(Boolean) }
   }
 
   /**
    * To the next person: only once everything typed for this one is saved (at Health ID, or kept on this device), sensitive
-   * results too. Anything else stays here, saying why. With a "Refer today", a reactive result or something that can't be
-   * sent as it is, it is saved at once all the same, and stays once with those words (`hold`): the next tap goes.
+   * results too. Anything else stays here, saying why. With any warning, a sensitive result to act on or something that can't
+   * be sent as it is, it is saved at once all the same, and stays once with those words (`hold`): the next tap goes.
    * `withCarried`: pressed on "Save and next person", which saves what is named above it from the last person also with
    * nothing else typed; with nothing at all to save it just goes. Left meanwhile, by Back, it does nothing more: another
    * person's page may be open.
@@ -1479,8 +1487,9 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     body = (
       <form id={id('form')} className="flex flex-col gap-4" noValidate aria-labelledby={headingId} style={{ overflowAnchor: 'none' }} onSubmit={event => { event.preventDefault(); void (next ? saveAll() : save()) }}
         onKeyDown={event => {
-          // Enter in a box saves as ever, but never what came from the last person: that line may be out of sight, under a phone's keyboard.
-          if (event.key !== 'Enter' || !untouched || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return
+          // Enter in a box saves as ever, but never what came from the last person: that line may be out of sight, under a phone's
+          // keyboard. Also while the keyboard is still suggesting a word: a phone's own Enter key can say so and still save.
+          if (event.key !== 'Enter' || !untouched || !(event.target instanceof HTMLInputElement)) return
           event.preventDefault()
           if (!working) checkCarried()
         }}>

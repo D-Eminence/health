@@ -253,6 +253,117 @@ describe('“Save and next person” with something to do for this person today'
     expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['Save and next person', async () => { await press(primary()) }],
+    ['Next person', async () => { await act(async () => { next.ref.current!() }) }],
+  ])('blood pressure 200/125, which a clinician has to see, keeps “%s” on the person too', async (_name, tap) => {
+    await open()
+    type(/^Blood pressure, top/, '200')
+    type(/^Blood pressure, bottom/, '125')
+    await tap()
+    await waitFor(() => expect(held()).not.toBeNull())
+    expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1)
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ bpSystolic: 200, bpDiastolic: 125 })
+    expect(go).not.toHaveBeenCalled()
+    expect(held()!.textContent).toContain(SEE_CLINICIAN)
+    expect(held()!.textContent).toContain(FINDING_TEXT.bloodPressure)
+    expect(held()!.textContent).not.toContain(REFER_TODAY)
+    expect(primary().textContent).toBe('Next person')
+    await later()
+    await tap()
+    expect(go).toHaveBeenCalledTimes(1)
+    expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1)
+  })
+
+  it('says every warning of both levels, “Refer today” first', async () => {
+    await open()
+    type(/^Blood pressure, top/, '200')
+    type(/^Blood pressure, bottom/, '125')
+    high()
+    await press(primary())
+    const words = held()!.textContent!
+    for (const text of [REFER_TODAY, FINDING_TEXT.glucoseHigh, SEE_CLINICIAN, FINDING_TEXT.bloodPressure]) expect(words).toContain(text)
+    expect(words.indexOf(REFER_TODAY)).toBeLessThan(words.indexOf(SEE_CLINICIAN))
+    expect(go).not.toHaveBeenCalled()
+  })
+
+  it('without a warning it moves on by itself', async () => {
+    await open()
+    type(/^Blood pressure, top/, '120')
+    type(/^Blood pressure, bottom/, '80')
+    await press(primary())
+    expect(go).toHaveBeenCalledTimes(1)
+    expect(held()).toBeNull()
+  })
+
+  describe('by the result of a sensitive test', () => {
+    const PREGNANCY = 'Urine pregnancy test'
+    const GENOTYPE = 'Genotype'
+    beforeEach(() => {
+      const offers = { sensitiveTests: ['hiv', 'pregnancy', 'genotype'] }
+      api.outreachScreening.mockResolvedValue({ screening: null, offers: { fields: [], ...offers } })
+      api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: null, offers })
+    })
+    const box = (test: string) => within(region(SENSITIVE)).getByRole('combobox', { name: new RegExp(`^${test}.* result$`), hidden: true })
+    it.each([
+      [HIV, 'reactive', SENSITIVE_HINTS.hivReactive], [PREGNANCY, 'positive', SENSITIVE_HINTS.pregnancyPositive], [HIV, 'invalid', SENSITIVE_HINTS.invalid],
+      [GENOTYPE, 'SS', SENSITIVE_HINTS.genotypeDisease], [GENOTYPE, 'SC', SENSITIVE_HINTS.genotypeDisease], [GENOTYPE, 'CC', SENSITIVE_HINTS.genotypeHbC],
+    ])('%s %s: saved at once, and it stays with what to do in full', async (test, result, hint) => {
+      await open(true)
+      fireEvent.change(box(test), { target: { value: result } })
+      await press(primary())
+      await waitFor(() => expect(held()).not.toBeNull())
+      expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1)
+      expect(go).not.toHaveBeenCalled()
+      expect(held()!.textContent).toContain(hint)
+      await later()
+      await press(primary())
+      expect(go).toHaveBeenCalledTimes(1)
+      expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1)
+    })
+    it.each([[HIV, 'non_reactive'], [PREGNANCY, 'negative'], [GENOTYPE, 'AA'], [GENOTYPE, 'AS']])('%s %s: it moves on by itself', async (test, result) => {
+      await open(true)
+      fireEvent.change(box(test), { target: { value: result } })
+      await press(primary())
+      await waitFor(() => expect(go).toHaveBeenCalledTimes(1))
+      expect(held()).toBeNull()
+    })
+  })
+
+  it('left during a slow save, it does nothing on the page of the person opened since, nor to the results typed there', async () => {
+    await open(true)
+    let land = () => {}
+    const answer = api.saveOutreachScreening.getMockImplementation()!
+    api.saveOutreachScreening.mockImplementationOnce(async (...args: unknown[]) => { await new Promise<void>(resolve => { land = resolve }); return answer(...args) })
+    type(/^Pulse/, '72')
+    await press(primary())
+    cleanup()
+    const other = { ref: { current: null as (() => void) | null }, held: false, go: vi.fn() }
+    renderDept(<HealthChecks facilityId={GROUP_ID} caseId="case-2" canWrite ageYears={51} sex="male" next={other} keepOffline keepSensitive accountId="staff-demo-1" />)
+    await waitFor(() => expect(row(HIV, SENSITIVE)).toBeTruthy())
+    type(/^Pulse/, '66')
+    type(`${HIV} result`, 'reactive', SENSITIVE)
+    await act(async () => { land() })
+    expect(go).not.toHaveBeenCalled()
+    expect(other.go).not.toHaveBeenCalled()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(api.saveOutreachSensitiveTests).not.toHaveBeenCalled()
+    expect(field(`${HIV} result`, SENSITIVE).value).toBe('reactive')
+    expect(field(/^Pulse/).value).toBe('66')
+  })
+
+  it('kept on the phone and not readable there now, they are never said to be saved', async () => {
+    const store = { ...memoryChecksStore(), durable: true }
+    setOutreachChecksStore(store)
+    await open()
+    api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+    type(/^Pulse/, '72')
+    await press(within(region()).getByRole('button', { name: 'Save health checks' }))
+    vi.spyOn(store, 'list').mockRejectedValue(new Error('not readable'))
+    await act(async () => { next.ref.current!() })
+    await waitFor(() => expect(go).toHaveBeenCalledWith('device', {}))
+  })
+
   it('does so from the button at the top, and with no signal once it is kept on the phone', async () => {
     await open()
     api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)

@@ -433,6 +433,33 @@ describe('medicines and complaint from the last person', () => {
     expect(carriedLine()).toBeNull()
   })
 
+  it('all ten, the most there can be, are named with their doses, never “and 6 more”', async () => {
+    await firstPerson()
+    await press(rowButton('Medicines given'))
+    for (let index = 0; index < 10; index += 1) {
+      await press(within(region()).getByRole('button', { name: 'Add a medicine' }))
+      fill(within(region()).getAllByRole('textbox', { name: /^Medicine \d+/ })[index]!, `Demo ${index}`)
+      fill(within(region()).getAllByRole('textbox', { name: /^Dose of medicine/ })[index]!, `${index} mg`)
+    }
+    await press(both())
+    await newForm()
+    await register('Bola Adewale')
+    await onPerson('Bola Adewale')
+    await waitFor(() => expect(carriedLine()).not.toBeNull())
+    for (let index = 0; index < 10; index += 1) expect(carriedLine()!.textContent).toContain(`Demo ${index}, ${index} mg`)
+  })
+
+  it('from one child to another come the names alone', async () => {
+    await firstPerson({ age: '6' })
+    await giveMedicines()
+    await press(both())
+    await newForm()
+    await register('Tobi Adewale', { age: '7' })
+    await onPerson('Tobi Adewale')
+    await waitFor(() => expect(carriedLine()?.textContent).toContain(`Paracetamol ${DOSE_LEFT_EMPTY}`))
+    expect(carriedLine()!.textContent).not.toContain('500 mg')
+  })
+
   it('a child after an adult gets the names, and every dose empty', async () => {
     await firstPerson()
     await giveMedicines()
@@ -507,7 +534,8 @@ describe('medicines and complaint from the last person', () => {
     await secondPerson()
     await press(rowButton('Vital signs'))
     fill(field(/^Pulse/), '66')
-    for (const how of [async () => { await act(async () => { expect(fireEvent.keyDown(field(/^Pulse/), { key: 'Enter' })).toBe(false) }) }, () => press(top())]) {
+    const enter = async (more = {}) => { await act(async () => { expect(fireEvent.keyDown(field(/^Pulse/), { key: 'Enter', ...more })).toBe(false) }) }
+    for (const how of [() => enter(), () => enter({ isComposing: true }), () => press(top())]) {
       act(() => field(/^Pulse/).focus())
       await how()
       expect(screen.getByText(CHECK_CARRIED)).toBeTruthy()
