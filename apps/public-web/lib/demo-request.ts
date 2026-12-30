@@ -8,7 +8,7 @@ export const DEMO_INBOX = 'hello@healthidentitydirectory.com'
 export const DEMO_PRODUCTS = [
   { code: 'ehr', label: 'Health ID EHR' },
   { code: 'migrate', label: 'Health ID Migrate' },
-  { code: 'laboratory', label: 'Health ID Laboratory' },
+  { code: 'laboratory', label: 'Health ID Lab' },
   { code: 'pharmacy', label: 'Health ID Pharmacy' },
   { code: 'outreach', label: 'Health ID Outreach' },
   { code: 'api', label: 'Health ID API' },

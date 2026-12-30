@@ -88,7 +88,7 @@ export const PRODUCTS: readonly Product[] = [
   {
     slug: 'laboratory',
     mark: 'La',
-    name: 'Health ID Laboratory',
+    name: 'Health ID Lab',
     summary: 'Investigations, samples, results and verification.',
     body: 'Receive requests from the clinical record, track every sample, and return verified results to the patient they belong to.',
     headline: 'Results that find their way back to the right patient.',

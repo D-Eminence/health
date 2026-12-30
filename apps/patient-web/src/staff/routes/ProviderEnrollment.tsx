@@ -25,7 +25,7 @@ type OrganizationType = 'clinic' | 'hospital' | 'laboratory' | 'pharmacy' | 'oth
 
 const products: Array<{ code: Product; label: string }> = [
   { code: 'ehr', label: 'Health ID EHR' },
-  { code: 'laboratory', label: 'Health ID Laboratory' },
+  { code: 'laboratory', label: 'Health ID Lab' },
   { code: 'pharmacy', label: 'Health ID Pharmacy' },
   { code: 'migrate', label: 'Health ID Migrate' },
 ]
@@ -480,7 +480,7 @@ export function hasOtherFacilitySignUps(): boolean {
 
 /**
  * For someone on a product site registering another kind of facility: where that kind signs up ("Registering a
- * laboratory? Use Health ID Laboratory."), with a plain link to that site's own sign-up. Nothing anywhere else. In a
+ * laboratory? Use Health ID Lab."), with a plain link to that site's own sign-up. Nothing anywhere else. In a
  * paragraph of its own, or `inline` in one the caller draws (a field's hint).
  */
 export function OtherFacilitySignUps({ className, linkClassName, inline = false }: {

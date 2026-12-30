@@ -5,7 +5,7 @@ import { ProviderApplyRedirect } from './ProviderApplyRedirect'
 
 export const metadata: Metadata = {
   title: 'Set up your facility',
-  description: 'Apply for Health ID EHR, Migrate, Laboratory, or Pharmacy access for your facility.',
+  description: 'Apply for Health ID EHR, Migrate, Lab, or Pharmacy access for your facility.',
 }
 
 export default function Page() {
