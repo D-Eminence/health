@@ -1142,7 +1142,9 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       },
       toActOn: () => shown.flatMap(code => {
         const { result, repeatedAfterInvalid } = form.tests[code]
-        return touched.current.has(code) && TO_ACT_ON.has(result) ? [{ title: SENSITIVE_TESTS[code].label,
+        // A pregnancy test chosen now changes what a syphilis result from before asks for.
+        const now = touched.current.has(code) || (code === 'syphilis' && touched.current.has('pregnancy'))
+        return now && TO_ACT_ON.has(result) ? [{ title: SENSITIVE_TESTS[code].label,
           lines: sensitiveHints(code, result, repeatedAfterInvalid, { ...person, pregnant: pregnancy === 'positive', pregnancyResult: pregnancy === 'positive' || pregnancy === 'negative' }) }] : []
       }),
     }

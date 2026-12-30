@@ -3469,3 +3469,17 @@ Branch `feature/outreach-next-person-live`. No backend change, and nothing chang
 - **The under-18 messages** on New registration name the answer that is needed, without the word "Choose". The rule is the same.
 - **`page_build` is out of `config/production.json`**, as portal pages change.
 - **Tests:** `CheckRows.test.tsx`, `NextPerson.test.tsx`, `nextPersonCarried.test.ts`. Made-up people only.
+
+## 2026-12-30: Outreach: what came from the last person stays, is saved and is named, also with no signal
+
+On `feature/outreach-next-person-live`, from the clinical lead's review of `38e56ebc`. Nothing changes in what is sent or in what a phone keeps.
+
+- **Medicines from the last person no longer disappear with no signal.** The page of a registration waiting on the phone read again every minute and each time the phone was unlocked. With something typed, that took the medicines off without a word, and they were not saved. It reads again only when the registration changes. Any other second read leaves the form as the volunteer left it. If someone else has recorded checks meanwhile, what came along is left out and the page says so.
+- **Typed after a save, then the phone sends that save:** the new typing is still unsaved and is no longer taken for saved.
+- **Another name in place of a carried medicine** empties the dose that came with it. The medicines are named after the save also where all of them were changed.
+- **Only what was recorded today goes on** to the next person, never what an old record held already.
+- **"Medicines saved" is said only after a save that worked**, and never beside "No health checks or medicines were saved".
+- **After the hour**, taking off what came along is said beside Save, until the next save.
+- **Earlier checks that can't be shown:** an empty row says "Can't be shown right now", not "Not done".
+- **A pregnancy test chosen now** brings an earlier reactive syphilis result into what is said before the next person.
+- **Tests:** in `NextPerson.test.tsx`, `CheckRows.test.tsx` and `OfflineOutreach.test.tsx`, each seen to fail first. Made-up people only.

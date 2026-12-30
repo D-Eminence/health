@@ -514,6 +514,21 @@ describe('the sensitive tests', () => {
     expect(field(/^Tested by/, SENSITIVE).value).toBe('Ada Demo')
   })
 
+  it('a pregnancy test positive today, with syphilis reactive from before: she is to be treated today, said before the next person', async () => {
+    const offers = { sensitiveTests: ['syphilis', 'pregnancy'] }
+    const before = { test: 'syphilis', result: 'reactive', version: 1, recordedAt: '2026-12-01T09:30:00.000Z', updatedAt: '2026-12-01T09:30:00.000Z', recordedByMembershipId: 'membership-other' }
+    api.outreachScreening.mockResolvedValue({ screening: null, offers: { fields: [], ...offers } })
+    api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: { caseId: 'case-1', version: 1, tests: [before] }, offers })
+    api.saveOutreachSensitiveTests.mockImplementation(async (_facility: string, caseId: string, tests: Record<string, unknown>[]) => ({ sensitiveTests: { caseId, version: 2,
+      tests: [before, ...tests.map(test => ({ ...test, version: 1, recordedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }))] }, offers }))
+    await open()
+    await waitFor(() => expect(row('Syphilis rapid test', SENSITIVE).button.textContent).toContain('Recorded'))
+    type('Urine pregnancy test result', 'positive', SENSITIVE)
+    await act(async () => { next.ref.current!() })
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Before the next person' }).textContent).toContain(SENSITIVE_HINTS.syphilisPregnant))
+    expect(go).not.toHaveBeenCalled()
+  })
+
   it('with no signal, kept on the phone counts as saved', async () => {
     await open(true)
     api.saveOutreachSensitiveTests.mockRejectedValue(NO_SIGNAL)

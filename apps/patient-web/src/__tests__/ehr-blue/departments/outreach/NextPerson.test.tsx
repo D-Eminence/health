@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
-import { ALSO_SAVED, CARRIED_LEFT_OUT, CHECK_CARRIED, DOSE_LEFT_EMPTY, forgetLastReadChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT, SCREENING_KEPT, UNSAVED_CHANGES } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { ALSO_SAVED, CARRIED_LEFT_OUT, CARRIED_PAST_TIME, CHECK_CARRIED, DOSE_LEFT_EMPTY, forgetLastReadChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT, SCREENING_KEPT, UNSAVED_CHANGES } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { NEXT_PERSON_KEEP_MS } from '../../../../ehr-blue/departments/outreach/nextPerson'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed, noteOutreachRegistrations } from '../../../../ehr-blue/departments/outreach/outreachServed'
@@ -639,10 +639,91 @@ describe('medicines and complaint from the last person', () => {
     await act(async () => { vi.advanceTimersByTime(NEXT_PERSON_KEEP_MS + 1000) })
     expect(carriedLine()).toBeNull()
     expect(rowButton('Medicines given').textContent).toContain('Not done')
+    // Said beside Save, and still there as they go on typing.
+    expect(within(document.querySelector('[data-foot-bar]') as HTMLElement).getByText(CARRIED_PAST_TIME)).toBeTruthy()
+    fill(field(/^Pulse/), '72')
+    expect(screen.getByText(CARRIED_PAST_TIME)).toBeTruthy()
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
+    expect(screen.queryByText(CARRIED_PAST_TIME)).toBeNull()
+    expect(health.checks.get('case-2')).toMatchObject({ pulseBpm: 72, medicinesGiven: null })
+  })
+
+  it('another name in place of one empties its dose, and the medicines are named after the save also when all were changed', async () => {
+    await secondPerson()
+    await press(rowButton('Consultation'))
+    fill(field(/Main complaint/), 'Cough')
+    await press(rowButton('Medicines given'))
+    await press(within(region()).getByRole('button', { name: 'Remove medicine 2' }))
+    const name = () => within(region()).getByRole('textbox', { name: /^Medicine 1/ }) as HTMLInputElement
+    const dose = () => within(region()).getByRole('textbox', { name: /^Dose of medicine 1/ }) as HTMLInputElement
+    fill(name(), 'Ibuprofen')
+    expect(dose().value).toBe('')
+    // A dose typed for this person stays with the name put right after it, also the same dose as before.
+    fill(dose(), '500 mg')
+    fill(name(), 'Ibuprofen tablets')
+    expect(dose().value).toBe('500 mg')
+    expect(carriedLine()).toBeNull()
+    await press(both())
+    await newForm()
+    expect(health.checks.get('case-2')?.medicinesGiven).toEqual([{ name: 'Ibuprofen tablets', dose: '500 mg' }])
+    expect(screen.getByText('Bola Adewale is saved. Medicines saved: Ibuprofen tablets, 500 mg.')).toBeTruthy()
+  })
+
+  it('refused by Health ID and then left: nothing is said to be saved but that nothing was', async () => {
+    await secondPerson()
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
+    await press(both())
+    expect(screen.getByRole('heading', { level: 1, name: 'Bola Adewale' })).toBeTruthy()
+    expect(screen.queryByText(/Medicines saved/)).toBeNull()
+    await press(top())
+    await newForm()
+    expect(health.checks.has('case-2')).toBe(false)
+    expect(screen.getByText('Bola Adewale is saved. No health checks or medicines were saved for them.')).toBeTruthy()
+  })
+
+  it.each([['with signal', true], ['kept on the phone', false]])('from a record opened again, only what was recorded today goes on (%s)', async (_name, signal) => {
+    const weeksAgo = new Date(Date.now() - 21 * 24 * 60 * 60 * 1000).toISOString()
+    health.cases = [{ id: 'case-1', campaignId: 'campaign-2', status: 'identity_resolution_pending', fullName: 'Musa Danladi', ageYears: 51, sex: 'male', temporaryPatientId: 'tmp_1', createdAt: weeksAgo, rowVersion: 1 }]
+    Object.assign(checksOf('case-1', { mainComplaint: 'Back pain', medicinesGiven: [{ name: 'Amoxicillin', dose: '500 mg' }] }), { recordedAt: weeksAgo, updatedAt: weeksAgo })
+    renderDept(<Outreach />)
+    await press(await screen.findByRole('button', { name: /Musa Danladi/ }))
+    await waitFor(() => expect(rowButton('Medicines given').textContent).toContain('Amoxicillin'))
+    await press(rowButton('Medicines given'))
+    await press(within(region()).getByRole('button', { name: 'Add a medicine' }))
+    fill(within(region()).getByRole('textbox', { name: /^Medicine 2/ }), 'Zinc')
+    fill(within(region()).getByRole('textbox', { name: /^Dose of medicine 2/ }), '20 mg')
+    if (!signal) api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
+    // Saved again the same day: what was given today still goes on.
+    fill(field(/^Pulse/), '72')
+    await press(both())
+    await newForm()
+    await register('Bola Adewale')
+    await onPerson('Bola Adewale')
+    await waitFor(() => expect(carriedLine()?.textContent).toContain('Zinc, 20 mg'))
+    expect(document.body.textContent).not.toMatch(/Amoxicillin|Back pain/)
   })
 })
 
 describe('with no signal', () => {
+  it('where earlier checks can’t be shown, no row says that nothing was done', async () => {
+    await firstPerson()
+    await press(top())
+    await newForm()
+    api.outreachScreening.mockRejectedValue(NO_SIGNAL)
+    await register('Bola Adewale')
+    await onPerson('Bola Adewale')
+    await screen.findByRole('button', { name: 'Save health checks' })
+    for (const name of ['Vital signs', 'Blood sugar', 'Medicines given', 'Referral']) expect([name, rowButton(name).textContent]).toEqual([name, `${name}Can’t be shown right now`])
+    expect(region().textContent).not.toContain('None recorded')
+    fill(field(/^Pulse/), '72')
+    expect(rowButton('Vital signs').textContent).toContain('Pulse 72')
+    // Kept on the phone: still not known what was recorded before.
+    api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
+    expect(rowButton('Medicines given').textContent).toContain('Can’t be shown right now')
+  })
+
   it('kept on the phone counts as saved: the new form says so, and goes back to them', async () => {
     await firstPerson()
     api.outreachScreening.mockRejectedValue(NO_SIGNAL)
