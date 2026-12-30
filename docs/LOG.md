@@ -3951,3 +3951,10 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 - One sentence of the notice is replaced (the owner's decision, 30 Dec 2026): "Hospitals can see them through your Health ID." The rest is
   as it was, and nothing is asked of the volunteer that wasn't before. New version `outreach-notice-2026-12-30`; the earlier words are
   kept for the record. No page shows a hospital these results yet.
+
+## 2026-12-30: Outreach, Export only for the person who runs the account
+
+- **Export** (the file with everyone's details and results) is offered only to an outreach group's organiser and to a hospital's
+  administrator (owner, 30 Dec 2026). A group's volunteers never had it; at a hospital, nurses, clinicians, receptionists and community
+  health workers no longer do. They register and read as before. The rule is `mayExportRegistrations` in `outreachRoles.ts`.
+- **Tests:** `OutreachExportRole.test.tsx`, on the list and on a campaign's page, for each role.
