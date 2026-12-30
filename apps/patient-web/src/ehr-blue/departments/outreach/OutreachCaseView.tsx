@@ -236,14 +236,15 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   useLeaveGuard(leaveRef, leave)
   // "Next person" (owner, 29 Dec 2026): what is typed is saved first (HealthChecks.tsx), and then the same holds as any way
   // out: the one way from here to a new registration, so none goes round what it waits for. As they are by then, a Health ID being made or its claim code having come while the save was under way.
-  const holdNow = useRef({ hold: healthIdHold, held })
-  holdNow.current = { hold: healthIdHold, held }
+  const holdNow = useRef({ hold: healthIdHold, held, ageTyped: age.typed })
+  holdNow.current = { hold: healthIdHold, held, ageTyped: age.typed }
   const nextRef = useRef<(() => void) | null>(null)
   const next = onNew && {
     ref: nextRef, held, first: age.typed ? AGE_NOT_SAVED : healthIdToCheck ? HEALTH_ID_TO_CHECK : undefined,
     go: (left: LeftAs, said?: Pick<SavedPerson, 'medicines' | 'noChecks' | 'campaignEnded'>) => {
       if (holdNow.current.hold === 'claim') focus(`outreach-health-id-${item.id}-made`)
-      if (!holdNow.current.held) onNew(savedPerson(caseName(item), left, said))
+      // Said once already (`first`), and asked as on any other way out: the right age would be gone.
+      if (!holdNow.current.held && (!holdNow.current.ageTyped || window.confirm(LEAVE_AGE))) onNew(savedPerson(caseName(item), left, said))
     },
   }
   const facts = caseFacts(item, campaign)

@@ -327,6 +327,28 @@ describe('Correct the age', () => {
     await press(screen.getAllByRole('button', { name: 'Next person' })[0]!)
     expect(screen.getByRole('heading', { level: 1, name: 'Kemi Balogun' })).toBeTruthy()
     expect(await screen.findByText(AGE_NOT_SAVED.title)).toBeTruthy()
+    // Pressed again: asked, as on the way back, and it stays on a no.
+    confirm.mockClear()
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1100)) })
+    await press(screen.getAllByRole('button', { name: 'Next person' })[0]!)
+    expect(confirm).toHaveBeenCalledWith(LEAVE_AGE)
+    expect(box().value).toBe('63')
+    confirm.mockReturnValue(true)
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1100)) })
+    await press(screen.getAllByRole('button', { name: 'Next person' })[0]!)
+    expect(await screen.findByRole('heading', { level: 1, name: /New registration/ })).toBeTruthy()
+  })
+
+  it('reads the age again when Cancel is pressed after an answer that never came', async () => {
+    await openPerson()
+    api.correctOutreachAge.mockImplementationOnce(async () => {
+      health.cases = health.cases.map(item => (item.id === 'case-1' ? { ...item, ageYears: 63, rowVersion: 2 } : item))
+      throw NO_SIGNAL
+    })
+    await correctTo('63')
+    expect(screen.getByText('20 years · Female')).toBeTruthy()
+    await press(within(form()).getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByText('63 years · Female')).toBeTruthy()
   })
 })
 

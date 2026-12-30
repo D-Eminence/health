@@ -97,6 +97,14 @@ export function useCorrectAge({ facilityId, item, campaign, canWrite, group, onA
     attempt.current = null
   }
 
+  function cancel() {
+    if (sending.current) return
+    // A save whose answer was lost may have been taken: the list is read again, so the page shows what Health ID holds.
+    if (attempt.current) void onChanged()
+    close()
+    focus(id('open'))
+  }
+
   /** Marks what was refused, focus on the first (or an alert there, when focus is in it already). */
   function refuse(errors: Partial<Record<AgeField, string>>) {
     const first: AgeField = errors.age ? 'age' : 'guardian'
@@ -192,7 +200,7 @@ export function useCorrectAge({ facilityId, item, campaign, canWrite, group, onA
         ) : null}
         <ErrorBox message={error} />
         <FormActions sticky={false}>
-          <Button size="lg" className="hid-ehr-dept-outreach-unavailable" aria-disabled={saving || undefined} onClick={() => { if (!sending.current) { close(); focus(id('open')) } }}>Cancel</Button>
+          <Button size="lg" className="hid-ehr-dept-outreach-unavailable" aria-disabled={saving || undefined} onClick={cancel}>Cancel</Button>
           <Button type="submit" size="lg" variant="primary" className="hid-ehr-dept-outreach-unavailable" aria-busy={saving || undefined} aria-disabled={saving || undefined}>{saving ? 'Saving…' : 'Save age'}</Button>
         </FormActions>
       </form>
