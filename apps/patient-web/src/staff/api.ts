@@ -3422,6 +3422,16 @@ export const staffApi = {
       { headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': command.localCommandId } }),
 
   /**
+   * Corrects a registration's saved age (outreach-api 0180, proposed): the registration with the new age, or 409
+   * OUTREACH_AGE_CHANGED when the saved age is no longer the one the page showed (`expectedAgeYears`). The guardian's name
+   * goes with it when someone of 18 or over becomes under 18 at an outreach group. The caller holds the Idempotency-Key,
+   * the same on a retry of that attempt. An Outreach without the route answers 404 NOT_FOUND or API_ROUTE_NOT_FOUND.
+   */
+  correctOutreachAge: (facilityId: string, caseId: string, input: { ageYears: number; expectedAgeYears: number; guardianName?: string }, idempotencyKey: string) =>
+    client.request<OutreachCase>({ method: 'PATCH', path: `/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/age`, body: input,
+      headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': idempotencyKey } }),
+
+  /**
    * A registration's health checks (outreach-api 0118, proposed): `{ screening: null }` until any are saved. An Outreach
    * without the route answers 404 NOT_FOUND or API_ROUTE_NOT_FOUND, and the page then shows no Health checks section.
    */

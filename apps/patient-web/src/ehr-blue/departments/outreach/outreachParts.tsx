@@ -22,6 +22,8 @@ export const COMPLETE_FIELD = 'Complete this field.'
 /** At least this many characters, as Outreach takes notes for the team (CreateRegistrationCaseDto). */
 export const AT_LEAST_THREE = 'Enter at least 3 characters, or leave this blank.'
 export const AGE_RANGE = 'Enter an age in whole years, from 0 to 130.'
+/** A parent or guardian's name, as Outreach and the database take it: 2 to 120 characters. */
+export const GUARDIAN_NAME_LIMIT = 120
 /** The phone field's hint, and its refusal in the same words: what Outreach takes (normalizeOutreachPhone below). */
 export const PHONE_HINT = 'A mobile number: 11 digits starting with 0, or starting with +234.'
 export const PHONE_FORMAT = 'Enter a mobile number with 11 digits starting with 0, or starting with +234.'

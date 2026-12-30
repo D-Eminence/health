@@ -4,9 +4,14 @@ import { Button } from '../../../kasuwa/ui'
 import { DeptPage } from '../parts/DeptPage'
 import { sexText } from './outreachParts'
 
+/** "46 years", or "Under 1 year". */
+export function yearsText(age: number): string {
+  return age === 0 ? 'Under 1 year' : `${age} ${age === 1 ? 'year' : 'years'}`
+}
+
 /** "46 years · Female", beside the name of the person whose page it is. */
 export function personAbout(person: { readonly ageYears?: number | null; readonly sex?: string | null }): string {
-  return [person.ageYears == null ? 'Age not recorded' : person.ageYears === 0 ? 'Under 1 year' : `${person.ageYears} ${person.ageYears === 1 ? 'year' : 'years'}`,
+  return [person.ageYears == null ? 'Age not recorded' : yearsText(person.ageYears),
     sexText({ sex: person.sex ?? undefined } as Parameters<typeof sexText>[0])].join(' · ')
 }
 

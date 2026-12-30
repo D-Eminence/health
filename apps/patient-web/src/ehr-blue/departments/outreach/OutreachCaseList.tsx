@@ -41,10 +41,15 @@ export interface CasesRead {
   readonly caught: unknown
   /** Reads the first page again; the pages added are let go. */
   readonly refresh: () => Promise<void>
+  /** Shows a registration's age as Health ID holds it now, without reading the list again, so the pages added stay. */
+  readonly correctAge: (now: AgeNow) => void
   readonly more: MoreCases
   /** The first page as last read: a new one each time the list is read again (the registration numbers read their totals then). */
   readonly firstPage: OutreachCasesPage | null
 }
+
+/** A registration's age as Health ID holds it now, and the registration's version with it. */
+export type AgeNow = Pick<OutreachCase, 'id' | 'rowVersion'> & { readonly ageYears: number }
 
 interface Added {
   /** The first page these follow; another first page (a refresh) lets them go. */
@@ -66,6 +71,8 @@ export function useOutreachCases(facilityId: string | undefined, enabled: boolea
     useCallback((id: string) => staffApi.outreachCasesPage(id, campaignId ? { campaignId } : {}), [campaignId]), CASES_NOT_LOADED)
   const [added, setAdded] = useState<Added>(NOTHING_ADDED)
   const request = useRef(0)
+  // Ages corrected since the list was read, each with the first page shown then.
+  const [ages, setAges] = useState<ReadonlyMap<string, AgeNow & { readonly base: OutreachCasesPage | null }>>(() => new Map())
   const base = first.value
   // What was added belongs to the first page it followed.
   const current = added.base === base && base !== null ? added : { ...NOTHING_ADDED, base, cursor: base?.nextCursor ?? null }
@@ -95,13 +102,20 @@ export function useOutreachCases(facilityId: string | undefined, enabled: boolea
   }, [facilityId, base, current, campaignId])
 
   const refresh = first.refresh
-  const value = base ? merged(base.items, current.items, campaignId) : null
+  const correctAge = useCallback((now: AgeNow) => setAges(previous => new Map(previous).set(now.id, { ...now, base })), [base])
+  // A list read since holds the corrected age itself, unless it was asked for before the correction (an older version).
+  const withAge = (item: OutreachCase) => {
+    const now = ages.get(item.id)
+    return now && (now.base === base || item.rowVersion < now.rowVersion) ? { ...item, ageYears: now.ageYears, rowVersion: now.rowVersion } : item
+  }
+  const value = base ? merged(base.items, current.items, campaignId).map(withAge) : null
   return {
     value,
     loading: first.loading,
     error: first.error,
     caught: first.caught,
     refresh,
+    correctAge,
     more: { available: current.cursor !== null, loading: current.loading, error: current.error, load },
     firstPage: base,
   }

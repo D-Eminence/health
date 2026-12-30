@@ -415,6 +415,15 @@ describe('application boundaries', () => {
     }
   })
 
+  it('registers correcting a saved outreach age for the provider portal only, as PATCH and nothing else', () => {
+    const path = '/api/v1/outreach/registration-cases/1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d/age'
+    expect(assertRegisteredBrowserRequest('PATCH', path).name).toBe('outreach.caseAge')
+    expect(() => assertRegisteredBrowserRequest('POST', path)).toThrow(BrowserRouteError)
+    expect(findEndpoint('outreach.caseAge')).toMatchObject({ status: 'proposed', permissions: { PATCH: ['outreach.registration.write'] } })
+    expect(() => assertEndpointAllowed('staff-web', 'outreach.caseAge')).not.toThrow()
+    expect(() => assertEndpointAllowed('patient-web', 'outreach.caseAge')).toThrow()
+  })
+
   it('registers accepting an outreach invitation with a login as public, for the provider portal only', () => {
     const name = 'enrollment.outreachInvitationAcceptWithLogin'
     expect(findEndpoint(name)).toMatchObject({ methods: ['POST'], status: 'proposed', auth: { kind: 'public' } })

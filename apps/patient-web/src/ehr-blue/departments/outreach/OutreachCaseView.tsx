@@ -19,6 +19,8 @@ import {
 import { LINKS_LATER } from './outreachGroup'
 import { GetHealthIdNow, GUARDIAN_MUST_AGREE } from './GetHealthIdNow'
 import { HealthChecks, leaveHealthChecks } from './HealthChecks'
+import { AGE_NOT_SAVED, LEAVE_AGE, useCorrectAge } from './correctAge'
+import type { AgeNow } from './OutreachCaseList'
 import { CreateHealthId, HEALTH_ID_TO_CHECK, healthIdMadeByEmail, type HealthIdHold, type MadeHere } from './CreateHealthId'
 import { savedPerson, type LeftAs, type SavedPerson } from './nextPerson'
 import { OutreachSlip, useSlipPrint } from './OutreachSlip'
@@ -57,7 +59,7 @@ function personName(patient: PatientSummary) {
  * linked, a done state with the way on.
  */
 export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite = canLink, group = false, keepOffline = group, created, listError, onBack, backLabel = 'Back to list',
-  onNew, onChanged, onFocusHeading, leaveRef }: {
+  onNew, onChanged, onAge, onFocusHeading, leaveRef }: {
   readonly facilityId: string
   /**
    * At an outreach group, which can't link anyone to a Health ID (Identity and Outreach refuse it): no "Link existing
@@ -91,6 +93,8 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   readonly onNew?: (saved?: SavedPerson) => void
   /** Reads the cases again. */
   readonly onChanged: () => Promise<void>
+  /** Shows the person's age as Health ID holds it now, everywhere on the page, without reading the cases again. */
+  readonly onAge?: (now: AgeNow) => void
   /** Moves focus to the record's heading if focus was lost. */
   readonly onFocusHeading: () => void
 }) {
@@ -122,6 +126,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   const [healthIdToCheck, setHealthIdToCheck] = useState(false)
   const [checksServed, setChecksServed] = useState(true)
   const { print, area: slipArea } = useSlipPrint()
+  const age = useCorrectAge({ facilityId, item, campaign, canWrite: canWrite && Boolean(onAge), group, onAge, onChanged })
   const printSlip = () => {
     if (healthIdHold === 'claim') setHealthIdHold(null)
     const healthId = madeHere?.healthId ?? item.healthId
@@ -219,14 +224,14 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
 
   /**
    * Leaves the view, unless something must be finished first: a Health ID being made waits for its answer, and a claim
-   * code shown is brought back into view until it is printed or written down.
+   * code shown is brought back into view until it is printed or written down. A right age typed and not saved is asked about.
    */
   const leave = (go: () => void) => {
     if (healthIdHold === 'claim') focus(`outreach-health-id-${item.id}-made`)
-    if (!healthIdHold && !busy && leaveHealthChecks()) go()
+    if (!healthIdHold && !busy && !age.saving && (!age.typed || window.confirm(LEAVE_AGE)) && leaveHealthChecks()) go()
   }
   // Held (said with aria-disabled on every way out): a send in flight, a Health ID being made, or a claim code not noted.
-  const held = busy || healthIdHold !== null
+  const held = busy || age.saving || healthIdHold !== null
   const back = () => leave(onBack)
   useLeaveGuard(leaveRef, leave)
   // "Next person" (owner, 29 Dec 2026): what is typed is saved first (HealthChecks.tsx), and then the same holds as any way
@@ -235,7 +240,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   holdNow.current = { hold: healthIdHold, held }
   const nextRef = useRef<(() => void) | null>(null)
   const next = onNew && {
-    ref: nextRef, held, first: healthIdToCheck ? HEALTH_ID_TO_CHECK : undefined,
+    ref: nextRef, held, first: age.typed ? AGE_NOT_SAVED : healthIdToCheck ? HEALTH_ID_TO_CHECK : undefined,
     go: (left: LeftAs, said?: Pick<SavedPerson, 'medicines' | 'noChecks' | 'campaignEnded'>) => {
       if (holdNow.current.hold === 'claim') focus(`outreach-health-id-${item.id}-made`)
       if (!holdNow.current.held) onNew(savedPerson(caseName(item), left, said))
@@ -327,8 +332,10 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
             {linked ? 'Linked' : pending && healthIdMade ? HAS_HEALTH_ID : statusLabel(item.status)}</Badge>
           {next ? null : <span>{ageText(item)} · {sexText(item)}</span>}
           <span className="text-ink-3">Registered {dateText(item.createdAt)}</span>
+          {age.button}
           {next ? <Button icon={Printer} className="ml-auto" onClick={printSlip}>Print slip</Button> : null}
         </div>
+        {age.form}
         <ErrorBox message={listError} />
         {/* Mounted throughout, so what was recorded is announced. */}
         <div id={`outreach-case-status-${item.id}`} role="status" className="hid-ehr-sr-only">

@@ -17,7 +17,7 @@ import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import { errorText } from '../parts/errors'
 import { SENSITIVE_NOT_HERE } from './screening'
 import {
-  AGE_RANGE, AT_LEAST_THREE, campaignRefusedText, COMPLETE_FIELD, controlProps, CREATE_FAILED, ErrorBox, OutreachField, outreachPhoneAccepted,
+  AGE_RANGE, AT_LEAST_THREE, campaignRefusedText, COMPLETE_FIELD, controlProps, CREATE_FAILED, ErrorBox, GUARDIAN_NAME_LIMIT, OutreachField, outreachPhoneAccepted,
   PHONE_FORMAT, PHONE_HINT, RETRY_NOTE, type CampaignsUnread, type FieldErrors,
 } from './outreachParts'
 
@@ -61,8 +61,6 @@ export type CaseAttempt = { signature: string; command: { localCommandId: string
 
 /** Where the person lives ("Area, town or LGA"), as Outreach takes it (0118): up to 100 characters. */
 const AREA_LIMIT = 100
-/** A parent or guardian's name, as Outreach and the database take it: 2 to 120 characters. */
-const GUARDIAN_NAME_LIMIT = 120
 const UNDER_18_METHOD = 'This person is under 18. “How they agreed” must be “Their parent or guardian agreed for them”.'
 const GUARDIAN_NAME_WITHOUT_GUARDIAN = 'You entered a parent or guardian’s name. “How they agreed” must then be “Their parent or guardian agreed for them”. If not, clear the name.'
 /** An age entered as a whole number under 18. */
