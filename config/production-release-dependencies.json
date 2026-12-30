@@ -3,16 +3,16 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "Each service pinned to its live source_commit. Backend release run 52817902416 (hid-system#497, 0180: a wrong age on an outreach registration can be corrected), built from cd0e9f7b on 2026-12-30, redeployed every service, so all nine pins move to cd0e9f7b. Re-pin under standing approval Q94 4/5.",
+  "review_reference": "Each service pinned to its live source_commit. Backend release run 52835927501 (hid-system#498, 0181: a Health ID for a person under 18 registered at an outreach), built from 14b20502 on 2026-12-30, redeployed every service, so all nine pins move to 14b20502. Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
-    "gateway": "cd0e9f7b72dcc0b1581cc1f88cea805ed84e05b6",
-    "identity-api": "cd0e9f7b72dcc0b1581cc1f88cea805ed84e05b6",
-    "ehr-api": "cd0e9f7b72dcc0b1581cc1f88cea805ed84e05b6",
-    "lab-api": "cd0e9f7b72dcc0b1581cc1f88cea805ed84e05b6",
-    "pharmacy-api": "cd0e9f7b72dcc0b1581cc1f88cea805ed84e05b6",
-    "ocr-api": "cd0e9f7b72dcc0b1581cc1f88cea805ed84e05b6",
-    "outreach-api": "cd0e9f7b72dcc0b1581cc1f88cea805ed84e05b6",
-    "support-api": "cd0e9f7b72dcc0b1581cc1f88cea805ed84e05b6",
-    "notification-api": "cd0e9f7b72dcc0b1581cc1f88cea805ed84e05b6"
+    "gateway": "14b20502a71b75fade93b352b546efb56ea3f6b5",
+    "identity-api": "14b20502a71b75fade93b352b546efb56ea3f6b5",
+    "ehr-api": "14b20502a71b75fade93b352b546efb56ea3f6b5",
+    "lab-api": "14b20502a71b75fade93b352b546efb56ea3f6b5",
+    "pharmacy-api": "14b20502a71b75fade93b352b546efb56ea3f6b5",
+    "ocr-api": "14b20502a71b75fade93b352b546efb56ea3f6b5",
+    "outreach-api": "14b20502a71b75fade93b352b546efb56ea3f6b5",
+    "support-api": "14b20502a71b75fade93b352b546efb56ea3f6b5",
+    "notification-api": "14b20502a71b75fade93b352b546efb56ea3f6b5"
   }
 }
