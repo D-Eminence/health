@@ -4,8 +4,8 @@ import { reportHandled } from '@hid/observability'
 import { staffApi, type OutreachCase, type OutreachCaseInput, type OutreachScreening, type OutreachScreeningInput } from '../../../staff/api'
 import { outreachProblemText } from '../../../outreachProblems'
 import {
-  CHECKS_ORPHANED, fieldNamedIn, outOfRangeText, rebaseInput, sameInput, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_ALLOWED, SENSITIVE_TEST_OFF,
-  SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED, type KeptScreeningForm,
+  CHECKS_ORPHANED, fieldNamedIn, formFromKept, formOfInput, keptForm, knownBefore, mergeOnto, outOfRangeText, rebaseInput, sameInput, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_ALLOWED, SENSITIVE_TEST_OFF,
+  SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED, wholeForm, type KeptScreeningForm, type TypedChecks,
 } from './screening'
 import { claimStorageLock, clearedFor, CLOCK_SLACK_MS, clockRight, clockWasBehind, dateKept, firstLookAt, forgetCleared, KEPT_FOR_MS, noteCleared, noteClock, onForgetOutreachTab, type ClearedCounts } from './tabMemory'
 import { holdDatabase, kept, request, type WithinStore } from './offlineDb'
@@ -186,7 +186,7 @@ export interface PendingHealthChecks {
   readonly target: HealthChecksTarget
   /** The person's name, for the list on this device and the sign-out question. */
   readonly personName: string
-  /** The body to send, exactly. */
+  /** What this volunteer saved. Sent as it is, or put on top of what someone else saved meanwhile (deliverChecks): never kept so. */
   readonly input: OutreachScreeningInput
   readonly idempotencyKey: string
   /** The version these checks were typed on: null for a first save, 'unknown' when typed with no read (read before sending). */
@@ -197,8 +197,12 @@ export interface PendingHealthChecks {
   readonly form: KeptScreeningForm
   /** An earlier send of these checks whose answer never came: it may have been stored. */
   readonly previous?: { readonly input: OutreachScreeningInput; readonly idempotencyKey: string; readonly version: number | null }
-  /** Whether this body was ever sent (it may have been stored). */
+  /** Every earlier save of theirs sent without an answer, as typed: Health ID may hold any of its values (knownBefore). */
+  readonly sent?: readonly TypedChecks[]
+  /** Whether these were ever sent (they may have been stored). */
   readonly attempted: boolean
+  /** Exactly what last went out, with its key: sent again first, as Health ID answers it as it did if it arrived. */
+  readonly last?: { readonly input: OutreachScreeningInput; readonly idempotencyKey: string; readonly version: number | null }
   /** When first kept on this device: saving again never starts its 14 days again. */
   readonly savedAt: string
   /** When last saved on this device (absent on entries kept before it was added): which of two saves is newer. */
@@ -354,11 +358,14 @@ export async function keepHealthChecks(save: HealthChecksSave): Promise<{ entry:
     const previous = existing && !sameKey && existing.attempted
       ? { input: existing.input, idempotencyKey: existing.idempotencyKey, version: existing.baseVersion === 'unknown' ? null : existing.baseVersion }
       : save.previous ?? existing?.previous
+    const sent = sentUnheard(existing && !sameKey ? existing : null, [...(existing && sameKey ? existing.sent ?? [] : []), ...(save.previous ? [{ input: save.previous.input, base: save.base }] : [])])
     const next: PendingHealthChecks = {
       entryId: existing?.entryId ?? crypto.randomUUID(),
       accountId: save.accountId, facilityId: save.facilityId, target: save.target, personName: save.personName,
       input: save.input, idempotencyKey: save.idempotencyKey, baseVersion: save.baseVersion, base: save.base, form: save.form,
       ...(previous ? { previous } : {}),
+      ...(sent.length ? { sent } : {}),
+      ...(sameKey && existing.last ? { last: existing.last } : {}),
       attempted: sameKey ? existing.attempted || save.attempted : save.attempted,
       savedAt: existing?.savedAt ?? dateKept(store.durable),
       keptAt: new Date().toISOString(),
@@ -374,7 +381,8 @@ export async function keepHealthChecks(save: HealthChecksSave): Promise<{ entry:
 export async function healthChecksKeptFor(accountId: string, facilityId: string, target: HealthChecksTarget): Promise<PendingHealthChecks | null> {
   try {
     const store = await outreachChecksStore()
-    return (await listChecksOrNone(store)).find(entry => sameChecks(entry, accountId, facilityId, target)) ?? null
+    const entry = (await listChecksOrNone(store)).find(other => sameChecks(other, accountId, facilityId, target))
+    return entry ? { ...entry, form: wholeForm(entry.form, entry.input) } : null
   } catch {
     return null
   }
@@ -435,7 +443,7 @@ export async function moveHealthChecks(accountId: string, facilityId: string, en
     const entry = all.find(other => other.entryId === entryId && other.accountId === accountId && other.facilityId === facilityId)
     if (!entry || !('localCommandId' in entry.target)) return { result: 'gone' }
     if (all.some(other => other.entryId !== entryId && sameChecks(other, accountId, facilityId, target))) return { result: 'taken' }
-    const { refusal: _refusal, previous: _previous, ...rest } = entry
+    const { refusal: _refusal, previous: _previous, sent: _sent, last: _last, ...rest } = entry
     return { put: [{ ...rest, target, personName: to.input.fullName, idempotencyKey: crypto.randomUUID(), baseVersion: null, base: null,
       attempted: false, keptAt: new Date().toISOString(), state: 'waiting' }], result: 'moved' }
   })
@@ -1028,16 +1036,34 @@ function sentBefore(entry: PendingHealthChecks): PendingHealthChecks['previous']
     : entry.previous
 }
 
+/** The saves of an entry (itself, once sent) that may be on Health ID with no answer heard, with `more`; each once. */
+function sentUnheard(entry: PendingHealthChecks | null, more: readonly TypedChecks[] = []): readonly TypedChecks[] {
+  // An entry kept before `sent` was notes only its last send: whose values that held isn't known when it was put on others.
+  const last = entry?.previous && (entry.previous.version === null || entry.previous.version === entry.baseVersion) ? [{ input: entry.previous.input, base: entry.base }] : []
+  const own = entry ? [...entry.sent ?? last, ...(entry.attempted ? [{ input: entry.input, base: entry.base }] : [])] : []
+  return [...own, ...more].filter((save, at, all) => all.findIndex(other => JSON.stringify(other) === JSON.stringify(save)) === at)
+}
+
 /**
  * Two entries for one case (one rewritten from its registration, one saved for the case meanwhile): one, under the
- * case's entry id, holding the newer save with its key, and an earlier send of the other to look for first. Its 14
- * days run from the earlier of the two.
+ * case's entry id, holding the newer save with its key, and an earlier send of the other to look for first. Neither page
+ * knew of the other: what the older one changed goes on what the newer one was typed on, then what the newer one changed
+ * (another body, so a new key; what others saved in between is in neither, so it never looks emptied), and both changing the same
+ * is kept to check. Its 14 days run from the earlier of the two.
  */
 function mergeChecks(onCase: PendingHealthChecks, moved: PendingHealthChecks): PendingHealthChecks {
   const [newer, older] = keptStamp(moved) > keptStamp(onCase) ? [moved, onCase] : [onCase, moved]
-  const { previous: _previous, refusal: _refusal, ...rest } = newer
+  const { previous: _previous, refusal: _refusal, last, ...rest } = newer
   const previous = newer.previous ?? (older.idempotencyKey === newer.idempotencyKey ? undefined : sentBefore(older))
-  return { ...rest, ...(previous ? { previous } : {}), ...(newer.refusal ? { refusal: newer.refusal } : {}), entryId: onCase.entryId,
+  const same = older.idempotencyKey === newer.idempotencyKey
+  const under = same ? null : rebaseInput(newer.base, older.input, older.base)
+  const over = under && rebaseInput({ ...newer.base, ...under.input }, newer.input, newer.base)
+  const joined = under && over && { input: over.input, conflicts: [...under.conflicts, ...over.conflicts] }
+  const added = joined && !sameInput(joined.input, newer.input)
+  const sent = sentUnheard(added ? newer : { ...newer, attempted: false }, sentUnheard(same ? { ...older, attempted: false } : older))
+  return { ...rest, ...(added ? { input: joined.input, idempotencyKey: crypto.randomUUID(), attempted: false,
+    form: keptForm(mergeOnto(mergeOnto(formOfInput(newer.base), formFromKept(older.form), formOfInput(older.base)).form, formFromKept(newer.form), formOfInput(newer.base)).form) } : last ? { last } : {}),
+    ...(joined?.conflicts.length ? { state: 'clash' as const } : {}), ...(previous ? { previous } : {}), ...(sent.length ? { sent } : {}), ...(newer.refusal ? { refusal: newer.refusal } : {}), entryId: onCase.entryId,
     target: onCase.target, savedAt: onCase.savedAt < moved.savedAt ? onCase.savedAt : moved.savedAt }
 }
 
@@ -1153,107 +1179,94 @@ async function readChecks(facilityId: string, caseId: string): Promise<OutreachS
 }
 
 /**
- * Sends one registration's health checks, held under its claim. Read first when an earlier send may have landed, or
- * when they were typed with no read: if Health ID holds them already, they are done; if it holds the earlier send at a
- * newer version, they go on that version; typed with no read onto checks that differ, they are put on top of those.
- * Then sent with their key, If-Match only on a version read. Someone else's first (409, 412, 428, or the key already
- * used): read, and done when Health ID holds them. Otherwise (owner, 17 Dec 2026: several people save the same
- * registration, at once or in turn, and none may lose a save) only the fields this device changed are put on top of
- * what Health ID holds now (rebaseInput) and sent once more with a new key; they are kept to check, never sent again by
- * themselves, only when someone else changed one of the same fields to something else. Health ID's refusal is kept,
- * with its fixed words. Throws what the round's rules judge (no connection, a sign-in needed, Health ID unavailable)
- * and anything else unexpected.
+ * Sends one registration's health checks, held under its claim. A send whose answer never came goes again exactly as it
+ * went, with its key: if it arrived they are done, whatever others changed since. If not, read first when an earlier send may have landed, or
+ * when they were typed with no read, or last went on top of someone else's. Then sent, If-Match only on a version read.
+ * Someone else's first (409, 412, 428, or the key already used): read. Nothing saved since the version they were typed
+ * on: sent as they are. Otherwise (owner, 17 Dec 2026: several people save the same registration, at once or in turn, and
+ * none may lose a save) only the fields this device changed, from what this volunteer knew was recorded (knownBefore), are
+ * put on top of what Health ID holds now (rebaseInput); done when it holds them all already. The entry on this device
+ * stays as typed, so what it holds and what it was typed on always go together: put on top again, from a new read, each
+ * time. They are kept to check, never sent again by themselves, only when someone else changed one of the same fields to
+ * something else, or saves first twice in a row. Health ID's refusal is kept, with its fixed words. Throws what the
+ * round's rules judge (no connection, a sign-in needed, Health ID unavailable) and anything else unexpected.
  */
 async function deliverChecks(store: HealthChecksStore, entry: PendingHealthChecks): Promise<ChecksOutcome> {
   const caseId = (entry.target as { caseId: string }).caseId
-  // The entry as this send last wrote it on this device: its key is the one a settle or a mark must find there.
-  let current = entry
-  /** Marked as sent before it is (an answer lost from here on means it may be stored), then sent. */
-  const sendAs = async (sending: PendingHealthChecks, baseVersion: number | null): Promise<ChecksOutcome> => {
-    const expected = current.idempotencyKey
+  const sent = sentUnheard(entry)
+  const send = async (input: OutreachScreeningInput, version: number | null): Promise<ChecksOutcome> => {
+    // With the key they were kept with only as they are, and only on the version that key was first sent on, if it was.
+    const asTyped = input === entry.input && (!entry.attempted || version === entry.baseVersion)
+    const key = asTyped ? entry.idempotencyKey : crypto.randomUUID()
+    // Marked as sent before it is: an answer lost from here on means it may be stored.
     const marked = await store.change(all => {
-      const now = all.find(other => other.entryId === sending.entryId)
-      if (!now || now.idempotencyKey !== expected) return { result: false }
-      const { previous: _looked, ...rest } = now
-      return { put: [{ ...rest, input: sending.input, base: sending.base, idempotencyKey: sending.idempotencyKey, attempted: true, baseVersion }], result: true }
+      const now = all.find(other => other.entryId === entry.entryId)
+      if (!now || now.idempotencyKey !== entry.idempotencyKey) return { result: false }
+      return { put: [{ ...now, ...(sent.length ? { sent } : {}), attempted: true, last: { input, idempotencyKey: key, version }, baseVersion: asTyped ? version : 'unknown' }], result: true }
     })
     if (!marked) return { kind: 'waiting' }
-    current = sending
-    const answer = await staffApi.saveOutreachScreening(sending.facilityId, caseId, sending.input,
-      { idempotencyKey: sending.idempotencyKey, version: typeof baseVersion === 'number' ? baseVersion : undefined })
-    await settleChecks(store, sending, answer.screening)
+    const answer = await staffApi.saveOutreachScreening(entry.facilityId, caseId, input,
+      { idempotencyKey: key, version: typeof version === 'number' ? version : undefined })
+    await settleChecks(store, entry)
     return { kind: 'sent', screening: answer.screening }
   }
-  /**
-   * Put on top of what Health ID holds: kept to check when someone else changed one of the same fields differently,
-   * else the rebased checks, with a new key, to send on its version.
-   */
-  const rebase = async (read: OutreachScreening): Promise<ChecksOutcome | PendingHealthChecks> => {
+  /** On top of what Health ID holds. */
+  const sendOnto = async (read: OutreachScreening): Promise<ChecksOutcome> => {
     const held = screeningInputOf(read)
-    const { input, conflicts } = rebaseInput(held, current.input, current.base)
-    if (conflicts.length) { await markChecks(store, current, { state: 'clash' }); return { kind: 'clash', screening: read } }
-    if (sameInput(held, input)) { await settleChecks(store, current, read); return { kind: 'sent', screening: read } }
-    return { ...current, input, base: held, idempotencyKey: crypto.randomUUID() }
+    const { input, conflicts } = rebaseInput(held, entry.input, knownBefore(held, entry, sent))
+    if (conflicts.length) { await markChecks(store, entry, { state: 'clash' }); return { kind: 'clash', screening: read } }
+    if (sameInput(held, input)) { await settleChecks(store, entry); return { kind: 'sent', screening: read } }
+    // The same as typed, but for the order of the medicines: theirs, and the key they were kept with.
+    const ordered = (of: OutreachScreeningInput): OutreachScreeningInput => ({ ...of, medicinesGiven: of.medicinesGiven && [...of.medicinesGiven].sort((a, b) => JSON.stringify(a) < JSON.stringify(b) ? -1 : 1) })
+    return await send(sameInput(ordered(input), ordered(entry.input)) ? entry.input : input, read.version)
   }
   try {
-    let baseVersion = entry.baseVersion
-    let sending = entry
-    if (entry.previous || baseVersion === 'unknown') {
-      const read = await readChecks(entry.facilityId, caseId)
-      const held = read ? screeningInputOf(read) : null
-      if (read && sameInput(held, entry.input)) { await settleChecks(store, entry, read); return { kind: 'sent', screening: read } }
-      if (entry.previous && read && sameInput(held, entry.previous.input) && (read.version ?? 0) !== (entry.previous.version ?? 0)) baseVersion = read.version
-      if (baseVersion === 'unknown') {
-        // What Health ID holds is what these were typed on (this volunteer's own save, say): they go on its version.
-        if (read && entry.base && sameInput(held, entry.base)) baseVersion = read.version
-        else if (read) {
-          // Typed on something else, or on nothing read: put on top of what it holds, field by field.
-          const rebased = await rebase(read)
-          if ('kind' in rebased) return rebased
-          sending = rebased
-          baseVersion = read.version
-        } else baseVersion = null
+    try {
+      // Kept by the page after its own send, or by an earlier version of the site: sent as it is kept.
+      const last = entry.last ?? (entry.baseVersion === 'unknown' ? undefined : { input: entry.input, idempotencyKey: entry.idempotencyKey, version: entry.baseVersion })
+      if (entry.attempted && last) {
+        const { input, idempotencyKey, version } = last
+        const arrived = await staffApi.saveOutreachScreening(entry.facilityId, caseId, input, { idempotencyKey, version: version ?? undefined }).catch((caught: unknown) => {
+          if (!isHidApiError(caught) || !CHECKS_CLASH.has(caught.code)) throw caught
+          return null
+        })
+        if (arrived) { await settleChecks(store, entry); return { kind: 'sent', screening: arrived.screening } }
       }
-    }
-    return await sendAs(sending, baseVersion)
-  } catch (caught) {
-    const code = isHidApiError(caught) ? caught.code : ''
-    if (CHECKS_CLASH.has(code)) {
+      const readFirst = entry.baseVersion === 'unknown' || entry.previous || entry.sent?.length
+      const read = readFirst ? await readChecks(entry.facilityId, caseId) : null
+      if (read && (read.version !== entry.baseVersion || sameInput(screeningInputOf(read), entry.input))) return await sendOnto(read)
+      return await send(entry.input, entry.baseVersion === 'unknown' ? null : entry.baseVersion)
+    } catch (caught) {
+      if (!isHidApiError(caught) || !CHECKS_CLASH.has(caught.code)) throw caught
       const read = await readChecks(entry.facilityId, caseId)
-      if (read && sameInput(screeningInputOf(read), current.input)) { await settleChecks(store, current, read); return { kind: 'sent', screening: read } }
-      if (!read) { await markChecks(store, current, { state: 'clash' }); return { kind: 'clash', screening: read } }
-      // Someone else's save first: this device's changes on top of theirs, sent once more.
-      const rebased = await rebase(read)
-      if ('kind' in rebased) return rebased
+      if (!read) { await markChecks(store, entry, { state: 'clash' }); return { kind: 'clash', screening: read } }
       try {
-        return await sendAs(rebased, read.version)
+        return await sendOnto(read)
       } catch (again) {
-        if (isHidApiError(again) && CHECKS_CLASH.has(again.code)) {
-          await markChecks(store, current, { state: 'clash' })
-          return { kind: 'clash', screening: read }
-        }
-        throw again
+        if (!isHidApiError(again) || !CHECKS_CLASH.has(again.code)) throw again
+        await markChecks(store, entry, { state: 'clash' })
+        return { kind: 'clash', screening: read }
       }
     }
+  } catch (caught) {
     // Outreach does not serve health checks (yet): they wait.
-    if (isHidApiError(caught) && caught.status === 404 && CHECKS_ROUTE_NOT_SERVED.has(code)) return { kind: 'waiting' }
+    if (isHidApiError(caught) && caught.status === 404 && CHECKS_ROUTE_NOT_SERVED.has(caught.code)) return { kind: 'waiting' }
     const refusal = checksRefusal(caught)
-    if (refusal) { await markChecks(store, current, { state: 'refused', refusal }); return { kind: 'refused', refusal } }
+    if (refusal) { await markChecks(store, entry, { state: 'refused', refusal }); return { kind: 'refused', refusal } }
     throw caught
   }
 }
 
 /**
  * Sent: taken off this device, but only while it still holds what was sent. Saved again meanwhile (another key), the
- * newer checks stay, now on the version Health ID answered.
+ * newer checks stay as they are, and are put on top of what Health ID holds by their own send.
  */
-function settleChecks(store: HealthChecksStore, entry: PendingHealthChecks, screening: OutreachScreening): Promise<void> {
+function settleChecks(store: HealthChecksStore, entry: PendingHealthChecks): Promise<void> {
   return store.change(all => {
     const now = all.find(other => other.entryId === entry.entryId)
-    if (!now) return { result: undefined }
-    if (now.idempotencyKey === entry.idempotencyKey) { sentChecks.add(now.entryId); return { remove: [now.entryId], result: undefined } }
-    const { previous: _gone, ...rest } = now
-    return { put: [{ ...rest, baseVersion: screening.version, base: screeningInputOf(screening) }], result: undefined }
+    if (now?.idempotencyKey !== entry.idempotencyKey) return { result: undefined }
+    sentChecks.add(now.entryId)
+    return { remove: [now.entryId], result: undefined }
   })
 }
 
