@@ -255,7 +255,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
       <Card>
         <div className="flex flex-col items-center gap-3 px-5 py-8 text-center">
           <span className="inline-flex size-12 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>
-          <h2 id={doneId} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">{linked || joined ? 'Patient linked' : 'Nothing more to do'}</h2>
+          <h2 id={doneId} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">{linked ? 'Patient linked' : joined ? 'Already linked' : 'Nothing more to do'}</h2>
           <p className="m-0 max-w-md text-body text-ink-2">{linked
             ? 'This registration is now joined to the verified Health ID patient. Their care continues under their Health ID.'
             : joined
