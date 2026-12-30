@@ -1155,7 +1155,7 @@ stays as an answer, and a result is sent as agreed to (`consented`, with the
 notice's version) when it is answered. The registration notice now says, in one
 plain sentence, that today's checks can include tests such as HIV, hepatitis,
 syphilis, pregnancy and genotype, and their results are written down too
-(version `outreach-notice-2026-12-17`; Outreach takes any version of its shape,
+(version `outreach-notice-2026-12-30`; Outreach takes any version of its shape,
 so no backend change). Only a value Outreach can't take (a name over 100
 characters) is marked. A save that meets someone else's (412, 409
 `OUTREACH_SENSITIVE_TESTS_EXIST`, 428, or the key used) reads theirs and sends

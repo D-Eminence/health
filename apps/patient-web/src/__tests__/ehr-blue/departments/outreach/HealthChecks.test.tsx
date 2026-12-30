@@ -16,7 +16,7 @@ import { CLASH_NEEDS_SIGNAL, checksClashText, forgetLastReadChecks, lastLoadedTe
 import { formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach/screening'
 import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
 import { listenForReports, withoutRandom } from '../../../reports'
-import { REGISTRATION_NOTICE_VERSION, registrationNotice, registrationNotice20261114, registrationNotice20261114b, registrationNotice20261101 } from '../../../../outreachTerms'
+import { REGISTRATION_NOTICE_VERSION, registrationNotice, registrationNotice20261114, registrationNotice20261114b, registrationNotice20261101, registrationNotice20261217 } from '../../../../outreachTerms'
 
 /*
  * "Health checks" on a registration (outreach-api 0118): hidden while Outreach does not serve the route, the whole
@@ -865,11 +865,14 @@ describe('the registration’s area and the list', () => {
     expect(screen.getByRole('button', { name: /Ada Obi/ }).textContent).not.toContain('Health checks recorded')
   })
 
-  it('reads the owner’s one-line notice (Q76) with the sentence that covers the sensitive tests (17 Dec 2026), and keeps earlier notices for the record', () => {
+  it('reads the owner’s one-line notice (Q76) with the sentence that covers the sensitive tests (17 Dec 2026) and who can see them (30 Dec 2026), and keeps earlier notices for the record', () => {
     expect(registrationNotice('Ajegunle Health Volunteers')).toEqual([
+      'Ajegunle Health Volunteers will write down your details and today\'s health check results, to care for you and follow up and assign a Health ID for you. Hospitals can see them through your Health ID. Today\'s checks can include tests such as HIV, hepatitis, syphilis, pregnancy and genotype, and their results are written down too.',
+    ])
+    expect(REGISTRATION_NOTICE_VERSION).toBe('outreach-notice-2026-12-30')
+    expect(registrationNotice20261217('Ajegunle Health Volunteers')).toEqual([
       'Ajegunle Health Volunteers will write down your details and today\'s health check results, to care for you and follow up and assign a Health ID for you. Only this team and Health ID can see them. Today\'s checks can include tests such as HIV, hepatitis, syphilis, pregnancy and genotype, and their results are written down too.',
     ])
-    expect(REGISTRATION_NOTICE_VERSION).toBe('outreach-notice-2026-12-17')
     // Outreach takes any version of this shape (outreach-api RegistrationConsentDto): no backend change.
     expect(REGISTRATION_NOTICE_VERSION).toMatch(/^[a-z0-9][a-z0-9.-]{2,63}$/)
     expect(registrationNotice20261114b('Ajegunle Health Volunteers')).toEqual([
