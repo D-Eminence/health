@@ -1118,6 +1118,47 @@ describe('Health checks with no signal, at an outreach group', () => {
     expect(await checksStore.list()).toHaveLength(kept)
   })
 
+  describe('a save that arrived with its answer lost, then a reading of it left unfinished', () => {
+    /** Saved as `first`, the answer lost; then `typed`, a part of it unfinished, and a pulse: what Health ID holds then. */
+    async function unfinishedSince(render: () => unknown, first: readonly (readonly [RegExp, string])[], typed: readonly [RegExp, string]) {
+      let held: { version: number; input: Record<string, unknown> } | null = null
+      let lost = true
+      api.outreachScreening.mockImplementation(async () => ({ screening: held ? saved(held.version, held.input) : null }))
+      api.saveOutreachScreening.mockImplementation(async (_facility: string, _case: string, input: Record<string, unknown>, how: { version?: number }) => {
+        if (held?.version !== how.version) throw new HidApiError(held && how.version === undefined ? 409 : 412, 'x', { code: how.version === undefined ? 'OUTREACH_SCREENING_EXISTS' : 'VERSION_CONFLICT' })
+        held = { version: (held?.version ?? 0) + 1, input }
+        if (lost) { lost = false; throw new TypeError('Failed to fetch') }
+        return { screening: saved(held.version, held.input) }
+      })
+      render()
+      await waitFor(() => expect(saveButton()).toBeTruthy())
+      for (const [name, value] of first) (String(name).includes('Unit') ? choose : type)(name, value)
+      await press(saveButton())
+      await waitFor(() => expect(lost).toBe(false))
+      await waitFor(() => expect((saveButton() as HTMLButtonElement).disabled).toBe(false))
+      type(...typed)
+      type(/^Pulse/, '80')
+      await press(saveButton())
+      await waitFor(() => expect(held!.version).toBe(2))
+      await waitFor(() => expect(region().textContent).toContain('1 part was left out'))
+      return held!.input
+    }
+    const PRESSURE = [[/^Blood pressure, top/, '150'], [/^Blood pressure, bottom/, '95']] as const
+    const SUGAR = [[/^Reading/, '5.6'], [/^Unit/, 'mmol/L']] as const
+
+    it.each([['at an outreach group', () => renderGroupChecks()], ['at a hospital', () => renderChecks()]])('%s: one blood pressure number emptied, the whole reading stays on Health ID, and the rest is saved', async (_where, render) => {
+      expect(await unfinishedSince(render, PRESSURE, [/^Blood pressure, bottom/, ''])).toMatchObject({ bpSystolic: 150, bpDiastolic: 95, pulseBpm: 80 })
+      expect(box(/^Blood pressure, top/).value).toBe('150')
+      expect(box(/^Blood pressure, bottom/).value).toBe('')
+      expect(await checksStore.list()).toEqual([])
+    })
+
+    it('a blood sugar typed again out of range: the one that was saved stays on Health ID', async () => {
+      expect(await unfinishedSince(() => renderGroupChecks(), SUGAR, [/^Reading/, '56'])).toMatchObject({ glucoseValue: 5.6, glucoseUnit: 'mmol/L', pulseBpm: 80 })
+      expect(box(/^Reading/).value).toBe('56')
+    })
+  })
+
   it('without keepOffline (a page that runs no device queue), with Health ID unavailable, is told as before and nothing is kept on this device', async () => {
     api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'SERVICE_UNAVAILABLE' }))
     renderDept(<HealthChecks facilityId={GROUP_ID} caseId={CASE_ID} canWrite />)
