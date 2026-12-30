@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MutableRefObject, type ReactNode } from 'react'
 import { isHidApiError } from '@hid/http'
 import { sameLagosDay } from '@hid/ui/display'
 import { EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
 import { HeartPulse, Plus, Trash2 } from 'lucide-react'
 import { FormActions } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, cx } from '../../../kasuwa/ui'
+import { focusLost } from '../../../pageFocus'
 import { staffApi, type OutreachScreening, type OutreachScreeningInput } from '../../../staff/api'
+import { useStaff } from '../../../staff/App'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import { DeptPage } from '../parts/DeptPage'
@@ -578,8 +580,9 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // and "Next person" beside them, until they are tapped away. `heldFor`: the words already shown so.
   const [hold, setHold] = useState<{ readonly words: readonly Hold[]; readonly at: number } | null>(null)
   const heldFor = useRef('')
-  // The last save put the focus on a field left out or refused.
-  const toPutRight = useRef(false)
+  // A save has ended, and what they need today is still to be said for it (below).
+  // `from`: what had the focus when Save was pressed; `results`: the test results typed then were part of it.
+  const [sayNow, setSayNow] = useState<{ readonly saved: boolean; readonly from?: Element | null; readonly results?: boolean } | null>(null)
   // Test results typed in the section below and not saved, which the buttons here save too; and what the last press came to for them.
   const [resultsUnsaved, setResultsUnsaved] = useState(false)
   const [resultsSaid, setResultsSaid] = useState<'' | 'saved' | 'device' | 'stay'>('')
@@ -591,6 +594,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     touched.current = true
     heldFor.current = ''
     setHold(null)
+    setSayNow(null)
     // What the last save came to no longer holds for what is typed now.
     setSaid(current => (current.bySave && current.text !== CARRIED_PAST_TIME ? top('') : current))
     setResultsSaid('')
@@ -598,6 +602,15 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // Saved with the section's own button: said there, and nothing older beside Save here.
   const resultsSaidBelow = useCallback(() => setResultsSaid(''), [])
   const focus = useFocusById()
+  // The words just shown (`hold`) take the focus. The bar they are in is pinned, so the page stays where it is: moved, it puts
+  // the volunteer's next tap in another box. Where the bar is at the end of the page, PersonPage.tsx brings them into view.
+  const { lock } = useStaff()
+  const [toHold, setToHold] = useState(false)
+  useLayoutEffect(() => {
+    if (!toHold || lock != null) return
+    setToHold(false)
+    document.getElementById(id('hold'))?.focus({ preventScroll: Boolean(next) })
+  })
   // A part left out by a save, just focused (M4): brought to the middle of the screen, clear of Save pinned at a phone's
   // foot with what the save came to above it (taller than the room index.css keeps for it).
   const [centre, setCentre] = useState<string | null>(null)
@@ -1006,6 +1019,34 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     return true
   }
 
+  // A list to choose from can't take the focus while the page is read only. Once all is saved but what is in red, that takes
+  // it, unless the volunteer, or the reason of a refused save, has it elsewhere.
+  useLayoutEffect(() => {
+    if (!sayNow || sayNow.saved || !(focusLost() || document.activeElement === sayNow.from)) return
+    document.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')?.focus()
+  }, [sayNow])
+
+  /**
+   * After a plain Save, the same words beside it as "Next person" stays for: on a small phone the warning in its row can be
+   * out of sight (Lane D, 30 Dec 2026). Shown so, the next tap on "Next person" goes on. Said when the save was refused too:
+   * what they need today doesn't wait for it. The reason keeps the focus then, and as the words can be further down the page
+   * than it, "Next person" still stays for them once. Not over a field that has to be put right, which has the focus: once it
+   * is, the next save says it. Here, once the page shows what was saved: someone else's values can have been put in with it.
+   * Not of a result chosen since Save was pressed: it isn't saved. Whoever went on to another box meanwhile keeps the focus
+   * there, and "Next person" stays for the words once, as they can be behind the keyboard.
+   */
+  useEffect(() => {
+    if (!sayNow) return
+    setSayNow(null)
+    const at = document.activeElement
+    const words = touched.current && at?.getAttribute('aria-invalid') !== 'true' ? toDoToday(Boolean(sayNow.results) || !unsavedSensitiveTests.current) : []
+    if (!words.length) return
+    setHold({ words, at: Date.now() })
+    if (!sayNow.saved || (at !== sayNow.from && at?.matches('input, select, textarea'))) return
+    heldFor.current = JSON.stringify(words)
+    setToHold(true)
+  })
+
   if (read.kind === 'hidden') return null
 
   /**
@@ -1018,12 +1059,14 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     setResultsSaid('')
     try {
       const results = unsavedSensitiveTests.current
+      const from = document.activeElement
+      // With results to save, both sections are read only until all of it is saved: a name half typed isn't saved with them,
+      // and the words for today are of what was saved, never of what is typed since. With none, a name can be typed meanwhile.
+      if (results) setLeaving('all')
       const checks = unsaved || untouched || !results ? await save() : null
       if (!alive.current) return
-      // Read only until the results are saved too: the words for today are of what was saved, never of what is typed since.
-      if (results) setLeaving('checks')
       const tests = results ? await saveResults() : null
-      if (alive.current) sayToday(checks !== 'stay' && (tests === null || tests === 'saved' || tests === 'device'))
+      if (alive.current) setSayNow({ saved: checks !== 'stay' && (tests === null || tests === 'saved' || tests === 'device'), from, results })
     } finally {
       goingOn.current = false
       setLeaving('')
@@ -1032,24 +1075,9 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
 
   /** Save where there is no "Next person": the health checks alone, as the test results have their own there. */
   async function saveChecks() {
+    const from = document.activeElement
     const outcome = await save()
-    if (alive.current) sayToday(outcome !== 'stay')
-  }
-
-  /**
-   * After a plain Save, the same words beside it as "Next person" stays for: on a small phone the warning in its row can be
-   * out of sight (Lane D, 30 Dec 2026). Shown so, the next tap on "Next person" goes on. Said when the save was refused too:
-   * what they need today doesn't wait for it. The reason keeps the focus then, and as the words can be further down the page
-   * than it, "Next person" still stays for them once. Not over a field that has to be put right: once it is, the next save
-   * says it.
-   */
-  function sayToday(saved: boolean) {
-    const words = touched.current && !toPutRight.current ? toDoToday() : []
-    if (!words.length) return
-    setHold({ words, at: Date.now() })
-    if (!saved) return
-    heldFor.current = JSON.stringify(words)
-    focus(id('hold'))
+    if (alive.current) setSayNow({ saved: outcome !== 'stay', from })
   }
 
   /** Saves the results typed, whatever became of the health checks, and says it beside Save too. */
@@ -1063,11 +1091,12 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
    * What this volunteer has to do for them today, by what they recorded here: every warning of both levels, "Refer today"
    * first, a test result that asks for it today too, then the other results to act on (SensitiveTests.tsx TO_ACT_ON).
    */
-  function toDoToday(): Hold[] {
+  function toDoToday(withResults = true): Hold[] {
     if (read.kind === 'hidden') return []
     const refer = findings.filter(finding => finding.level === 'refer').map(finding => finding.text)
     const see = findings.filter(finding => finding.level !== 'refer').map(finding => finding.text)
-    const results = sensitive.current?.toActOn() ?? []
+    // Without "Next person" the test results have their own Save, and say it there.
+    const results = next && withResults ? sensitive.current?.toActOn() ?? [] : []
     return [...(refer.length ? [{ title: REFER_TODAY, lines: refer, refer: true as const }] : []), ...results.filter(result => result.refer), ...(see.length ? [{ title: SEE_CLINICIAN, lines: see }] : []),
       ...results.filter(result => !result.refer)]
   }
@@ -1119,6 +1148,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     }
     if (!withCarried && untouched && (unsaved || unsavedSensitiveTests.current)) { checkCarried(); return }
     goingOn.current = true
+    const from = document.activeElement
     setResultsSaid('')
     try {
       let left: LeftAs = pending ? 'device' : 'saved'
@@ -1154,7 +1184,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         else if (outcome === 'device' && left === 'saved') left = 'device'
         savedNow = true
       }
-      if (stays) { sayToday(false); return }
+      if (stays) { setSayNow({ saved: false, from, results: true }); return }
       if (!leaveHealthChecks(checksHere, resultsHere || resultsOff)) return
       if (resultsOff) left = 'stuck'
       else if (checksHere || resultsHere) left = 'page'
@@ -1167,7 +1197,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       if (read.kind !== 'hidden' && words.length && heldFor.current !== JSON.stringify(words)) {
         heldFor.current = JSON.stringify(words)
         setHold({ words, at: Date.now() })
-        focus(id('hold'))
+        setToHold(true)
         return
       }
       next.go(waits.stuck.length ? 'stuck' : left, noChecks ? { noChecks } : medicinesSaved.current ? { medicines: medicinesSaved.current } : {})
@@ -1233,7 +1263,6 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   function refuse(errors: Partial<Record<ScreeningField, string>>) {
     const first = firstRefused(errors, form.medicines)
     if (!first) return
-    toPutRight.current = true
     openRow(...groupsIn(errors))
     const here = document.activeElement?.id === id(first)
     setProblems(previous => ({ errors, alert: here ? first : undefined, seq: previous.seq + 1 }))
@@ -1242,7 +1271,6 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
 
   async function save(): Promise<SaveOutcome> {
     if (busy || sending || read.kind !== 'ready') return 'stay'
-    toPutRight.current = false
     setFormError('')
     setConflict(false)
     setReloadError('')
@@ -1389,7 +1417,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       setSaid(bySave(unfinished ? `${keptText} ${keptExceptText(partsOf(unfinished.left))}` : keptText, entry.state === 'waiting' ? medicinesSaved.current : ''))
       // Some parts left out: focus on the first, its red note beside it.
       const first = unfinished ? firstRefused(unfinished.errors, unfinished.form.medicines) : undefined
-      if (first) { toPutRight.current = true; openRow(...groupsIn(unfinished!.errors)); focus(id(first)); setCentre(id(first)) }
+      if (first) { openRow(...groupsIn(unfinished!.errors)); focus(id(first)); setCentre(id(first)) }
       return unfinished || !durable || entry.state !== 'waiting' ? 'stay' : 'device'
     } catch {
       setFormError(SCREENING_KEEP_FAILED)
@@ -1476,7 +1504,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         setSaid(bySave(round ? `${savedOverText(both)} ${except}` : except, medicinesSaved.current))
         // Focus on the first part left out (M4), its red note beside it: the rest is saved.
         const first = firstRefused(unfinished.errors, unfinished.form.medicines)
-        if (first) { toPutRight.current = true; openRow(...groupsIn(unfinished!.errors)); focus(id(first)); setCentre(id(first)) }
+        if (first) { openRow(...groupsIn(unfinished!.errors)); focus(id(first)); setCentre(id(first)) }
       } else {
         setForm(base.current)
         setSaid(bySave(round ? savedOverText(both) : SCREENING_SAVED, medicinesSaved.current))
@@ -1886,7 +1914,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
                     {next && !busy && !sending ? 'Save' : saveText}</Button>
                   {next ? (
                     <Button variant="primary" size="lg" data-next-person className="hid-ehr-dept-outreach-unavailable min-w-0 flex-1" aria-busy={busy || undefined}
-                      aria-disabled={busy || sending || next.held || undefined} aria-describedby={saveNotes || undefined} onClick={() => void goOn(true)}>{hold && !unsaved && !untouched ? 'Next person' : 'Save and next person'}</Button>
+                      aria-disabled={busy || sending || next.held || undefined} aria-describedby={saveNotes || undefined} onClick={() => void goOn(true)}>{hold && !unsaved && !untouched && !resultsUnsaved ? 'Next person' : 'Save and next person'}</Button>
                   ) : null}
                 </div>
               </div>

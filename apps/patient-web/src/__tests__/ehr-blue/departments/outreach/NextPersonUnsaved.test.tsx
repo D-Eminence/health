@@ -201,6 +201,26 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     await press(both()); await settle()
     expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure); onKemi()
   })
+  it('the words take the focus without moving the page: the next tap lands in the box it was meant for', async () => {
+    await firstPerson()
+    const focused = vi.spyOn(HTMLElement.prototype, 'focus')
+    try {
+      await press(rowButton('Vital signs')); HIGH()
+      focused.mockClear()
+      await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+      expect(document.activeElement).toBe(held())
+      const onHeld = focused.mock.calls.filter((_call, index) => focused.mock.contexts[index] === held())
+      expect(onHeld).toEqual([[{ preventScroll: true }]])
+    } finally { focused.mockRestore() }
+  })
+  it('someone else saved a warning first: a plain Save on top of theirs says it', async () => {
+    await firstPerson()
+    await press(rowButton('Vital signs')); fill(field(/^Pulse/), '72')
+    checksOf('case-1', { bpSystolic: 200, bpDiastolic: 125 }, 'membership-other')
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200, pulseBpm: 72 })
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+  })
   it('Enter in a number box is the same save: the warning is beside it', async () => {
     await firstPerson()
     await press(rowButton('Vital signs')); HIGH()

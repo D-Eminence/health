@@ -3527,3 +3527,6 @@ The last corrections before release, on `feature/outreach-next-person-live`:
 - A reactive HIV test under 2 years and a reactive syphilis test in pregnancy ask for today: red, and right after
   "Refer today".
 - A linked registration no longer says "No further step is needed here" above its health checks.
+- The box takes the focus without moving the page, so the next tap lands in the box it was meant for (Lane D). A field to
+  put right comes before the box, a list to choose from too: with test results to save, the page is read only until all is
+  saved, and what is in red takes the focus after that. A result chosen meanwhile isn't named: it isn't saved yet.
