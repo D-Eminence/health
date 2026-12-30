@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
@@ -8,6 +8,7 @@ import { forgetCannotCompleteServed } from '../../../../cannotCompleteServed'
 import { forgetLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
 import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laboratory'
+import { flagFromRange, parseRange } from '../../../../ehr-blue/departments/laboratory/labText'
 import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewRequest'
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
 import { labPages, laboratoryPage } from '../../../../ehr-blue/departments/laboratory/page'
@@ -964,7 +965,7 @@ describe('testing and results', () => {
     await openReceived()
     expect(document.getElementById('lab-stage-title')?.textContent).toBe('Enter results')
     const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
-    const value = within(form).getByRole('spinbutton', { name: 'Numeric value' })
+    const value = within(form).getByRole('textbox', { name: 'Numeric value' })
     expect([value, within(form).getByRole('textbox', { name: 'Unit' }), within(form).getByRole('textbox', { name: /^Reference range/ }),
       within(form).getByRole('combobox', { name: 'Abnormal flag' })].map(control => control.id))
       .toEqual(['lab-value-execution-1', 'lab-unit-execution-1', 'lab-range-execution-1', 'lab-flag-execution-1'])
@@ -988,6 +989,181 @@ describe('testing and results', () => {
     expect(await screen.findByText('A result was recorded, not yet verified.')).toBeTruthy()
     expect(api.enterLabResult).toHaveBeenCalledWith(DEMO_LABORATORY_ID, completed,
       { resultType: 'numeric', numericValue: 7.1, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'low' })
+  })
+
+  it('keeps the number as typed, asks about a comma that can mean thousands, and shows what will be saved', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    api.enterLabResult.mockResolvedValue(draftResult())
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    const value = within(form).getByRole('textbox', { name: 'Numeric value' }) as HTMLInputElement
+    expect([value.type, value.inputMode]).toEqual(['text', 'decimal'])
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Unit' }), { target: { value: 'g/dL' } })
+    const save = () => fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
+    for (const [typed, said] of [
+      ['150,000', 'Use a point for decimals, like 4.1, and no comma for thousands, like 150000.'],
+      ['1,500,000', 'Use a point for decimals, like 4.1, and no comma for thousands, like 150000.'],
+      ['150 000', 'Type only the number, without spaces or the unit, like 4.1 or 150000.'],
+      ['7.1 g/dL', 'Type only the number, without spaces or the unit, like 4.1 or 150000.'],
+      ['Negative', 'This isn’t a number. To write words, or a result like <0.1 or 1:80, choose “Text” above.'],
+      ['<0.1', 'This isn’t a number. To write words, or a result like <0.1 or 1:80, choose “Text” above.'],
+      ['7,1 g/dL', 'Type only the number, without spaces or the unit, like 4.1 or 150000.'], ['150,000 /uL', 'Type only the number, without spaces or the unit, like 4.1 or 150000.'], ['1.5 x 10^9', 'Type only the number, without spaces or the unit, like 4.1 or 150000.'],
+      ...['7.1.2', '1:80', '1/80', '2+', '5-10', 'less than 5', 'up to 5', '10^5'].map(typed => [typed, 'This isn’t a number. To write words, or a result like <0.1 or 1:80, choose “Text” above.'] as const),
+    ] as const) {
+      fireEvent.change(value, { target: { value: typed } })
+      save()
+      expect(await refusalOf(value), typed).toBe(said)
+      expect(value.value).toBe(typed)
+      expect(screen.queryByRole('dialog')).toBeNull()
+    }
+    fireEvent.change(within(form).getByRole('textbox', { name: /^Reference range/ }), { target: { value: '12,0-15,5' } })
+    fireEvent.change(value, { target: { value: '7,1' } })
+    expect((within(form).getByRole('combobox', { name: 'Abnormal flag' }) as HTMLSelectElement).value).toBe('low')
+    save()
+    expect(within(await screen.findByRole('dialog', { name: 'Record result, not yet verified' })).getByText('7.1 g/dL')).toBeTruthy()
+    await answerSheet('Record result, not yet verified', 'Record result, not yet verified')
+    expect(api.enterLabResult).toHaveBeenCalledWith(DEMO_LABORATORY_ID, expect.anything(),
+      { resultType: 'numeric', numericValue: 7.1, unit: 'g/dL', referenceRange: '12,0-15,5', abnormalFlag: 'low' })
+  })
+
+  /** Types a text key by key, as a person does. */
+  const keys = (box: HTMLElement, text: string) => {
+    fireEvent.focus(box)
+    for (let end = 1; end <= text.length; end += 1) fireEvent.change(box, { target: { value: text.slice(0, end) } })
+    fireEvent.blur(box)
+  }
+  const flagSaved = async (form: HTMLElement, action = 'Record result, not yet verified') => {
+    fireEvent.click(within(form).getByRole('button', { name: action }))
+    await answerSheet(action, action)
+    const calls = [...api.enterLabResult.mock.calls.map(call => call[2]), ...api.correctLabResult.mock.calls.map(call => call[3])] as Array<{ abnormalFlag: string }>
+    return calls.at(-1)!.abnormalFlag
+  }
+
+  it.each([
+    ['800', '500-1,500'], ['90000', '>150,000'], ['250000', '< 400,000'], ['600', '200-1,100'], ['250000', '150,000-400,000'],
+    ['90000', '> 150 000'], ['250000', '0 - 400 000'], ['800', '500-1\u00a0500'], ['4.2', 'Up to 5'],
+  ])('%s, then the range %s typed key by key: no flag is left from its first figures, and it is said', async (number, range) => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    api.enterLabResult.mockResolvedValue(draftResult())
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    keys(within(form).getByRole('textbox', { name: 'Numeric value' }), number)
+    keys(within(form).getByRole('textbox', { name: 'Unit' }), '/uL')
+    keys(within(form).getByRole('textbox', { name: /^Reference range/ }), range)
+    const flag = within(form).getByRole('combobox', { name: 'Abnormal flag' }) as HTMLSelectElement
+    expect(flag.value).toBe('unknown')
+    expect(within(form).getByText('This reference range can’t be read as numbers, so no flag was set. Choose one.')).toBeTruthy()
+    expect(await flagSaved(form)).toBe('unknown')
+  })
+
+  it('a flag set from the range goes when the result is written in words; one chosen by hand stays', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    api.enterLabResult.mockResolvedValue(draftResult())
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    const flag = () => (within(form).getByRole('combobox', { name: 'Abnormal flag' }) as HTMLSelectElement).value
+    keys(within(form).getByRole('textbox', { name: 'Numeric value' }), '7.1')
+    keys(within(form).getByRole('textbox', { name: /^Reference range/ }), '12-16')
+    expect(flag()).toBe('low')
+    fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Result type' })).getByRole('radio', { name: 'Text' }))
+    expect(flag()).toBe('unknown')
+    fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Result type' })).getByRole('radio', { name: 'Numeric' }))
+    expect(flag()).toBe('low')
+    fireEvent.change(within(form).getByRole('combobox', { name: 'Abnormal flag' }), { target: { value: 'critical_candidate' } })
+    fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Result type' })).getByRole('radio', { name: 'Text' }))
+    expect(flag()).toBe('critical_candidate')
+  })
+
+  it('sets no flag from a range whose commas can mean thousands', () => {
+    // Read as 150 to 400, a normal count of 250000 was flagged High.
+    expect(parseRange('150,000-400,000')).toBeNull()
+    expect(flagFromRange('250000', '150,000-400,000')).toBeNull()
+    expect(flagFromRange('250000', '< 400,000')).toBeNull()
+    for (const range of ['150 000 - 400 000', '0-400 000', '> 150\u202f000', "<400'000", '500-1 500 /uL']) expect(parseRange(range), range).toBeNull()
+    expect(parseRange('4.0 - 11.0 x10^9/L')).toEqual({ low: 4, high: 11 })
+    for (const range of ['12-16 13-17', '70-110 (FBS), 70-140 (RBS)', '<6.1 FBG, <7.8 2HPP', '40-54 ♂ 36-48 ♀', '13-17 g/dL, 12-16 g/dL', '36-48,40-54',
+      '3.5-12.5 (FP), 4.7-21.5 (Ov)', '16-12', '3.500-11.000', '<1 x 10^5', '<1x10^5 cfu/ml']) expect(parseRange(range), range).toBeNull()
+    expect(parseRange('0.270-4.200')).toEqual({ low: 0.27, high: 4.2 })
+    expect(parseRange('150-400 10^3/uL')).toEqual({ low: 150, high: 400 })
+    expect(flagFromRange('250000', '150000-400000')).toBe('normal')
+    expect(parseRange('0,125 to 0,5')).toEqual({ low: 0.125, high: 0.5 })
+    expect(parseRange('12 – 16')).toEqual({ low: 12, high: 16 })
+    expect(parseRange('≤ 5,5')).toEqual({ high: 5.5 })
+    expect(parseRange('>10')).toEqual({ low: 10 })
+    expect(flagFromRange('5,6', '3.5-5.1')).toBe('high')
+  })
+
+  it.each([
+    '<10^5 CFU/ml', '<10⁵ CFU/ml', '< 10 ^5', '<10*5', '<1e5', '<1:80', '< 1/80', '13-17 (M), 12-16 (F)', '13-17 men / 12-16 women', '13-17/12-16', '<15 M, <20 F',
+    '4-11 (adult), 5-15 (child)', '150.000-400.000', '<100.000', '3.9-5.5 (fasting) 3.9-7.8 (random)', '3.9-5.5 fasting, <7.8 after food', '<0.9 negative, 0.9-1.1 equivocal',
+    '0-5 non-smokers, <10 smokers', '2-10 follicular 10-20 luteal', '10-20 (1-5 years) 12-18 (over 5 years)', '9-30 post-menopausal, 3-10 pre-menopausal', '<5 not pregnant, 5-50 at 4 weeks',
+  ])('sets no flag from %s: its first figures aren’t its limits', range => {
+    expect(parseRange(range)).toBeNull()
+  })
+
+  it.each<[string, { low?: number; high?: number }]>([
+    ['150-400 109/L', { low: 150, high: 400 }], ['4.0-11.0 109/L', { low: 4, high: 11 }], ['4-11 103/uL', { low: 4, high: 11 }], ['150-400*10^9/L', { low: 150, high: 400 }],
+    ['4.0 – 11.0 x 10⁹/L', { low: 4, high: 11 }], ['3.8-5.8 1012/L', { low: 3.8, high: 5.8 }], ['0-1/100 WBC', { low: 0, high: 1 }], ['0-5/HPF', { low: 0, high: 5 }],
+    ['13-17 (M)', { low: 13, high: 17 }], ['<5 mg/L (adults)', { high: 5 }], ['1.000-1.030', { low: 1, high: 1.03 }], ['1.005-1.030', { low: 1.005, high: 1.03 }], ['70-110mg/dl', { low: 70, high: 110 }],
+    ['3.9-5.5 (fasting)', { low: 3.9, high: 5.5 }], ['<5 (negative)', { high: 5 }], ['2.0-7.0 (40-75%)', { low: 2, high: 7 }], ['12-16 g/dL (120-160 g/L)', { low: 12, high: 16 }], ['30-300 mg/day', { low: 30, high: 300 }],
+  ])('reads %s as the lab means it', (range, limits) => {
+    expect(parseRange(range)).toEqual(limits)
+  })
+
+  it('keeps the place of the line about the range while it is typed, so that Save doesn’t move away from the finger', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    const said = () => within(form).queryByText('This reference range can’t be read as numbers, so no flag was set. Choose one.')
+    keys(within(form).getByRole('textbox', { name: 'Numeric value' }), '4.2')
+    const range = within(form).getByRole('textbox', { name: /^Reference range/ })
+    fireEvent.focus(range)
+    fireEvent.change(range, { target: { value: 'Up to 5' } })
+    expect(said()!.className).toBe('invisible')
+    fireEvent.blur(range)
+    expect(said()!.className).toBe('')
+  })
+
+  it('says so when a flag chosen by hand is not the one the range gives', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    const against = 'The reference range gives Low. Check this flag.'
+    const value = within(form).getByRole('textbox', { name: 'Numeric value' })
+    const flag = within(form).getByRole('combobox', { name: 'Abnormal flag' })
+    keys(value, '17.1')
+    keys(within(form).getByRole('textbox', { name: /^Reference range/ }), '12-16')
+    fireEvent.change(flag, { target: { value: 'high' } })
+    expect(within(form).queryByText(/The reference range gives/)).toBeNull()
+    keys(value, '7.1')
+    expect(within(form).getByText(against)).toBeTruthy()
+    expect((flag as HTMLSelectElement).value).toBe('high')
+    fireEvent.change(flag, { target: { value: 'low' } })
+    expect(within(form).queryByText(against)).toBeNull()
+  })
+
+  it('says the flag in the confirmation', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    keys(within(form).getByRole('textbox', { name: 'Numeric value' }), '7.1')
+    keys(within(form).getByRole('textbox', { name: 'Unit' }), 'g/dL')
+    keys(within(form).getByRole('textbox', { name: /^Reference range/ }), '12-16')
+    fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
+    expect((await screen.findByRole('dialog', { name: 'Record result, not yet verified' })).textContent).toContain('? Flag: Low.')
+  })
+
+  it('a text of two lines, taken for a number, is shown as it is refused', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    const pick = (name: string) => fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Result type' })).getByRole('radio', { name }))
+    pick('Text')
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Text value' }), { target: { value: '7\n1' } })
+    pick('Numeric')
+    expect((within(form).getByRole('textbox', { name: 'Numeric value' }) as HTMLInputElement).value).toBe('7 1')
+    pick('Text')
+    expect((within(form).getByRole('textbox', { name: 'Text value' }) as HTMLTextAreaElement).value).toBe('7\n1')
   })
 
   it('asks for a text result before saving it', async () => {
@@ -1023,7 +1199,7 @@ describe('testing and results', () => {
     api.labExecutions.mockResolvedValue({ items: [execution()] })
     await openReceived()
     const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
-    fireEvent.change(within(form).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '7.1' } })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '7.1' } })
     fireEvent.change(within(form).getByRole('textbox', { name: 'Unit' }), { target: { value: 'g/dL' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
     const sheet = await screen.findByRole('dialog', { name: 'Record result, not yet verified' })
@@ -1045,7 +1221,7 @@ describe('testing and results', () => {
     fireEvent.click(within(kinds).getByRole('radio', { name: 'Text' }))
     expect(within(form).getByRole('textbox', { name: 'Text value' })).toBeTruthy()
     fireEvent.click(within(kinds).getByRole('radio', { name: 'Numeric' }))
-    fireEvent.change(within(form).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '7.1' } })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '7.1' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
     // Q142 B: a number still needs its unit, and the save is still confirmed against the patient.
     expect(await refusalOf(within(form).getByRole('textbox', { name: 'Unit' }))).toBe('Enter the unit, like g/dL or mmol/L.')
@@ -1230,13 +1406,13 @@ describe('testing and results', () => {
     const card = await openReceived([...PROCESSING, 'lab.result.revise-released'])
     fireEvent.click(within(card).getByRole('button', { name: 'Correct: Hemoglobin' }))
     const form = screen.getByRole('form', { name: 'Correct result: Hemoglobin' })
-    expect((within(form).getByRole('spinbutton', { name: 'Numeric value' }) as HTMLInputElement).value).toBe('7.1')
+    expect((within(form).getByRole('textbox', { name: 'Numeric value' }) as HTMLInputElement).value).toBe('7.1')
     fireEvent.click(within(form).getByRole('button', { name: 'Record new revision' }))
     const reason = within(form).getByRole('textbox', { name: 'Reason' })
     expect(await refusalOf(reason)).toBe('Explain the correction or amendment.')
     expect(document.activeElement).toBe(reason)
     expect(reason.id).toBe('lab-reason-execution-1')
-    fireEvent.change(within(form).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '7.4' } })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '7.4' } })
     fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Revision type' })).getByRole('radio', { name: 'Amendment' }))
     fireEvent.change(reason, { target: { value: ' Transcription error ' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Record new revision' }))
@@ -1244,6 +1420,65 @@ describe('testing and results', () => {
     expect(await screen.findByText('A new result revision was recorded, not yet verified.')).toBeTruthy()
     expect(api.correctLabResult).toHaveBeenCalledWith(DEMO_LABORATORY_ID, done, result,
       { resultType: 'numeric', numericValue: 7.4, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'low' }, 'Transcription error', 'amendment')
+  })
+
+  it('a correction works the flag out again where the number and its range gave it, and keeps one chosen by hand', async () => {
+    const corrected = async (stored: Partial<LabResultRevision>, number: string, range?: string) => {
+      const result = publishedResult()
+      const [first] = result.revisions
+      api.labExecutions.mockResolvedValue({ items: [execution({ result: { ...result, revisions: [{ ...first!, referenceRange: '12.0-15.5', ...stored }] } })] })
+      api.correctLabResult.mockClear()
+      api.correctLabResult.mockResolvedValue(draftResult({ currentVersion: 2 }))
+      const card = await openReceived([...PROCESSING, 'lab.result.revise-released'])
+      fireEvent.click(within(card).getByRole('button', { name: 'Correct: Hemoglobin' }))
+      const form = screen.getByRole('form', { name: 'Correct result: Hemoglobin' })
+      fireEvent.change(within(form).getByRole('textbox', { name: 'Numeric value' }), { target: { value: number } })
+      if (range) fireEvent.change(within(form).getByRole('textbox', { name: /^Reference range/ }), { target: { value: range } })
+      fireEvent.change(within(form).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Typed wrongly' } })
+      fireEvent.click(within(form).getByRole('button', { name: 'Record new revision' }))
+      await answerSheet('Record new revision', 'Record new revision')
+      const { abnormalFlag } = api.correctLabResult.mock.calls.at(-1)![3] as { abnormalFlag: string }
+      cleanup()
+      return abnormalFlag
+    }
+    expect(await corrected({ numericValue: 71, abnormalFlag: 'high' }, '7.1')).toBe('low')
+    expect(await corrected({ numericValue: 7.1, abnormalFlag: 'low' }, '13')).toBe('normal')
+    expect(await corrected({ numericValue: 7.1, abnormalFlag: 'critical_candidate' }, '7.2')).toBe('critical_candidate')
+    expect(await corrected({ numericValue: 7.1, abnormalFlag: 'normal' }, '7.2')).toBe('normal')
+    expect(await corrected({ numericValue: 7.1, referenceRange: '12,000-15,000', abnormalFlag: 'unknown' }, '7.1', '12-15')).toBe('low')
+  })
+
+  const UNCHECKED = 'This reference range can’t be read as numbers. Check that this flag is right.'
+  const EARLIER = 'This flag was saved with the earlier result. Check that it is still right.'
+  const GONE = 'The earlier flag was taken off. Choose one if the result is abnormal.'
+  const UNREAD = 'This reference range can’t be read as numbers, so no flag was set. Choose one.'
+  it.each<[string, Partial<LabResultRevision>, { number?: string; range?: string; text?: string }, string, string | null]>([
+    ['not opened further, its range unreadable', { numericValue: 250000, referenceRange: '150,000-400,000', abnormalFlag: 'high' }, {}, 'high', UNCHECKED],
+    ['the number changed, its range unreadable', { numericValue: 90000, referenceRange: '>150,000', abnormalFlag: 'normal' }, { number: '95000' }, 'unknown', UNREAD],
+    ['its range put right', { numericValue: 250000, referenceRange: '150,000-400,000', abnormalFlag: 'high' }, { range: '150000-400000' }, 'normal', 'Set from the reference range. You can change it.'],
+    ['the number changed, the small figure of its range lost', { numericValue: 250, referenceRange: '150-400 109/L', abnormalFlag: 'normal' }, { number: '25' }, 'low', 'Set from the reference range. You can change it.'],
+    ['chosen by hand, its range unreadable', { numericValue: 90000, referenceRange: '>150,000', abnormalFlag: 'critical_candidate' }, { number: '95000' }, 'critical_candidate', UNCHECKED],
+    ['chosen by hand, the number changed', { numericValue: 7.1, abnormalFlag: 'critical_candidate' }, { number: '9.1' }, 'critical_candidate', EARLIER],
+    ['chosen by hand, nothing changed', { numericValue: 7.1, abnormalFlag: 'critical_candidate' }, {}, 'critical_candidate', null],
+    ['chosen by hand without a range, the number changed', { numericValue: 7.1, referenceRange: null, abnormalFlag: 'low' }, { number: '17.1' }, 'low', EARLIER],
+    ['given by its range, then written in words', { numericValue: 7.1, abnormalFlag: 'low' }, { text: 'Clotted' }, 'unknown', GONE],
+    ['given by its range, which is taken out', { numericValue: 7.1, abnormalFlag: 'low' }, { range: '' }, 'unknown', GONE],
+    ['no flag, then written in words', { numericValue: 7.1, referenceRange: null, abnormalFlag: 'unknown' }, { text: 'Clotted' }, 'unknown', null],
+  ])('a saved flag never stays, or goes, without a word: %s', async (_, stored, change, flag, words) => {
+    const result = publishedResult()
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: { ...result, revisions: [{ ...result.revisions[0]!, referenceRange: '12.0-15.5', ...stored }] } })] })
+    const card = await openReceived([...PROCESSING, 'lab.result.revise-released'])
+    fireEvent.click(within(card).getByRole('button', { name: 'Correct: Hemoglobin' }))
+    const form = screen.getByRole('form', { name: 'Correct result: Hemoglobin' })
+    if (change.number !== undefined) keys(within(form).getByRole('textbox', { name: 'Numeric value' }), change.number)
+    if (change.range !== undefined) { const range = within(form).getByRole('textbox', { name: /^Reference range/ }); fireEvent.change(range, { target: { value: change.range } }); fireEvent.blur(range) }
+    if (change.text !== undefined) {
+      fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Result type' })).getByRole('radio', { name: 'Text' }))
+      fireEvent.change(within(form).getByRole('textbox', { name: 'Text value' }), { target: { value: change.text } })
+    }
+    const box = within(form).getByRole('combobox', { name: 'Abnormal flag' }) as HTMLSelectElement
+    expect(box.value).toBe(flag)
+    expect(document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent ?? null).toBe(words)
   })
 
   it('reads the result history only when asked, under Preserved versions & amendments', async () => {
