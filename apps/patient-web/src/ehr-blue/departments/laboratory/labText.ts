@@ -2,6 +2,7 @@ import { formatDateTime } from '@hid/ui/display'
 import { isHidApiError } from '@hid/http'
 import type { LabAbnormalFlag, LabResult, LabResultRevision } from '../../../staff/api'
 import type { FlagLevel } from '../../../kasuwa/parts'
+import { typedNumber } from '../../../typedNumber'
 
 /*
  * The lab's rules that are not screens: reading a reference range and the flag a value earns against it, the plain words
@@ -9,26 +10,58 @@ import type { FlagLevel } from '../../../kasuwa/parts'
  * ID or phone number as typed and sending it clean. The range, flag and access rules are the Laboratory page's, unchanged.
  */
 
+/** Who or what one of two ranges is for: "13-17 (M), 12-16 (F)", "3.9-5.5 (fasting) 3.9-7.8 (random)". */
+const FOR_WHOM = new RegExp(String.raw`\b(?:${[
+  'm|f|(?:fe)?males?|(?:wo)?m[ae]n|boys?|girls?|adults?|child(?:ren)?|infants?|neonates?|newborns?|elderly',
+  'years?|yrs?|months?|weeks?|wks?|days?',
+  'pregnan(?:t|cy)|trimesters?|follicular|luteal|mid-?cycle|ovulat(?:ion|ory)|(?:pre|post)-?menopaus(?:e|al)|(?:non-?)?smokers?',
+  'fasting|fasted|random|post-?prandial|after (?:food|(?:a )?meals?)|morning|evening',
+  'negative|positive|reactive|equivocal|indeterminate|borderline',
+].join('|')})\b`, 'i')
+
+/**
+ * Whether what follows the limits says that they aren't the whole range. It then sets no limit, so no flag: read as 150, a
+ * count of 90000 was "Normal" against "> 150 000", and 1000 "High" against "<10^5".
+ */
+function readsOtherwise(rest: string, limits: readonly string[]): boolean {
+  // Thousands with a space. Not the "109" of "109/L", which is 10⁹ with its small figure lost.
+  return /^[\s'’](?!10[369]\s*\/)\d{3}(?!\d)/.test(rest)
+    // 10^5, 10⁵, 10*5, 1e5; a titre, 1:80 or 1/80 ("0-1/100 WBC" is a range).
+    || /^\s*(?:\^|\*\*?\d(?!\d)|[⁰¹²³⁴-⁹]|e[+-]?\d|:\s*\d)/i.test(rest) || (limits.length === 1 && limits[0] === '1' && /^\s*\/\s*\d/.test(rest))
+    // Two ranges, one for each sex, age or moment, or side by side.
+    || (FOR_WHOM.test(rest) && /[<>≤≥]\s*=?\s*\d|\d\s*(?:-|–|—|to)\s*\d/i.test(rest)) || /^\s*[,;/|]\s*\d+(?:[.,]\d+)*\s*(?:-|–|—|to)\s*\d/i.test(rest)
+    // Any other second range or limit, but not the same one again in brackets: "(40-75%)", "(120-160 g/L)".
+    || /[<>≤≥]\s*=?\s*\d|\d\s*(?:-|–|—|to)\s*\d|^\s*(?:-|–|—|to)\s*\d/i.test(rest.replace(/\(\s*[<>≤≥]?\s*=?\s*\d[^()]*\)/g, ' '))
+    // "<1 x 10^5"
+    || (limits.length === 1 && limits[0] === '1' && /^\s*[x×*]\s*10\s*(?:\^\s*[45]|[⁴⁵])/i.test(rest))
+}
+
 /**
  * A reference range as a lab writes it ("12-16", "12 – 16", "<5", "≤ 5", ">10"), as its bounds; null when it can't be
  * read as numbers (then no flag is set from it).
  */
 export function parseRange(range: string): { low?: number; high?: number } | null {
-  const text = range.trim().replace(/,/g, '.')
-  const between = /^(-?\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(-?\d+(?:\.\d+)?)/i.exec(text)
-  if (between) return { low: Number(between[1]), high: Number(between[2]) }
-  const below = /^(?:<|≤|<=)\s*(-?\d+(?:\.\d+)?)/.exec(text)
-  if (below) return { high: Number(below[1]) }
-  const above = /^(?:>|≥|>=)\s*(-?\d+(?:\.\d+)?)/.exec(text)
-  if (above) return { low: Number(above[1]) }
-  return null
+  const text = range.trim()
+  const between = /^(-?\d+(?:[.,]\d+)*)\s*(?:-|–|—|to)\s*(-?\d+(?:[.,]\d+)*)/i.exec(text)
+  const below = /^(?:<|≤|<=)\s*(-?\d+(?:[.,]\d+)*)/.exec(text)
+  const above = /^(?:>|≥|>=)\s*(-?\d+(?:[.,]\d+)*)/.exec(text)
+  const found = between ?? below ?? above
+  if (!found) return null
+  const limits = found.slice(1)
+  if (readsOtherwise(text.slice(found[0].length), limits) || limits.every(limit => /^\d{1,3}\.000$/.test(limit))
+    // Thousands with a point, "3.500-11.000"; not "1.005-1.030" or "0.270-4.200".
+    || (limits.every(limit => /^[1-9]\d{0,2}\.\d{3}$/.test(limit)) && Number(limits.at(-1)) >= 2)) return null
+  const [first, second] = [typedNumber(found[1]!), between ? typedNumber(between[2]!) : null]
+  if (first === null || (between && second === null)) return null
+  if (second !== null && first > second) return null
+  return between ? { low: first, high: second! } : below ? { high: first } : { low: first }
 }
 
 /** The flag a number earns against its reference range, or null when either is missing or unreadable. */
 export function flagFromRange(value: string, range: string): LabAbnormalFlag | null {
-  const number = value.trim() === '' ? NaN : Number(value)
+  const number = typedNumber(value)
   const bounds = parseRange(range)
-  if (!Number.isFinite(number) || !bounds) return null
+  if (number === null || !bounds) return null
   if (bounds.low !== undefined && number < bounds.low) return 'low'
   if (bounds.high !== undefined && number > bounds.high) return 'high'
   return 'normal'

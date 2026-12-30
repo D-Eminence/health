@@ -3981,6 +3981,23 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   because only the answer to the registration says it.
 - **Tests:** `HealthIdUnder18.test.tsx`, `OutreachSlip.test.tsx`, `GetHealthIdNow.test.tsx`. Made-up people only.
 
+## 2026-12-30: a laboratory number and the vital signs keep what was typed
+
+- The laboratory's "Numeric value" and the hospital's vital signs are text boxes with the number keyboard. A browser's
+  number box doesn't hand the page what was typed when there is a comma in it.
+- A comma is the decimal point ("4,1" is 4.1), but not where it can mean thousands: "150,000" is kept as typed and the
+  page says how to write it. The same in a reference range, with a comma or a space: "150,000-400,000" sets no flag by
+  itself any more, and the page says so once the range is typed. Nor does a range whose first figures aren't its limits:
+  "<10^5", "<1:80", "150.000-400.000", a second range in the same box, or a range written the wrong way round.
+- The flag follows the number and its range until it is chosen by hand: typed key by key, after a correction (a saved
+  flag that the number and range gave), and gone when the result is written in words. A saved flag never stays, or goes,
+  without a word: one chosen by hand stays with "Check that it is still right", and one from a range that can't be read is
+  worked out again once the number or the range is changed. A flag that isn't the one the range gives is pointed out.
+- The confirmation also says the flag. What isn't a number ("1:80", "2+", "less than 5") is sent to "Text".
+- The confirmation shows the number that will be saved. Limits and decimal places of the vital signs are the same as
+  before, now checked by the page. None of them reaches 1000, so a newborn's "3,255" is 3.255 kg. A unit or a sign typed
+  in the box is refused in words.
+
 ## 2026-12-30: a printed prescription and discharge summary name the patient's allergies
 
 - **Why.** Whoever dispenses from the paper is often elsewhere and can't see the chart (agreed by the clinical lead and for data protection, hid-system#258, question 322).

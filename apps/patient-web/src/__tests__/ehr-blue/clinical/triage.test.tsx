@@ -5,7 +5,7 @@ import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { TriageWorkspace, triageStatus } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
 import { DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient, allowedLookup, labelled, patientBanner, renderPage } from './harness'
 import { consultationLabel } from '../../../plainLabels'
-import { vitalName } from '../../../ehr-blue/clinical/triage/vitals'
+import { VITAL_FIELDS, fieldLabel, vitalName } from '../../../ehr-blue/clinical/triage/vitals'
 import { ALLERGIES_NOT_SHOWN, ALLERGIES_UNREAD, NOTHING_REPORTED } from '../../../ehr-blue/clinical/patients/AllergiesCard'
 import { parseAllergyList } from '../../../staff/allergies'
 import { SAID_FIELDS_REFUSED, SAID_REFUSED, SAID_UNAVAILABLE } from '../../said'
@@ -519,16 +519,60 @@ describe('New triage & vitals', () => {
     ['Height (cm)', ['20', '172.55', '300'], ['19.99', '300.01', '172.555']],
   ]
 
+  /** What Save says of a measurement, or null. Another one that is no number keeps the form here: nothing is sent. */
+  const refusedAs = (form: HTMLElement, label: string, value: string) => {
+    const stopper = label === 'Pulse (bpm)' ? 'Height (cm)' : 'Pulse (bpm)'
+    for (const [other] of LIMITS) type(form, other, other === label ? value : other === stopper ? 'x' : '')
+    fireEvent.click(within(form).getByRole('button', { name: 'Save record' }))
+    expect(described(input(form, stopper))).toBe('Enter a number.')
+    return input(form, label).getAttribute('aria-invalid') === 'true' ? described(input(form, label)) : null
+  }
+
+  it('keeps what was typed and says what to change: "4,1" was an empty box', async () => {
+    const form = await openNew()
+    fireEvent.change(input(form, 'Visit'), { target: { value: ENCOUNTER_ID } })
+    for (const name of ['Temperature (°C)', 'Pulse (bpm)']) {
+      expect(input(form, name).type).toBe('text')
+      expect(input(form, name).inputMode).toBe('decimal')
+    }
+    const unit = 'Enter only the number, without spaces or the unit.'
+    for (const [typed, said] of [['36.6.1', 'Enter a number.'], ['normal', 'Enter a number.'], ['-', 'Enter a number.'], ['36 6', unit], ['36.6 °C', unit], ['0x24', unit]] as const) {
+      expect(refusedAs(form, 'Temperature (°C)', typed), typed).toBe(said)
+      expect(input(form, 'Temperature (°C)').value).toBe(typed)
+    }
+    expect(refusedAs(form, 'Temperature (°C)', '36,6 °C')).toBe(unit)
+    expect(refusedAs(form, 'Systolic BP (mmHg)', '120/80')).toBe('Enter only the top number here. The bottom number goes in Diastolic BP.')
+    expect(refusedAs(form, 'Diastolic BP (mmHg)', '120 / 80')).toBe('Enter only the bottom number here. The top number goes in Systolic BP.')
+    // No measurement here reaches 1000, so a newborn's "3,255" can only be 3.255 kg.
+    expect(refusedAs(form, 'Weight (kg)', '3,255')).toBeNull()
+    expect(refusedAs(form, 'Weight (kg)', '1,500,5')).toBe('Use a point for decimals, like 36.5, not a comma.')
+    expect(input(form, 'Weight (kg)').value).toBe('1,500,5')
+    expect(api.createRecord).not.toHaveBeenCalled()
+  })
+
+  it('takes a comma as the decimal point where it can be nothing else, with its flag and the BMI', async () => {
+    const form = await openNew()
+    fireEvent.change(input(form, 'Visit'), { target: { value: ENCOUNTER_ID } })
+    type(form, 'Temperature (°C)', '38,6')
+    type(form, 'Weight (kg)', ' 70,125 ')
+    type(form, 'Height (cm)', '170')
+    expect(within(form).getByText('High')).toBeTruthy()
+    expect(form.textContent).toContain('BMI 24.3 kg/m²')
+    fireEvent.submit(form)
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
+    expect(api.createRecord).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'vitals',
+      { recordedAt: expect.any(String), source: 'manual', heightCm: 170, weightKg: 70.125, temperatureC: 38.6 }, expect.any(String))
+  })
+
   it('blocker: accepts what EHR accepts for each measurement, and only that, as today', async () => {
     const form = await openNew()
+    fireEvent.change(input(form, 'Visit'), { target: { value: ENCOUNTER_ID } })
     for (const [label, accepted, refused] of LIMITS) {
       for (const value of accepted) {
-        type(form, label, value)
-        expect(input(form, label).checkValidity(), `${label} ${value}`).toBe(true)
+        expect(refusedAs(form, label, value), `${label} ${value}`).toBeNull()
       }
       for (const value of refused) {
-        type(form, label, value)
-        expect(input(form, label).checkValidity(), `${label} ${value}`).toBe(false)
+        expect(refusedAs(form, label, value), `${label} ${value}`).toMatch(/^Enter a (?:value from|whole number|value with at most)/)
       }
     }
   })
@@ -596,9 +640,8 @@ describe('New triage & vitals', () => {
 
   it('accepts the same precision as classic and the EHR: a 3.25 kg baby, 50.25 cm, SpO₂ 97.5', async () => {
     const form = await openNew()
-    // Classic's steps and ranges, field by field.
-    expect(Object.fromEntries(['Systolic BP (mmHg)', 'Diastolic BP (mmHg)', 'Pulse (bpm)', 'Temperature (°C)', 'Respirations / min', 'SpO₂ (%)', 'Weight (kg)', 'Height (cm)']
-      .map(label => [label, [input(form, label).step, input(form, label).min, input(form, label).max]]))).toEqual({
+    // Classic's steps and ranges, field by field (each checked by Save, above).
+    expect(Object.fromEntries(VITAL_FIELDS.map(field => [fieldLabel(field), [field.step, field.min, field.max]]))).toEqual({
       'Systolic BP (mmHg)': ['1', '30', '350'],
       'Diastolic BP (mmHg)': ['1', '10', '250'],
       'Pulse (bpm)': ['1', '10', '350'],
@@ -914,8 +957,8 @@ describe('Triage & Vitals record', () => {
     await openRecord()
     const form = await amendForm()
     type(form, 'Pulse (bpm)', '78')
-    // The reason by its role and the button by aria-expanded, so this test holds with either commit's words.
-    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'Repeat reading' } })
+    // The button by aria-expanded, so this test holds with either commit's words.
+    type(form, 'Reason for correction', 'Repeat reading')
     const reread = deferred<{ items: unknown[]; nextCursor: null }>()
     api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string, page?: { fresh?: boolean }) =>
       page?.fresh ? reread.promise : { items: kind === 'vitals' ? vitals : others[kind] ?? [], nextCursor: null })

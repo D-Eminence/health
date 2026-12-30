@@ -11,7 +11,7 @@ import { PlainError } from '@hid/http'
 
 /** Shared with the blue EHR's Facility subscription page (ehr-blue/frame/BlueSubscription.tsx), word for word. */
 export const PRODUCT_LABELS: Record<string, string> = {
-  ehr: 'Health ID EHR', laboratory: 'Health ID Laboratory', pharmacy: 'Health ID Pharmacy', migrate: 'Health ID Migrate',
+  ehr: 'Health ID EHR', laboratory: 'Health ID Lab', pharmacy: 'Health ID Pharmacy', migrate: 'Health ID Migrate',
 }
 
 export const STATUS: Record<Subscription['status'], { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' | 'information' }> = {
