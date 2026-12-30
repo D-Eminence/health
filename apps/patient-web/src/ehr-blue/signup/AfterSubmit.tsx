@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, type FormEvent } from 'react'
 import { EhrButton, EhrField, EhrInput } from '@hid/ui/ehr'
-import { passwordLength } from '../../authSteps'
+import { NOT_IN_YET, passwordLength } from '../../authSteps'
 import { Turnstile } from '../../Turnstile'
 import { organizationTypeNote } from '../../staff/routes/ProviderEnrollment'
 import { registeringDetails, seconds, waitWords, type OrganizationType } from './enrollmentRules'
@@ -139,16 +139,23 @@ export function PasswordStep({ e }: { readonly e: Enrollment }) {
 /**
  * Your facility is set up: today's ending on Novu (FacilityReady, ProviderEnrollment.tsx). The administrator is signed
  * in on this site, where the sign-up ran (each product site has its own), and the workspace opens here.
+ * `signInFirst`: only that sign-in failed, so they sign in with the account they just made.
  */
 export function FacilityReady({ e }: { readonly e: Enrollment }) {
   const type: OrganizationType = e.registering?.organizationType ?? e.organizationType
   return (
     <>
       <ScreenHeading id="hid-ehr-signup-done-title">Your facility is set up</ScreenHeading>
-      <p className="hid-ehr-signup-lede">You’re signed in as your facility’s administrator.</p>
-      <p className="hid-ehr-signup-lede">{`Next time, sign in to the Provider Portal with ${e.accountEmail} and the password you just chose.`}</p>
-      <p className="hid-ehr-signup-lede">{organizationTypeNote(type, e.ordersOn)}</p>
-      <EhrButton className="hid-ehr-signup-wide" onClick={e.openWorkspace}>Continue to the Provider Portal</EhrButton>
+      {e.signInFirst ? <>
+        <p className="hid-ehr-signup-lede">{`Sign in to the Provider Portal with ${e.accountEmail} and the password you just chose. ${NOT_IN_YET}`}</p>
+        <p className="hid-ehr-signup-lede">{organizationTypeNote(type, e.ordersOn)}</p>
+        <SignInLink organizationType={type}>Sign in to the Provider Portal</SignInLink>
+      </> : <>
+        <p className="hid-ehr-signup-lede">You’re signed in as your facility’s administrator.</p>
+        <p className="hid-ehr-signup-lede">{`Next time, sign in to the Provider Portal with ${e.accountEmail} and the password you just chose.`}</p>
+        <p className="hid-ehr-signup-lede">{organizationTypeNote(type, e.ordersOn)}</p>
+        <EhrButton className="hid-ehr-signup-wide" onClick={e.openWorkspace}>Continue to the Provider Portal</EhrButton>
+      </>}
     </>
   )
 }

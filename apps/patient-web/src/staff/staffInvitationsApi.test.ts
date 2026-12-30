@@ -154,4 +154,20 @@ describe('joining a facility by invitation', () => {
       expect(request.headers.has('x-facility-id')).toBe(false)
     }
   })
+
+  it('sends a wrong code once, and does not renew the session for it', async () => {
+    document.cookie = 'hid_access_csrf=csrf-1'
+    const requests = recordFetch({ status: 401, code: 'STAFF_INVITATION_CODE_INVALID', detail: 'That invitation link or code doesn\'t match' }, 401)
+    const { onStaffSessionEnded, setStaffSessionActor } = await import('./session')
+    setStaffSessionActor('staff-1')
+    const ended = vi.fn()
+    onStaffSessionEnded(ended)
+    const { staffInvitationApi } = await signedInStaffApi()
+    await expect(staffInvitationApi.previewSignedIn({ code: '000000' })).rejects.toMatchObject({ code: 'STAFF_INVITATION_CODE_INVALID' })
+    await expect(staffInvitationApi.acceptSignedIn({ code: '000000' })).rejects.toMatchObject({ code: 'STAFF_INVITATION_CODE_INVALID' })
+    expect(requests.map(request => request.url.pathname)).toEqual([
+      '/api/v1/identity/staff-invitations/signed-in/preview', '/api/v1/identity/staff-invitations/signed-in/accept'])
+    // Nor is it taken for the end of the session, which would put the page away while the server is asked.
+    expect(ended).not.toHaveBeenCalled()
+  })
 })

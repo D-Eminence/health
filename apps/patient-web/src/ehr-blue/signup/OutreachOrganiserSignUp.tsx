@@ -3,7 +3,7 @@ import './signup.css'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { EhrButton, EhrField, EhrInput, EhrSelect } from '@hid/ui/ehr'
-import { newPasswordProblem, newPasswordRefusal, useDocumentTitle } from '../../authSteps'
+import { NOT_IN_YET, newPasswordProblem, newPasswordRefusal, useDocumentTitle } from '../../authSteps'
 import {
   hospitalSignUpHref, OUTREACH_TERMS_PATH, outreachSignUpHere, outreachSignUpHref, resolveStaffProductHostname, STAFF_SIGN_IN_PATH,
   staffSignInHref,
@@ -20,7 +20,7 @@ import { SignupShell } from './SignupShell'
 
 /** The steps, as the progress line names them. */
 const STEPS = ['Your details', 'Check your email', 'Organiser terms', 'Set a password'] as const
-type Stage = 'checking' | 'closed' | 'terms-changed' | 0 | 1 | 2 | 3 | 'done'
+type Stage = 'checking' | 'closed' | 'terms-changed' | 0 | 1 | 2 | 3 | 'done' | 'sign-in'
 
 const FALLBACK = 'Something went wrong. Please try again.'
 /**
@@ -173,12 +173,12 @@ function SignUpSteps() {
     if (Object.keys(found).length > 0) return
     setBusy(true)
     try {
-      await outreachOrganiserApi.activate({ termsVersion: ORGANISER_TERMS_VERSION, password })
+      const { signedIn } = await outreachOrganiserApi.activate({ termsVersion: ORGANISER_TERMS_VERSION, password })
       setPassword('')
       setConfirm('')
       // Signed in here now: this browser's other tabs ask whose session they have.
-      announceStaffSessionChange()
-      setStage('done')
+      if (signedIn !== false) announceStaffSessionChange()
+      setStage(signedIn === false ? 'sign-in' : 'done')
     } catch (caught) {
       // Terms changed since this page was loaded (Identity, or its database, no longer takes this version, and the box was
       // ticked): the new text needs a reload, so nothing more is sent from here.
@@ -195,6 +195,7 @@ function SignUpSteps() {
   if (stage === 'closed') return <Closed />
   if (stage === 'terms-changed') return <TermsChanged />
   if (stage === 'done') return <Ready />
+  if (stage === 'sign-in') return <ReadyToSignIn email={details.email.trim()} />
 
   const field = (key: string) => problems[key]
   const alert = error ? <p role="alert" className="hid-ehr-signup-alert">{error}</p> : null
@@ -329,5 +330,14 @@ function Ready() {
     <p className="hid-ehr-signup-intro">You are signed in as its organiser. Create your first campaign, invite your team and
       open the campaign when your event starts.</p>
     <a className="hid-ehr-button hid-ehr-signup-wide" href="/provider/outreach">Open Outreach</a>
+  </>
+}
+
+/** The group is made, and only the organiser's first sign-in failed: they sign in with what they just chose, and Outreach opens. */
+function ReadyToSignIn({ email }: { readonly email: string }) {
+  return <>
+    <ScreenHeading id="outreach-signup-ready">Your outreach group is ready</ScreenHeading>
+    <p className="hid-ehr-signup-intro">{`Sign in with ${email} and the password you just chose. ${NOT_IN_YET}`}</p>
+    <a className="hid-ehr-button hid-ehr-signup-wide" href="/provider/outreach">Sign in to Outreach</a>
   </>
 }

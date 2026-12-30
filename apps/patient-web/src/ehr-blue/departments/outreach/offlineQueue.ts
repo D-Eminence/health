@@ -884,7 +884,9 @@ export function waitReason(error: unknown): WaitReason {
 }
 
 /** The session answers that say nothing about the registration itself: refused before it was looked at. */
-const SESSION_REFUSALS: ReadonlySet<string> = new Set(['CSRF_VALIDATION_FAILED', 'SESSION_CLIENT_MISMATCH', 'STAFF_MFA_REQUIRED'])
+const SESSION_REFUSALS: ReadonlySet<string> = new Set(['CSRF_VALIDATION_FAILED', 'SESSION_CLIENT_MISMATCH', 'STAFF_MFA_REQUIRED',
+  // The browser holds a patient's sign-in by now (a shared phone).
+  'PATIENT_SCOPE_DENIED'])
 
 /**
  * Whether a failure means the person must sign in again before anything can be sent: the session ended or idled out

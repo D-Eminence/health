@@ -3,7 +3,7 @@ import './signup.css'
 import { useRef, useState, type FormEvent } from 'react'
 import { EhrButton, EhrField, EhrInput } from '@hid/ui/ehr'
 import { isHidApiError } from '@hid/http'
-import { newPasswordProblem, newPasswordRefusal, useDocumentTitle } from '../../authSteps'
+import { NOT_IN_YET, newPasswordProblem, newPasswordRefusal, useDocumentTitle } from '../../authSteps'
 import { STAFF_SIGN_IN_PATH, staffSignInHref } from '../../productHostname'
 import { outreachOrganiserApi, staffApi } from '../../staff/api'
 import { announceStaffSessionChange } from '../../staff/session'
@@ -108,7 +108,7 @@ export function OutreachInvitation() {
   const [loginToken, setLoginToken] = useState<string | null>(null)
   const [loginResetKey, setLoginResetKey] = useState(0)
   // Identity's answer does not name the group, so the page says "the outreach group".
-  const [done, setDone] = useState(false)
+  const [done, setDone] = useState<'signed-in' | 'sign-in' | null>(null)
   const [signedOut, setSignedOut] = useState<Refusal['form'] | null>(null)
   // The last answer to the login's form was already that an earlier sign-in had ended.
   const endedBefore = useRef(false)
@@ -133,8 +133,8 @@ export function OutreachInvitation() {
       setPassword('')
       setConfirm('')
       // Signed in here now: this browser's other tabs ask whose session they have.
-      announceStaffSessionChange()
-      setDone(true)
+      if (accepted.signedIn !== false) announceStaffSessionChange()
+      setDone(accepted.signedIn === false ? 'sign-in' : 'signed-in')
     } catch (caught) {
       const passwordRefusal = newPasswordRefusal(caught, password)
       if (passwordRefusal) {
@@ -234,7 +234,7 @@ export function OutreachInvitation() {
       catch { /* They have joined all the same: the workspace asks where to work, or Switch facility opens the group. */ }
       setLoginPassword('')
       announceStaffSessionChange()
-      setDone(true)
+      setDone('signed-in')
     } finally {
       setBusy(false)
       setLoginToken(null)
@@ -250,7 +250,8 @@ export function OutreachInvitation() {
       <ScreenHeading id="outreach-invitation-done">You have joined the outreach group</ScreenHeading>
       <p className="hid-ehr-signup-intro">You can now register people at the group’s campaigns. Your hospital work, if any,
         stays as it is.</p>
-      <a className="hid-ehr-button hid-ehr-signup-wide" href="/provider/outreach">Open Outreach</a>
+      {done === 'sign-in' && <p className="hid-ehr-signup-intro">{`Sign in with the email address the invitation was sent to and the password you just chose. ${NOT_IN_YET}`}</p>}
+      <a className="hid-ehr-button hid-ehr-signup-wide" href="/provider/outreach">{done === 'sign-in' ? 'Sign in to Outreach' : 'Open Outreach'}</a>
     </SignupShell>
   }
   if (!link) {

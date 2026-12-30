@@ -629,6 +629,23 @@ describe('facility self sign-up on Novu (P4)', () => {
     expect(TabChannel.posted).toEqual([TOLD])
   })
 
+  it('says to sign in, never that they are signed in, when the facility is set up and only the first sign-in failed', async () => {
+    api.activate.mockResolvedValueOnce({ activated: true, organizationId: 'org-1', facilityId: 'facility-1', accountId: 'account-1', signedIn: false })
+    await toPassword()
+    vi.stubGlobal('location', { ...window.location, hostname: 'ehr.healthidentitydirectory.com', reload: vi.fn(), replace: vi.fn() })
+    createAccount()
+
+    const heading = await screen.findByRole('heading', { name: 'Your facility is set up' })
+    await waitFor(() => expect(document.activeElement).toBe(heading))
+    expect(screen.getByText('Sign in to the Provider Portal with ada@example.test and the password you just chose. If it doesn’t let you in, wait 15 minutes, then try again.')).toBeTruthy()
+    expect(screen.getByText(ORGANIZATION_TYPE_NOTES.hospital)).toBeTruthy()
+    expect(screen.queryByText(/You’re signed in/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Continue to the Provider Portal' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Sign in to the Provider Portal' })).toBeTruthy()
+    // No session came: the other tabs have nothing to ask about.
+    expect(TabChannel.posted).toEqual([])
+  })
+
   it('outside production, says to sign in to the Provider Portal next time, and gives a laboratory its own note', async () => {
     vi.stubGlobal('location', { ...window.location, hostname: 'localhost', reload: vi.fn() })
     api.activate.mockResolvedValueOnce(session)

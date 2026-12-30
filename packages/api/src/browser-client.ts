@@ -11,10 +11,10 @@ export function createRegisteredBrowserClient(transport: ApiClient, app: HidApp,
     async request<T>(spec: RequestSpec): Promise<T> {
       const endpoint = assertRegisteredBrowserRequest(spec.method, spec.path, spec.query, spec.responseType)
       // The deployed Novu Identity uses workforce cookies for platform admins.
-      // This explicit contract admits only its three existing auth routes;
+      // This explicit contract admits only its four existing auth routes;
       // protected admin routes still use the normal registered boundary.
       const novuAdminAuth = app === 'admin-web' && options.backendContract === 'novu-v1'
-        && ['auth.staffLogin', 'auth.refresh', 'auth.logout'].includes(endpoint.name)
+        && ['auth.staffLogin', 'auth.session', 'auth.refresh', 'auth.logout'].includes(endpoint.name)
       if (!novuAdminAuth) assertEndpointAllowed(app, endpoint.name)
       return transport.request<T>(spec)
     },

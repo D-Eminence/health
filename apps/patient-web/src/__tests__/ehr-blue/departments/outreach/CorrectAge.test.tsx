@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { aSecondLater, clockBack, renderDept } from '../harness'
 import {
-  AGE_CAMPAIGN_ENDED, AGE_CAMPAIGN_OVER, AGE_GUARDIAN, AGE_HEALTH_ID_EXISTS, AGE_NEEDS_SIGNAL, AGE_NOT_ALLOWED, AGE_NOT_FOUND, AGE_NOT_SAVED, AGE_NOT_SERVED,
+  AGE_CAMPAIGN_ENDED, AGE_CAMPAIGN_OVER, AGE_FAILED, AGE_GUARDIAN, AGE_HEALTH_ID_EXISTS, AGE_NEEDS_SIGNAL, AGE_NOT_ALLOWED, AGE_NOT_FOUND, AGE_NOT_SAVED, AGE_NOT_SERVED,
   AGE_REDACTED, AGE_SAME, AGE_UNAVAILABLE, LEAVE_AGE,
 } from '../../../../ehr-blue/departments/outreach/correctAge'
 import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
@@ -252,6 +252,8 @@ describe('Correct the age', () => {
     [409, 'OUTREACH_REGISTRATION_REDACTED', AGE_REDACTED],
     [404, 'OUTREACH_REGISTRATION_NOT_FOUND', AGE_NOT_FOUND],
     [403, 'PERMISSION_DENIED', AGE_NOT_ALLOWED],
+    // Somebody else signed in on this phone in that moment: nothing about what this person may do.
+    [403, 'CSRF_VALIDATION_FAILED', AGE_FAILED],
     [503, 'SERVICE_UNAVAILABLE', AGE_UNAVAILABLE],
   ])('says a refusal in plain words and keeps what was typed (%i %s)', async (status, code, words) => {
     api.correctOutreachAge.mockRejectedValue(problem(status, code))

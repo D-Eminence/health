@@ -169,6 +169,9 @@ const OUTREACH_CAMPAIGN_ADMINS = 'Outreach campaign admins (hid-system#222, 0111
  * open" and show nothing else; every sign-up route also answers 423 OUTREACH_ORGANISER_SIGNUP_UNAVAILABLE while the
  * control outreach_organiser_signup_enabled (seeded off) is off.
  */
+/** The answer of a new account whose own first sign-in may fail: the account is made all the same. */
+const SIGNED_IN_OR_NOT = 'With signedIn: true, or absent from an Identity before it; false, with no session, actor or expiresAt, when '
+  + 'only that sign-in could not be completed: they sign in themselves.'
 const OUTREACH_SIGNUP = 'Open sign-up on outreach. (proposed: identity-api outreach organisers); not served by hid-system main (404).'
 /**
  * The same POST on a Novu build (hid-system staging-novu-ci-20261005, "Patient chat safety PR 1", #167): the staging
@@ -831,7 +834,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + `ORGANIZATION_COMPLETION_SESSION_INVALID without a live, ready session. ${SELF_SIGN_UP_CLOSED}`)),
   r('enrollment.providerActivate','enrollment','/api/v1/identity/provider-enrollments/activate',P,true,undefined,
     'Accountless; uses the enrollment cookie. On Novu it signs the administrator in: the session cookies and '
-    + `{ activated, organizationId, facilityId, accountId, actor, expiresAt }. ${SELF_SIGN_UP_CLOSED} `
+    + `{ activated, organizationId, facilityId, accountId, actor, expiresAt }. ${SIGNED_IN_OR_NOT} ${SELF_SIGN_UP_CLOSED} `
     + 'On hid-system main since #71 it returns an MFA status, not a session. On Novu since P4b the administrator '
     + 'holds org_admin_awaiting_review until support\'s review, and the actor\'s facility carries selfService '
     + "{ review: 'pending', organizationType }."),
@@ -1511,7 +1514,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   proposed(r('enrollment.outreachOrganiserActivate','enrollment','/api/v1/identity/outreach-organisers/activate',P,true,undefined,
     `${OUTREACH_SIGNUP} Accountless; the sign-up cookie. Body { termsVersion: '2026-11-01', acceptTerms: true, password (8 `
     + 'to 256) }. Signs the organiser in as a staff sign-in does: 200 { activated, organizationId, facilityId, accountId, '
-    + 'organiserStatus: \'active\', label: \'Unverified organiser\', actor, expiresAt }. 400 PASSWORD_TOO_COMMON, 409 OUTREACH_ORGANISER_TERMS_REQUIRED '
+    + `organiserStatus: 'active', label: 'Unverified organiser', actor, expiresAt }. ${SIGNED_IN_OR_NOT} 400 PASSWORD_TOO_COMMON, 409 OUTREACH_ORGANISER_TERMS_REQUIRED `
     + 'when the terms accepted are not the ones Identity holds now (the page asks for a reload). '
     + 'No Health ID check follows: the group\'s campaigns can go live at once (owner decision Q38).')),
   proposed(r('identity.outreachGroupAvailability','identity','/api/v1/identity/outreach-organisers/for-my-account/availability',G,false,undefined,
@@ -1546,7 +1549,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${OUTREACH_SIGNUP} Accountless (409 OUTREACH_INVITATION_REQUIRES_SIGN_OUT when signed in); Origin and Turnstile action `
     + 'outreach-invitation. Body { invitationId, token } (the link only: the email has no code), with password, turnstileAction and '
     + 'turnstileToken. Signs the helper in: 200 { accepted, facilityId, membershipId, roleCode, actor, expiresAt } (no group '
-    + 'name). 400 PASSWORD_TOO_COMMON, 409 OUTREACH_INVITATION_SIGN_IN_REQUIRED for an email that already has a login, 409 '
+    + `name). ${SIGNED_IN_OR_NOT} ` + '400 PASSWORD_TOO_COMMON, 409 OUTREACH_INVITATION_SIGN_IN_REQUIRED for an email that already has a login, 409 '
     + 'OUTREACH_INVITATION_PATIENT_LOGIN for a patient\'s login.')),
   proposed(r('enrollment.outreachInvitationAcceptWithLogin','enrollment','/api/v1/identity/outreach-invitations/accept/with-login',P,true,undefined,
     `${OUTREACH_SIGNUP} As outreachInvitationAccept, for anyone with a staff login (owner, 30 December 2026): body { `

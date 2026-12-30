@@ -37,7 +37,8 @@ const ACTORS: Record<Kind, { subject: string }> = {
   staff: { id: 'staff-1', subject: 'staff-1', email: 'ada@example.test', displayName: 'Ada Clinician', roles: ['clinician'], permissions: [], facilities: [facility], facility } as { subject: string },
   patient: { kind: 'patient', subject: 'subject-p', patientId: 'patient-p', accountId: 'account-p' } as { subject: string },
 }
-/** A second patient, signing in on the same browser. */
+/** A second clinician of the same hospital, and a second patient, signing in on the same browser. */
+const STAFF_B = { ...ACTORS.staff, id: 'staff-2', subject: 'staff-2', email: 'bola@example.test', displayName: 'Bola Clinician' }
 const PATIENT_B = { kind: 'patient', subject: 'subject-b', patientId: 'patient-b', accountId: 'account-b' }
 
 function fakeIdentity() {
@@ -47,6 +48,10 @@ function fakeIdentity() {
   const jar: { access?: string; refresh?: string; csrf?: string } = {}
   const csrfOf = (refresh: string) => `csrf:${refresh}`
   const sent: { route: string; client: string | null }[] = []
+  const held: { route: string; until: Promise<void> }[] = []
+  const down = new Set<string>()
+  /** Whose the changes carried out were. */
+  const changedAs: string[] = []
 
   const issue = (signIn: SignIn) => {
     signIn.access = `access-${++counter}`
@@ -68,6 +73,13 @@ function fakeIdentity() {
     const client = headers.get('X-HID-Client')
     const csrf = headers.get('X-CSRF-Token')
     sent.push({ route, client })
+    if (down.delete(route)) return problem(503, 'DEPENDENCY_UNAVAILABLE')
+    if (/^POST \/api\/v1\/identity\/(?:me\/notifications|consent-grants)\//.test(route)) {
+      const live = byAccess()
+      if (!live) return problem(401, 'AUTHENTICATION_REQUIRED', 'Valid authentication is required')
+      changedAs.push(live.actor.subject)
+      return json({ id: 'read', readAt: '2026-10-12T12:00:00.000Z' })
+    }
     switch (route) {
       case 'GET /api/v1/auth/session': {
         const live = byAccess()
@@ -84,6 +96,10 @@ function fakeIdentity() {
         issue(signIn)
         return session(signIn)
       }
+      case 'POST /api/v1/auth/patient/login':
+        return problem(401, 'INVALID_CREDENTIALS')
+      case 'POST /api/v1/identity/patient-enrollments/activate':
+        return problem(401, 'ENROLLMENT_REFUSED')
       case 'POST /api/v1/auth/logout': {
         const expected = namedKind(client)
         const live = byAccess()
@@ -115,7 +131,7 @@ function fakeIdentity() {
   }
 
   return {
-    sent, jar,
+    sent, jar, changedAs,
     /** A sign-in from another tab: it replaces the browser's cookies. */
     signIn(kind: Kind, actor = ACTORS[kind]) {
       const signIn: SignIn = { kind, actor, ended: false, rotations: 0, refresh: '', access: '', accessLive: false }
@@ -138,10 +154,24 @@ function fakeIdentity() {
     lapse() { for (const signIn of signIns) signIn.accessLive = false; clear() },
     /** Identity ends the sign-in itself (revoked, or past its lifetime); the browser still sends its cookies. */
     endOnServer() { const signIn = byRefresh(); if (signIn) { signIn.ended = true; signIn.accessLive = false } },
+    /** Another window renews this sign-in: new cookies, and the ones before them no longer hold a session. */
+    renewElsewhere(signIn: SignIn) { signIn.rotations += 1; issue(signIn) },
+    /** The next answer to `route`, as Identity gives it to the cookies sent, is on its way until it is let go. */
+    hold(route: string) {
+      let letGo = () => {}
+      held.push({ route, until: new Promise<void>(resolve => { letGo = resolve }) })
+      return () => { letGo() }
+    },
+    /** Identity cannot answer the next request to `route`. */
+    unavailable(route: string) { down.add(route) },
     install() {
       vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         if (init?.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError')
-        return handle(`${String(init?.method ?? 'GET')} ${new URL(String(url)).pathname}`, new Headers(init?.headers))
+        const route = `${String(init?.method ?? 'GET')} ${new URL(String(url)).pathname}`
+        const answer = handle(route, new Headers(init?.headers))
+        const waits = held.findIndex(entry => entry.route === route)
+        if (waits >= 0) await held.splice(waits, 1)[0]!.until
+        return answer
       }))
       vi.spyOn(document, 'cookie', 'get').mockImplementation(() => jar.csrf ? `hid_access_csrf=${jar.csrf}` : '')
     },
@@ -152,14 +182,22 @@ beforeEach(() => {
   // Neither tab hears the other: the case each portal must survive on its own.
   vi.stubGlobal('BroadcastChannel', undefined)
 })
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetModules() })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetModules(); Reflect.deleteProperty(navigator, 'locks') })
 
 let profileOutcome: string | undefined
+let changeOutcomes: string[] = []
+let loginOutcome: string | undefined
 function PatientTab() {
-  const { state, api, signOut } = useSession()
+  const { state, api, signOut, acceptGoogleSession } = useSession()
+  const change = (id: string) => api.markNotificationRead(id).then(() => { changeOutcomes.push('saved') }, (error: { status?: number }) => { changeOutcomes.push(String(error.status)) })
   return <section aria-label="Patient tab">
     <output data-testid="patient-status">{state.status}</output>
     <button type="button" onClick={() => { void api.profile().then(() => { profileOutcome = 'loaded' }, (error: { status?: number }) => { profileOutcome = String(error.status) }) }}>Read profile</button>
+    <button type="button" onClick={() => { void change('one') }}>Save one</button>
+    <button type="button" onClick={() => { void change('two') }}>Save two</button>
+    <button type="button" onClick={() => { loginOutcome = undefined; void api.enrollmentActivate('a fictional password').then(() => { loginOutcome = 'ok' }, (error: { code?: string }) => { loginOutcome = String(error.code) }) }}>Finish sign-up</button>
+    <button type="button" onClick={() => { loginOutcome = undefined; void api.login('p@example.test', 'not this one', 'proof').then(() => { loginOutcome = 'ok' }, (error: { code?: string }) => { loginOutcome = String(error.code) }) }}>Confirm it’s you</button>
+    <button type="button" onClick={() => { acceptGoogleSession({ actor: PATIENT_B } as Parameters<typeof acceptGoogleSession>[0]) }}>Next patient signs in</button>
     <button type="button" onClick={() => { void signOut().catch(() => undefined) }}>Patient sign out</button>
   </section>
 }
@@ -177,6 +215,19 @@ async function openProviderTab() {
 
 const providerTab = () => within(screen.getByRole('region', { name: 'Provider tab' }))
 const patientStatus = () => screen.getByTestId('patient-status').textContent
+/** The browser's Web Locks, which jsdom does not have: one holder at a time, the others in turn, without end. */
+function webLocks() {
+  let turn = Promise.resolve(), waiting = 0
+  const request = async (_name: string, ...rest: unknown[]) => {
+    const work = rest.at(-1) as (lock: object | null) => Promise<unknown>
+    if (rest.length > 1 && (rest[0] as { ifAvailable?: boolean }).ifAvailable && waiting > 0) return work(null)
+    waiting += 1
+    const mine = turn.then(() => work({})).finally(() => { waiting -= 1 })
+    turn = mine.then(() => undefined, () => undefined)
+    return mine
+  }
+  Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true })
+}
 async function settle() { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
 
 describe('one browser, both portals (hid-system #39 contract)', () => {
@@ -251,6 +302,365 @@ describe('one browser, both portals (hid-system #39 contract)', () => {
     await act(async () => { screen.getByRole('button', { name: 'Read profile' }).click() })
     await waitFor(() => expect(profileOutcome).toBe('loaded'))
     expect(patient.rotations).toBe(1)
+  })
+})
+
+// A renewal ends the session before it, so a request sent just before another one renewed the session is refused although
+// the browser holds a live session. The tab reads that session first: a second renewal would end it, under the requests
+// sent with it.
+describe('a request refused because the session was renewed while it was on its way', () => {
+  const count = (identity: { sent: { route: string }[] }, route: string) => identity.sent.filter(call => call.route === route).length
+  const SESSION = 'GET /api/v1/auth/session', REFRESH = 'POST /api/v1/auth/refresh', PROFILE = 'GET /api/v1/identity/me'
+  const ONE = 'POST /api/v1/identity/me/notifications/one/read', TWO = 'POST /api/v1/identity/me/notifications/two/read'
+  const press = async (name: string) => { await act(async () => { screen.getByRole('button', { name }).click() }) }
+  const arrives = async (letGo: () => void) => { await act(async () => { letGo() }); await settle() }
+  beforeEach(() => {
+    profileOutcome = undefined
+    changeOutcomes = []
+    visibility = 'visible'
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+  })
+
+  it('is repeated with the patient\'s renewed session, which is not renewed again', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    const patient = identity.signIn('patient')
+    await openPatientTab()
+    identity.expireAccess()
+    const letGo = identity.hold('GET /api/v1/identity/me')
+    profileOutcome = undefined
+    await act(async () => { screen.getByRole('button', { name: 'Read profile' }).click() })
+    await waitFor(() => expect(count(identity, 'GET /api/v1/identity/me')).toBe(1))
+
+    identity.renewElsewhere(patient)
+    await act(async () => { letGo() })
+
+    await waitFor(() => expect(profileOutcome).toBe('loaded'))
+    expect(patient.rotations).toBe(1)
+    expect(count(identity, 'POST /api/v1/auth/refresh')).toBe(0)
+    expect(count(identity, 'GET /api/v1/identity/me')).toBe(2)
+    expect(patientStatus()).toBe('authenticated')
+  })
+
+  it('is not repeated as another patient who has signed in meanwhile', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    identity.signIn('patient')
+    await openPatientTab()
+    identity.expireAccess()
+    const letGo = identity.hold('GET /api/v1/identity/me')
+    profileOutcome = undefined
+    await act(async () => { screen.getByRole('button', { name: 'Read profile' }).click() })
+    await waitFor(() => expect(count(identity, 'GET /api/v1/identity/me')).toBe(1))
+
+    const other = identity.signIn('patient', PATIENT_B)
+    await act(async () => { letGo() })
+
+    await waitFor(() => expect(patientStatus()).toBe('anonymous'))
+    expect(profileOutcome).toBe('401')
+    expect(count(identity, 'GET /api/v1/identity/me')).toBe(1)
+    expect(other.rotations).toBe(0)
+    expect(other.ended).toBe(false)
+  })
+
+  it('is not repeated on an answer Identity gave before the other patient signed in', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    identity.signIn('patient')
+    await openPatientTab()
+    // The tab asks whose session it is as it comes back into view: this patient's, but the answer is slow.
+    const letQuestionGo = identity.hold(SESSION)
+    await act(async () => { becomeVisible() })
+    identity.expireAccess()
+    const letGo = identity.hold(ONE)
+    await press('Save one')
+    const other = identity.signIn('patient', PATIENT_B)
+    await arrives(letGo)
+    await arrives(letQuestionGo)
+
+    await waitFor(() => expect(patientStatus()).toBe('anonymous'))
+    expect(changeOutcomes).toEqual(['401'])
+    expect(identity.changedAs).toEqual([])
+    expect(other.rotations).toBe(0)
+  })
+
+  it('is not repeated as another patient who signs in while the question about the session is on its way', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    const patient = identity.signIn('patient')
+    await openPatientTab()
+    identity.expireAccess()
+    const letGo = identity.hold(ONE)
+    await press('Save one')
+    identity.renewElsewhere(patient)
+    const letQuestionGo = identity.hold(SESSION)
+    await arrives(letGo)
+    // Identity has said that the session is this patient's; the answer is still on its way.
+    const other = identity.signIn('patient', PATIENT_B)
+    await arrives(letQuestionGo)
+
+    await waitFor(() => expect(patientStatus()).toBe('anonymous'))
+    expect(changeOutcomes).toEqual(['401'])
+    expect(identity.changedAs).toEqual([])
+    expect([count(identity, ONE), count(identity, REFRESH), other.rotations]).toEqual([1, 0, 0])
+  })
+
+  it('is not repeated as the next patient to sign in on the same tab, whose sign-in it leaves alone', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    identity.signIn('patient')
+    await openPatientTab()
+    identity.expireAccess()
+    const letGo = identity.hold(ONE)
+    await press('Save one')
+    const other = identity.signIn('patient', PATIENT_B)
+    await press('Next patient signs in')
+    await arrives(letGo)
+
+    expect(changeOutcomes).toEqual(['401'])
+    expect(identity.changedAs).toEqual([])
+    expect(count(identity, ONE)).toBe(1)
+    expect(other.rotations).toBe(0)
+    expect(patientStatus()).toBe('authenticated')
+    await press('Save two')
+    await waitFor(() => expect(identity.changedAs).toEqual(['subject-b']))
+  })
+
+  it.each([['answered', false], ['refused', true]] as const)('leaves the next patient on the same tab signed in when its question about the session is %s late', async (_, refused) => {
+    const identity = fakeIdentity()
+    identity.install()
+    const patient = identity.signIn('patient')
+    await openPatientTab()
+    identity.expireAccess()
+    const letGo = identity.hold(ONE)
+    await press('Save one')
+    identity.renewElsewhere(patient)
+    if (refused) identity.expireAccess()
+    const letQuestionGo = identity.hold(SESSION)
+    await arrives(letGo)
+    // The first patient's question is on its way as the next one signs in here.
+    const other = identity.signIn('patient', PATIENT_B)
+    await press('Next patient signs in')
+    await arrives(letQuestionGo)
+
+    await waitFor(() => expect(changeOutcomes).toEqual(['401']))
+    expect(identity.changedAs).toEqual([])
+    expect(patientStatus()).toBe('authenticated')
+    expect(other.ended).toBe(false)
+    await press('Save two')
+    await waitFor(() => expect(identity.changedAs).toEqual(['subject-b']))
+  })
+
+  it('is not repeated once the refusal of another one has signed the tab out', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    identity.signIn('patient')
+    await openPatientTab()
+    identity.expireAccess()
+    // Both are refused, wait for one renewal, and are refused again as they are repeated.
+    const letFirstsGo = [identity.hold(ONE), identity.hold(TWO)], letRefreshGo = identity.hold(REFRESH)
+    await press('Save one')
+    await press('Save two')
+    await arrives(() => { for (const letGo of letFirstsGo) letGo() })
+    expect([count(identity, ONE), count(identity, TWO), count(identity, REFRESH)]).toEqual([1, 1, 1])
+    identity.expireAccess()
+    const letOneGo = identity.hold(ONE), letTwoGo = identity.hold(TWO)
+    await arrives(letRefreshGo)
+    expect([count(identity, ONE), count(identity, TWO)]).toEqual([2, 2])
+
+    const other = identity.signIn('patient', PATIENT_B)
+    await arrives(letOneGo)
+    expect(patientStatus()).toBe('anonymous')
+    await arrives(letTwoGo)
+
+    expect(changeOutcomes).toEqual(['401', '401'])
+    expect(identity.changedAs).toEqual([])
+    expect(other.rotations).toBe(0)
+  })
+
+  it('does not renew the session when the tab\'s own question about it is the one refused', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    const patient = identity.signIn('patient')
+    await openPatientTab()
+    identity.expireAccess()
+    const letQuestionGo = identity.hold(SESSION)
+    await act(async () => { becomeVisible() })
+    identity.renewElsewhere(patient)
+    await arrives(letQuestionGo)
+
+    expect(count(identity, REFRESH)).toBe(0)
+    expect(patient.rotations).toBe(1)
+    expect(patientStatus()).toBe('authenticated')
+  })
+
+  it('leaves the patient signed in when it is refused for good, once the server says the session is theirs', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    const patient = identity.signIn('patient')
+    await openPatientTab()
+    identity.expireAccess()
+    const letGo = identity.hold(PROFILE)
+    await press('Read profile')
+    identity.renewElsewhere(patient)
+    // The session is accepted, but ends, renewed once more, before the repeat arrives.
+    const letQuestionGo = identity.hold(SESSION)
+    await arrives(letGo)
+    identity.expireAccess()
+    const letRepeatGo = identity.hold(PROFILE)
+    await arrives(letQuestionGo)
+    expect(count(identity, PROFILE)).toBe(2)
+    identity.renewElsewhere(patient)
+    await arrives(letRepeatGo)
+
+    await waitFor(() => expect(profileOutcome).toBe('401'))
+    expect(patientStatus()).toBe('authenticated')
+    expect(count(identity, REFRESH)).toBe(0)
+    profileOutcome = undefined
+    await press('Read profile')
+    await waitFor(() => expect(profileOutcome).toBe('loaded'))
+  })
+
+  it('renews nothing while Identity cannot say whether the session is accepted, and asks it once', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    const patient = identity.signIn('patient')
+    await openPatientTab()
+    identity.expireAccess()
+    const letGo = identity.hold(PROFILE)
+    await press('Read profile')
+    identity.renewElsewhere(patient)
+    identity.unavailable(SESSION)
+    const asked = count(identity, SESSION)
+    await arrives(letGo)
+
+    await waitFor(() => expect(profileOutcome).toBe('503'))
+    expect(count(identity, SESSION)).toBe(asked + 1)
+    expect(count(identity, REFRESH)).toBe(0)
+    expect(patient.rotations).toBe(1)
+    expect(patientStatus()).toBe('authenticated')
+  })
+
+  it.each([
+    ['a wrong password', 'Confirm it’s you', 'INVALID_CREDENTIALS'], ['a refused sign-up', 'Finish sign-up', 'ENROLLMENT_REFUSED'],
+  ])('is not what %s is: the patient stays signed in, and nothing waits for the sign-in\'s turn', async (_name, button, code) => {
+    webLocks()
+    const identity = fakeIdentity()
+    identity.install()
+    const patient = identity.signIn('patient')
+    await openPatientTab()
+    // "Confirm it's you" stays open past the access token's 15 minutes.
+    identity.expireAccess()
+    const asked = count(identity, SESSION)
+    fireEvent.click(screen.getByRole('button', { name: button }))
+
+    await waitFor(() => expect(loginOutcome).toBe(code))
+    expect([count(identity, SESSION), count(identity, REFRESH)]).toEqual([asked, 0])
+    expect(patientStatus()).toBe('authenticated')
+    // The turn is free again: the next request restores the session.
+    changeOutcomes = []
+    fireEvent.click(screen.getByRole('button', { name: 'Save one' }))
+    await waitFor(() => expect(changeOutcomes).toEqual(['saved']))
+    expect(patient.rotations).toBe(1)
+  })
+
+  it('is not renewed again by a page that opens as another window renews it', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    const patient = identity.signIn('patient')
+    identity.expireAccess()
+    const letGo = identity.hold(SESSION)
+    render(<SessionProvider><PatientTab /></SessionProvider>)
+    await waitFor(() => expect(count(identity, SESSION)).toBe(1))
+    identity.renewElsewhere(patient)
+    await arrives(letGo)
+
+    await waitFor(() => expect(patientStatus()).toBe('authenticated'))
+    expect([count(identity, SESSION), count(identity, REFRESH), patient.rotations]).toEqual([2, 0, 1])
+  })
+
+  it('is not renewed again by a provider\'s page that opens as another window renews it', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    const provider = identity.signIn('staff')
+    identity.expireAccess()
+    const letGo = identity.hold(SESSION)
+    const { App } = await import('../staff/App')
+    render(<section aria-label="Provider tab"><MemoryRouter initialEntries={['/provider']}><Routes><Route path="/provider/*" element={<App />} /></Routes></MemoryRouter></section>)
+    await waitFor(() => expect(count(identity, SESSION)).toBe(1))
+    identity.renewElsewhere(provider)
+    await arrives(letGo)
+
+    expect(await screen.findByText('0 pending requests')).toBeTruthy()
+    expect([count(identity, SESSION), count(identity, REFRESH), provider.rotations]).toEqual([2, 0, 1])
+  })
+
+  it('is repeated with the provider\'s renewed session, which is not renewed again', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    const provider = identity.signIn('staff')
+    await openProviderTab()
+    const before = count(identity, 'GET /api/v1/identity/access-requests')
+    identity.expireAccess()
+    const letGo = identity.hold('GET /api/v1/identity/access-requests')
+    fireEvent.click(providerTab().getByRole('link', { name: 'Access requests' }))
+    await waitFor(() => expect(count(identity, 'GET /api/v1/identity/access-requests')).toBe(before + 1))
+
+    identity.renewElsewhere(provider)
+    await act(async () => { letGo() })
+
+    await waitFor(() => expect(count(identity, 'GET /api/v1/identity/access-requests')).toBe(before + 2))
+    await settle()
+    expect(provider.rotations).toBe(1)
+    expect(count(identity, 'POST /api/v1/auth/refresh')).toBe(0)
+    expect(providerTab().queryByRole('heading', { name: 'Your session has ended' })).toBeNull()
+  })
+
+  it('is not repeated as the provider who signs in while the question about the session is on its way', async () => {
+    const CLOSE = 'POST /api/v1/identity/consent-grants/grant-1/close'
+    const identity = fakeIdentity()
+    identity.install()
+    const provider = identity.signIn('staff')
+    await openProviderTab()
+    const { staffApi } = await import('../staff/api')
+    identity.expireAccess()
+    const letGo = identity.hold(CLOSE)
+    let outcome: string | undefined
+    void staffApi.closeGrant('facility-1', 'grant-1', 'Fictional reason').then(() => { outcome = 'saved' }, (error: { status?: number }) => { outcome = String(error.status) })
+    await waitFor(() => expect(count(identity, CLOSE)).toBe(1))
+    identity.renewElsewhere(provider)
+    const letQuestionGo = identity.hold(SESSION)
+    await arrives(letGo)
+    const other = identity.signIn('staff', STAFF_B)
+    await arrives(letQuestionGo)
+
+    await waitFor(() => expect(outcome).toBe('401'))
+    expect(identity.changedAs).toEqual([])
+    expect([count(identity, CLOSE), count(identity, REFRESH), other.rotations]).toEqual([1, 0, 0])
+    expect(await providerTab().findByRole('heading', { name: 'Your session has ended' })).toBeTruthy()
+  })
+
+  it('does not end the provider\'s workspace while Identity cannot say whether the session is accepted, and renews nothing', async () => {
+    const identity = fakeIdentity()
+    identity.install()
+    const provider = identity.signIn('staff')
+    await openProviderTab()
+    const before = count(identity, 'GET /api/v1/identity/access-requests')
+    identity.expireAccess()
+    const letGo = identity.hold('GET /api/v1/identity/access-requests')
+    fireEvent.click(providerTab().getByRole('link', { name: 'Access requests' }))
+    await waitFor(() => expect(count(identity, 'GET /api/v1/identity/access-requests')).toBe(before + 1))
+
+    identity.renewElsewhere(provider)
+    identity.unavailable(SESSION)
+    const asked = count(identity, SESSION)
+    await arrives(letGo)
+
+    await settle()
+    expect(count(identity, SESSION)).toBe(asked + 1)
+    expect(count(identity, REFRESH)).toBe(0)
+    expect(provider.rotations).toBe(1)
+    expect(providerTab().queryByRole('heading', { name: 'Your session has ended' })).toBeNull()
   })
 })
 

@@ -382,6 +382,20 @@ describe('the ending, and the panels in place of a step', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
+  it('says to sign in, never that they are signed in, when the facility is set up and only the first sign-in failed', async () => {
+    await toPassword()
+    vi.stubGlobal('location', { ...window.location, hostname: 'ehr.healthidentitydirectory.com', reload: vi.fn() })
+    const { expiresAt: _none, ...made } = SESSION
+    api.activate.mockResolvedValueOnce({ ...made, signedIn: false })
+    choosePassword()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your facility is set up' })).toBeTruthy()
+    expect(document.body.textContent).toMatch(/Sign in to the Provider Portal with \S+@\S+ and the password you just chose\. If it doesn’t let you in, wait 15 minutes, then try again\./)
+    expect(document.body.textContent).not.toContain('You’re signed in')
+    expect(screen.queryByRole('button', { name: 'Continue to the Provider Portal' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Sign in to the Provider Portal' })).toBeTruthy()
+    expect(TabChannel.posted).toEqual([])
+  })
+
   it.each([
     ['hospital', 'ehr.healthidentitydirectory.com'],
     ['laboratory', 'lab.healthidentitydirectory.com'],

@@ -8,7 +8,7 @@ import { staffApi, type OutreachCampaign, type OutreachCase } from '../../../sta
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import { errorText } from '../parts/errors'
-import { healthIdUnavailable, noConnection } from './offlineQueue'
+import { healthIdUnavailable, noConnection, waitsForSignIn } from './offlineQueue'
 import type { AgeNow } from './OutreachCaseList'
 import { AGE_RANGE, COMPLETE_FIELD, controlProps, ErrorBox, GUARDIAN_NAME_LIMIT, OutreachField, type FieldErrors } from './outreachParts'
 import { ageCorrectionServed, campaignHasEnded, noteAgeCorrectionNotServed } from './outreachServed'
@@ -134,7 +134,7 @@ export function useCorrectAge({ facilityId, item, campaign, canWrite, group, onA
     } else if (code === 'OUTREACH_GUARDIAN_REQUIRED') {
       setAsked(true)
       refuse({ guardian: AGE_GUARDIAN })
-    } else setError(REFUSALS[code] ?? (status === 404 ? AGE_NOT_FOUND : status === 403 ? AGE_NOT_ALLOWED : errorText(caught, AGE_FAILED)))
+    } else setError(REFUSALS[code] ?? (status === 404 ? AGE_NOT_FOUND : status === 403 ? (waitsForSignIn(caught) ? AGE_FAILED : AGE_NOT_ALLOWED) : errorText(caught, AGE_FAILED)))
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {

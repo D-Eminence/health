@@ -1,7 +1,9 @@
-import { createApiClient, HidApiError, isHidApiError, NO_RETRY, type DownloadResult, type RequestSpec } from '@hid/http'
+import { createApiClient, HidApiError, isHidApiError, NO_RETRY, sessionMark, type DownloadResult, type RequestSpec } from '@hid/http'
 import { createRegisteredBrowserClient } from '@hid/api'
 import { environment } from './env'
 import { backendContract, usesNovuBackend } from '../backendContract'
+import { eitherAborted } from '../eitherAborted'
+import { inRefreshTurn, refreshInTurn, SESSION_QUESTION_TIMEOUT_MS, signOutInTurn, unlessRefused } from '../sessionRefreshTurn'
 import { recordServerSessionEnd, recordSessionWindow, reportSessionEnded, serverSessionEnd } from './session-window'
 import { announceAdminSessionChange } from './tabs'
 
@@ -1036,16 +1038,19 @@ let client: ReturnType<typeof createApiClient> | null = null
 function gateway() {
   client ??= createRegisteredBrowserClient(createApiClient({ baseUrl: environment().apiBaseUrl,
     clientId: 'admin-web', sessionMode: 'cookie', csrfCookieName: usesNovuBackend() ? 'hid_access_csrf' : 'hid_access_admin_csrf',
-    refreshSession: async () => { await adminApi.refresh() } }), 'admin-web', { backendContract: backendContract() })
+    refreshSession: async ({ renewedSince }) => { await adminApi.refresh({ askFirst: renewedSince }) } }), 'admin-web', { backendContract: backendContract() })
   return client
 }
 
 /** How long an audited principal export may take, from the request to the last byte of the file. */
 export const PRINCIPAL_EXPORT_TIMEOUT_MS = 60_000
 
-/** Platform sign-in steps whose 401 is an answer to the submitted credential. */
+/**
+ * Platform sign-in steps whose 401 is an answer to the submitted credential, the session question a refresh judges, and
+ * the sign-out, whose 401 may mean only that the access token lapsed (logout, below).
+ */
 const SIGN_IN_PATHS = ['/api/v1/auth/admin/login', '/api/v1/auth/admin/mfa/', '/api/v1/auth/admin/refresh',
-  '/api/v1/auth/login', '/api/v1/auth/refresh']
+  '/api/v1/auth/login', '/api/v1/auth/logout', '/api/v1/auth/refresh', '/api/v1/auth/session']
 
 async function request<T>(path: string, options: Partial<RequestSpec> = {}): Promise<T> {
   if (!path.startsWith('/api/v1/admin/') && !path.startsWith('/api/v1/auth/')) {
@@ -1056,16 +1061,26 @@ async function request<T>(path: string, options: Partial<RequestSpec> = {}): Pro
   if (Object.keys(options.headers ?? {}).some(name => name.toLowerCase() === 'x-facility-id')) {
     throw new Error('Platform administration requests do not carry a facility.')
   }
+  // The workspace this request is sent in. The cookies are the browser's: once that workspace has
+  // closed, a repeat would be the request of whoever signs in next, and the refusal says nothing
+  // about their session. A read others may join is cancelled, so the next workspace never joins it.
+  const sentIn = workspace
+  const isRead = (options.method ?? 'GET') === 'GET' && options.dedupe !== false
+  const inWorkspace = !path.startsWith('/api/v1/auth/')
+  const signal = inWorkspace && isRead ? eitherAborted(options.signal, workspaceReads.signal) : options.signal
   try {
     return await gateway().request<T>({ method: options.method ?? 'GET', path,
       ...(options.body !== undefined ? { body: options.body } : {}),
       ...(options.query ? { query: options.query } : {}),
       ...(options.headers ? { headers: options.headers } : {}),
-      ...(options.signal ? { signal: options.signal } : {}),
+      ...(signal ? { signal } : {}),
       ...(options.retry ? { retry: options.retry } : {}),
       ...(options.responseType ? { responseType: options.responseType } : {}),
       ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-      ...(options.refreshOnUnauthorized ? { refreshOnUnauthorized: options.refreshOnUnauthorized } : {}),
+      ...(options.dedupe !== undefined ? { dedupe: options.dedupe } : {}),
+      refreshOnUnauthorized: error => workspace === sentIn && (options.refreshOnUnauthorized?.(error) ?? true),
+      // Judged again as each attempt leaves: the workspace may have closed while the session was restored.
+      ...(inWorkspace ? { beforeAttempt: async () => { if (workspace !== sentIn) throw sessionNotRestored() } } : {}),
       auth: options.auth ?? 'required',
     })
   } catch (error) {
@@ -1073,7 +1088,7 @@ async function request<T>(path: string, options: Partial<RequestSpec> = {}): Pro
     // or refused for lacking an MFA-verified platform session, means the server
     // no longer accepts this platform session. The server says whether it
     // expired or was revoked when it can (Stage 4A).
-    if (isHidApiError(error) && options.auth !== 'none' && !SIGN_IN_PATHS.some(prefix => path.startsWith(prefix))
+    if (isHidApiError(error) && workspace === sentIn && options.auth !== 'none' && !SIGN_IN_PATHS.some(prefix => path.startsWith(prefix))
       && ((error.status === 401 && SESSION_END_CODES.has(error.code))
         || (error.status === 403 && error.code === 'PLATFORM_SESSION_REQUIRED'))) {
       reportSessionEnded(serverSessionEnd(error.code))
@@ -1100,19 +1115,39 @@ let openAccount: string | null = null
  * included, as them. So none is made until the next workspace is opened.
  */
 let workspaceClosed = false
+/**
+ * A number for each workspace, from the session check or sign-in that opens it until it closes. What was sent in one
+ * belongs to it alone: the next one is another, also when the same administrator signs in again.
+ */
+let workspace = 0
+/** Cancels the reads of the workspace that closes. */
+let workspaceReads = new AbortController()
+
+function leaveWorkspace(): void {
+  workspace += 1
+  workspaceReads.abort()
+  workspaceReads = new AbortController()
+}
 
 export function adminSessionAccount(): string | null {
   return openAccount
 }
 
+/** The number of the workspace that is open or being opened, or null while none is. */
+export function adminWorkspace(): number | null {
+  return workspaceClosed ? null : workspace
+}
+
 /** Binds the workspace to `accountId`; with null, opens the way for one (a session check or a sign-in). */
 export function setAdminSessionAccount(accountId: string | null): void {
+  if (openAccount !== null && openAccount !== accountId) leaveWorkspace()
   openAccount = accountId
   workspaceClosed = false
 }
 
 /** The workspace ended: no session is restored for it, or as anyone, until the next one is opened. */
 export function closeAdminSession(): void {
+  if (!workspaceClosed) leaveWorkspace()
   openAccount = null
   workspaceClosed = true
 }
@@ -1121,6 +1156,35 @@ export function closeAdminSession(): void {
 function sessionNotRestored(): HidApiError {
   return new HidApiError(401, 'Your platform session has ended. Sign in again to continue.',
     { code: 'AUTHENTICATION_REQUIRED', retryable: false })
+}
+
+/** With no readable CSRF cookie there is no safely refreshable Novu session. */
+const sessionCanBeRenewed = () => document.cookie.split(';').some(cookie => cookie.trim().startsWith('hid_access_csrf='))
+
+/** How many times a sign-out is sent before it says that it could not finish, as in the staff portal. */
+const SIGN_OUT_ATTEMPTS = 3
+
+/**
+ * Renews whichever session the browser holds, for a sign-out that was refused: the access token may only have lapsed.
+ * The sign-out asks whose it is next. Unlike the workspace's own renewal (`refresh`), it goes on once the pages are
+ * left: Sign out was pressed. A 401 means that the browser holds no session any more.
+ */
+async function renewToSignOut(askFirst: boolean): Promise<void> {
+  if (!sessionCanBeRenewed()) throw sessionNotRestored()
+  let renewing = sessionMark()
+  try {
+    await refreshInTurn<unknown>(
+      () => request<unknown>('/api/v1/auth/session', { auth: 'optional', dedupe: false, timeoutMs: SESSION_QUESTION_TIMEOUT_MS, retry: NO_RETRY })
+        .then(session => session ?? null, unlessRefused),
+      () => {
+        renewing = sessionMark()
+        return request<unknown>('/api/v1/auth/refresh', { method: 'POST', auth: 'optional' })
+      }, { askFirst })
+  } catch (error) {
+    if (!isHidApiError(error) || error.status !== 403 || error.code !== 'CSRF_VALIDATION_FAILED') throw error
+    // Without Web Locks another window may have renewed the session while this was on its way: the sign-out asks again.
+    if (!sessionCanBeRenewed() || sessionMark() === renewing) throw sessionNotRestored()
+  }
 }
 
 function grant(value: PlatformSessionGrant): PlatformSessionGrant {
@@ -1242,8 +1306,10 @@ async function orderRoutesRead<T>(read: Promise<T>, message: string): Promise<T>
 export const adminApi = {
   async novuLogin(email: string, password: string, token: string): Promise<void> {
     if (!usesNovuBackend()) throw new Error('Novu authentication requires the configured novu-v1 backend.')
-    await request('/api/v1/auth/login', { method: 'POST', auth: 'none',
-      body: { email, password, turnstileAction: 'admin-login', ...(token ? { turnstileToken: token } : {}) } })
+    // In the session turn, as the other portals' sign-ins: a renewal in flight could answer after it, and put the
+    // earlier administrator's cookies back over the new ones.
+    await inRefreshTurn(() => request('/api/v1/auth/login', { method: 'POST', auth: 'none',
+      body: { email, password, turnstileAction: 'admin-login', ...(token ? { turnstileToken: token } : {}) } }))
     announceAdminSessionChange()
   },
   login(email: string, password: string, token: string) {
@@ -1260,16 +1326,37 @@ export const adminApi = {
     return signedIn(await request<PlatformSessionGrant & { recoveryCodes: string[] }>(
       '/api/v1/auth/admin/mfa/enroll/activate', { method: 'POST', auth: 'none', body: { code } }))
   },
-  session() { return request<AdminSession>('/api/v1/admin/session') },
-  async refresh() {
-    if (workspaceClosed) throw sessionNotRestored()
+  /** A read of its own: joined to one an earlier workspace sent, it would take that one's answer. */
+  session() { return request<AdminSession>('/api/v1/admin/session', { dedupe: false }) },
+  /** `askFirst`: the session was renewed after the refused request was sent, so the server is asked before it is renewed again. */
+  async refresh({ askFirst = false }: { readonly askFirst?: boolean } = {}) {
+    // With no workspace open, or being opened, nothing is asked or renewed. One opened while this waited its turn may
+    // be waiting for it too; what an earlier one sent is refused on its own (request, above).
+    const neededStill = () => { if (workspaceClosed) throw sessionNotRestored() }
+    neededStill()
     if (usesNovuBackend()) {
-      // With no readable CSRF cookie there is no safely refreshable Novu session.
       // Treat a first visit as signed out, not as a failed admin/MFA endpoint.
-      if (!document.cookie.split(';').some(cookie => cookie.trim().startsWith('hid_access_csrf='))) throw sessionNotRestored()
-      const value = await request<{ actor: { accountId: string }; expiresAt?: string }>(
-        '/api/v1/auth/refresh', { method: 'POST', auth: 'optional' })
+      if (!sessionCanBeRenewed()) throw sessionNotRestored()
+      type Restored = { actor: { accountId: string }; expiresAt?: string }
+      const startedIn = workspace
+      let renewed = false
+      // The portal's windows take turns, as in the other portals. Asked under /auth/, whose 401 starts no refresh.
+      const value = await refreshInTurn(
+        async () => {
+          neededStill()
+          return request<Restored>('/api/v1/auth/session', { auth: 'optional', dedupe: false, timeoutMs: SESSION_QUESTION_TIMEOUT_MS, retry: NO_RETRY })
+            .then(session => typeof session?.actor?.accountId === 'string' ? session : null, unlessRefused)
+        },
+        async () => {
+          neededStill()
+          renewed = true
+          return request<Restored>('/api/v1/auth/refresh', { method: 'POST', auth: 'optional' })
+        }, { askFirst })
+      neededStill()
       if (openAccount !== null && value.actor.accountId !== openAccount) {
+        // Asked for an earlier workspace, and answered after this one opened: it says nothing about this one's session.
+        // A renewal's answer does, whenever it comes, because it brings the cookies it speaks of.
+        if (!renewed && workspace !== startedIn) return value
         reportSessionEnded('switched')
         throw sessionNotRestored()
       }
@@ -1292,7 +1379,48 @@ export const adminApi = {
     }
     return grant(refreshed)
   },
-  logout() { return request<void>(usesNovuBackend() ? '/api/v1/auth/logout' : '/api/v1/auth/admin/logout', { method: 'POST' }) },
+  /**
+   * Whose staff sign-in the browser holds, permitted here or not; a patient's sign-in is no administrator's. Asked
+   * under /auth/, so a lapsed one is refused, not renewed.
+   */
+  async signedInAccount(): Promise<string | null> {
+    const session = await request<{ actor?: { accountId?: string; kind?: string } } | null>('/api/v1/auth/session',
+      { auth: 'optional', dedupe: false, timeoutMs: SESSION_QUESTION_TIMEOUT_MS })
+    return session?.actor?.kind === 'patient' ? null : session?.actor?.accountId ?? null
+  },
+  /**
+   * Ends the session of `accountId`. Logout ends whichever session the browser's cookies carry, so the server is always
+   * asked first whose they are: false, with nothing sent, when they are another person's by now, or when the sign-out
+   * is no longer `wanted`. It throws a 401 only when no session is left; one that merely lapsed is renewed, and ended.
+   *
+   * In the session turn: a renewal in flight would otherwise leave this sign-out refused, and its answer would bring a
+   * live session back to a browser that was said to be signed out.
+   */
+  async logout(accountId: string | null = null, wanted: () => boolean = () => true): Promise<boolean> {
+    if (!usesNovuBackend()) {
+      if (accountId !== null && (await adminApi.session()).actor.accountId !== accountId || !wanted()) return false
+      await request<void>('/api/v1/auth/admin/logout', { method: 'POST' })
+      return true
+    }
+    for (let attempt = 1; ; attempt += 1) {
+      const sent = sessionMark()
+      let send = true
+      try {
+        await signOutInTurn(async () => {
+          send = (accountId === null || await adminApi.signedInAccount() === accountId) && wanted()
+          return send
+        }, () => request<void>('/api/v1/auth/logout', { method: 'POST' }), { alwaysAsk: true })
+        return send
+      } catch (error) {
+        if (!isHidApiError(error) || error.status !== 401) throw error
+      }
+      if (!wanted()) return false
+      if (attempt === SIGN_OUT_ATTEMPTS) {
+        throw new HidApiError(503, 'The server did not confirm the sign-out.', { code: 'SIGN_OUT_NOT_CONFIRMED', retryable: true })
+      }
+      await renewToSignOut(sessionMark() !== sent)
+    }
+  },
   async mfaStatus(signal?: AbortSignal) {
     const status = await request<MfaStatus>('/api/v1/admin/mfa', { signal })
     if (status.session) {
