@@ -3521,7 +3521,8 @@ The last corrections before release, on `feature/outreach-next-person-live`:
 
 - After a plain Save (Enter in a box too), the words "Save and next person" stays for are shown beside Save, with the
   focus on them: on a small phone the warning in its row can be out of sight. Shown so, the next tap on "Next person"
-  goes on; typing takes them away until the next save. Nothing is shown for a save that failed or left a part out.
+  goes on; typing takes them away until the next save. A refused save shows them too, below its
+  reason. A field that has to be put right comes first, with nothing over it.
 - A reactive HIV test under 2 years and a reactive syphilis test in pregnancy ask for today: red, and right after
   "Refer today".
 - A linked registration no longer says "No further step is needed here" above its health checks.

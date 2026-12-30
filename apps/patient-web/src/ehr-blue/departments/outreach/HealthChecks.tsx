@@ -578,6 +578,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // and "Next person" beside them, until they are tapped away. `heldFor`: the words already shown so.
   const [hold, setHold] = useState<{ readonly words: readonly Hold[]; readonly at: number } | null>(null)
   const heldFor = useRef('')
+  // The last save put the focus on a field left out or refused.
+  const toPutRight = useRef(false)
   // Test results typed in the section below and not saved, which the buttons here save too; and what the last press came to for them.
   const [resultsUnsaved, setResultsUnsaved] = useState(false)
   const [resultsSaid, setResultsSaid] = useState<'' | 'saved' | 'device' | 'stay'>('')
@@ -1019,10 +1021,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       const checks = unsaved || untouched || !results ? await save() : null
       if (!alive.current) return
       const tests = results ? await saveResults() : null
-      if (!alive.current || checks === 'stay' || tests === 'stay') return
-      // Kept on this page only, or nothing of the results could be saved: with no health checks saved, nothing was.
-      if (!checks && (tests === 'ask' || tests === 'off')) return
-      sayToday()
+      if (alive.current) sayToday(checks !== 'stay' && (tests === null || tests === 'saved' || tests === 'device'))
     } finally {
       goingOn.current = false
     }
@@ -1030,19 +1029,22 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
 
   /** Save where there is no "Next person": the health checks alone, as the test results have their own there. */
   async function saveChecks() {
-    if (await save() !== 'stay' && alive.current) sayToday()
+    const outcome = await save()
+    if (alive.current) sayToday(outcome !== 'stay')
   }
 
   /**
    * After a plain Save, the same words beside it as "Next person" stays for: on a small phone the warning in its row can be
-   * out of sight (Lane D, 30 Dec 2026). Shown so, the next tap on "Next person" goes on.
+   * out of sight (Lane D, 30 Dec 2026). Shown so, the next tap on "Next person" goes on. Said when the save was refused too:
+   * what they need today doesn't wait for it, and the reason keeps the focus. Not over a field that has to be put right: once
+   * it is, the next save says it.
    */
-  function sayToday() {
-    const words = touched.current ? toDoToday() : []
+  function sayToday(saved: boolean) {
+    const words = touched.current && !toPutRight.current ? toDoToday() : []
     if (!words.length) return
     heldFor.current = JSON.stringify(words)
     setHold({ words, at: Date.now() })
-    focus(id('hold'))
+    if (saved) focus(id('hold'))
   }
 
   /** Saves the results typed, whatever became of the health checks, and says it beside Save too. */
@@ -1225,6 +1227,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   function refuse(errors: Partial<Record<ScreeningField, string>>) {
     const first = firstRefused(errors, form.medicines)
     if (!first) return
+    toPutRight.current = true
     openRow(...groupsIn(errors))
     const here = document.activeElement?.id === id(first)
     setProblems(previous => ({ errors, alert: here ? first : undefined, seq: previous.seq + 1 }))
@@ -1233,6 +1236,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
 
   async function save(): Promise<SaveOutcome> {
     if (busy || sending || read.kind !== 'ready') return 'stay'
+    toPutRight.current = false
     setFormError('')
     setConflict(false)
     setReloadError('')
@@ -1379,7 +1383,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       setSaid(bySave(unfinished ? `${keptText} ${keptExceptText(partsOf(unfinished.left))}` : keptText, entry.state === 'waiting' ? medicinesSaved.current : ''))
       // Some parts left out: focus on the first, its red note beside it.
       const first = unfinished ? firstRefused(unfinished.errors, unfinished.form.medicines) : undefined
-      if (first) { openRow(...groupsIn(unfinished!.errors)); focus(id(first)); setCentre(id(first)) }
+      if (first) { toPutRight.current = true; openRow(...groupsIn(unfinished!.errors)); focus(id(first)); setCentre(id(first)) }
       return unfinished || !durable || entry.state !== 'waiting' ? 'stay' : 'device'
     } catch {
       setFormError(SCREENING_KEEP_FAILED)
@@ -1466,7 +1470,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         setSaid(bySave(round ? `${savedOverText(both)} ${except}` : except, medicinesSaved.current))
         // Focus on the first part left out (M4), its red note beside it: the rest is saved.
         const first = firstRefused(unfinished.errors, unfinished.form.medicines)
-        if (first) { openRow(...groupsIn(unfinished!.errors)); focus(id(first)); setCentre(id(first)) }
+        if (first) { toPutRight.current = true; openRow(...groupsIn(unfinished!.errors)); focus(id(first)); setCentre(id(first)) }
       } else {
         setForm(base.current)
         setSaid(bySave(round ? savedOverText(both) : SCREENING_SAVED, medicinesSaved.current))
@@ -1843,6 +1847,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           <AtFoot atFoot={Boolean(next)}>
             <FormActions>
               <div data-foot-bar className="flex min-w-0 flex-col gap-2 sm:items-end">
+                {/* Refused: why, above the words for today, which can cover the place it is said. */}
+                {hold && formError && !conflict ? <Alert size="sm" intent="warning" live={false} title={formError}>{null}</Alert> : null}
                 {holdFirst ? holdNote : null}
                 <div role="status" id={id('result')} data-save-result className="empty:-mb-2 sm:not-empty:min-w-72">
                   {footText ? <Alert size="sm" intent={footIntent} live={false} title={footText}>{null}</Alert> : null}

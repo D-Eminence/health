@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { aSecondLater, clockBack, renderDept } from '../harness'
-import { forgetLastReadChecks, NEXT_TAP_AFTER_MS, SCREENING_CLEAR_HOW, SCREENING_TAKEN_OFF } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { forgetLastReadChecks, NEXT_TAP_AFTER_MS, SCREENING_CLEAR_HOW, SCREENING_INVALID, SCREENING_TAKEN_OFF } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { NOT_ACCEPTED } from '../../../../ehr-blue/departments/outreach/OutreachNew'
@@ -215,13 +215,32 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     expect(health.checks.get('case-1')).toMatchObject({ pulseBpm: 72 })
     expect(held()).toBeNull()
   })
-  it('a save that failed says why, never the warning as if it was saved', async () => {
+  it('a refused save says why, with the focus there, and what they need today below it', async () => {
     await firstPerson()
     api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
     await press(rowButton('Vital signs')); HIGH()
     await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
     expect(health.checks.get('case-1')).toBeUndefined()
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+    expect(document.activeElement).not.toBe(held())
+    const why = within(document.querySelector('[data-foot-bar]') as HTMLElement).getByText(SCREENING_INVALID)
+    expect(why.compareDocumentPosition(held()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Never past what isn't saved: the next press saves it, and as the words were seen it goes on.
+    await later()
+    await press(both()); await settle()
+    expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 })
+    await newForm()
+  })
+  it('a field to put right comes first: nothing over it, and the next save says the warning', async () => {
+    await firstPerson()
+    await press(rowButton('Vital signs')); HIGH(); fill(field(/^Pulse/), '7')
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 })
+    expect(document.activeElement).toBe(field(/^Pulse/))
     expect(held()).toBeNull()
+    fill(field(/^Pulse/), '72')
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
   })
   it('answer lost (500), then Next again: saved once', async () => {
     await firstPerson()
