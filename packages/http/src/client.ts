@@ -98,6 +98,12 @@ export interface RequestSpec {
    * retried when its error says it is not retryable.
    */
   readonly beforeAttempt?: () => Promise<void>
+  /**
+   * Cookie sessions: the readable CSRF token of the session the caller made sure of in `beforeAttempt`, read for each
+   * attempt after it. It is sent instead of the cookie's, so a sign-in that lands in the moment between makes the
+   * backend refuse the write (403 CSRF_VALIDATION_FAILED) rather than take it as the new session's. Null: the cookie's.
+   */
+  readonly checkedCsrf?: () => string | null
 }
 
 /** A successful `download` response. Headers are those the browser may read. */
@@ -110,6 +116,17 @@ export interface ApiClientLogger {
   debug(message: string, context?: Record<string, unknown>): void
   warn(message: string, context?: Record<string, unknown>): void
   error(message: string, context?: Record<string, unknown>): void
+}
+
+/** What the client knows about the session of the request that was refused with 401. */
+export interface SessionRefusal {
+  /**
+   * The session was renewed, by any window of this browser, after the refused request was sent: the readable CSRF
+   * cookie, new at every renewal, has changed since. A renewal ends the session before it, so that request's 401 says
+   * nothing about the session the browser holds now. Renewing again would end that one too, under the requests sent
+   * with it. So the application reads the session first, and renews only if it isn't accepted.
+   */
+  readonly renewedSince: boolean
 }
 
 export interface ApiClientOptions {
@@ -145,8 +162,11 @@ export interface ApiClientOptions {
    * the user to sign-in. The rejection still propagates to the caller.
    */
   readonly onUnauthorized?: (error: HidApiError) => void
-  /** Restore a cookie session once before rejecting a protected request with 401. */
-  readonly refreshSession?: () => Promise<void>
+  /**
+   * Restore a cookie session before a protected request is rejected with 401: once for the session it was sent in, and
+   * once more when the session was renewed meanwhile (`renewedSince`).
+   */
+  readonly refreshSession?: (refusal: SessionRefusal) => Promise<void>
   /** Identifies the calling application in `X-HID-Client`, e.g. `patient-web`. */
   readonly clientId: string
   /** Injected in tests to make backoff deterministic. */
@@ -230,6 +250,17 @@ function buildUrl(
   }
 
   return url
+}
+
+const CSRF_COOKIE = 'hid_access_csrf'
+
+/**
+ * What tells the browser's session apart from the one after its renewal: the readable CSRF token, which every
+ * renewal and sign-in replaces. For a caller that judges its own 401 and has to know whether the session was
+ * renewed since it asked (SessionRefusal says so to `refreshSession`). Null when the browser shows none.
+ */
+export function sessionMark(): string | null {
+  return readCookie(CSRF_COOKIE)
 }
 
 function readCookie(name: string): string | null {
@@ -322,6 +353,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   let responseCsrfToken: string | null = null
   let refreshInFlight: Promise<void> | null = null
 
+  /** The session cookies' readable CSRF token, or null when there is none (or no single one). */
+  function csrfToken(): string | null {
+    return options.getCsrfToken?.() ?? readCookie(options.csrfCookieName ?? CSRF_COOKIE) ?? responseCsrfToken
+  }
+
   async function resolveHeaders(spec: RequestSpec, url: URL, requestId: string): Promise<Headers> {
     const headers = new Headers(await options.getDefaultHeaders?.())
 
@@ -354,8 +390,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       // The backend decides whether the session is present and authorized.
       headers.delete('Authorization')
       if (!['GET', 'HEAD', 'OPTIONS'].includes(spec.method)) {
-        const csrf = options.getCsrfToken?.() ?? readCookie(options.csrfCookieName ?? 'hid_access_csrf')
-          ?? responseCsrfToken
+        const csrf = spec.checkedCsrf?.() ?? csrfToken()
         if (csrf) headers.set('X-CSRF-Token', csrf)
       }
     } else if (requirement !== 'none') {
@@ -374,12 +409,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return headers
   }
 
-  async function attempt<T>(spec: RequestSpec, url: URL, requestId: string): Promise<T> {
+  async function attempt<T>(spec: RequestSpec, url: URL, requestId: string, sent: { csrf: string | null }): Promise<T> {
     // Awaited before every attempt: the first, each retry after a backoff, and
     // the repeat after a refresh. A rejection ends the request. Headers (the CSRF
     // token among them) are read only after it, since a wait can outlast a refresh.
     await spec.beforeAttempt?.()
     const headers = await resolveHeaders(spec, url, requestId)
+    // The session this attempt leaves with (SessionRefusal).
+    if (cookieMode) sent.csrf = csrfToken()
     const timeoutMs = spec.timeoutMs ?? defaultTimeoutMs
     const attemptSignal = createAttemptSignal(timeoutMs, spec.signal)
 
@@ -515,17 +552,23 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
     let attemptIndex = 0
     let refreshed = false
+    let caughtUp = false
+    const sent = { csrf: cookieMode ? csrfToken() : null }
     for (;;) {
       try {
-        return await attempt<T>(spec, url, requestId)
+        return await attempt<T>(spec, url, requestId, sent)
       } catch (error) {
-        if (cookieMode && options.refreshSession && !refreshed
+        const heldNow = cookieMode ? csrfToken() : null
+        const renewedSince = heldNow !== null && heldNow !== sent.csrf
+        if (cookieMode && options.refreshSession && !(renewedSince ? caughtUp : refreshed)
           && spec.auth !== 'none' && !spec.path.startsWith('/api/v1/auth/')
           && error instanceof HidApiError && error.status === 401
           && (spec.refreshOnUnauthorized?.(error) ?? true)) {
-          refreshed = true
+          if (renewedSince) caughtUp = true
+          else refreshed = true
+          const restore = options.refreshSession
           try {
-            refreshInFlight ??= Promise.resolve().then(options.refreshSession)
+            refreshInFlight ??= Promise.resolve().then(() => restore({ renewedSince }))
               .finally(() => { refreshInFlight = null })
             await refreshInFlight
             continue

@@ -6,7 +6,7 @@ import { Alert, Badge, Button, EmptyState, type Icon } from '../kasuwa/ui'
 import { ToastProvider } from '../kasuwa/toast'
 import { isHidApiError } from '@hid/http'
 import {
-  adminApi, adminSessionAccount, closeAdminSession, setAdminSessionAccount, type AdminActor, type AdminSession,
+  adminApi, adminSessionAccount, adminWorkspace, closeAdminSession, setAdminSessionAccount, type AdminActor, type AdminSession,
 } from './api'
 import { ApprovalsPage } from './Approvals'
 import { ClinicianApplicationPage, ClinicianApplicationsPage } from './ClinicianApplications'
@@ -103,6 +103,19 @@ function useAreaTitle() {
   }, [location.pathname])
 }
 
+/**
+ * Whether the browser still holds this administrator's session. A signed-in account the server refuses here (403) is
+ * either another person's, with no administration access, or the administrator's own once their role was withdrawn, so
+ * the server is asked whose it is.
+ */
+async function browserHolds(accountId: string): Promise<'this administrator' | 'not permitted' | 'another'> {
+  try { return (await adminApi.session()).actor.accountId === accountId ? 'this administrator' : 'another' }
+  catch (error) {
+    if (!usesNovuBackend() || !isHidApiError(error) || error.status !== 403) throw error
+    return await adminApi.signedInAccount() === accountId ? 'not permitted' : 'another'
+  }
+}
+
 export function App() {
   // The sidebar lists support's wrong-patient reports only while no answer has said the backend lacks them (item 3).
   useWrongPatientServed()
@@ -115,7 +128,8 @@ export function App() {
   const [signingOut, setSigningOut] = useState(false)
   const signedIn = useRef(false)
   const checkingSession = useRef(false)
-  const signOutRunning = useRef(false)
+  /** The workspace whose Sign out was pressed and has not finished. */
+  const signOutRunning = useRef<number | null>(null)
   // Another admin tab spoke while no workspace was open. The answer that opens
   // the next one may predate it, so the server is asked again once it opens.
   const heardWhileOpening = useRef(false)
@@ -147,6 +161,8 @@ export function App() {
     // From here a refresh that answers for another administrator ends the workspace.
     setAdminSessionAccount(value.actor.accountId)
     setNotice(null)
+    // A sign-out still running belongs to the workspace before this one.
+    setSigningOut(false)
     setSession(value)
     // Records the server's idle and absolute expiry for the session warning.
     if (!usesNovuBackend()) void adminApi.mfaStatus().catch(() => undefined)
@@ -192,10 +208,11 @@ export function App() {
       if (!signedIn.current || accountId === null) return
       if (asking) { again = true; return }
       asking = true
-      void adminApi.session().then(value => {
-        if (signedIn.current && adminSessionAccount() === accountId && value.actor.accountId !== accountId) {
-          reportSessionEnded('switched')
-        }
+      const askedIn = adminWorkspace()
+      void browserHolds(accountId).then(answer => {
+        if (!signedIn.current || adminWorkspace() !== askedIn) return
+        if (answer === 'another') reportSessionEnded('switched')
+        else if (answer === 'not permitted') end(NO_ACCESS)
       }).catch(() => undefined).finally(() => {
         asking = false
         if (again) { again = false; recheck() }
@@ -220,7 +237,7 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('pageshow', onPageShow)
     }
-  }, [])
+  }, [end])
 
   // MFA verification or activation has already replaced the browser's platform
   // cookies and told the other admin tabs (api.ts), whether or not this workspace opens.
@@ -238,31 +255,39 @@ export function App() {
 
   // The check before logout can take a second of retries: a second press starts nothing more.
   async function signOut() {
-    if (signOutRunning.current) return
-    signOutRunning.current = true
+    const pressedIn = adminWorkspace()
+    if (pressedIn === null || signOutRunning.current === pressedIn) return
+    signOutRunning.current = pressedIn
     setSigningOut(true)
-    try { await signOutOnce() }
-    finally { signOutRunning.current = false; setSigningOut(false) }
+    try { await signOutOnce(pressedIn) }
+    finally { if (signOutRunning.current === pressedIn) { signOutRunning.current = null; setSigningOut(false) } }
   }
 
-  async function signOutOnce() {
+  async function signOutOnce(pressedIn: number) {
     setSignOutError(null)
     const accountId = adminSessionAccount()
+    /**
+     * Another workspace has been opened, or is being opened, since: what this one's sign-out hears is not about it, and
+     * its session is not to be ended. Leaving the pages, or a workspace that has closed, does not take a pressed Sign out back.
+     */
+    const replaced = () => { const now = adminWorkspace(); return now !== null && now !== pressedIn }
     // The reason the workspace ended with while signing out, if it did and had one.
     let ended = null as SessionEndReason | null
     const stopWatching = onSessionEnded(reason => { if (reason) ended ??= reason })
     try {
-      // Logout ends whichever platform session the browser's cookies carry, and a
-      // tab that has not yet heard of another administrator's sign-in would end
-      // theirs. The server is asked first, restoring a lapsed access token on the
-      // way, so the logout also reaches a session idle for a few minutes.
-      if (accountId !== null && (await adminApi.session()).actor.accountId !== accountId) {
-        end(SESSION_ENDED_MESSAGES.switched)
+      // The server is asked first whose session the browser holds: a tab may not have heard yet of another
+      // administrator's sign-in. A lapsed access token is restored on the way, so the logout also reaches a session
+      // idle for a few minutes.
+      const signedOut = await adminApi.logout(accountId, () => !replaced() && ended !== 'switched')
+      if (replaced()) {
+        // The pages were left and opened again meanwhile. What they show may be of the session that has just ended.
+        if (signedOut) { announceAdminSessionChange(); recheckSession.current() }
         return
       }
-      await adminApi.logout()
+      if (!signedOut) { end(SESSION_ENDED_MESSAGES.switched); return }
       end(SIGNED_OUT)
     } catch (reason) {
+      if (replaced()) return
       if (!isHidApiError(reason) || reason.status !== 401) {
         // A refusal that ended the workspace (403 PLATFORM_SESSION_REQUIRED) has said why already.
         if (signedIn.current) setSignOutError(failure(reason, 'Sign-out could not be completed.'))
@@ -379,8 +404,11 @@ export function SessionWarning() {
 
   async function stay() {
     setBusy(true); setError(null)
+    const pressedIn = adminWorkspace()
     try { await adminApi.refresh() }
     catch (caught) {
+      // A late answer for a workspace that has closed says nothing about the one open now.
+      if (adminWorkspace() !== pressedIn) return
       if (isHidApiError(caught) && caught.status === 401) reportSessionEnded()
       else setError(failure(caught, 'Your session could not be extended.'))
     } finally { setBusy(false) }

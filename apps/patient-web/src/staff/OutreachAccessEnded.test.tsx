@@ -29,15 +29,19 @@ const GROUP = { id: '0e7c0000-0000-4000-8000-000000000001', membershipId: 'membe
   permissions: ['outreach.registration.read', 'outreach.registration.write'], isPrimary: false }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', Date: new Date().toUTCString() } })
 
-/** A server where the group's access ends when `member` turns false. */
+const sessionOf = (id: string, facilities: readonly (typeof HOSPITAL)[] = [HOSPITAL]) => json({
+  actor: { kind: 'staff', id, email: 'demo@example.test', displayName: 'Demo Volunteer', roles: [], permissions: [], facilities, facility: facilities[0] },
+  expiresAt: '2027-11-14T18:00:00.000Z', facilitySelection: 'selected' })
+
+/** A server where the group's access ends when `member` turns false. `held`: what it says of the sign-in the browser holds by then. */
 function serve(code: string, left: readonly unknown[] = [HOSPITAL]) {
-  const world = { member: true, posts: 0 }
+  const world: { member: boolean; posts: number; held?: (path: string) => Response } = { member: true, posts: 0 }
   vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const { pathname } = new URL(String(url))
     if (pathname === '/api/v1/auth/session' || pathname === '/api/v1/auth/refresh') {
+      if (world.held) return world.held(pathname)
       const facilities = (world.member ? [GROUP, HOSPITAL] : left) as (typeof HOSPITAL)[]
-      return json({ actor: { kind: 'staff', id: 'staff-1', email: 'demo@example.test', displayName: 'Demo Volunteer', roles: [], permissions: [], facilities, facility: facilities[0] },
-        expiresAt: '2027-11-14T18:00:00.000Z', facilitySelection: 'selected' })
+      return sessionOf('staff-1', facilities)
     }
     if (pathname.startsWith('/api/v1/outreach')) {
       if (init?.method === 'POST') world.posts++
@@ -166,6 +170,37 @@ describe('someone whose access to an outreach group was ended', () => {
     await tick()
     expect(screen.queryByText(WORDS)).toBeNull()
     expect(Object.keys(sessionStorage).filter(key => key.includes('access-ended'))).toEqual([])
+  })
+
+  // One phone, two people: somebody else signed in in another tab, and their access to the same group had been ended.
+  describe.each([
+    ['someone else', () => sessionOf('staff-2')],
+    ['nobody', (path: string) => (path.endsWith('refresh') ? json({ status: 403, code: 'CSRF_VALIDATION_FAILED', detail: 'x' }, 403) : json({ status: 401, code: 'AUTHENTICATION_REQUIRED', detail: 'x' }, 401))],
+  ] as const)('while the browser holds the sign-in of %s', (_who, held) => {
+    it('the answer says nothing about this person: nothing is said or remembered, and what they saved past its 14 days stays', async () => {
+      localStorage.clear()
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        const world = serve('OUTREACH_MEMBERSHIP_ENDED')
+        const { queue, store } = await open([{ facilityId: GROUP.id, accountId: 'staff-1', savedAt: new Date(Date.now() - 13 * 24 * 60 * 60 * 1000).toISOString() }])
+        await tick()
+        vi.setSystemTime(Date.now() + 2 * 24 * 60 * 60 * 1000)
+        world.member = false
+        world.held = held
+        const { staffSessionReadyFor, staffSessionGeneration } = await import('./session')
+        expect(staffSessionReadyFor(staffSessionGeneration())).toBe(true)
+        const before = world.posts
+        await act(async () => { await queue.sweepOutreachQueue('staff-1', [GROUP.id, HOSPITAL.id]) })
+        expect(world.posts).toBeGreaterThan(before)
+        expect(await store.list()).toMatchObject([{ localCommandId: 'cmd-0', state: 'waiting' }])
+        expect(await screen.findByText('Your session has ended')).toBeTruthy()
+        expect(screen.queryByText(WORDS)).toBeNull()
+        expect(Object.keys(sessionStorage).filter(key => key.includes('access-ended'))).toEqual([])
+        // Cleared by nothing that follows either: the sign-in page clears only what is surely over.
+        await act(async () => { await queue.clearEndedOutreach() })
+        expect(await store.list()).toHaveLength(1)
+      } finally { vi.useRealTimers(); localStorage.clear() }
+    })
   })
 
   it('the group’s id kept for this tab is forgotten on sign-out', async () => {

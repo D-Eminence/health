@@ -73,6 +73,9 @@ export const PASSWORD_TOO_COMMON = 'This password is too easy to guess. Choose a
 /** What they say when a password of 8 to 11 characters can't be taken just now (while a release is under way, say). */
 export const PASSWORD_NOT_TAKEN_NOW = 'This password couldn’t be taken right now. Try a longer one, with 12 characters or more, or try again later.'
 
+/** After a new account whose first sign-in could not be completed: wrong tries of its email before may hold it up for 15 minutes. */
+export const NOT_IN_YET = 'If it doesn’t let you in, wait 15 minutes, then try again.'
+
 /**
  * What a page with a new password says beside its field when the password sent was refused, or undefined when the refusal
  * is about something else: a very common one (400 PASSWORD_TOO_COMMON), or one of 8 to 11 characters answered 400

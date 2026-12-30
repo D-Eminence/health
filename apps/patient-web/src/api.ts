@@ -9,7 +9,7 @@ import {
   type ApiClient, type DownloadResult, type PresignedUpload, type RequestSpec, type RetryPolicy,
 } from '@hid/http'
 import { createEhrService, createSupportService } from '@hid/api'
-import { inRefreshTurn, refreshInTurn, signOutInTurn } from './sessionRefreshTurn'
+import { inRefreshTurn, refreshInTurn, SESSION_QUESTION_TIMEOUT_MS, signOutInTurn, unlessRefused } from './sessionRefreshTurn'
 import { endSessionHref } from './sso/handOff'
 import { portalHandsOff } from './sso/singleSignOn'
 import { ACCESS_LOG_PAGE_SIZE, parseAccessLog, type AccessLogPage } from './accessLog'
@@ -709,7 +709,7 @@ export function createPatientApi(sender: ApiClient) {
   }
   const call = <T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown,
     options?: { signal?: AbortSignal; headers?: Readonly<Record<string, string>>; query?: Readonly<Record<string, string>>; reportUnauthorized?: boolean; timeoutMs?: number
-      refreshOnUnauthorized?: (error: HidApiError) => boolean; retry?: RetryPolicy; responseType?: 'json' | 'download' }) =>
+      refreshOnUnauthorized?: (error: HidApiError) => boolean; retry?: RetryPolicy; dedupe?: boolean; responseType?: 'json' | 'download' }) =>
     client.request<T>({ method, path: `/api/v1/${path}`, auth: path.startsWith('auth/') || path.startsWith('identity/patient-enrollments') ? 'optional' : 'required',
       ...(body === undefined ? {} : { body }), ...options })
 
@@ -717,6 +717,9 @@ export function createPatientApi(sender: ApiClient) {
   // only an expired access token, which the refresh restores. The client's
   // onUnauthorized is left to the final 401 of every other request.
   const judged = { reportUnauthorized: false } as const
+  // A question whose answer decides what is sent next is a read of its own: one already on its way may have been
+  // answered before the renewal, or the other sign-in, that the question is about.
+  const asked = { ...judged, dedupe: false } as const
 
   // The sign-out with single sign-on on app. (sso/singleSignOn.ts): POST auth/sso/logout, which ends this sign-in as
   // auth/logout does and answers the provider's end-session address (contract v2, item 4; sso/handOff.ts endSessionHref).
@@ -785,9 +788,12 @@ export function createPatientApi(sender: ApiClient) {
     session: () => call<PatientSession>('GET', 'auth/session', undefined, judged),
     // Windows of the portal take turns to refresh; one that waited reads the session
     // first, and takes only a patient's as restored: a provider's is refreshed, and refused.
-    refresh: () => refreshInTurn(
-      () => call<PatientSession>('GET', 'auth/session', undefined, judged).then(session => session?.actor?.kind === 'patient' ? session : null, () => null),
-      () => call<PatientSession>('POST', 'auth/refresh', undefined, judged)),
+    // So does one whose session was renewed since its request was sent (`askFirst`). It is renewed only once the
+    // server refuses it: a question without an answer proves nothing, and is not repeated while others wait their turn.
+    refresh: ({ askFirst = false }: { readonly askFirst?: boolean } = {}) => refreshInTurn(
+      () => call<PatientSession>('GET', 'auth/session', undefined, { ...asked, timeoutMs: SESSION_QUESTION_TIMEOUT_MS, retry: NO_RETRY })
+        .then(session => session?.actor?.kind === 'patient' ? session : null, unlessRefused),
+      () => call<PatientSession>('POST', 'auth/refresh', undefined, judged), { askFirst }),
     // A sign-in waits for another window's refresh, whose answer would otherwise replace its cookies.
     login: (email: string, password: string, turnstileToken: string) =>
       inRefreshTurn(() => call<PatientSession>('POST', 'auth/patient/login', { email, password, turnstileAction: 'patient-login', turnstileToken })),
@@ -805,7 +811,7 @@ export function createPatientApi(sender: ApiClient) {
     // answering null.
     logout: async (subject: string | undefined): Promise<string | null> => {
       let endSession: string | null = null
-      await signOutInTurn(() => call<PatientSession>('GET', 'auth/session', undefined, judged).then(
+      await signOutInTurn(() => call<PatientSession>('GET', 'auth/session', undefined, asked).then(
         session => session.actor?.kind === 'patient' && subject !== undefined && session.actor.subject === subject),
       portalHandsOff()
         ? async () => { endSession = await ssoLogout(() => call<void>('POST', 'auth/logout', undefined, judged)) }
@@ -821,7 +827,7 @@ export function createPatientApi(sender: ApiClient) {
     endSingleSignOn: async (): Promise<string | null> => {
       if (!portalHandsOff()) return null
       let endSession: string | null = null
-      await signOutInTurn(() => call<PatientSession>('GET', 'auth/session', undefined, judged).then(() => false, (error: unknown) => {
+      await signOutInTurn(() => call<PatientSession>('GET', 'auth/session', undefined, asked).then(() => false, (error: unknown) => {
         if (isHidApiError(error) && error.status === 401) return true
         throw error
       }), async () => { endSession = await ssoLogout(async () => undefined) }, { alwaysAsk: true })
@@ -948,13 +954,14 @@ export function createPatientApi(sender: ApiClient) {
       call<{ stage: 'set_password'; requiredProfileFields?: EnrollmentProfileField[] }>('POST', 'identity/patient-enrollments/contact/verify', { challengeId, code }),
     // A field is sent only when given (ADR-061: one the NIN record provides is refused). Activation may sign the
     // patient in (`signedIn`), so it waits for another window's refresh, as a sign-in does: that refresh's answer
-    // would otherwise replace or clear the new session's cookies.
+    // would otherwise replace or clear the new session's cookies. The route is public: a 401 there is its answer, and
+    // renews nothing, since a renewal would wait for the turn this request holds.
     enrollmentActivate: (password: string, profile: EnrollmentProfile = {}) =>
       inRefreshTurn(() => call<EnrollmentActivation>('POST', 'identity/patient-enrollments/activate', {
         password,
         ...(profile.dateOfBirth === undefined ? {} : { dateOfBirth: profile.dateOfBirth }),
         ...(profile.gender === undefined ? {} : { gender: profile.gender }),
-      })),
+      }, { ...judged, refreshOnUnauthorized: () => false })),
     recoveryStart: (identifier: string, turnstileToken: string) =>
       call<RecoveryChallenge>('POST', 'auth/otp/start', { identifier, purpose: 'PASSWORD_RESET', turnstileAction: 'patient-reset-start', turnstileToken }),
     recoveryVerify: (challengeId: string, code: string) =>

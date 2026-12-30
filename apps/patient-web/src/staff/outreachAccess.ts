@@ -34,12 +34,18 @@ onForgetOutreachTab(() => { ended = new Map() })
 const facilityOf = (headers: Readonly<Record<string, string>> | undefined) =>
   Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === 'x-facility-id')?.[1]
 
-const answersEnded = (error: unknown) => isHidApiError(error) && error.status === 401 && error.code === OUTREACH_MEMBERSHIP_ENDED_CODE
+export const answersEnded = (error: unknown) => isHidApiError(error) && error.status === 401 && error.code === OUTREACH_MEMBERSHIP_ENDED_CODE
 
-/** Hears a refusal of a request (staff/api.ts): remembered only where it says that the person's access has ended. */
-export function noteOutreachAccess(error: unknown, headers: Readonly<Record<string, string>> | undefined): void {
+/**
+ * Hears a refusal of a request (staff/api.ts): remembered only where it says that the person's access has ended. Answers how
+ * to take that back, for one that turns out to be about somebody else.
+ */
+export function noteOutreachAccess(error: unknown, headers: Readonly<Record<string, string>> | undefined): () => void {
   const facilityId = answersEnded(error) ? facilityOf(headers) : undefined
-  if (facilityId && !known().has(facilityId)) keep(new Map([...known(), [facilityId, Date.now()]]))
+  if (!facilityId || known().has(facilityId)) return () => undefined
+  const at = Date.now()
+  keep(new Map([...known(), [facilityId, at]]))
+  return () => { if (known().get(facilityId) === at) keep(new Map([...known()].filter(([id]) => id !== facilityId))) }
 }
 /** Health ID answered a request at this facility sent (`sentAt`) after it had said so: they work there again. */
 export function noteOutreachAnswered(headers: Readonly<Record<string, string>> | undefined, sentAt: number): void {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApiClient } from '../client'
+import { createApiClient, sessionMark } from '../client'
 import { HidApiError } from '../errors'
 import { assertSignedStorageUrl, uploadPresignedObject } from '../upload'
 
@@ -43,6 +43,19 @@ describe('hid-system cookie transport', () => {
     expect(headers.get('X-CSRF-Token')).toBe('csrf-value')
     expect(calls[0]?.init.credentials).toBe('include')
     expect(headers.has('Authorization')).toBe(false)
+  })
+
+  it('sends the token of the session the caller made sure of, not the one a later sign-in set', async () => {
+    const page = { cookie: 'hid_access_csrf=theirs' }
+    vi.stubGlobal('document', page)
+    const { client, calls } = harness(Array.from({ length: 3 }, () => new Response('{}')))
+    let checked: string | null = null
+    const spec = { beforeAttempt: async () => { checked = 'theirs'; page.cookie = 'hid_access_csrf=next' }, checkedCsrf: () => checked }
+    await client.post('/api/v1/outreach/registration-cases', {}, spec)
+    // Nothing made sure of: the cookie's, as for every other call. And a read names none.
+    await client.post('/api/v1/outreach/registration-cases', {}, { checkedCsrf: () => null })
+    await client.get('/api/v1/outreach/registration-cases', spec)
+    expect(calls.map(call => new Headers(call.init.headers).get('X-CSRF-Token'))).toEqual(['theirs', 'next', null])
   })
 
   it('names the application on no other cookie call', async () => {
@@ -124,6 +137,95 @@ describe('hid-system cookie transport', () => {
       '/api/v1/identity/me', '/api/v1/auth/refresh', '/api/v1/identity/me',
     ])
     expect(new Headers(fixture.calls[1]?.init.headers).get('X-CSRF-Token')).toBe('csrf-value')
+  })
+
+  // hid-system ends the session before a renewal, so a request still on its way when another request renewed the session
+  // is refused though the browser holds a live one. Renewing again would end that one too, under the requests sent with it.
+  it('says that the session was renewed since a refused request was sent, and that it was not for the one that renews', async () => {
+    let csrf = 'first'
+    const answers = new Map<string, (() => void)[]>()
+    const seen: string[] = []
+    const fetchImpl = vi.fn((url: string | URL | Request) => {
+      const path = new URL(String(url)).pathname
+      const sentWith = csrf
+      return new Promise<Response>(resolve => {
+        answers.set(path, [...answers.get(path) ?? [], () => {
+          seen.push(`${path} ${sentWith}`)
+          resolve(sentWith === csrf && csrf !== 'first' ? new Response(JSON.stringify({ path })) : new Response('{}', { status: 401 }))
+        }])
+      })
+    })
+    const refreshSession = vi.fn(async ({ renewedSince }: { renewedSince: boolean }) => { if (!renewedSince) csrf = `renewed-${csrf}` })
+    const onUnauthorized = vi.fn()
+    const client = createApiClient({ baseUrl: 'https://api.example.org', clientId: 'patient-web', sessionMode: 'cookie',
+      fetchImpl: fetchImpl as unknown as typeof fetch, sleep: async () => {}, getCsrfToken: () => csrf, refreshSession, onUnauthorized })
+    const answer = async (path: string) => {
+      await vi.waitFor(() => expect(answers.get(path)?.length ?? 0).toBeGreaterThan(0))
+      answers.get(path)!.shift()!()
+    }
+
+    const quick = client.get('/api/v1/quick')
+    const slow = client.post('/api/v1/slow', {})
+    await answer('/api/v1/quick')
+    // The quick request has renewed the session and is on its way again; only now is the slow one refused.
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3))
+    await answer('/api/v1/slow')
+    await answer('/api/v1/slow')
+    await answer('/api/v1/quick')
+
+    await expect(quick).resolves.toEqual({ path: '/api/v1/quick' })
+    await expect(slow).resolves.toEqual({ path: '/api/v1/slow' })
+    expect(refreshSession.mock.calls).toEqual([[{ renewedSince: false }], [{ renewedSince: true }]])
+    expect(seen).toEqual(['/api/v1/quick first', '/api/v1/slow first', '/api/v1/slow renewed-first', '/api/v1/quick renewed-first'])
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('repeats a request at most twice: once for the session renewed meanwhile, once for one it had to renew itself', async () => {
+    let csrf = 0
+    const refusals: boolean[] = []
+    const onUnauthorized = vi.fn()
+    // Every attempt is refused, and another window renews the session while each is on its way.
+    const fetchImpl = vi.fn(async () => { csrf += 1; return new Response('{}', { status: 401 }) })
+    const client = createApiClient({ baseUrl: 'https://api.example.org', clientId: 'patient-web', sessionMode: 'cookie',
+      fetchImpl, sleep: async () => {}, getCsrfToken: () => String(csrf), onUnauthorized,
+      refreshSession: async ({ renewedSince }) => { refusals.push(renewedSince) } })
+    await expect(client.get('/api/v1/identity/me')).rejects.toMatchObject({ status: 401 })
+    expect(refusals).toEqual([true])
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(onUnauthorized).toHaveBeenCalledTimes(1)
+
+    // Now only the first attempt is overtaken; the session the browser then holds is refused too.
+    fetchImpl.mockClear(); refusals.length = 0
+    fetchImpl.mockImplementationOnce(async () => { csrf += 1; return new Response('{}', { status: 401 }) })
+      .mockImplementation(async () => new Response('{}', { status: 401 }))
+    await expect(client.get('/api/v1/identity/me')).rejects.toMatchObject({ status: 401 })
+    expect(refusals).toEqual([true, false])
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
+  })
+
+  it('tells a caller that judges its own refusal whether the session is still the one it asked with', () => {
+    const document = { cookie: 'hid_access_csrf=one' }
+    vi.stubGlobal('document', document)
+    const asked = sessionMark()
+    expect(asked).toBe('one')
+    expect(sessionMark()).toBe(asked)
+    document.cookie = 'theme=dark; hid_access_csrf=two'
+    expect(sessionMark()).not.toBe(asked)
+    document.cookie = 'theme=dark'
+    expect(sessionMark()).toBeNull()
+  })
+
+  it('does not take a sign-out for a renewal: with no CSRF cookie left, the refusal is the session\'s own', async () => {
+    const document = { cookie: 'hid_access_csrf=csrf-a' }
+    vi.stubGlobal('document', document)
+    const refusals: boolean[] = []
+    const fetchImpl = vi.fn(async () => { document.cookie = ''; return new Response('{}', { status: 401 }) })
+    const client = createApiClient({ baseUrl: 'https://api.example.org', clientId: 'patient-web', sessionMode: 'cookie',
+      fetchImpl, sleep: async () => {},
+      refreshSession: async ({ renewedSince }) => { refusals.push(renewedSince); throw new HidApiError(401, 'ended', { code: 'AUTHENTICATION_REQUIRED' }) } })
+    await expect(client.get('/api/v1/identity/me')).rejects.toMatchObject({ status: 401 })
+    expect(refusals).toEqual([false])
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
   it('returns a download with its readable headers and still reads a refused download as a problem', async () => {

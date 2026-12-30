@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { createApiClient, HidApiError, isHidApiError, NO_RETRY, type ApiClient, type RequestSpec } from '@hid/http'
+import { createApiClient, HidApiError, isHidApiError, NO_RETRY, sessionMark, type ApiClient, type RequestSpec } from '@hid/http'
 import { createRegisteredBrowserClient } from '@hid/api'
 import { createLogger } from '@hid/observability'
 import { createSessionStore, type AuthPrincipal, type SessionState } from '@hid/auth'
@@ -118,8 +118,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [checkKey, setCheckKey] = useState(0)
   const otherPortal = useRef(false)
   useEffect(() => { otherPortal.current = otherPortalSession }, [otherPortalSession])
-  // Asks the server whose session the browser holds (the check below), settling once it is answered.
-  const recheckSession = useRef<() => Promise<void>>(async () => undefined)
+  // Asks the server whose session the browser holds (the check below), settling once it is answered. `changed` when
+  // the refusal that raised the question says the session is no longer this patient's.
+  const recheckSession = useRef<(changed: boolean) => Promise<void>>(async () => undefined)
 
   useEffect(() => store.subscribe(setState), [store])
   // With single sign-on on app., a patient's session this page showed that ends, whichever way (a sign-out in another
@@ -144,24 +145,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo(() => {
     let patientApi: PatientApi | null = null
+    // How often the server has refused to restore the session of the patient shown.
+    let refusals = 0
     const client = createRegisteredBrowserClient(createApiClient({
       baseUrl: environment.apiBaseUrl,
       clientId: 'patient-web',
       sessionMode: 'cookie',
       logger: createLogger({ minLevel: environment.name === 'local' ? 'warn' : 'error',
         baseContext: { app: 'patient-web', environment: environment.name } }),
-      // Protected requests try a refresh before the final 401 clears the session. A
-      // question about the session and a refresh judge their own 401 (api.ts), so
-      // the session read that finds the access token expired, before the refresh
-      // that restores it, does not end it.
-      onUnauthorized: () => { if (store.getState().status === 'authenticated') { setEndedInUse(true); store.clear() } },
-      refreshSession: async () => {
+      refreshSession: async ({ renewedSince }) => {
         // The patient this tab shows. A refresh answers for whichever sign-in the
         // browser holds now, another patient's from another tab included.
         const shown = store.getState().principal?.subjectId
         let restored: PatientSession | undefined
         try {
-          restored = await patientApi?.refresh()
+          restored = await patientApi?.refresh({ askFirst: renewedSince })
         } catch (error) {
           // With no refresh cookie left (expired, or cleared by a sign-out in
           // another tab) the backend refuses the refresh with 403
@@ -172,6 +170,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           // sign-in is another account's, and sign-in says so, as when a return
           // to view finds it; a tab that showed no patient blames no one.
           if (heldByOtherPortal(error) && shown !== undefined) setSignedOutElsewhere(true)
+          if (isHidApiError(error) && (error.status === 401 || error.status === 403)) refusals += 1
           if (isHidApiError(error) && error.status === 403) throw sessionEnded(error)
           throw error
         }
@@ -179,8 +178,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // repeated as another account, and this tab's session has ended. Enrollment
         // calls reach here with no patient shown, and are not bound to one.
         if (shown !== undefined && !isPatientSessionOf(restored, shown)) {
-          setSignedOutElsewhere(true)
-          store.clear()
+          // Only the patient it was asked for: a sign-in made in this tab meanwhile stays.
+          if (store.getState().principal?.subjectId === shown) {
+            setSignedOutElsewhere(true)
+            store.clear()
+          }
           throw sessionEnded()
         }
       },
@@ -189,12 +191,39 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // (403 PATIENT_SESSION_REQUIRED): the shared cookies may hold a provider's sign-in
     // now. The server is asked whose session it is before the refusal reaches the page,
     // so a page whose patient has left the browser goes to sign-in instead of showing it.
+    //
+    // Protected requests try a refresh before their final 401. That ends the session here
+    // only if the server refused to restore it. Otherwise the request may have been refused
+    // for a session renewed meanwhile, so the server is asked first here too. A question
+    // about the session and a refresh judge their own 401 (api.ts), so the session read that
+    // finds the access token expired, before the refresh that restores it, does not end it.
     const checked: ApiClient = {
       ...client,
       async request<T>(spec: RequestSpec): Promise<T> {
-        try { return await client.request<T>(spec) }
-        catch (error) {
-          if (patientSessionRequired(error)) await recheckSession.current()
+        // The patient this request is sent for. The cookies are the browser's, so once another
+        // patient has signed in, a repeat would be that patient's request: it is restored and
+        // sent again only while the tab still shows the one it was sent for, and its refusal
+        // says nothing about the next one's session.
+        const sentFor = store.getState().principal?.subjectId
+        const stillTheirs = () => store.getState().principal?.subjectId === sentFor
+        const refusalsBefore = refusals
+        const protectedCall = spec.auth !== 'none' && !spec.path.startsWith('/api/v1/auth/')
+        try {
+          return await client.request<T>(!protectedCall ? spec : { ...spec,
+            refreshOnUnauthorized: error => stillTheirs() && (spec.refreshOnUnauthorized?.(error) ?? true),
+            beforeAttempt: async () => {
+              await spec.beforeAttempt?.()
+              if (sentFor !== undefined && !stillTheirs()) throw sessionEnded()
+            } })
+        } catch (error) {
+          if (patientSessionRequired(error)) await recheckSession.current(true)
+          // Not for a call under auth/: a wrong password or code is refused with 401 too, and a sign-in holds the turn
+          // (sessionRefreshTurn.ts) that a renewal would wait for, without end.
+          else if (protectedCall && isHidApiError(error) && error.status === 401 && spec.reportUnauthorized !== false
+            && sentFor !== undefined && stillTheirs()) {
+            if (refusals !== refusalsBefore) { setEndedInUse(true); store.clear() }
+            else await recheckSession.current(false)
+          }
           throw error
         }
       },
@@ -218,15 +247,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       let refused = false
       try {
         let session: PatientSession
+        const asked = sessionMark()
         try { session = await api.session() }
         catch (error) {
           // The access cookie lasts its 15-minute token, the refresh cookie the patient's sign-in (7 days idle, 30 at
           // most: hid-system, owner decision 2026-10-28). A page opened after a longer idle finds no access cookie,
           // and the client never refreshes an auth/ request itself, so the session is restored once before it is
           // judged, as a tab in use restores it (ask, below). The refresh takes its turn, and one that waited reads
-          // the session first.
+          // the session first, as does one refused after another window renewed it.
           if (!active || !isHidApiError(error) || error.status !== 401) throw error
-          try { session = await api.refresh() }
+          try { session = await api.refresh({ askFirst: sessionMark() !== asked }) }
           catch (refreshError) {
             // Identity refuses a provider's sign-in before rotating it (SESSION_CLIENT_MISMATCH).
             if (heldByOtherPortal(refreshError)) { if (active) providerSignedIn(); return }
@@ -270,7 +300,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // Whether another tab announced a change since the question in progress, or
     // the next one, began.
     let heard = false
-    // Requests refused with PATIENT_SESSION_REQUIRED, waiting for the question they raised.
+    // Refused requests waiting for the question they raised.
     let waiting: Array<() => void> = []
     const settle = () => { const answered = waiting; waiting = []; for (const resume of answered) resume() }
     // `elsewhere` when the change is evident: another account's session, or a
@@ -303,10 +333,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       let answered = false
       try {
         let session: PatientSession
+        const asked = sessionMark()
         try { session = await api.session() }
         catch (error) {
           if (!isHidApiError(error) || error.status !== 401) return
-          try { session = await api.refresh() }
+          // Another request may have renewed the session while the question was on its way.
+          try { session = await api.refresh({ askFirst: sessionMark() !== asked }) }
           catch (refreshError) {
             // A provider's sign-in, refused before rotation, is another account's.
             if (heldByOtherPortal(refreshError)) { answered = true; end(shown, true) }
@@ -328,11 +360,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
       }
     }
-    // The refusal says the browser's session is not this patient's, as a change
-    // another tab announces would: asked as one, and answered before the request returns.
-    recheckSession.current = () => new Promise<void>(resume => {
+    // Answered before the request that raised it returns. A refusal that says the browser's
+    // session is not this patient's is asked as a change another tab announces would be.
+    recheckSession.current = changed => new Promise<void>(resume => {
       waiting.push(resume)
-      heard = true
+      if (changed) heard = true
       void ask()
     })
     // Since when the tab is out of view, and whether another tab announced a change

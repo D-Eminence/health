@@ -8,7 +8,7 @@ import {
   parseShareInvitationAccepted, parseSharedWithMe, parseStaffShareInvitations,
   type ShareInvitationAccepted, type SharedPatient, type StaffShareInvitationList,
 } from '../shareRecords'
-import { createApiClient, HidApiError, isConnectionFailure, isHidApiError, NO_RETRY, PLAIN, PlainError, uploadPresignedObject, type ApiClient, type RequestSpec } from '@hid/http'
+import { createApiClient, fallbackMessageForStatus, HidApiError, isConnectionFailure, isHidApiError, NO_RETRY, PLAIN, PlainError, sessionMark, uploadPresignedObject, type ApiClient, type RequestSpec } from '@hid/http'
 import { createRegisteredBrowserClient } from '@hid/api'
 import { getEnvironment } from './env'
 import {
@@ -16,9 +16,10 @@ import {
   reportStaffSessionRead, staffMfaRequired, staffSessionActor, staffSessionGeneration, staffSessionReadyFor, staffSessionSignal,
   untilStaffSessionReady,
 } from './session'
-import { noteOutreachAccess, noteOutreachAnswered } from './outreachAccess'
+import { answersEnded, noteOutreachAccess, noteOutreachAnswered } from './outreachAccess'
 import { noteHeard } from '../ehr-blue/departments/outreach/tabMemory'
-import { inRefreshTurn, refreshInTurn, signOutInTurn } from '../sessionRefreshTurn'
+import { inRefreshTurn, refreshInTurn, SESSION_QUESTION_TIMEOUT_MS, signOutInTurn, unlessRefused } from '../sessionRefreshTurn'
+import { eitherAborted } from '../eitherAborted'
 import { heldByOtherPortal } from '../sessionChange'
 import { staffLoginAction, type StaffProductKey } from '../productHostname'
 import { NIN_CHECK_TIMEOUT_MS } from '../ninCheck'
@@ -2096,28 +2097,56 @@ export interface OutreachCampaignMember {
   createdAt: string
 }
 
+/** The session that could not be restored after a 401: the browser holds somebody else's sign-in, or none, and that 401 was the answer to it. */
+let notRestored: number | null = null
+
+/** The sign-in in this browser (sessionMark) that Health ID last said is `actor`'s. */
+let known: { readonly actor: string; readonly mark: string | null } | null = null
+
+/** Whether the browser may hold somebody else's sign-in, or none, instead of that of the person this page is open for (or was, `actor`). */
+const maybeNotTheirs = (actor = staffSessionActor()) => actor !== null && (known?.actor !== actor || known.mark !== sessionMark())
+
+/**
+ * A request of Outreach. Its page stays open while a session is checked (App `ask`), and what waits there goes by itself.
+ * Its reads too: what was typed without signal is read before it is sent, and a refusal of that read is kept as its own.
+ */
+const outreachCall = (spec: RequestSpec) => /^\/api\/v1\/(?:outreach\/|identity\/outreach-)/.test(spec.path)
+
+/** How long an Outreach request waits to hear whose sign-in the browser holds, another window's renewal before it included. */
+const WHOSE_SIGN_IN_TIMEOUT_MS = 20_000
+
+/** An answer about the request itself, not about the session or the connection. */
+const refusal = (error: unknown) => isHidApiError(error) && error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status)
+
+/** Said when whose sign-in the browser holds isn't known: it waits as with no signal, and isn't tried again by itself. */
+const notKnownWhose = () => new HidApiError(408, fallbackMessageForStatus(408), { code: 'REQUEST_TIMEOUT', retryable: false })
+
+/** The answer, or 408 once that time is over. The question goes on by itself, so the next request has its answer. */
+function soonEnough<T>(answer: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([answer, new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(notKnownWhose()), WHOSE_SIGN_IN_TIMEOUT_MS)
+  })]).finally(() => clearTimeout(timer))
+}
+
 const transport = createApiClient({
   baseUrl: getEnvironment().apiBaseUrl,
   clientId: 'staff-web',
   sessionMode: 'cookie',
   // Every answer, a refusal too, says what time it is at Health ID: what Outreach keeps on a phone is not cleared by a phone's clock alone.
   onAnswerHeaders: headers => noteHeard(headers.get('Date')),
-  refreshSession: async () => {
+  refreshSession: async ({ renewedSince }) => {
     const sentIn = staffSessionGeneration()
-    reportStaffSessionRead(await restoreStaffSession(), sentIn)
+    try {
+      const session = await restoreStaffSession(staffSessionActor(), renewedSince)
+      notRestored = null
+      reportStaffSessionRead(session, sentIn)
+    } catch (error) {
+      if (endsStaffSession(error)) notRestored = sentIn
+      throw error
+    }
   },
 })
-
-/** A signal aborted when either one is. */
-function eitherAborted(first: AbortSignal | undefined, second: AbortSignal): AbortSignal {
-  if (!first) return second
-  if (first.aborted || second.aborted) return AbortSignal.abort()
-  const both = new AbortController()
-  const abort = () => both.abort()
-  first.addEventListener('abort', abort, { once: true })
-  second.addEventListener('abort', abort, { once: true })
-  return both.signal
-}
 
 /**
  * Ties each staff request to the session it was sent in. A protected request
@@ -2132,19 +2161,30 @@ function reportingSessionEnd(inner: ApiClient): ApiClient {
     async request<T>(spec: RequestSpec): Promise<T> {
       const sentIn = staffSessionGeneration()
       const protectedCall = spec.auth !== 'none' && !spec.path.startsWith('/api/v1/auth/')
+      let takeBack = () => {}
       // A protected request goes out only while its session is ready: one made while
       // the session is being checked, could not be confirmed, or the page is away
       // waits, and is never sent if that session ends. Readiness is read again, as
       // it leaves, after every wait. Calls under /api/v1/auth/ are what settles it.
       if (protectedCall) while (!staffSessionReadyFor(sentIn)) await nextStaffSessionChange()
+      // The browser held somebody else's sign-in, or none, as this was about to leave: it never left.
+      let notSent: unknown = null
+      const [mark, whose] = [sessionMark(), staffSessionActor()]
+      let given: string | null = null
+      const outreach = outreachCall(spec)
+      let checked: string | null = null
       const own: RequestSpec = {
         ...spec,
+        checkedCsrf: () => checked,
+        onResponseHeaders: headers => { given = headers.get('X-CSRF-Token'); spec.onResponseHeaders?.(headers) },
         // A request whose session has since ended, or sent while none is in use (the
         // session-ended screen), is never restored and repeated: by the time its 401
         // arrives the browser may hold the next person's session.
         refreshOnUnauthorized: error => {
+          if (error === notSent) return false
           // Heard before the refresh, which shows the group gone and stops this request here.
-          noteOutreachAccess(error, spec.headers)
+          const [earlier, unsaid] = [takeBack, noteOutreachAccess(error, spec.headers)]
+          takeBack = () => { earlier(); unsaid() }
           return staffSessionGeneration() === sentIn && staffSessionActor() !== null && (spec.refreshOnUnauthorized?.(error) ?? true)
         },
         // It is also cancelled when its session ends, so the next session's identical
@@ -2159,6 +2199,17 @@ function reportingSessionEnd(inner: ApiClient): ApiClient {
           // facility found gone meanwhile (see setStaffSessionFacilities).
           beforeAttempt: async () => {
             await spec.beforeAttempt?.(); await untilStaffSessionReady(sentIn)
+            // Another sign-in than the one known to be this person's: theirs, renewed by another tab, or the next person's.
+            // Health ID is asked first, so nothing they wrote goes out, or is judged, as somebody else.
+            for (let asked = 0; outreach && maybeNotTheirs(); asked++) {
+              try {
+                // Changed at every question: never sent on a guess.
+                if (asked === 3) throw sessionEnded()
+                reportStaffSessionRead(await soonEnough(restoreStaffSession(staffSessionActor(), true)), sentIn)
+              } catch (error) { notSent = error; throw error }
+              await untilStaffSessionReady(sentIn)
+            }
+            checked = outreach && staffSessionActor() !== null ? known?.mark ?? null : null
             assertStaffSessionFacility(spec.headers)
           },
         } : {}),
@@ -2167,14 +2218,28 @@ function reportingSessionEnd(inner: ApiClient): ApiClient {
       try {
         const answer = await inner.request<T>(own)
         noteOutreachAnswered(spec.headers, startedAt)
+        const actor = spec.path.startsWith('/api/v1/auth/') ? (answer as Partial<StaffSession> | undefined)?.actor?.id : undefined
+        // Not when another tab's sign-in came in between: which of the two answered isn't known.
+        const now = sessionMark()
+        if (typeof actor === 'string' && (now === mark || now === given)) known = { actor, mark: now }
         return answer
-      } catch (error) {
+      } catch (caught) {
+        // "Your access to this group has ended", said to a sign-in that isn't this person's (another tab's): it says nothing
+        // about them. Their session has ended here, and what they saved waits for them as after any other.
+        const notTheirs = answersEnded(caught) && notRestored === sentIn
+        if (notTheirs) takeBack()
+        // A read names no sign-in, as a write does (checkedCsrf). Refused after another one came in, it may be the next person's
+        // answer, and what was typed without signal would keep it as its own.
+        const maybeTheNext = outreach && spec.method === 'GET' && refusal(caught) && maybeNotTheirs(whose)
+        const error = notTheirs ? sessionEnded(caught as HidApiError) : maybeTheNext ? notKnownWhose() : caught
         noteOutreachAccess(error, spec.headers)
         // Heard on any call, a refresh or session read included: the provider says why once it finds the session ended.
         noteStaffSessionRefusal(error, sentIn)
         // A 403 is reported only when it says the session is a patient's, or one without an
         // authenticator (endsStaffSession); the server is then asked.
-        if (protectedCall && (endsStaffSession(error) || refusedAsPatient(error))) reportStaffSessionEnded(sentIn)
+        // Not a 401 the call itself names as its answer (a wrong invitation code): the session is fine.
+        const answer = isHidApiError(error) && error.status === 401 && spec.refreshOnUnauthorized?.(error) === false
+        if (protectedCall && !answer && (endsStaffSession(error) || refusedAsPatient(error))) reportStaffSessionEnded(sentIn)
         throw error
       }
     },
@@ -2193,7 +2258,9 @@ let refreshing: Promise<StaffSession> | null = null
  * together with the same cookie would make the server end the whole session.
  * The portal's other windows take turns with this one (refreshInTurn); one that
  * waited for another first reads the session, which that window has usually
- * restored already. Without the refresh cookie (dropped by the browser at the
+ * restored already, and so does one whose session was renewed since its request
+ * was sent (`askFirst`). A read without an answer is passed on, not taken for a
+ * refusal. Without the refresh cookie (dropped by the browser at the
  * idle or absolute limit, or cleared by a sign-out elsewhere) the server answers
  * 403 CSRF_VALIDATION_FAILED; with a patient's sign-in in the cookies, which
  * this portal never rotates, 403 SESSION_CLIENT_MISMATCH; for a sign-in made
@@ -2201,11 +2268,11 @@ let refreshing: Promise<StaffSession> | null = null
  * the cookies (hid-system #71). Nothing can restore the session then, so it is
  * reported as the ended session it is.
  */
-function refreshStaffSession(): Promise<StaffSession> {
+function refreshStaffSession(askFirst = false): Promise<StaffSession> {
   refreshing ??= refreshInTurn(
-    () => client.get<StaffSession>('/api/v1/auth/session', { auth: 'optional', dedupe: false })
-      .then(session => typeof session?.actor?.id === 'string' ? session : null, () => null),
-    () => client.post<StaffSession>('/api/v1/auth/refresh'))
+    () => client.get<StaffSession>('/api/v1/auth/session', { auth: 'optional', dedupe: false, timeoutMs: SESSION_QUESTION_TIMEOUT_MS, retry: NO_RETRY })
+      .then(session => typeof session?.actor?.id === 'string' ? session : null, unlessRefused),
+    () => client.post<StaffSession>('/api/v1/auth/refresh'), { askFirst })
     .catch((error: unknown) => {
       if (isHidApiError(error) && error.status === 403 && error.code === 'CSRF_VALIDATION_FAILED') throw sessionEnded(error)
       if (heldByOtherPortal(error) || staffMfaRequired(error)) throw sessionEnded(error)
@@ -2232,8 +2299,8 @@ function isSessionOf(session: StaffSession | null | undefined, actorId: string):
  * counts as the 401 of an ended session, so nothing is repeated as that account.
  * A sign-out names the account it started for, which outlives the workspace.
  */
-async function restoreStaffSession(actorId = staffSessionActor()): Promise<StaffSession> {
-  const restored = await refreshStaffSession()
+async function restoreStaffSession(actorId = staffSessionActor(), askFirst = false): Promise<StaffSession> {
+  const restored = await refreshStaffSession(askFirst)
   if (actorId !== null && !isSessionOf(restored, actorId)) throw sessionEnded()
   return restored
 }
@@ -2246,10 +2313,11 @@ async function restoreStaffSession(actorId = staffSessionActor()): Promise<Staff
  */
 async function withRestoredSession<T>(call: () => Promise<T>): Promise<T> {
   const sentIn = staffSessionGeneration()
+  const sent = sessionMark()
   try { return await call() }
   catch (error) {
     if (!endsStaffSession(error) || staffSessionGeneration() !== sentIn) throw error
-    await restoreStaffSession()
+    await restoreStaffSession(staffSessionActor(), sessionMark() !== sent)
     if (staffSessionGeneration() !== sentIn) throw error
     return call()
   }
@@ -2384,6 +2452,7 @@ const REACH_CHECK_TIMEOUT_MS = 10_000
 
 async function askStaffSession(actorId: string, sentIn: number, reach: boolean): Promise<StaffSessionReach> {
   let session: StaffSession
+  const asked = sessionMark()
   const offline = (error: unknown) => reach && noSignal(error)
   // A read of its own: one already in flight may have reached the server before the refusal.
   try {
@@ -2393,7 +2462,8 @@ async function askStaffSession(actorId: string, sentIn: number, reach: boolean):
   }
   catch (error) {
     if (!endsStaffSession(error) || staffSessionGeneration() !== sentIn) return offline(error) && staffSessionGeneration() === sentIn ? 'offline' : 'unknown'
-    try { session = await refreshStaffSession() }
+    // Another request may have renewed the session while the question was on its way.
+    try { session = await refreshStaffSession(sessionMark() !== asked) }
     catch (refused) { return endsStaffSession(refused) ? 'ended' : offline(refused) ? 'offline' : 'unknown' }
   }
   if (typeof session?.actor?.id !== 'string') return 'unknown'
@@ -2444,6 +2514,12 @@ export interface ProviderEnrollmentAvailability {
 }
 
 /**
+ * Whether the browser was signed in with a new account's answer. `false`: the account is made, but its first sign-in could not
+ * be completed, so there is no session (nor `actor` and `expiresAt`) and they sign in themselves. An Identity before it says nothing: signed in.
+ */
+interface SignedInOrNot { signedIn?: boolean }
+
+/**
  * Activation sets the administrator's password. On Novu (novu-v1, the
  * production backend; facility self sign-up, P4) it then signs the
  * administrator in, as a staff sign-in does: the session cookies, and the
@@ -2453,7 +2529,7 @@ export interface ProviderEnrollmentAvailability {
  * 'mfa_enrollment_required', or 'mfa_required' for an account that already
  * has an authenticator), with the challenge cookie and no session.
  */
-export interface ProviderEnrollmentActivation {
+export interface ProviderEnrollmentActivation extends SignedInOrNot {
   activated: true
   organizationId: string
   facilityId: string
@@ -2581,7 +2657,7 @@ export interface OutreachOrganiserStart {
 }
 
 /** Activation creates the organiser's account and outreach group, and signs them in as a staff sign-in does. */
-export interface OutreachOrganiserActivation {
+export interface OutreachOrganiserActivation extends SignedInOrNot {
   activated: true
   organizationId: string
   facilityId: string
@@ -2593,7 +2669,7 @@ export interface OutreachOrganiserActivation {
 }
 
 /** A helper accepted an outreach invitation: the group, and, for a new helper, the session they are signed in with. */
-export interface OutreachInvitationAccepted {
+export interface OutreachInvitationAccepted extends SignedInOrNot {
   accepted: true
   facilityId: string
   membershipId?: string
@@ -2790,6 +2866,9 @@ export interface StaffInvitationPreview {
   expiresAt: string | null
 }
 
+/** Identity's own answer to a wrong code or link: the session is fine, and sending it again would use another of its few tries. */
+const keepInvitationRejection = (error: HidApiError) => error.code !== 'STAFF_INVITATION_CODE_INVALID'
+
 /**
  * Joining a facility by invitation (P4b, Novu only). Open and accept are public, on each product site, with no session:
  * open proves the invitation (Turnstile action staff-invitation) and, for a new or dormant account, sets the
@@ -2804,10 +2883,10 @@ export const staffInvitationApi = {
     '/api/v1/identity/staff-invitations/accept', { password }, { auth: 'none', retry: NO_RETRY }),
   /** The email is the session's own, so a typed proof is the code alone. */
   previewSignedIn: (proof: { invitationId: string; token: string } | { code: string }) =>
-    client.post<StaffInvitationPreview>('/api/v1/identity/staff-invitations/signed-in/preview', proof),
+    client.post<StaffInvitationPreview>('/api/v1/identity/staff-invitations/signed-in/preview', proof, { refreshOnUnauthorized: keepInvitationRejection }),
   acceptSignedIn: (proof: { invitationId: string; token: string } | { code: string }) =>
     client.post<{ accepted: true; facilityId: string; membershipId: string; facilityName: string; roleCode: string }>(
-      '/api/v1/identity/staff-invitations/signed-in/accept', proof),
+      '/api/v1/identity/staff-invitations/signed-in/accept', proof, { refreshOnUnauthorized: keepInvitationRejection }),
 }
 
 /**
@@ -2832,8 +2911,9 @@ export const staffApi = {
     settingSession(() => client.post<unknown>('/api/v1/auth/login', {
       email, password, turnstileToken, turnstileAction: staffLoginAction(window.location.hostname),
     }, { auth: 'none' })).then(loginResult),
-  session: () => client.get<StaffSession>('/api/v1/auth/session', { auth: 'optional' }),
-  refresh: () => refreshStaffSession(),
+  // A read of its own: one still on its way may be about the sign-in the browser held before another tab's.
+  session: () => client.get<StaffSession>('/api/v1/auth/session', { auth: 'optional', dedupe: false }),
+  refresh: ({ askFirst = false }: { readonly askFirst?: boolean } = {}) => refreshStaffSession(askFirst),
   logout: signOut,
   checkSession: checkStaffSession,
   checkSessionReach: checkStaffSessionReach,

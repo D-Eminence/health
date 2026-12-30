@@ -1,4 +1,4 @@
-export { createApiClient, createRequestId, retryAfterSeconds } from './client'
+export { createApiClient, createRequestId, retryAfterSeconds, sessionMark } from './client'
 export type {
   ApiClient,
   ApiClientLogger,
@@ -8,6 +8,7 @@ export type {
   HttpMethod,
   QueryValue,
   RequestSpec,
+  SessionRefusal,
 } from './client'
 export {
   HidApiError,

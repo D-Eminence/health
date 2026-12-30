@@ -127,6 +127,8 @@ export function useEnrollment() {
   const [regStep, setRegStep] = useState(0)
   const [submitted, setSubmitted] = useState(false)
   const [headingFocus, setHeadingFocus] = useState(0)
+  /** The account is made, but this browser isn't signed in with it. */
+  const [signInFirst, setSignInFirst] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -501,8 +503,9 @@ export function useEnrollment() {
         setBusy(false)
         return
       }
-      // Novu answers with the session, which the browser now holds: the other tabs are told.
-      announceStaffSessionChange()
+      // Novu answers with the session, which the browser now holds: the other tabs are told. Or says that there is none.
+      if (activated.signedIn === false) setSignInFirst(true)
+      else announceStaffSessionChange()
       // On Novu the administrator is told first where to sign in next time (ProviderEnrollment.tsx:850-854).
       setStage('done'); setBusy(false)
     } catch (reason) {
@@ -642,7 +645,7 @@ export function useEnrollment() {
     stage, availability, closed, ordersOn, help, organizationType, productCode, cac, name, email, code, password, passwordRefused, busy, error,
     administratorRole, administratorPhone, profile, setAdministratorRole, setAdministratorPhone, setProfileField,
     resent, unsent, codesReported, codeInForce, turnstileToken, resetKey, registering, registeringFailed, regStep, submitted,
-    headingFocus, carried, retryIn, resendIn, codeLimitIn, kept, productNote, typeChoices, productChoices, administratorEmail, accountEmail, cacNumber, now,
+    headingFocus, signInFirst, carried, retryIn, resendIn, codeLimitIn, kept, productNote, typeChoices, productChoices, administratorEmail, accountEmail, cacNumber, now,
     setType, setProductCode, setCac, setName, setEmail, setCode, changePassword, setTurnstileToken, setError, setSubmitted,
     toStep, checkAvailabilityAgain, start, resend, verify, readRegisteringAgain, activate, openWorkspace, startAgain, notMine,
     enterCodeInForce, anotherEmail, firstEmail,

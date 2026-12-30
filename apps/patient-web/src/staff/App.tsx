@@ -2,7 +2,7 @@ import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useL
 import { NavLink, Navigate, Outlet, Route, Routes, useHref, useLinkClickHandler, useLocation, useNavigate } from 'react-router-dom'
 import { BrandLogo } from '../BrandLogo'
 import { Badge, Button, ButtonLink, Card, EmptyState, Select } from '@hid/ui'
-import { isHidApiError, PLAIN, PlainError, plainErrorText } from '@hid/http'
+import { isHidApiError, PLAIN, PlainError, plainErrorText, sessionMark } from '@hid/http'
 import { staffApi, type Facility, type PatientLookup, type StaffEnrollmentCodeSent, type StaffLoginResult, type StaffMfaActivation, type StaffMfaEnrollment, type StaffSession } from './api'
 import { facilityChoiceNeeded, type FacilityChoiceReason } from './facilitySelection'
 import { opensAccountOnly } from './accountOnly'
@@ -640,11 +640,13 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     const current = () => staffSessionGeneration() === sentIn && !openedNoSignal
     try {
       let session: StaffSession
+      const asked = sessionMark()
       try { session = await staffApi.session() }
       catch (error) {
         // A 401, or a sign-in made without an authenticator (403 STAFF_MFA_REQUIRED), which the refresh ends.
         if (!endsStaffSession(error) || !current()) throw error
-        session = await staffApi.refresh()
+        // Another window may have renewed it since: then the server is asked again first.
+        session = await staffApi.refresh({ askFirst: sessionMark() !== asked })
       }
       window.clearTimeout(slow)
       if (!current()) return

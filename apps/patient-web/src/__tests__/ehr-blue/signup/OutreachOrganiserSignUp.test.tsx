@@ -127,6 +127,27 @@ describe('Start running outreach', () => {
     expect(screen.getByRole('link', { name: 'Open Outreach' }).getAttribute('href')).toBe('/provider/outreach')
   })
 
+  it('says to sign in when the group is made and only the first sign-in failed', async () => {
+    api.activate.mockResolvedValueOnce({ activated: true, organizationId: 'org-1', facilityId: 'f-1', accountId: 'a-1', organiserStatus: 'active', label: 'Unverified organiser', signedIn: false })
+    open()
+    await screen.findByRole('heading', { level: 2, name: 'Your details' })
+    details()
+    await press('Send me a code')
+    type(/Code from the email/, '123456')
+    await press('Confirm email')
+    await screen.findByRole('heading', { level: 2, name: 'Organiser terms' })
+    await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: /accept the organiser terms/ })) })
+    await press('Accept and continue')
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: '8 chars.' } })
+    fireEvent.change(screen.getByLabelText(/Type the password again/), { target: { value: '8 chars.' } })
+    await press('Create my outreach group')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your outreach group is ready' })).toBeTruthy()
+    expect(document.body.textContent).toContain('Sign in with funke@example.test and the password you just chose. If it doesn’t let you in, wait 15 minutes, then try again.')
+    expect(document.body.textContent).not.toContain('You are signed in')
+    expect(screen.getByRole('link', { name: 'Sign in to Outreach' }).getAttribute('href')).toBe('/provider/outreach')
+    expect(announceStaffSessionChange).not.toHaveBeenCalled()
+  })
+
   it('checks the details before sending anything', async () => {
     open()
     await screen.findByRole('heading', { level: 2, name: 'Your details' })
@@ -311,6 +332,19 @@ describe('an outreach invitation', () => {
     // This browser holds their session now: its other tabs are told.
     expect(announceStaffSessionChange).toHaveBeenCalledOnce()
     expect(await screen.findByRole('heading', { level: 1, name: 'You have joined the outreach group' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Open Outreach' }).getAttribute('href')).toBe('/provider/outreach')
+  })
+
+  it('says to sign in when a new helper has joined and only their first sign-in failed', async () => {
+    api.acceptInvitation.mockResolvedValue({ accepted: true, facilityId: 'f-1', membershipId: 'm-1', roleCode: 'outreach_volunteer', signedIn: false })
+    openLink()
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: '8 chars.' } })
+    fireEvent.change(screen.getByLabelText(/Type the password again/), { target: { value: '8 chars.' } })
+    await press('Join the group')
+    expect(await screen.findByRole('heading', { level: 1, name: 'You have joined the outreach group' })).toBeTruthy()
+    expect(screen.getByText('Sign in with the email address the invitation was sent to and the password you just chose. If it doesn’t let you in, wait 15 minutes, then try again.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Sign in to Outreach' }).getAttribute('href')).toBe('/provider/outreach')
+    expect(announceStaffSessionChange).not.toHaveBeenCalled()
   })
 
   it.each([

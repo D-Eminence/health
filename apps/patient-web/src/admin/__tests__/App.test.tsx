@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
 }))
 const account = vi.hoisted(() => ({ id: null as string | null }))
 vi.mock('../api', () => ({ adminApi: api, newIdempotencyKey: () => 'key-1',
-  adminSessionAccount: () => account.id, setAdminSessionAccount: (id: string | null) => { account.id = id },
+  adminSessionAccount: () => account.id, adminWorkspace: () => account.id === null ? null : 1, setAdminSessionAccount: (id: string | null) => { account.id = id },
   closeAdminSession: () => { account.id = null } }))
 vi.mock('../env', () => ({ environment: () => ({ name: 'local', turnstileSiteKey: null, apiBaseUrl: 'https://gateway.example.test' }) }))
 
@@ -150,9 +150,8 @@ describe('platform administration session', () => {
   })
 
   it('signs out through the platform session and clears the workspace', async () => {
-    // Opening, then the check of whose session the browser holds before signing out.
-    api.session.mockResolvedValueOnce(actor(ALL)).mockResolvedValueOnce(actor(ALL))
-    api.logout.mockResolvedValueOnce(undefined)
+    api.session.mockResolvedValueOnce(actor(ALL))
+    api.logout.mockResolvedValueOnce(true)
     open()
     await screen.findByRole('heading', { name: 'Overview' })
     // Let the overview finish loading first: a late answer re-renders the shell and would close an open menu.
