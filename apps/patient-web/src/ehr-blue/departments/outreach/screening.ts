@@ -693,9 +693,11 @@ export function rebaseInput(held: OutreachScreeningInput | null, mine: OutreachS
  */
 export function wholeForm(kept: KeptScreeningForm, input: OutreachScreeningInput): KeptScreeningForm {
   const form = formFromKept(kept), sent = formOfInput(input), none = screeningForm(null)
+  // As their own save would read back: a blood group typed at the start of "Outcome or advice" is in the form already.
+  const own = formOfInput(checkScreening(form, OUTREACH_SCREENING_NEW_FIELDS).input)
   const whole = { ...form } as Record<keyof ScreeningForm, unknown>
   for (const group of FORM_GROUPS) {
-    if (group.every(key => meant(form, key) === meant(none, key))) for (const key of group) whole[key] = sent[key] || form[key]
+    if ([form, own].every(one => group.every(key => meant(one, key) === meant(none, key)))) for (const key of group) whole[key] = sent[key] || form[key]
   }
   if (!unfinishedIn(kept).has('medicinesGiven')) whole.medicines = sent.medicines
   return keptForm(whole as unknown as ScreeningForm)

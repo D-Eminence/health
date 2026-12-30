@@ -1502,6 +1502,14 @@ describe('health checks kept on this device', () => {
     expect((await healthChecksKeptFor(ACCOUNT, FACILITY, { caseId: 'case-1' }))!.form.medicines).toMatchObject([{ name: 'Demo Tablet', dose: '10 mg' }])
   })
 
+  it('opened again with a blood group typed by hand in the advice: it stays there as typed, and the list stays empty', async () => {
+    const input = { ...NULLS, outcome: 'Blood group: O+. Rest' } as unknown as PendingHealthChecks['input']
+    const typed = { ...keptForm(formOfInput(null)), outcome: 'Blood group: O+. Rest' }
+    await keepHealthChecks({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, personName: 'Amaka Nwosu', input,
+      idempotencyKey: 'k-1', baseVersion: null, base: null, form: typed, attempted: false })
+    expect((await healthChecksKeptFor(ACCOUNT, FACILITY, { caseId: 'case-1' }))!.form).toMatchObject({ bloodGroup: '', outcome: 'Blood group: O+. Rest' })
+  })
+
   it.each([
     [422, 'OUTREACH_SCREENING_INCOMPLETE', SCREENING_INCOMPLETE],
     [404, 'OUTREACH_REGISTRATION_NOT_FOUND', SCREENING_NOT_FOUND],
