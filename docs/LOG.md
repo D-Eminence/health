@@ -3530,3 +3530,11 @@ The last corrections before release, on `feature/outreach-next-person-live`:
 - The box takes the focus without moving the page, so the next tap lands in the box it was meant for (Lane D). A field to
   put right comes before the box, a list to choose from too: with test results to save, the page is read only until all is
   saved, and what is in red takes the focus after that. A result chosen meanwhile isn't named: it isn't saved yet.
+- **What a volunteer does while a save runs comes first.** Once they type, choose or tap elsewhere, the end of a save, or a
+  late answer in "Create Health ID", doesn't move the cursor or the page. A key pressed in a locked box gives a note under
+  that box: "What you typed here while it was saving wasn't taken. Type it again." It goes when that box is changed.
+- **When the sign-in ends at a save,** the readings and results that weren't saved stay on the phone and are back after
+  signing in. After signing out on purpose they are gone, as the page says.
+- **"Next person" stops once more** when something is in red under "Create Health ID". The next press goes on.
+- **Tests:** `CheckRows.test.tsx`, `CreateHealthId.test.tsx`, `HealthChecks.test.tsx`, `NextPersonUnsaved.test.tsx`,
+  `ResultsBesideSave.test.tsx`. Made-up people only.

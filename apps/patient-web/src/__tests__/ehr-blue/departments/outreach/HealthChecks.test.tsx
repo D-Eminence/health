@@ -9,7 +9,7 @@ import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore, type HealthChecksStore, type PendingHealthChecks } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { claimChecks, forgetOutreachSendOrder, outreachQueueStore, sendWaitingOutreachEntriesFor } from '../../../../ehr-blue/departments/outreach/offlineQueue'
-import { CHECKS_GONE, CHECKS_UNREADABLE, KEEP_WAIT_TRIES, SCREENING_BUSY, SCREENING_EARLIER_UNAVAILABLE, SCREENING_QUEUED_UNAVAILABLE } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { CHECKS_GONE, CHECKS_UNREADABLE, KEEP_WAIT_TRIES, SCREENING_BUSY, SCREENING_EARLIER_UNAVAILABLE, SCREENING_QUEUED_SESSION, SCREENING_QUEUED_UNAVAILABLE } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { CLASH_NEEDS_SIGNAL, checksClashText, forgetLastReadChecks, lastLoadedText, queuedAfterText, SCREENING_EARLIER_UNKNOWN, SCREENING_QUEUED, SCREENING_QUEUED_PAGE,
   SCREENING_SAVED } from '../../../../ehr-blue/departments/outreach/HealthChecks'
@@ -1092,6 +1092,31 @@ describe('Health checks with no signal, at an outreach group', () => {
         attempted: true, state: 'waiting' })
       expect(SCREENING_QUEUED_UNAVAILABLE).toBe('Health ID isn’t available right now. These health checks are saved on this device and are sent automatically. Nothing is saved twice.')
     })
+
+  it.each([[new HidApiError(401, 'x', { code: 'AUTHENTICATION_REQUIRED' }), false], [new HidApiError(0, 'x', { code: 'REQUEST_CANCELLED' }), true]])(
+    'the sign-in had run out at Save: the health checks stay on this device, as results do, and it says to sign in again (%s)', async (answer, attempted) => {
+      api.saveOutreachScreening.mockRejectedValueOnce(answer)
+      renderGroupChecks()
+      await waitFor(() => expect(saveButton()).toBeTruthy())
+      type(/^Pulse/, '80')
+      await press(saveButton())
+      expect(await within(region()).findByText(SCREENING_QUEUED_SESSION)).toBeTruthy()
+      // Refused for the sign-in, it was never stored; stopped on its way, it may have been.
+      expect(await checksStore.list()).toMatchObject([{ input: { ...NULLS, pulseBpm: 80 }, idempotencyKey: api.saveOutreachScreening.mock.calls[0]![3].idempotencyKey, attempted, state: 'waiting' }])
+    })
+
+  it.each([['kept all the same', false, 1], ['not once signed out', true, 0]])('the page goes with the sign-in before the save is answered: %s', async (_what, signedOut, kept) => {
+    let answer = () => {}
+    api.saveOutreachScreening.mockImplementationOnce(async () => { await new Promise<void>(done => { answer = done }); throw new HidApiError(401, 'x', { code: 'AUTHENTICATION_REQUIRED' }) })
+    const page = renderGroupChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    type(/^Pulse/, '80')
+    await press(saveButton())
+    page.unmount()
+    if (signedOut) forgetOutreachTab()
+    await act(async () => { answer(); await new Promise(done => { setTimeout(done, 20) }) })
+    expect(await checksStore.list()).toHaveLength(kept)
+  })
 
   it('without keepOffline (a page that runs no device queue), with Health ID unavailable, is told as before and nothing is kept on this device', async () => {
     api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'SERVICE_UNAVAILABLE' }))

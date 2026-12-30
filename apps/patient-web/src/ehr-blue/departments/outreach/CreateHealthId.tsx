@@ -5,6 +5,7 @@ import { Copy, IdCard, Printer } from 'lucide-react'
 import { FormActions } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader } from '../../../kasuwa/ui'
 import { staffApi, type OutreachCase, type OutreachHealthIdChannel } from '../../../staff/api'
+import { goneOn, saveBegins, saveEnds, type Meanwhile } from './typedWhileSaving'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import { errorText } from '../parts/errors'
@@ -43,6 +44,8 @@ export function forgetUnservedHealthIdWays(): void {
 
 /** What leaving the case view must wait for: a Health ID being made, or a claim code not yet printed or written down. */
 export type HealthIdHold = 'creating' | 'claim' | null
+/** Before the next person, once: something is in red here (refused, or no answer came), and it can have been said out of sight. */
+export const HEALTH_ID_TO_CHECK = { title: 'Check their Health ID before you go on.', lines: ['See what it says under Create Health ID.'] } as const
 
 /**
  * Outreach's refusals, each in words that say what to do next and fit every variant it is answered in (never whose
@@ -137,7 +140,7 @@ interface CodeStep {
   readonly attempt: { readonly signature: string; readonly key: string } | null
 }
 
-export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintSlip, onHold, auto = false }: {
+export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintSlip, onHold, onToCheck, auto = false }: {
   readonly facilityId: string
   readonly item: OutreachCase
   /**
@@ -162,6 +165,8 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
    * or "I've written it down" is pressed.
    */
   readonly onHold?: (hold: HealthIdHold) => void
+  /** Whether something is in red here, and no Health ID was made since. */
+  readonly onToCheck?: (toCheck: boolean) => void
 }) {
   // A code step under way before a reload, kept for this tab by account, facility and registration.
   const { actorId } = useDeptAccess()
@@ -199,6 +204,14 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
   const sends = useRef(step?.sends ?? 0)
   const focus = useFocusById()
   const id = (part: string) => `outreach-health-id-${item.id}-${part}`
+  // The volunteer's hands while an answer is awaited.
+  const meanwhile = useRef<Meanwhile | null>(null)
+  const awaits = () => { meanwhile.current = saveBegins(document.getElementById(id('heading'))?.closest('section, [aria-labelledby]')) }
+  const answered = () => { if (meanwhile.current) saveEnds(meanwhile.current) }
+  /** After an answer, which can come late: not once they went on with the page, as the next key or tap would land here. */
+  const focusAfter = (part: string) => {
+    if (!meanwhile.current || !goneOn(meanwhile.current)) focus(id(part))
+  }
 
   // The code step is kept as it changes, and dropped once the Health ID is made or another email is to be used.
   const resendAt = useRef(step?.resendAt ?? 0)
@@ -214,6 +227,11 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
     onHold?.(hold)
     return () => { if (hold) onHold?.(null) }
   }, [hold, onHold])
+  const toCheck = !justMade && !item.healthId && Boolean(error || emailError || codeError)
+  useEffect(() => {
+    onToCheck?.(toCheck)
+    return () => { if (toCheck) onToCheck?.(false) }
+  }, [toCheck, onToCheck])
   // Closing or reloading the page asks first while an answer is awaited (a claim code shown is kept for the slip).
   useEffect(() => {
     if (!creating) return undefined
@@ -310,12 +328,12 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
     if (problem === 'OUTREACH_HEALTH_ID_EMAIL_INVALID' || problem === 'OUTREACH_HEALTH_ID_EMAIL_TAKEN') {
       setEmailError(HEALTH_ID_PROBLEMS[problem]!)
       setSent(null)
-      focus(id('email'))
+      focusAfter('email')
       return
     }
     if (call === 'confirm' && (problem === 'OUTREACH_HEALTH_ID_CODE_INVALID')) {
       setCodeError(HEALTH_ID_PROBLEMS[problem]!)
-      focus(id('code'))
+      focusAfter('code')
       return
     }
     const words = HEALTH_ID_PROBLEMS[problem] ?? errorText(caught, FAILED)
@@ -337,6 +355,7 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
     // a new key once a code was sent, so "send again" asks for a new code, and for a different email.
     const key = keyFor(JSON.stringify(['start', body, sends.current]))
     setBusy(true)
+    awaits()
     try {
       const answer = await staffApi.startOutreachHealthId(facilityId, item.id, body, key)
       attempt.current = null
@@ -347,7 +366,7 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
       setSent({ hint: answer.destinationHint, channel: answer.channel })
       setCode('')
       setWait(after)
-      focus(id('code'))
+      focusAfter('code')
     } catch (caught) {
       // The http client wraps a lost answer as status 0 (no network) or 408 (timeout).
       if ((!isHidApiError(caught) || caught.status === 0 || caught.status === 408) && method === 'email') {
@@ -360,6 +379,7 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
       }
       refused(caught, 'start')
     } finally {
+      answered()
       setBusy(false)
     }
   }
@@ -373,12 +393,13 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
     setCodeError('')
     const key = keyFor(JSON.stringify(['confirm', typed]))
     setBusy(true)
+    awaits()
     setCreating(true)
     try {
       const answer = await staffApi.confirmOutreachHealthId(facilityId, item.id, typed, key)
       attempt.current = null
       setMade({ healthId: answer.healthId, byEmail: true })
-      focus(id('made'))
+      focusAfter('made')
       onCreated({ healthId: answer.healthId, byEmail: true })
     } catch (caught) {
       const unavailable = isHidApiError(caught) && caught.code === 'OUTREACH_HEALTH_ID_UNAVAILABLE'
@@ -390,6 +411,7 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
       }
       refused(caught, 'confirm')
     } finally {
+      answered()
       setBusy(false)
       setCreating(false)
     }
@@ -400,6 +422,7 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
     setError('')
     const key = keyFor('unverified')
     setBusy(true)
+    awaits()
     setCreating(true)
     try {
       const answer = await staffApi.createUnverifiedOutreachHealthId(facilityId, item.id, key)
@@ -407,7 +430,7 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
       // For the slip only, for 15 minutes: an accidental reload before it is written down does not lose it.
       if (actorId && answer.claimCode) keepClaimCode(actorId, facilityId, item.id, { healthId: answer.healthId, claimCode: answer.claimCode })
       setMade({ healthId: answer.healthId, claimCode: answer.claimCode, byEmail: false })
-      focus(id('made'))
+      focusAfter('made')
       const until = (answer as { readonly claimExpiresAt?: unknown }).claimExpiresAt
       onCreated({ healthId: answer.healthId, claimCode: answer.claimCode, claimExpiresAt: typeof until === 'string' ? until : undefined })
     } catch (caught) {
@@ -423,6 +446,7 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
       }
       refused(caught, 'unverified')
     } finally {
+      answered()
       setBusy(false)
       setCreating(false)
     }

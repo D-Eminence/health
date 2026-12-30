@@ -1,9 +1,10 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { aSecondLater, clockBack, renderDept } from '../harness'
+import { HEALTH_ID_TO_CHECK } from '../../../../ehr-blue/departments/outreach/CreateHealthId'
 import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
-import { forgetLastReadChecks, HealthChecks, NEXT_TAP_AFTER_MS } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { forgetLastReadChecks, HealthChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT, type NextPerson } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { memorySensitiveStore, setOutreachSensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
@@ -34,6 +35,8 @@ let confirm: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // An answer meant for one call only, and not asked for, isn't the next test's.
+  for (const call of Object.values(api)) call.mockReset()
   forgetOutreachServed()
   forgetLastReadChecks()
   forgetOutreachTab()
@@ -61,8 +64,8 @@ const row = (name: string, section?: string) => {
 }
 const field = (name: RegExp | string, section?: string) => within(region(section)).getByLabelText(name) as HTMLInputElement
 const type = (name: RegExp | string, value: string, section?: string) => fireEvent.change(field(name, section), { target: { value } })
-const open = async (sensitive = false) => {
-  renderDept(<HealthChecks facilityId={GROUP_ID} caseId="case-1" canWrite ageYears={40} sex="female" next={next} keepOffline keepSensitive accountId="staff-demo-1" />)
+const open = async (sensitive = false, first?: NextPerson['first']) => {
+  renderDept(<HealthChecks facilityId={GROUP_ID} caseId="case-1" canWrite ageYears={40} sex="female" next={{ ...next, first }} keepOffline keepSensitive accountId="staff-demo-1" />)
   await within(await screen.findByRole('region', { name: 'Health checks' })).findByRole('button', { name: 'Save health checks' })
   if (sensitive) await waitFor(() => expect(row('HIV rapid test', 'Sensitive tests')).toBeTruthy())
   aSecondLater()
@@ -128,6 +131,26 @@ describe('Test results beside Save, and the way on', () => {
     expect(row(HIV, SENSITIVE).button.textContent).toContain('Not sent')
     expect(foot().textContent).not.toContain('to be sent')
   })
+  it.each([['Save', false], ['Save', true], ['Next person', false], ['Next person', true]])(
+    'the sign-in had run out at "%s", with both typed: both are kept on the phone (the page gone meanwhile: %s)', async (button, pageGone) => {
+      await open(true)
+      const ended = new HidApiError(401, 'x', { code: 'AUTHENTICATION_REQUIRED' })
+      let answer = () => {}
+      api.saveOutreachScreening.mockImplementation(async () => { await new Promise<void>(done => { answer = done }); throw ended })
+      api.saveOutreachSensitiveTests.mockRejectedValue(ended)
+      type(/^Pulse/, '80')
+      type(`${HIV} result`, 'reactive', SENSITIVE)
+      await (button === 'Save' ? save() : tap())
+      if (pageGone) cleanup()
+      await act(async () => { answer(); await new Promise(done => { setTimeout(done, 200) }) })
+      const { outreachSensitiveStore } = await import('../../../../ehr-blue/departments/outreach/sensitiveQueue')
+      const { healthChecksKeptFor } = await import('../../../../ehr-blue/departments/outreach/offlineQueue')
+      expect((await healthChecksKeptFor('staff-demo-1', GROUP_ID, { caseId: 'case-1' }))?.input.pulseBpm).toBe(80)
+      expect((await (await outreachSensitiveStore()).list()).flatMap(entry => entry.tests.map(({ test, result }) => `${test} ${result}`))).toEqual(['hiv reactive'])
+      if (pageGone) expect(api.saveOutreachSensitiveTests).not.toHaveBeenCalled()
+      // A reactive result: what to do for them today is said first.
+      expect(go).not.toHaveBeenCalled()
+    })
   it('kept on the phone, then sent by itself', async () => {
     await open(true)
     api.saveOutreachSensitiveTests.mockRejectedValueOnce(NO_SIGNAL)
@@ -247,12 +270,12 @@ describe('Test results beside Save, and the way on', () => {
     expect(holdText()).toContain(HIV)
   })
   /** 200/125 saved with a plain Save on a slow line; `meanwhile` is done before the answer. */
-  const slowSave = async (meanwhile: () => void) => {
+  const slowSave = async (meanwhile: () => void, button = saveButton, refused?: HidApiError) => {
     let answer = () => {}
     const saveNow = api.saveOutreachScreening.getMockImplementation()!
-    api.saveOutreachScreening.mockImplementationOnce(async (...sent: unknown[]) => { await new Promise<void>(done => { answer = done }); return saveNow(...sent) })
+    api.saveOutreachScreening.mockImplementationOnce(async (...sent: unknown[]) => { await new Promise<void>(done => { answer = done }); if (refused) throw refused; return saveNow(...sent) })
     type(/top number/, '200'); type(/bottom number/, '125')
-    aSecondLater(); saveButton().focus(); await press(saveButton())
+    aSecondLater(); button().focus(); await press(button())
     act(meanwhile)
     await act(async () => { answer() }); await settle()
   }
@@ -397,5 +420,285 @@ describe('Test results beside Save, and the way on', () => {
     const agreed = document.querySelector('select[name="consentMethod"]')!
     expect(agreed.getAttribute('aria-invalid')).toBe('true')
     expect(document.activeElement).toBe(document.body)
+  })
+  const tester = () => field(/^Tested by/, SENSITIVE)
+  const weight = () => field(/^Weight/)
+  it('a key lost in a locked box, then on to an open one: the open box keeps the cursor and all that is typed in it', async () => {
+    await open(true)
+    await slowSave(() => { weight().focus(); fireEvent.keyDown(weight(), { key: '6' }); tester().focus(); type(/^Tested by/, 'Musa', SENSITIVE) })
+    expect(document.activeElement).toBe(tester())
+    expect(tester().value).toBe('Musa')
+    expect(region().textContent).toContain(TYPE_AGAIN)
+  })
+  /** Its name is another one while it saves. */
+  const saving = () => document.querySelector('[data-form-actions] button[type="submit"]') as HTMLElement
+  const REFUSED = new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' })
+  it('why a save was refused doesn’t take the cursor from a box typed in; it is shown and said all the same', async () => {
+    await open(true)
+    await slowSave(() => { tester().focus(); type(/^Tested by/, 'Musa', SENSITIVE) }, saveButton, REFUSED)
+    expect(document.activeElement).toBe(tester())
+    expect(region().querySelector('[data-refused] [role="alert"]')?.textContent).toBeTruthy()
+  })
+  it('it does take it from a volunteer who only waited', async () => {
+    await open(true)
+    await slowSave(() => {}, saveButton, REFUSED)
+    expect(document.activeElement?.id).toMatch(/-error$/)
+  })
+  it.each([
+    ['a tap on a locked list', () => { fireEvent.pointerUp(field(/^Pulse/).closest('form')!.querySelector('select:disabled')!) }],
+    ['the arrow keys, to scroll', () => { fireEvent.keyDown(saving(), { key: 'ArrowDown' }) }],
+    ['another row opened', () => { fireEvent.click(row(HIV, SENSITIVE).button) }],
+  ])('%s while a save ends with a list left to choose from: the list doesn’t take the cursor', async (_what, meanwhile) => {
+    const focused = vi.spyOn(HTMLElement.prototype, 'focus')
+    try {
+      await leftOut(false, () => { meanwhile(); focused.mockClear() })
+      expect(unit().getAttribute('aria-invalid')).toBe('true')
+      expect(focused.mock.contexts).not.toContain(unit())
+    } finally { focused.mockRestore() }
+  })
+  it('Save pressed again meanwhile isn’t going on: the list left to choose from takes the cursor', async () => {
+    await leftOut(false, () => { fireEvent.pointerUp(saving()); fireEvent.click(saving()); fireEvent.keyDown(saving(), { key: 'Enter' }) })
+    expect(document.activeElement).toBe(unit())
+  })
+  it('the results saved by Enter in "Tested by" while the health checks are still being sent: Pulse in red doesn’t take the rest of a name', async () => {
+    await open(true)
+    type(/^Pulse/, '7')
+    await slowSave(() => {
+      type(`${HIV} result`, 'non_reactive', SENSITIVE)
+      tester().focus(); type(/^Tested by/, 'Musa', SENSITIVE)
+      fireEvent.submit(tester().closest('form')!)
+    })
+    expect(field(/^Pulse/).getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(tester())
+  })
+  it('"Next person" locks the results too from the tap: a name begun then is never stored in part, and the page stays', async () => {
+    await open(true)
+    type(`${HIV} result`, 'non_reactive', SENSITIVE)
+    await slowSave(() => {
+      expect(field(`${HIV} result`, SENSITIVE).disabled).toBe(true)
+      expect(tester().readOnly).toBe(true)
+      tester().focus(); fireEvent.keyDown(tester(), { key: 'M' })
+    }, nextButton)
+    expect(api.saveOutreachSensitiveTests.mock.calls.at(-1)![2]).toMatchObject([{ test: 'hiv', testerName: null }])
+    expect(go).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(document.body)
+    expect(region(SENSITIVE).textContent).toContain(TYPE_AGAIN)
+  })
+  it('"Next person" stays for a volunteer who went back to a box, and nothing takes the cursor from it', async () => {
+    await open(true)
+    await slowSave(() => { weight().focus() }, nextButton)
+    expect(go).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(weight())
+    expect(holdText()).toContain(FINDING_TEXT.bloodPressure)
+    // The words haven't been read yet for certain: it stays for them once.
+    await tap()
+    expect(go).not.toHaveBeenCalled()
+    expect(document.activeElement?.id).toMatch(/-hold$/)
+    await tap()
+    expect(go).toHaveBeenCalledTimes(1)
+  })
+  it('a name typed on after its box let go: a space doesn’t scroll the page, until the page is used again', async () => {
+    await open(true)
+    await slowSave(() => { weight().focus(); fireEvent.keyDown(weight(), { key: '6' }) })
+    expect(document.activeElement).toBe(document.body)
+    expect(fireEvent.keyDown(document.body, { key: ' ' })).toBe(false)
+    expect(fireEvent.keyDown(document.body, { key: 'a' })).toBe(true)
+    act(() => { tester().focus() })
+    expect(fireEvent.keyDown(tester(), { key: ' ' })).toBe(true)
+    act(() => { tester().blur() })
+    expect(fireEvent.keyDown(document.body, { key: ' ' })).toBe(true)
+  })
+  it('the words of a refused save aren’t left over a field in red after the next one', async () => {
+    await open(true)
+    type(/^Pulse/, '7')
+    await slowSave(() => {}, saveButton, REFUSED)
+    expect(holdText()).toContain(FINDING_TEXT.bloodPressure)
+    await save()
+    expect(document.activeElement).toBe(field(/^Pulse/))
+    expect(holdText()).toBe('')
+  })
+  it('the page only made larger meanwhile isn’t going on either', async () => {
+    await leftOut(false, () => { fireEvent.keyDown(saving(), { key: 'Control' }); fireEvent.keyDown(saving(), { key: '+', ctrlKey: true }) })
+    expect(document.activeElement).toBe(unit())
+  })
+  describe('a medicine and its dose', () => {
+    const dose = () => field(/^Dose of medicine 1/)
+    const named = async () => {
+      await open(true)
+      await press(row('Medicines given').button)
+      await press(within(region()).getByRole('button', { name: 'Add a medicine' }))
+      type(/^Medicine 1/, 'Demo Tablet')
+    }
+    it('gone to the dose while it saves: the cursor stays there, and what is typed after it is taken', async () => {
+      await named()
+      const before = dose()
+      await slowSave(() => { dose().focus() })
+      expect(dose()).toBe(before)
+      expect(document.activeElement).toBe(dose())
+      type(/^Dose of medicine 1/, '500 mg')
+      await save()
+      expect(api.saveOutreachScreening.mock.calls.at(-1)![2].medicinesGiven).toEqual([{ name: 'Demo Tablet', dose: '500 mg' }])
+    })
+    it.each([['saved', undefined], ['refused', REFUSED]])('a dose typed while it saves (%s): asked for again, and "Next person" stays', async (_what, answer) => {
+      await named()
+      await slowSave(() => { dose().focus(); fireEvent.keyDown(dose(), { key: '5' }) }, saveButton, answer)
+      expect(dose().getAttribute('aria-invalid')).toBe('true')
+      expect(region().textContent).toContain(TYPE_AGAIN)
+    })
+    it('the same with "Save and next person": the page stays', async () => {
+      await named()
+      await slowSave(() => { dose().focus(); fireEvent.keyDown(dose(), { key: '5' }) }, nextButton)
+      expect(go).not.toHaveBeenCalled()
+      expect(region().textContent).toContain(TYPE_AGAIN)
+    })
+  })
+  it('only a tester’s name typed, no result: why nothing of it was saved doesn’t take the cursor from a box gone to meanwhile', async () => {
+    await open(true)
+    type(/^Tested by/, 'Musa', SENSITIVE)
+    await slowSave(() => { weight().focus() })
+    expect(region(SENSITIVE).textContent).toContain('Choose at least one result')
+    expect(document.activeElement).toBe(weight())
+  })
+  it('a reading replaced by someone else’s ordinary one: its warning beside Save goes', async () => {
+    await open(true)
+    await slowSave(() => {})
+    expect(holdText()).toContain(FINDING_TEXT.bloodPressure)
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+      .mockImplementationOnce(async (_facility: string, caseId: string, input: Record<string, unknown>) => ({ screening: { ...input, caseId, version: 3,
+        recordedAt: '2026-12-29T09:40:00.000Z', recordedByMembershipId: 'membership-demo-2', updatedAt: '2026-12-29T09:40:00.000Z' } }))
+    const sent = api.saveOutreachScreening.mock.calls[0]![2]
+    api.outreachScreening.mockResolvedValue({ screening: { ...sent, bpSystolic: 128, bpDiastolic: 82, caseId: 'case-1', version: 2,
+      recordedAt: '2026-12-29T09:40:00.000Z', recordedByMembershipId: 'membership-demo-2', updatedAt: '2026-12-29T09:40:00.000Z' }, offers: { fields: [], sensitiveTests: ['hiv', 'hbsag', 'genotype'] } })
+    await save()
+    expect(field(/top number/).value).toBe('128')
+    expect(holdText()).toBe('')
+  })
+  describe('the page goes while a save is on its way', () => {
+    const ended = new HidApiError(401, 'x', { code: 'AUTHENTICATION_REQUIRED' })
+    /** `Save`, and the page gone before `answer`. */
+    async function goneBefore(answer: () => Promise<unknown>, before = () => {}) {
+      let come = () => {}
+      api.saveOutreachScreening.mockImplementationOnce(async () => { await new Promise<void>(done => { come = done }); return answer() })
+      await save()
+      before()
+      cleanup()
+      await act(async () => { come(); await new Promise(done => { setTimeout(done, 200) }) })
+    }
+    const keptResults = async () => (await (await (await import('../../../../ehr-blue/departments/outreach/sensitiveQueue')).outreachSensitiveStore()).list()).length
+
+    it('half a reading beside finished ones: it comes back once the rest was sent', async () => {
+      await open(true)
+      type(/top number/, '150'); type(/^Pulse/, '80')
+      await goneBefore(async () => { throw ended })
+      const { outreachChecksStore } = await import('../../../../ehr-blue/departments/outreach/offlineQueue')
+      const [entry] = await (await outreachChecksStore()).list()
+      expect(entry?.input).toMatchObject({ pulseBpm: 80, bpSystolic: null })
+      // Sent by the phone before they are opened again.
+      await (await outreachChecksStore()).change(() => ({ remove: [entry!.entryId], result: undefined }))
+      api.outreachScreening.mockResolvedValue({ screening: { ...entry!.input, caseId: 'case-1', version: 1, recordedAt: '2026-12-29T09:30:00.000Z', recordedByMembershipId: 'membership-demo-1', updatedAt: '2026-12-29T09:30:00.000Z' }, offers: { fields: [], sensitiveTests: ['hiv'] } })
+      await open(true)
+      expect([field(/top number/).value, field(/^Pulse/).value]).toEqual(['150', '80'])
+    })
+    it('kept for this page only: what was typed stays in the tab for a reload', async () => {
+      setOutreachChecksStore({ ...memoryChecksStore(), durable: false })
+      await open(true)
+      type(/^Pulse/, '80')
+      await goneBefore(async () => { throw ended })
+      setOutreachChecksStore({ ...memoryChecksStore(), durable: false })
+      await open(true)
+      expect(field(/^Pulse/).value).toBe('80')
+    })
+    it('left by the volunteer, after a sign-in refused once: the results they chose to leave aren’t kept', async () => {
+      await open(true)
+      api.saveOutreachScreening.mockRejectedValueOnce(ended)
+      type(/^Pulse/, '80')
+      await save()
+      type(/^Pulse/, '88')
+      type(`${HIV} result`, 'reactive', SENSITIVE)
+      const stored = { pulseBpm: 88, caseId: 'case-1', version: 1, recordedAt: '2026-12-29T09:30:00.000Z', recordedByMembershipId: 'membership-demo-1', updatedAt: '2026-12-29T09:30:00.000Z' }
+      await goneBefore(async () => ({ screening: stored }))
+      expect(await keptResults()).toBe(0)
+    })
+    it('signed out on purpose, the page still there: no result is kept', async () => {
+      await open(true)
+      type(/^Pulse/, '80')
+      type(`${HIV} result`, 'reactive', SENSITIVE)
+      let come = () => {}
+      api.saveOutreachScreening.mockImplementationOnce(async () => { await new Promise<void>(done => { come = done }); throw new HidApiError(0, 'x', { code: 'REQUEST_CANCELLED' }) })
+      api.saveOutreachSensitiveTests.mockRejectedValue(ended)
+      await save()
+      act(() => { forgetOutreachTab() })
+      await act(async () => { come(); await new Promise(done => { setTimeout(done, 100) }) })
+      expect(await keptResults()).toBe(0)
+      expect(api.saveOutreachSensitiveTests).not.toHaveBeenCalled()
+    })
+  })
+  it('a result that can’t be sent as it is: still said beside Save after another plain Save', async () => {
+    await open(true)
+    api.saveOutreachSensitiveTests.mockRejectedValue(NO_SIGNAL)
+    type(/^Pulse/, '80')
+    type(`${HIV} result`, 'non_reactive', SENSITIVE)
+    await save()
+    api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
+    const { sendSensitiveNow } = await import('../../../../ehr-blue/departments/outreach/offlineQueue')
+    const { outreachSensitiveStore } = await import('../../../../ehr-blue/departments/outreach/sensitiveQueue')
+    const [entry] = await (await outreachSensitiveStore()).list()
+    await act(async () => { await sendSensitiveNow(entry!.entryId) }); await settle()
+    await tap()
+    expect(holdText()).toContain(NOT_ALL_SENT)
+    await save()
+    expect(holdText()).toContain(NOT_ALL_SENT)
+    expect(go).not.toHaveBeenCalled()
+  })
+  it('something in red about their Health ID, out of sight: said once before going on', async () => {
+    await open(false, HEALTH_ID_TO_CHECK)
+    type(/^Pulse/, '80')
+    await tap()
+    expect(holdText()).toContain(HEALTH_ID_TO_CHECK.title)
+    expect(go).not.toHaveBeenCalled()
+    await tap()
+    expect(go).toHaveBeenCalled()
+  })
+  describe('medicines typed in while it saves', () => {
+    const add = async () => {
+      if (row('Medicines given').button.getAttribute('aria-expanded') !== 'true') await press(row('Medicines given').button)
+      await press(within(region()).getByRole('button', { name: 'Add a medicine' }))
+    }
+    it('two doses: typing one again leaves the other asked for', async () => {
+      await open(true)
+      await add(); type(/^Medicine 1/, 'Demo Tablet')
+      await add(); type(/^Medicine 2/, 'Demo Syrup')
+      await slowSave(() => { for (const at of [1, 2]) { const box = field(new RegExp(`^Dose of medicine ${at}`)); box.focus(); fireEvent.keyDown(box, { key: '5' }) } })
+      type(/^Dose of medicine 2/, '5 ml')
+      expect([1, 2].map(at => field(new RegExp(`^Dose of medicine ${at}`)).getAttribute('aria-invalid'))).toEqual(['true', null])
+    })
+    it('a name in a row still empty: the row stays, and asks for it again', async () => {
+      await open(true)
+      await add()
+      await slowSave(() => { field(/^Medicine 1/).focus(); fireEvent.keyDown(field(/^Medicine 1/), { key: 'P' }) }, nextButton)
+      expect(field(/^Medicine 1/).getAttribute('aria-invalid')).toBe('true')
+      expect(region().textContent).toContain(TYPE_AGAIN)
+      expect(go).not.toHaveBeenCalled()
+    })
+    it('someone else saved first: the dose is asked for again, in the same row', async () => {
+      await open(true)
+      await add(); type(/^Medicine 1/, 'Demo Tablet')
+      await save()
+      api.outreachScreening.mockResolvedValue({ screening: { medicinesGiven: [{ name: 'Demo Tablet', dose: '' }, { name: 'Demo Capsule', dose: '1' }], caseId: 'case-1', version: 2, recordedAt: '2026-12-29T09:30:00.000Z', recordedByMembershipId: 'membership-demo-2', updatedAt: '2026-12-29T09:30:00.000Z' }, offers: { fields: [], sensitiveTests: ['hiv'] } })
+      await slowSave(() => { const box = field(/^Dose of medicine 1/); box.focus(); fireEvent.keyDown(box, { key: '5' }) }, saveButton, new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+      expect([1, 2].map(at => field(new RegExp(`^Medicine ${at}`)).value)).toEqual(['Demo Tablet', 'Demo Capsule'])
+      expect(field(/^Dose of medicine 1/).getAttribute('aria-invalid')).toBe('true')
+    })
+  })
+  it('a list in red in another form on the page never takes the cursor', async () => {
+    await open(true)
+    const other = document.createElement('select')
+    other.setAttribute('aria-invalid', 'true')
+    document.body.prepend(other)
+    try {
+      sugar('25')
+      await slowSave(() => {})
+      expect(document.activeElement).toBe(unit())
+    } finally { other.remove() }
   })
 })

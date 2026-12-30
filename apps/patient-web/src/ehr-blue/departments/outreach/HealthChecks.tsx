@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MutableRefObject, type ReactNode } from 'react'
-import { isHidApiError } from '@hid/http'
+import { isHidApiError, isStoppedRequest } from '@hid/http'
 import { sameLagosDay } from '@hid/ui/display'
 import { EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
 import { HeartPulse, Plus, Trash2 } from 'lucide-react'
@@ -17,13 +17,13 @@ import { checksSaved, forgetCarriedChecks, savedPerson, takeCarriedChecks, type 
 import { controlProps, ErrorBox, OutreachField, type FieldErrors } from './outreachParts'
 import { AtFoot, personAbout, PersonPage } from './PersonPage'
 import {
-  bmiOf, BLOOD_GROUPS, bothChanged, checkScreening, CHOLESTEROL_UNITS, FIELD_LABELS, knownOffers, METER_LIMITS, offersOf, sameInput, screeningFindings, SENSITIVE_NOT_HERE, URINE_DIPSTICK, type ScreeningOffers, GLUCOSE_TIMINGS, HEARING, MALARIA, skippedFields, withUnfinishedLeftOut, implausibleBmi, FIELD_ORDER, fieldNamedIn, MEDICINES_LIMIT, medicineRow, mergeMedicines, NOTHING_RECORDED, sameField, sameForm, screeningForm,
+  bmiOf, BLOOD_GROUPS, bothChanged, checkScreening, CHOLESTEROL_UNITS, FIELD_LABELS, knownOffers, METER_LIMITS, offersOf, sameInput, screeningFindings, SENSITIVE_NOT_HERE, URINE_DIPSTICK, type ScreeningOffers, GLUCOSE_TIMINGS, HEARING, MALARIA, skippedFields, withRowKeys, withUnfinishedLeftOut, implausibleBmi, FIELD_ORDER, fieldNamedIn, MEDICINES_LIMIT, medicineRow, mergeMedicines, NOTHING_RECORDED, sameField, sameForm, screeningForm,
   CHECKS_BADGE, changedGroups, groupOfField, groupSummary, medicineText, type ChecksGroup, formFromKept, formOfInput, keptForm, mergeOnto, outOfRangeText, readingsOf, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED,
   type MedicineRow, type ScreeningField, type ScreeningForm,
 } from './screening'
 import {
   checksKeptDurably, checksTargetKey, claimChecks, healthChecksEntry, healthChecksKeptFor, healthIdUnavailable, keepHealthChecks, moveHealthChecks, onSendingChange, outreachChecksStore,
-  removeHealthChecksFor, sendHealthChecksNow, sendingChecksHere, type HealthChecksTarget, type PendingHealthChecks, type PendingRegistration, type WaitReason,
+  removeHealthChecksFor, sendHealthChecksNow, sendingChecksHere, type HealthChecksTarget, type PendingHealthChecks, type PendingRegistration, type WaitReason, waitsForSignIn,
 } from './offlineQueue'
 import { caseMadeFor } from './sentRegistrations'
 import { checksClashText } from './outreachGroup'
@@ -32,7 +32,7 @@ import { onForgetOutreachTab, readTab, unsavedHealthChecks, unsavedSensitiveTest
 import { noteScreeningOffers, outreachServed } from './outreachServed'
 import { SensitiveTests, SENSITIVE_NOT_SHOWN, SENSITIVE_SAVED, SENSITIVE_TEST_CODES, useSensitiveKept, type ResultsKept, type SensitiveHandle } from './SensitiveTests'
 import { sensitiveKeptFor, stopOf } from './sensitiveQueue'
-import { focusFree, goneOn, savePressed, TYPE_AGAIN, useTypedWhileSaving } from './typedWhileSaving'
+import { focusFree, goneOn, inAnotherField, saveBegins, saveEnds, TYPE_AGAIN, useTypedWhileSaving, type Meanwhile } from './typedWhileSaving'
 import { offlineShellSite } from '../../../productHostname'
 
 /*
@@ -60,6 +60,11 @@ const ROUTE_NOT_SERVED: ReadonlySet<string> = new Set(['NOT_FOUND', 'API_ROUTE_N
 function noSignal(error: unknown): boolean {
   if (!isHidApiError(error)) return error instanceof TypeError
   return error.code === 'NETWORK_ERROR' || error.code === 'REQUEST_TIMEOUT' || (error.status === 0 && error.code !== 'REQUEST_CANCELLED')
+}
+
+/** Whether the sign-in ran out before a save was answered: refused for it, or stopped with the session as another request was. */
+function signInOver(error: unknown): boolean {
+  return waitsForSignIn(error) || isStoppedRequest(error)
 }
 
 export const SCREENING_SAVED = 'Health checks saved.'
@@ -128,6 +133,10 @@ export const SCREENING_QUEUED_PAGE = 'No signal. These health checks are saved o
 export const SCREENING_QUEUED_UNAVAILABLE = 'Health ID isn’t available right now. These health checks are saved on this device and are sent automatically. Nothing is saved twice.'
 /** The same, in a browser that can't keep them after a reload. */
 export const SCREENING_QUEUED_UNAVAILABLE_PAGE = 'Health ID isn’t available right now. These health checks are saved on this page only: this browser can’t keep them after a reload. Stay on this page until they are sent.'
+/** The sign-in had run out: kept as with no signal, for the same account once it is signed in again. */
+export const SCREENING_QUEUED_SESSION = 'These health checks are saved on this device. Sign in again to send them. Nothing is saved twice.'
+/** The same, in a browser that can't keep them once the page is gone. */
+export const SCREENING_QUEUED_SESSION_PAGE = 'Your sign-in has ended, and this browser can’t keep these health checks. Write them on paper before you sign in again.'
 /** A save while a sender had what is kept here for longer than the page waits. */
 export const SCREENING_BUSY = 'These health checks are being sent just now. Your typing is still here. Wait a moment, then press Save health checks again.'
 /** What is kept on this device could not be read just now: nothing is said about it until it can be. */
@@ -336,12 +345,17 @@ export interface NextPerson {
   readonly ref: MutableRefObject<(() => void) | null>
   /** The page holds its ways out just now (a Health ID being made, a claim code not noted). */
   readonly held: boolean
+  /** Something else on the page to see to for them, said once before going on. */
+  readonly first?: Hold
   /** Everything typed is saved, or nothing was typed: goes to a new registration, unless the page holds (then it shows what for). */
   readonly go: (left: LeftAs, said?: Pick<SavedPerson, 'medicines' | 'noChecks'>) => void
 }
 
 /** What the volunteer has to do for this person today, said again before the next one: a title, and its lines in full. */
 export interface Hold { readonly title: string; readonly lines: readonly string[]; readonly refer?: true }
+
+/** What this phone keeps for them that can't be sent as it is, as words before the next person. */
+const notAllSent = (stuck: readonly string[] = []): Hold[] => (stuck.length ? [{ title: NOT_ALL_SENT, lines: stuck }] : [])
 
 /** How long the button that has just become "Next person" takes no tap, so the second of two quick ones is none. */
 export const NEXT_TAP_AFTER_MS = 700
@@ -437,6 +451,9 @@ function Group({ children, warnings, note, ...row }: Omit<Parameters<typeof Chec
 // Whether a Health checks section on screen has typing not saved yet: kept in tabMemory.ts, so the sign-out question
 // (staff/App.tsx) reads it too, and still exported from here for the case view's Back.
 export { unsavedHealthChecks }
+
+/** What has to be put right here, in the health checks or the test results: never a field in red in another form on the page. */
+const TO_PUT_RIGHT = ['outreach-screening-', 'outreach-sensitive-'].map(form => `[id^="${form}"][aria-invalid="true"]`)
 
 /** Asks before leaving health checks or sensitive results that aren't saved; true when it is fine to leave. */
 export function leaveHealthChecks(checks = unsavedHealthChecks.current, results = unsavedSensitiveTests.current): boolean {
@@ -542,6 +559,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     alive.current = true
     return () => { alive.current = false }
   }, [])
+  // Whether the save under way found the sign-in run out: the page goes by itself then, not by the volunteer's choice.
+  const signInRanOut = useRef(false)
   // Health checks kept on this device that someone else's beat, or Health ID refused, opened here: saving takes them off.
   const fromKept = useRef(false)
   // This section's own send of what is kept (a send by the page's queue is heard through onSendingChange).
@@ -554,6 +573,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   personNameRef.current = personName
   const formRef = useRef(form)
   formRef.current = form
+  /** What was read or saved, in place of what is on the form: the same medicines stay the same rows. */
+  const show = useCallback((next: ScreeningForm) => setForm(now => withRowKeys(next, now)), [])
   // What this person's empty form started with from the last person (nextPerson.ts): theirs only once it is saved. Until then
   // it is no typing of this volunteer's (nothing asks about it, and no draft keeps it), and it is named above Save.
   const [carried, setCarried] = useState<Carried | null>(null)
@@ -582,7 +603,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   const heldFor = useRef('')
   // A save has ended, and what they need today is still to be said for it (below).
   // `results`: the test results typed when Save was pressed were part of it.
-  const [sayNow, setSayNow] = useState<{ readonly saved: boolean; readonly results?: boolean } | null>(null)
+  // `stuck`: said before it, and still so: what this phone keeps for them that can't be sent as it is.
+  const [sayNow, setSayNow] = useState<{ readonly saved: boolean; readonly results?: boolean; readonly stuck?: readonly string[] } | null>(null)
   // Test results typed in the section below and not saved, which the buttons here save too; and what the last press came to for them.
   const [resultsUnsaved, setResultsUnsaved] = useState(false)
   const [resultsSaid, setResultsSaid] = useState<'' | 'saved' | 'device' | 'stay'>('')
@@ -695,17 +717,18 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     const put = from && { mainComplaint: from.value.mainComplaint, medicines: from.value.medicines.map(({ name, dose }) => medicineRow(name, dose)), until: from.until }
     if (put) cameAlong.current = true
     setCarried(put)
-    setForm(put ? { ...base.current, mainComplaint: put.mainComplaint, medicines: put.medicines } : restored ?? base.current)
+    show(put ? { ...base.current, mainComplaint: put.mainComplaint, medicines: put.medicines } : restored ?? base.current)
     return [restored ? SCREENING_KEPT : '', left && !carriedRef.current?.tried ? CARRIED_LEFT_OUT : ''].filter(Boolean).join(' ')
-  }, [offerKey, restoreDraft])
+  }, [offerKey, restoreDraft, show])
 
   /** The notice for health checks kept on this device. */
   const keptNotice = useCallback((entry: Pick<PendingHealthChecks, 'state' | 'refusal' | 'target' | 'personName'>, durable: boolean,
-    why: WaitReason = 'connection') => {
+    why: WaitReason | 'session' = 'connection') => {
     const name = entry.personName || personNameRef.current
     if (entry.state === 'clash') return `${checksClashText(name)} ${CLASH_NEEDS_SIGNAL}`
     if (entry.state === 'refused') return ''
     if ('localCommandId' in entry.target) return durable ? queuedAfterText(name) : SCREENING_QUEUED_PAGE
+    if (why === 'session') return durable ? SCREENING_QUEUED_SESSION : SCREENING_QUEUED_SESSION_PAGE
     if (why === 'unavailable') return durable ? SCREENING_QUEUED_UNAVAILABLE : SCREENING_QUEUED_UNAVAILABLE_PAGE
     return durable ? SCREENING_QUEUED : SCREENING_QUEUED_PAGE
   }, [])
@@ -717,10 +740,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     keptInput.current = entry.input
     setKept({ entryId: entry.entryId, durable, state: entry.state, refusal: entry.refusal, afterRegistration: 'localCommandId' in entry.target })
     setCarried(null)
-    setForm(restoreDraft() ?? typed)
+    show(restoreDraft() ?? typed)
     setSaid(top(keptNotice(entry, durable, why)))
     setFormError(entry.state === 'refused' ? entry.refusal ?? '' : '')
-  }, [keptNotice, restoreDraft])
+  }, [keptNotice, restoreDraft, show])
 
   /** After a send of what is kept: shows what came of it. */
   const afterSend = useCallback((outcome: Awaited<ReturnType<typeof sendHealthChecksNow>>, entry: PendingHealthChecks, durable: boolean) => {
@@ -734,7 +757,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       baseInput.current = theirs ? screeningInputOf(theirs) : null
       baseVersion.current = theirs?.version ?? null
       const merged = mergeOnto(base.current, mine, before)
-      setForm(merged.form)
+      show(merged.form)
       // What someone else changed meanwhile is never left in a closed row.
       openRow(...changedGroups(outcome.kind === 'sent' ? formOfInput(entry.input) : before, base.current))
       if (outcome.kind === 'sent') {
@@ -754,7 +777,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       setSaid(top(''))
       setFormError(outcome.refusal)
     } else if (outcome.kind === 'unsent' && outcome.reason === 'unavailable') setSaid(top(keptNotice(entry, durable, 'unavailable')))
-  }, [account, caseId, facilityId, keptNotice, openRow])
+  }, [account, caseId, facilityId, keptNotice, openRow, show])
 
   /** Notes what is recorded for them already: on Health ID, and in what is kept on this device (typed on `base`, its day not known). */
   const noteRecord = useCallback((screening: OutreachScreening | null | undefined, entry: PendingHealthChecks | null) => {
@@ -809,7 +832,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         const before = entry.base ? formOfInput(entry.base) : screeningForm(null)
         const merged = mergeOnto(base.current, mine, before)
         setCarried(null)
-        setForm(merged.form)
+        show(merged.form)
         setKept({ entryId: entry.entryId, durable, state: entry.state, refusal: entry.refusal, afterRegistration: false })
         if (entry.state === 'waiting') {
           setSaid(top(keptNotice(entry, durable)))
@@ -868,7 +891,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       return undefined
     }
     // `target` is `targetKey`'s: a new object each render, as `pending` can be (`onDevice` stands for it), the same registration.
-  }, [facilityId, subject, onDevice, keeps, account, targetKey, startForm, noteRecord, showKept, keptNotice, afterSend, openRow])
+  }, [facilityId, subject, onDevice, keeps, account, targetKey, startForm, noteRecord, showKept, keptNotice, afterSend, openRow, show])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -889,7 +912,12 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       // Gone from this device: the checks are read again; or, for a registration that was on this device (not read here),
       // what was kept is now on Health ID at a version this page did not hear, or was removed. Either way the next save
       // is read against Health ID first, its own earlier save there taken as what it was typed on.
-      if (!onDevice) { void load(); return }
+      if (!onDevice) {
+        // Beside Save it still says they wait for a signal: sent since, all of them.
+        if (found.sent && !Object.keys(checkScreening(formRef.current, offeredRef.current.fields).errors).length) setSaid(current => (current.bySave ? bySave(SCREENING_SAVED) : current))
+        void load()
+        return
+      }
       const sentAs = keptAs.current
       const sentInput = keptInput.current
       keptAs.current = null
@@ -948,13 +976,16 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // Kept on this device and since taken off the form: it would still be sent, so it is still to save.
   const keptOff = kept !== null && kept.state === 'waiting' && keptAs.current !== null && !sameForm(form, keptAs.current) && sameForm(toSave, base.current)
   const unsaved = read.kind === 'ready' && !keptHere && (keptOff || !sameForm(toSave, base.current))
+  /** `form` as this tab keeps it, with what is kept on this device of it (`sending`): lasting only, or a reload would take it for sent. */
+  const draftOf = (form: ScreeningForm, sending: OutreachScreeningInput | null): Draft | null => {
+    const changes = changesFrom(form, base.current)
+    return Object.keys(changes).length || unsure.current
+      ? { changes, unsure: unsure.current, attempt: attempt.current, ...(sending ? { kept: sending } : {}),
+        ...('medicines' in changes ? { baseMedicines: base.current.medicines.map(({ name, dose }) => ({ name, dose })) } : {}) } : null
+  }
   useEffect(() => {
     if (!draftKey || read.kind !== 'ready' || busy) return
-    if (keptHere) { writeTab(draftKey, null); return }
-    const changes = changesFrom(toSave, base.current)
-    writeTab(draftKey, Object.keys(changes).length || unsure.current
-      ? { changes, unsure: unsure.current, attempt: attempt.current, ...(kept && keptInput.current ? { kept: keptInput.current } : {}),
-        ...('medicines' in changes ? { baseMedicines: base.current.medicines.map(({ name, dose }) => ({ name, dose })) } : {}) } satisfies Draft : null)
+    writeTab(draftKey, keptHere ? null : draftOf(toSave, kept?.durable ? keptInput.current : null))
   }, [draftKey, read, form, carried, busy, keptHere])
   // Back asks before leaving checks not saved, and so does closing or reloading the page: what this tab keeps is lost
   // when the tab is closed, and the browser can't tell a reload from a close.
@@ -998,10 +1029,15 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
 
   // "Next person", at the top of the page and beside Save, with what it waits for.
   const goingOn = useRef(false)
-  // Going on, with these saved: read only from then on ('all': the results too), as what was typed now would be left behind.
-  const [leaving, setLeaving] = useState<'' | 'checks' | 'all'>('')
-  const typedWhileSaving = useTypedWhileSaving(!canWrite || busy || sending || leaving !== '', names => {
-    const lost = names.filter(name => name in form) as ScreeningField[]
+  // The volunteer's hands while the save under way, or the last one, ran.
+  const meanwhile = useRef<Meanwhile>({ from: null, wentOn: false, keysLost: false })
+  // All of it is being saved, or gone on from: the test results are read only too, as what was typed now would be left behind.
+  const [leaving, setLeaving] = useState(false)
+  const typedWhileSaving = useTypedWhileSaving(!canWrite || busy || sending || leaving, names => {
+    const lost = names.filter(name => name in form || name.startsWith('medicine-')) as ScreeningField[]
+    // A row still empty as it was saved is gone with what was typed in it: there again, to type it in.
+    const rows = [...new Set(lost.map(name => /^medicine-(.+)-(?:name|dose)$/.exec(name)?.[1]).filter(key => key !== undefined))]
+    if (rows.length) setForm(now => ({ ...now, medicines: [...now.medicines, ...rows.filter(key => !now.medicines.some(row => row.key === key)).map(key => ({ key, name: '', dose: '' }))] }))
     if (lost.length) setProblems(previous => ({ errors: { ...previous.errors, ...Object.fromEntries(lost.map(name => [name, TYPE_AGAIN])) }, alert: lost.at(-1), seq: previous.seq + 1 }))
   })
   const sensitive = useRef<SensitiveHandle | null>(null)
@@ -1026,8 +1062,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // A list to choose from can't take the focus while the page is read only. Once all is saved but what is in red, that takes
   // it, unless the volunteer, or the reason of a refused save, has it elsewhere.
   useLayoutEffect(() => {
-    if (!sayNow || sayNow.saved || !focusFree()) return
-    document.querySelector<HTMLElement>('select[aria-invalid="true"]:not(:disabled)')?.focus()
+    if (!sayNow || sayNow.saved || !focusFree(meanwhile.current)) return
+    document.querySelector<HTMLElement>(TO_PUT_RIGHT.map(field => `select${field}:not(:disabled)`).join())?.focus()
   }, [sayNow])
 
   /**
@@ -1042,10 +1078,13 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   useEffect(() => {
     if (!sayNow) return
     setSayNow(null)
-    const words = touched.current && document.activeElement?.getAttribute('aria-invalid') !== 'true' ? toDoToday(Boolean(sayNow.results) || !unsavedSensitiveTests.current) : []
-    if (!words.length) return
+    // Nor words from an earlier save, over it.
+    if (document.activeElement?.matches(TO_PUT_RIGHT.join())) { setHold(null); return }
+    const words = [...(touched.current ? toDoToday(Boolean(sayNow.results) || !unsavedSensitiveTests.current) : []), ...notAllSent(sayNow.stuck)]
+    // Nor words of a reading that is no longer on the page: someone else's has taken its place.
+    if (!words.length) { setHold(null); return }
     setHold({ words, at: Date.now() })
-    if (!sayNow.saved || goneOn()) return
+    if (!sayNow.saved || goneOn(meanwhile.current)) return
     heldFor.current = JSON.stringify(words)
     setToHold(true)
   })
@@ -1059,35 +1098,55 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   async function saveAll() {
     if (busy || goingOn.current || tooEarly()) return
     goingOn.current = true
+    const during = meanwhile.current = saveBegins()
     setResultsSaid('')
     try {
       const results = unsavedSensitiveTests.current
-      savePressed()
       // With results to save, both sections are read only until all of it is saved: a name half typed isn't saved with them,
       // and the words for today are of what was saved, never of what is typed since. With none, a name can be typed meanwhile.
-      if (results) setLeaving('all')
+      if (results) setLeaving(true)
+      const section = sensitive.current
+      const tab = forgotten
+      signInRanOut.current = false
       const checks = unsaved || untouched || !results ? await save() : null
-      if (!alive.current) return
+      if (!alive.current) { if (results) await keepResults(section, during, tab); return }
+      // Signed out meanwhile, on purpose: what wasn't saved goes, as was said.
+      if (tab !== forgotten) return
       const tests = results ? await saveResults() : null
-      if (alive.current) setSayNow({ saved: checks !== 'stay' && (tests === null || tests === 'saved' || tests === 'device'), results })
+      const stuck = hold?.words.some(({ title }) => title === NOT_ALL_SENT) ? (await stillHere(checks === 'saved')).stuck : []
+      if (alive.current) setSayNow({ saved: checks !== 'stay' && (tests === null || tests === 'saved' || tests === 'device'), results, stuck })
     } finally {
       goingOn.current = false
-      setLeaving('')
+      setLeaving(false)
+      saveEnds(during)
     }
   }
 
   /** Save where there is no "Next person": the health checks alone, as the test results have their own there. */
   async function saveChecks() {
-    if (!busy && !sending) savePressed()
-    const outcome = await save()
-    if (alive.current) setSayNow({ saved: outcome !== 'stay' })
+    if (busy || sending) return
+    const during = meanwhile.current = saveBegins()
+    try {
+      const outcome = await save()
+      if (alive.current) setSayNow({ saved: outcome !== 'stay' })
+    } finally {
+      saveEnds(during)
+    }
   }
 
   /** Saves the results typed, whatever became of the health checks, and says it beside Save too. */
   async function saveResults() {
-    const outcome = await sensitive.current?.save() ?? 'ask'
+    const outcome = await sensitive.current?.save(meanwhile.current) ?? 'ask'
     if (alive.current && outcome !== 'ask') setResultsSaid(outcome === 'off' ? 'stay' : outcome)
     return outcome
+  }
+
+  /**
+   * The page went with the sign-in while the health checks were being saved: the results typed with them are written on this
+   * phone too, by the section as it was (`section`), to be sent once this account is signed in again. Not once signed out (`tab`).
+   */
+  async function keepResults(section: SensitiveHandle | null, during: Meanwhile, tab: number) {
+    if (keeps && signInRanOut.current && tab === forgotten) await section?.save(during, true)
   }
 
   /**
@@ -1151,7 +1210,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     }
     if (!withCarried && untouched && (unsaved || unsavedSensitiveTests.current)) { checkCarried(); return }
     goingOn.current = true
-    savePressed()
+    const during = meanwhile.current = saveBegins()
+    // Typed in a box meanwhile, or gone back to one: this page isn't left behind their back.
+    const goneBack = () => during.keysLost || inAnotherField(during)
+    setLeaving(true)
     setResultsSaid('')
     try {
       let left: LeftAs = pending ? 'device' : 'saved'
@@ -1164,11 +1226,15 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       let resultsHere = false
       let resultsOff = false
       let stays = false
+      const section = unsavedSensitiveTests.current ? sensitive.current : null
+      const tab = forgotten
+      signInRanOut.current = false
       if (unsaved || (withCarried && untouched)) {
         if (kept && !kept.durable && keptAs.current && sameForm(form, keptAs.current)) checksHere = true
         else {
           const outcome = await save()
-          if (!alive.current) return
+          if (!alive.current) { await keepResults(section, during, tab); return }
+          if (tab !== forgotten) return
           stays = outcome === 'stay'
           sent = outcome === 'saved'
           if (outcome === 'device') left = 'device'
@@ -1178,7 +1244,6 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       }
       // Whatever became of the health checks: the results are saved by themselves.
       if (unsavedSensitiveTests.current) {
-        setLeaving('checks')
         const outcome = await saveResults()
         if (!alive.current) return
         if (outcome === 'stay') stays = true
@@ -1187,26 +1252,28 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         else if (outcome === 'device' && left === 'saved') left = 'device'
         savedNow = true
       }
-      if (stays) { setSayNow({ saved: false, results: true }); return }
+      if (stays || goneBack()) { setSayNow({ saved: false, results: true }); return }
       if (!leaveHealthChecks(checksHere, resultsHere || resultsOff)) return
       if (resultsOff) left = 'stuck'
       else if (checksHere || resultsHere) left = 'page'
-      setLeaving('all')
       const waits = await stillHere(sent)
       if (!alive.current) return
+      if (goneBack()) { setSayNow({ saved: false, results: true }); return }
       if (waits.any && left === 'saved') left = 'device'
-      const words = [...(savedNow || touched.current ? toDoToday() : []), ...(waits.stuck.length ? [{ title: NOT_ALL_SENT, lines: waits.stuck }] : [])]
+      const words = [...(savedNow || touched.current ? toDoToday() : []), ...(next.first ? [next.first] : []), ...notAllSent(waits.stuck)]
       // With no health checks served here the section isn't drawn: nowhere to say it, but on the new form.
       if (read.kind !== 'hidden' && words.length && heldFor.current !== JSON.stringify(words)) {
-        heldFor.current = JSON.stringify(words)
         setHold({ words, at: Date.now() })
+        if (goneOn(during)) return
+        heldFor.current = JSON.stringify(words)
         setToHold(true)
         return
       }
       next.go(waits.stuck.length ? 'stuck' : left, noChecks ? { noChecks } : medicinesSaved.current ? { medicines: medicinesSaved.current } : {})
     } finally {
       goingOn.current = false
-      setLeaving('')
+      setLeaving(false)
+      saveEnds(during)
     }
   }
 
@@ -1219,6 +1286,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     const before = base.current
     setReloadError('')
     setBusy(true)
+    const during = saveBegins()
     let theirs: OutreachScreening | null
     let offers: Offered
     try {
@@ -1228,10 +1296,11 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     } catch (caught) {
       // Nothing is replaced: the typing, and the way to try again, stay on the page.
       setReloadError(noSignal(caught) ? SCREENING_RELOAD_OFFLINE : errorText(caught, SCREENING_NOT_LOADED))
-      focus(errorId)
+      if (!goneOn(during)) focus(errorId)
       return
     } finally {
       setBusy(false)
+      saveEnds(during)
     }
     setConflict(false)
     setOffered(offers)
@@ -1243,7 +1312,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     const merged = mergeOnto(base.current, own, before)
     openRow(...changedGroups(before, base.current))
     setCarried(null)
-    setForm(merged.form)
+    show(merged.form)
     setSaid(top([merged.kept ? SCREENING_MERGED : '', untouched ? CARRIED_LEFT_OUT : ''].filter(Boolean).join(' ')))
   }
 
@@ -1254,8 +1323,19 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     typedAgain()
     // A red note goes as soon as its field (or a field saved with it, like a blood sugar's unit) is changed.
     const group = new Set<string>(field === 'medicines' ? [] : skippedFields(field))
+    // "Type it again" is about its own box alone.
+    const before = field === 'medicines' ? form.medicines : []
+    const now = field === 'medicines' ? value as ScreeningForm['medicines'] : []
+    const changed = (key: string) => {
+      const [, at, box] = /^medicine-(.+)-(name|dose)$/.exec(key) ?? []
+      if (!at) return key.startsWith('medicine-')
+      const [was, is] = [before, now].map(rows => rows.find(row => row.key === at))
+      return !was || !is || was[box as 'name' | 'dose'] !== is[box as 'name' | 'dose']
+    }
     setProblems(previous => {
-      const stale = Object.keys(previous.errors).filter(key => key === field || group.has(key) || (field === 'medicines' && key.startsWith('medicine-')))
+      const again = (key: string) => previous.errors[key as ScreeningField] === TYPE_AGAIN
+      const stale = Object.keys(previous.errors).filter(key => key === field || (group.has(key) && !again(key))
+        || (field === 'medicines' && key.startsWith('medicine-') && (!again(key) || changed(key))))
       if (!stale.length) return previous
       const errors = { ...previous.errors }
       for (const key of stale) delete errors[key as ScreeningField]
@@ -1269,7 +1349,12 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     openRow(...groupsIn(errors))
     const here = document.activeElement?.id === id(first)
     setProblems(previous => ({ errors, alert: here ? first : undefined, seq: previous.seq + 1 }))
-    if (!here && !goneOn()) focus(id(first))
+    if (!here && !goneOn(meanwhile.current)) focus(id(first))
+  }
+
+  /** Why a save was refused takes the focus, but never from a volunteer who went on: it is said, and shown, all the same. */
+  function focusReason() {
+    if (!goneOn(meanwhile.current)) focus(errorId)
   }
 
   async function save(): Promise<SaveOutcome> {
@@ -1284,7 +1369,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     if (untouched && carried && !carried.tried && carried.until <= Date.now()) {
       removeCarried()
       setFormError(CARRIED_PAST_TIME)
-      focus(errorId)
+      focusReason()
       return 'stay'
     }
     const { input: whole, errors, empty: nothing } = checkScreening(form, offered.fields)
@@ -1305,7 +1390,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     setProblems(previous => (Object.keys(previous.errors).length ? { errors: {}, seq: previous.seq } : previous))
     // Saved checks can't be cleared here (Outreach keeps a screening once recorded): say how to mark them instead.
     if (empty && kept && !baseInput.current) return takeOffKept(kept.entryId)
-    if (empty) { setFormError(baseInput.current ? SCREENING_CLEAR_HOW : NOTHING_RECORDED); focus(errorId); return 'stay' }
+    if (empty) { setFormError(baseInput.current ? SCREENING_CLEAR_HOW : NOTHING_RECORDED); focusReason(); return 'stay' }
     // Not read just now (no signal, or a registration still on this device): kept on this device, to send with signal.
     if (read.offline && keeps) {
       const lost = unsure.current
@@ -1339,17 +1424,17 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     let gone = false
     try {
       release = await claimChecks(entryId)
-      if (!release) { setFormError(SCREENING_BUSY); focus(errorId); return 'stay' }
+      if (!release) { setFormError(SCREENING_BUSY); focusReason(); return 'stay' }
       const found = await healthChecksEntry(entryId)
       gone = found.kind === 'gone'
       if (found.kind !== 'kept' || found.entry.attempted || found.entry.previous) {
         setFormError(found.kind === 'unreadable' ? CHECKS_UNREADABLE : SCREENING_CLEAR_HOW)
-        focus(errorId)
+        focusReason()
         return 'stay'
       }
       // For the registration it was sent as, when that went while this page was open.
       await removeHealthChecksFor(account, facilityId, found.entry.target)
-      if ((await healthChecksEntry(entryId)).kind !== 'gone') { setFormError(SCREENING_KEEP_FAILED); focus(errorId); return 'stay' }
+      if ((await healthChecksEntry(entryId)).kind !== 'gone') { setFormError(SCREENING_KEEP_FAILED); focusReason(); return 'stay' }
       // Taken off this person, it isn't offered to the next one either.
       forgetCarriedChecks(account, facilityId)
       attempt.current = null
@@ -1373,15 +1458,18 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
    * Keeps a save on this device (with `keepOffline`), to send with signal: what to send, its key, the version it was
    * typed on, and an earlier send that may have landed. Waits while a sender has what is kept here already.
    */
-  async function keep(input: OutreachScreeningInput, how: { attempted: boolean; version: number | null | 'unknown'; why?: WaitReason
+  async function keep(input: OutreachScreeningInput, how: { attempted: boolean; version: number | null | 'unknown'; why?: WaitReason | 'session'; tab?: number
     previous?: PendingHealthChecks['previous'] }, typed: ScreeningForm = form): Promise<SaveOutcome> {
     if (!account) return 'stay'
     const signature = JSON.stringify([input, how.version])
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: crypto.randomUUID() }
     const key = attempt.current.key
-    // Signed out meanwhile, or the section left: nothing is kept for an account no longer here.
-    const tab = forgotten
-    const gone = () => !alive.current || tab !== forgotten
+    // Signed out meanwhile, or the section left: nothing is kept for an account no longer here. A sign-in that ran out takes
+    // the page away by itself, and what was typed must not go with it: kept, for that account only. Counted from when the
+    // save was sent (`how.tab`): a sign-out while its answer was awaited is one too.
+    const tab = how.tab ?? forgotten
+    signInRanOut.current = how.why === 'session'
+    const gone = () => (!alive.current && how.why !== 'session') || tab !== forgotten
     setBusy(true)
     let release: (() => void) | null = null
     try {
@@ -1394,7 +1482,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           if (tries >= KEEP_WAIT_TRIES) {
             setSending(false)
             setFormError(SCREENING_BUSY)
-            focus(errorId)
+            focusReason()
             return 'stay'
           }
           await new Promise(resolve => window.setTimeout(resolve, 1000))
@@ -1411,20 +1499,21 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       setCarried(null)
       if (entry.state === 'waiting') { nameSaved(entry.input); carryOn(entry.input, tab) }
       setKept({ entryId: entry.entryId, durable, state: entry.state, refusal: entry.refusal, afterRegistration: 'localCommandId' in entry.target })
-      if (draftKey) writeTab(draftKey, null)
       const unfinished = leftOut.current
       leftOut.current = null
+      // What isn't kept to be sent stays in this tab, to come back. Here too: the page can go with the sign-in before it writes this.
+      if (draftKey) writeTab(draftKey, unfinished || !durable ? draftOf(typed, durable ? entry.input : null) : null)
       if (unfinished) setProblems(previous => ({ errors: unfinished.errors, seq: previous.seq + 1 }))
       setFormError('')
       const keptText = keptNotice(entry, durable, how.why)
       setSaid(bySave(unfinished ? `${keptText} ${keptExceptText(partsOf(unfinished.left))}` : keptText, entry.state === 'waiting' ? medicinesSaved.current : ''))
       // Some parts left out: focus on the first, its red note beside it.
       const first = unfinished ? firstRefused(unfinished.errors, unfinished.form.medicines) : undefined
-      if (first) { openRow(...groupsIn(unfinished!.errors)); if (!goneOn()) { focus(id(first)); setCentre(id(first)) } }
+      if (first) { openRow(...groupsIn(unfinished!.errors)); if (!goneOn(meanwhile.current)) { focus(id(first)); setCentre(id(first)) } }
       return unfinished || !durable || entry.state !== 'waiting' ? 'stay' : 'device'
     } catch {
       setFormError(SCREENING_KEEP_FAILED)
-      focus(errorId)
+      focusReason()
       return 'stay'
     } finally {
       release?.()
@@ -1448,13 +1537,13 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         current = (await staffApi.outreachScreening(facilityId, subject))?.screening ?? null
       } catch (caught) {
         setBusy(false)
-        if ((noSignal(caught) || healthIdUnavailable(caught)) && keeps) {
+        if ((noSignal(caught) || healthIdUnavailable(caught) || signInOver(caught)) && keeps) {
           // Kept on this device, with the lost save to look for before it is sent.
-          return keep(input, { attempted: false, version: version ?? null, why: noSignal(caught) ? 'connection' : 'unavailable',
+          return keep(input, { attempted: false, tab, version: version ?? null, why: signInOver(caught) ? 'session' : noSignal(caught) ? 'connection' : 'unavailable',
             previous: { input: previous.input, idempotencyKey: previous.key ?? '', version: previous.version ?? null } }, round ? typed : form)
         }
         setFormError(noSignal(caught) ? SCREENING_OFFLINE : errorText(caught, SCREENING_FAILED))
-        focus(errorId)
+        focusReason()
         return 'stay'
       }
       setBusy(false)
@@ -1465,14 +1554,16 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         base.current = screeningForm(current)
         baseInput.current = held
         baseVersion.current = current.version
-        if (sameInput(held, input)) { setCarried(null); nameSaved(input); carryOn(input, tab); setForm(base.current); setSaid(bySave(SCREENING_SAVED, medicinesSaved.current)); onSaved?.(); return 'saved' }
+        if (sameInput(held, input)) { setCarried(null); nameSaved(input); carryOn(input, tab); show(base.current); setSaid(bySave(SCREENING_SAVED, medicinesSaved.current)); onSaved?.(); return 'saved' }
         version = current.version
       }
     }
     const signature = JSON.stringify([input, version ?? null])
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: crypto.randomUUID() }
     setBusy(true)
-    let keepNow: WaitReason | null = null
+    let keepNow: WaitReason | 'session' | null = null
+    // Whether it may have been stored all the same: not when it was refused for the sign-in, before it was looked at.
+    let stored = true
     let rebaseNow = false
     try {
       const answer = await staffApi.saveOutreachScreening(facilityId, subject, input, { idempotencyKey: attempt.current.key, version })
@@ -1501,15 +1592,15 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           const key = part === 'medicinesGiven' ? 'medicines' : part
           back[key] = (unfinished.form as unknown as Record<string, unknown>)[key]
         }
-        setForm(back as unknown as ScreeningForm)
+        show(back as unknown as ScreeningForm)
         setProblems(previous => ({ errors: unfinished.errors, seq: previous.seq + 1 }))
         const except = savedExceptText(partsOf(unfinished.left))
         setSaid(bySave(round ? `${savedOverText(both)} ${except}` : except, medicinesSaved.current))
         // Focus on the first part left out (M4), its red note beside it: the rest is saved.
         const first = firstRefused(unfinished.errors, unfinished.form.medicines)
-        if (first) { openRow(...groupsIn(unfinished!.errors)); if (!goneOn()) { focus(id(first)); setCentre(id(first)) } }
+        if (first) { openRow(...groupsIn(unfinished!.errors)); if (!goneOn(meanwhile.current)) { focus(id(first)); setCentre(id(first)) } }
       } else {
-        setForm(base.current)
+        show(base.current)
         setSaid(bySave(round ? savedOverText(both) : SCREENING_SAVED, medicinesSaved.current))
       }
       onSaved?.()
@@ -1518,7 +1609,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     } catch (caught) {
       // Not saved: the unfinished parts keep their red notes beside the reason.
       const unfinished = leftOut.current
-      if (!(keeps && (noSignal(caught) || healthIdUnavailable(caught)))) leftOut.current = null
+      if (!(keeps && (noSignal(caught) || healthIdUnavailable(caught) || signInOver(caught)))) leftOut.current = null
       if (unfinished) setProblems(previous => ({ errors: unfinished.errors, seq: previous.seq + 1 }))
       const code = isHidApiError(caught) ? caught.code : ''
       if (code === 'OUTREACH_SCREENING_EXISTS' || code === 'VERSION_CONFLICT' || code === 'IF_MATCH_REQUIRED') {
@@ -1541,17 +1632,18 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       // signal and when Health ID can't take it just now alike, as registrations are.
       else if (noSignal(caught) && keeps) keepNow = 'connection'
       else if (healthIdUnavailable(caught) && keeps) keepNow = 'unavailable'
+      else if (signInOver(caught) && keeps) { keepNow = 'session'; stored = !waitsForSignIn(caught) }
       else if (noSignal(caught)) { unsure.current = { input, version, key: attempt.current?.key }; setCarried(triedNow); setFormError(SCREENING_OFFLINE) }
       else {
         // A timeout, too many requests or a server fault may come after Outreach stored the save: checked before the next.
         if (isHidApiError(caught) && (caught.status === 408 || caught.status === 429 || caught.status >= 500)) { unsure.current = { input, version, key: attempt.current?.key }; setCarried(triedNow) }
         setFormError(errorText(caught, SCREENING_FAILED))
       }
-      if (!keepNow && !rebaseNow && (code !== 'OUTREACH_SCREENING_OUT_OF_RANGE' || !fieldNamedIn(isHidApiError(caught) ? caught.detail : null))) focus(errorId)
+      if (!keepNow && !rebaseNow && (code !== 'OUTREACH_SCREENING_OUT_OF_RANGE' || !fieldNamedIn(isHidApiError(caught) ? caught.detail : null))) focusReason()
     } finally {
       setBusy(false)
     }
-    if (keepNow) return keep(input, { attempted: true, version: version ?? null, why: keepNow }, round ? typed : form)
+    if (keepNow) return keep(input, { attempted: stored, tab, version: version ?? null, why: keepNow }, round ? typed : form)
     if (rebaseNow) return saveOnTheirs(typed, round, both)
     return 'stay'
   }
@@ -1579,7 +1671,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       const unfinished = leftOut.current
       leftOut.current = null
       if (unfinished) setProblems(previous => ({ errors: unfinished.errors, seq: previous.seq + 1 }))
-      focus(errorId)
+      focusReason()
       return 'stay'
     } finally {
       setBusy(false)
@@ -1595,7 +1687,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     setCarried(null)
     // What they changed is never left in a closed row.
     openRow(...changedGroups(before, base.current))
-    setForm(merged)
+    show(merged)
     const { input: whole, errors } = checkScreening(merged, offers.fields)
     let input = whole
     leftOut.current = null
@@ -1657,7 +1749,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       needsChecking: unfinishedNow.has(group) || Object.keys(problems.errors).some(key => groupOfField(key) === group),
       tag: (group === 'consultation' && untouched?.mainComplaint) || (group === 'medicines' && untouched?.medicines.length) ? SAME_AS_LAST : undefined }
   }
-  const working = busy || sending || leaving !== ''
+  const working = busy || sending || leaving
   const readOnly = !canWrite || working
   const numberInput = (key: 'bpSystolic' | 'bpDiastolic' | 'pulseBpm' | 'respiratoryRate' | 'spo2Percent' | 'temperatureC' | 'weightKg' | 'heightCm' | 'glucoseValue'
     | 'cholesterolValue' | 'haemoglobinGDl' | 'pcvPercent', decimals: boolean, hint = false) => (
@@ -1833,12 +1925,12 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
             {form.medicines.map((row, index) => (
               <li key={row.key} className="grid gap-3 rounded-lg bg-subtle p-3 @md:grid-cols-[1fr_1fr_auto] @md:items-end">
                 <OutreachField id={id(`medicine-${row.key}-name`)} label={`Medicine ${index + 1}`} hint="Its name as given." {...field(`medicine-${row.key}-name`)}>
-                  <EhrInput value={row.name} readOnly={readOnly} maxLength={100} autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false}
+                  <EhrInput name={`medicine-${row.key}-name`} value={row.name} readOnly={readOnly} maxLength={100} autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false}
                     onChange={event => update('medicines', form.medicines.map(other => other.key === row.key ? renamed(other, event.target.value, carried, ownDose.current.has(row.key)) : other))}
                     {...control(`medicine-${row.key}-name`, true)} />
                 </OutreachField>
                 <OutreachField id={id(`medicine-${row.key}-dose`)} label={`Dose of medicine ${index + 1}`} hint="Like 500 mg twice a day for 3 days." {...field(`medicine-${row.key}-dose`)}>
-                  <EhrInput value={row.dose} readOnly={readOnly} maxLength={200} autoComplete="off"
+                  <EhrInput name={`medicine-${row.key}-dose`} value={row.dose} readOnly={readOnly} maxLength={200} autoComplete="off"
                     onChange={event => {
                       // Typed as it came, it is as it came: a letter of the name off and on brings it back.
                       if (carried?.medicines.some(came => came.key === row.key && came.dose === event.target.value)) ownDose.current.delete(row.key)
@@ -1951,7 +2043,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     </Card>
     {sensitiveHere && (Boolean(offered.sensitiveTests?.length) || sensitiveKept) && (caseId || pending) ? (
       <SensitiveTests key={`${facilityId}:${subject}`} facilityId={facilityId} caseId={pending ? undefined : caseId} pending={pending} tests={offered.sensitiveTests}
-        sex={sex} ageYears={ageYears} canWrite={canWriteSensitive} accountId={account} membershipId={membershipId} keepOnDevice={sensitiveOnDevice} handleRef={sensitive} onTyped={typedAgain} onUnsaved={setResultsUnsaved} onKept={setResultsKept} onSave={resultsSaidBelow} locked={leaving === 'all'} />
+        sex={sex} ageYears={ageYears} canWrite={canWriteSensitive} accountId={account} membershipId={membershipId} keepOnDevice={sensitiveOnDevice} handleRef={sensitive} onTyped={typedAgain} onUnsaved={setResultsUnsaved} onKept={setResultsKept} onSave={resultsSaidBelow} locked={leaving} />
     ) : null}
   </>)
 }
