@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { isHidApiError, plainErrorText } from '@hid/http'
+import { isHidApiError, isStoppedRequest, plainErrorText } from '@hid/http'
 import { Alert, Badge, Button } from '../../../kasuwa/ui'
 import { staffApi, type OutreachInvitation } from '../../../staff/api'
 import { outreachProblemText } from '../../../outreachProblems'
@@ -25,7 +25,7 @@ export const CANCEL_EFFECT = 'The link in their email will stop working, so they
 
 const NOT_ALLOWED = 'You can’t cancel invitations right now. Only the group’s organiser can, and not while Health ID has paused the group.'
 const NOT_SERVED = 'Invitations can’t be cancelled right now. Nothing was cancelled. Please try again later.'
-const notWaiting = (name: string) => `The invitation to ${name} isn’t waiting any more, so there was nothing to cancel. They may have joined already: look for their name in the list above.`
+const notWaiting = (name: string) => `The invitation to ${name} isn’t waiting any more. It may already have been cancelled, or they may have joined: look for their name in the list above.`
 const unsureText = (name: string) => `We couldn’t check whether the invitation to ${name} was cancelled. When you have signal, look at the list again. If it is still there, press Cancel invitation again.`
 
 /** What a cancellation that did not go through says. `settled`: asking again would change nothing, so the question closes. */
@@ -37,22 +37,26 @@ function cancelProblem(caught: unknown, name: string): { readonly text: string; 
     if (caught.status === 429) return { text: plainErrorText(caught, NOT_SERVED), settled: false }
     if (caught.status === 403 && !waitsForSignIn(caught)) return { text: NOT_ALLOWED, settled: false }
   }
-  // No answer came, or a fault on the way: it may have been done. Asking again is safe.
-  if (noConnection(caught) || healthIdUnavailable(caught)) return { text: unsureText(name), settled: false }
+  // No answer came, a fault on the way, or stopped before the answer: it may have been done. Asking again is safe.
+  if (noConnection(caught) || healthIdUnavailable(caught) || isStoppedRequest(caught)) return { text: unsureText(name), settled: false }
   return { text: outreachProblemText(caught, `The invitation to ${name} could not be cancelled. Please try again.`), settled: false }
 }
 
 const IDS = { said: 'outreach-invitations-said', question: 'outreach-invitation-question', ask: 'outreach-invitation-ask', row: (id: string) => `outreach-invitation-cancel-${id}` }
 
-export function TeamInvitations({ facilityId, invitations, onRefresh, onAsked }: {
+export function TeamInvitations({ facilityId, invitations, sent, onRefresh, onAsked }: {
   readonly facilityId: string
   readonly invitations: readonly OutreachInvitation[]
+  /** How many were sent from this page: what was said about cancelling one is out of date with each. */
+  readonly sent: number
   /** Reads the team again. */
   readonly onRefresh: () => Promise<void>
   /** An invitation is about to be cancelled: what was said about sending one is out of date. */
   readonly onAsked?: () => void
 }) {
   const [asked, setAsked] = useState('')
+  const [askedName, setAskedName] = useState('')
+  const [sentBefore, setSentBefore] = useState(sent)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
@@ -67,6 +71,11 @@ export function TeamInvitations({ facilityId, invitations, onRefresh, onAsked }:
     focus('')
     document.getElementById(focusOn)?.focus()
   }, [focusOn])
+  if (sent !== sentBefore) {
+    setSentBefore(sent)
+    setDone('')
+    if (!asked) setError('')
+  }
   /** To what was said, unless they went on to something else on the page while the answer was on its way. */
   const focusSaid = () => {
     const here = document.activeElement
@@ -76,6 +85,14 @@ export function TeamInvitations({ facilityId, invitations, onRefresh, onAsked }:
   const shown = invitations.filter(({ invitationId }) => !cancelled.includes(invitationId))
   const asking = shown.some(({ invitationId, status }) => invitationId === asked && status === 'pending')
 
+  // The one asked about left the list as it was read again (accepted, or cancelled elsewhere): said, never just gone.
+  useLayoutEffect(() => {
+    if (!asked || asking || busy) return
+    setAsked('')
+    setError(notWaiting(askedName))
+    if (!document.activeElement || document.activeElement === document.body) focus(IDS.said)
+  }, [asked, asking, busy, askedName])
+
   function choose(invitation: OutreachInvitation | null) {
     if (sending.current) return
     setError('')
@@ -83,6 +100,7 @@ export function TeamInvitations({ facilityId, invitations, onRefresh, onAsked }:
       setDone('')
       onAsked?.()
       setAsked(invitation.invitationId)
+      setAskedName(invitation.name)
       focus(IDS.ask)
     } else {
       setAsked('')

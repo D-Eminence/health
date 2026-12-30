@@ -85,13 +85,14 @@ describe('cancelling a waiting invitation', () => {
     api.cancelOutreachInvitation.mockRejectedValue(new HidApiError(404, 'x', { code: 'OUTREACH_INVITATION_NOT_FOUND' }))
     api.outreachInvitations.mockResolvedValue(team([NGOZI], [ORGANISER, { ...ORGANISER, membershipId: 'm-2', name: 'Tayo Ojo', email: TAYO.email, roleCode: 'outreach_volunteer' }]))
     await confirm()
-    expect(screen.getByRole('alert').textContent).toBe('The invitation to Tayo Ojo isn’t waiting any more, so there was nothing to cancel. They may have joined already: look for their name in the list above.')
+    expect(screen.getByRole('alert').textContent).toBe('The invitation to Tayo Ojo isn’t waiting any more. It may already have been cancelled, or they may have joined: look for their name in the list above.')
     expect(screen.queryByRole('group')).toBeNull()
     expect(within(screen.getByRole('list', { name: 'Team members' })).getByText('Tayo Ojo')).toBeTruthy()
   })
 
   it.each([
     ['no signal', new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }), /^We couldn’t check whether the invitation to Tayo Ojo was cancelled\./],
+    ['stopped before the answer', new HidApiError(0, 'x', { code: 'REQUEST_CANCELLED' }), /^We couldn’t check whether/],
     ['an answer that doesn’t say so', null, /^We couldn’t check whether/],
     ['an older Health ID without it', new HidApiError(404, 'x', { code: 'NOT_FOUND' }), /^Invitations can’t be cancelled right now\. Nothing was cancelled\./],
     ['not the organiser any more', new HidApiError(403, 'x', { code: 'OUTREACH_ORGANISER_REQUIRED' }), /^You can’t cancel invitations right now\./],
@@ -117,6 +118,34 @@ describe('cancelling a waiting invitation', () => {
     api.outreachInvitations.mockResolvedValue(team([NGOZI]))
     await click(button('Keep it'))
     expect(screen.queryByText('Tayo Ojo')).toBeNull()
+  })
+
+  it('invited again: what was said about the cancelled one goes, and an email that may not have gone is said', async () => {
+    await open()
+    await ask()
+    api.outreachInvitations.mockResolvedValue(team([NGOZI]))
+    await confirm()
+    api.outreachInvitations.mockResolvedValue(team([TAYO, NGOZI]))
+    api.createOutreachInvitation.mockResolvedValue({ invitationId: 'b9', expiresAt: null, deliveryOutcome: 'unknown', replayed: false })
+    fireEvent.change(screen.getByRole('textbox', { name: /Their name/ }), { target: { value: 'Tayo Ojo' } })
+    fireEvent.change(screen.getByRole('textbox', { name: /Their email/ }), { target: { value: 'person1@example.test' } })
+    await click(button('Send invitation'))
+    expect(screen.queryByText('The invitation to Tayo Ojo was cancelled.')).toBeNull()
+    expect(screen.getByText(/^The invitation to Tayo Ojo was made, but we can’t be sure the email went out\./)).toBeTruthy()
+    expect(screen.queryByText(/^Invitation sent to/)).toBeNull()
+  })
+
+  it('the one asked about leaves the list meanwhile: said, with the focus on it', async () => {
+    await open()
+    await ask()
+    api.outreachInvitations.mockResolvedValue(team([NGOZI]))
+    api.createOutreachInvitation.mockResolvedValue({ invitationId: 'b9', expiresAt: null, deliveryOutcome: 'accepted', replayed: false })
+    fireEvent.change(screen.getByRole('textbox', { name: /Their name/ }), { target: { value: 'Ada Eze' } })
+    fireEvent.change(screen.getByRole('textbox', { name: /Their email/ }), { target: { value: 'ada@example.test' } })
+    await click(button('Send invitation'))
+    expect(screen.queryByRole('group')).toBeNull()
+    expect(screen.getByRole('alert').textContent).toMatch(/^The invitation to Tayo Ojo isn’t waiting any more\./)
+    expect(api.cancelOutreachInvitation).not.toHaveBeenCalled()
   })
 
   it('offers it only for one still waiting', async () => {

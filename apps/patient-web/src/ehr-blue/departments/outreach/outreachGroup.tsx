@@ -70,6 +70,7 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [sentCount, setSentCount] = useState(0)
   // The same helper sent again keeps its key. Identity itself refuses a second invitation to someone who has one waiting.
   const attempt = useRef<{ signature: string; key: string } | null>(null)
 
@@ -94,7 +95,10 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
       setEmail('')
       setNotice(sent.deliveryOutcome === 'definitive_failure'
         ? `The invitation to ${trimmed} was made, but the email could not be delivered. Check the address.`
+        // One address is sent at most three in a day (Identity): after that the invitation is made and no email goes.
+        : sent.deliveryOutcome === 'unknown' ? `The invitation to ${trimmed} was made, but we can’t be sure the email went out. If it doesn’t arrive today, cancel the invitation and invite them again tomorrow.`
         : `Invitation sent to ${trimmed}. They join when they open the link in the email.`)
+      setSentCount(count => count + 1)
       void team.refresh()
     } catch (caught) {
       // Already waiting (say, the first answer was lost): the list read again shows it.
@@ -147,7 +151,7 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
           {team.value?.members.some(member => member.status === 'active' && member.roleCode === 'outreach_volunteer') ? (
             <p className="m-0 text-caption text-ink-3">Helpers who have joined can register people in all open campaigns of the group.</p>
           ) : null}
-          {team.value ? <TeamInvitations facilityId={facilityId} invitations={team.value.invitations} onRefresh={team.refresh} onAsked={() => setNotice('')} /> : null}
+          {team.value ? <TeamInvitations facilityId={facilityId} invitations={team.value.invitations} sent={sentCount} onRefresh={team.refresh} onAsked={() => setNotice('')} /> : null}
         </div>
       </Card>
     </section>
