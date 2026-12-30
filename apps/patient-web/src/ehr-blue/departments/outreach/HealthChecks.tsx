@@ -1605,6 +1605,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     let rebaseNow = false
     // What this tab kept of the typing as it was sent, and for whom: put right below where the page was left meanwhile.
     const [signedIn, wasKept, setOff] = [forgotten, draftKey ? JSON.stringify(readTab(draftKey)) : '', new Date().toISOString()]
+    // Those kept here as it sets off, by their own key: the device's clock may be put right between the two saves.
+    const had = keeps && account && (kept || fromKept.current) ? healthChecksKeptFor(account, facilityId, target) : null
     try {
       const answer = await staffApi.saveOutreachScreening(facilityId, subject, input, { idempotencyKey: attempt.current.key, version })
       attempt.current = null
@@ -1619,7 +1621,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         fromKept.current = false
         keptAs.current = null
         setKept(null)
-        void removeHealthChecksFor(account, facilityId, target, setOff)
+        void Promise.resolve(had).then(entry => removeHealthChecksFor(account, facilityId, target, setOff, entry?.idempotencyKey))
       }
       const unfinished = leftOut.current
       leftOut.current = null

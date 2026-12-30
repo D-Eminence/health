@@ -443,12 +443,13 @@ export const checksSentHere = (entryId: string): boolean => sentChecks.has(entry
 
 /**
  * Takes one registration's health checks off this device (saved with signal, or removed by the person). `since`: when that
- * save set off, and any kept later stays: typed after it, by this person opened again or in another tab. Never throws.
+ * save set off, and any kept later stays: typed after it, by this person opened again or in another tab. `had`: the key of
+ * those kept here as it set off, which go whatever the device's clock said when they were kept. Never throws.
  */
-export async function removeHealthChecksFor(accountId: string, facilityId: string, target: HealthChecksTarget, since?: string): Promise<void> {
+export async function removeHealthChecksFor(accountId: string, facilityId: string, target: HealthChecksTarget, since?: string, had?: string): Promise<void> {
   try {
     const store = await outreachChecksStore()
-    await store.change(all => ({ remove: all.filter(entry => sameChecks(entry, accountId, facilityId, target) && !(since && keptStamp(entry) > since)).map(entry => entry.entryId), result: undefined }))
+    await store.change(all => ({ remove: all.filter(entry => sameChecks(entry, accountId, facilityId, target) && !(since && keptStamp(entry) > since && entry.idempotencyKey !== had)).map(entry => entry.entryId), result: undefined }))
   } catch {
     checksFailed('OUTREACH_CHECKS_REMOVE_FAILED')
   }
@@ -633,10 +634,12 @@ async function removeChecksEntriesFor(accountId: string, which: (entry: PendingH
   try {
     const store = await checksSweepStore()
     if (!store) return 0
-    return await store.change(all => {
+    const remove = () => store.change(all => {
       const own = all.filter(entry => entry.accountId === accountId && which(entry))
       return { remove: own.map(entry => entry.entryId), result: own.length }
     })
+    // Not deleted the first time (the browser stopped it, say): tried once more.
+    return await remove().catch(remove)
   } catch {
     checksFailed('OUTREACH_CHECKS_SWEEP_FAILED')
     return 0

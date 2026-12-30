@@ -718,6 +718,16 @@ describe('health checks kept on this device', () => {
     localStorage.clear()
   })
 
+  it('signing out: what couldn’t be deleted the first time is tried once more', async () => {
+    const { store } = await kept([], [])
+    const { entry } = await keepHealthChecks({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, personName: 'Amaka Nwosu', input: READING,
+      idempotencyKey: 'k-1', baseVersion: 2, base: null, form: keptForm(formOfInput(READING)), attempted: false })
+    let failed = 0
+    setOutreachChecksStore({ ...store, change: async apply => { if (!failed) { failed += 1; throw new Error('stopped') } return store.change(apply) } })
+    expect(await removeOutreachChecksEntries(ACCOUNT, [entry.entryId])).toBe(1)
+    expect([failed, await store.list()]).toEqual([1, []])
+  })
+
   it('keeps one entry per account, facility and registration: saving again replaces it, keeps its date, and keeps a sent one to look for', async () => {
     const store = (await kept([], [])).store
     const save = { accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, personName: 'Amaka Nwosu', input: READING,

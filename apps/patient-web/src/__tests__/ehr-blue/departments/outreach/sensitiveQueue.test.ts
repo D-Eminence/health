@@ -240,6 +240,16 @@ describe('sensitive results kept on the phone', () => {
     expect(await removeSensitiveEntriesFor(ACCOUNT)).toBe(0)
   })
 
+  it('signing out: what couldn’t be deleted the first time is tried once more', async () => {
+    await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, tests: [test('hiv')],
+      idempotencyKey: 'key-1', baseVersion: null, base: {}, attempted: false })
+    const change = store.change
+    let failed = 0
+    setOutreachSensitiveStore({ ...store, change: async apply => { if (!failed) { failed += 1; throw new Error('stopped') } return change(apply) } })
+    expect(await removeSensitiveEntriesFor(ACCOUNT)).toBe(1)
+    expect([failed, await store.list()]).toEqual([1, []])
+  })
+
   it('a save for a registration sent meanwhile goes to the case Health ID made for it, and is sent (review blocker)', async () => {
     const queue = memoryQueueStore()
     setOutreachQueueStore(queue)

@@ -3552,6 +3552,8 @@ The last corrections before release, on `feature/outreach-next-person-live`:
   as kept or sent, a reload doesn't send it, and a result chosen since is never taken off with it.
 - **If that save had arrived all the same,** its readings no longer come back as "weren't saved" over newer ones.
 - **If its answer comes late,** health checks saved on the phone for that person since then stay there and are sent.
+- **Checks kept on the phone go by their own key** once the same page saves, whatever the phone's clock said when they were
+  kept. A delete at sign-out that the browser stopped is tried once more.
 - **"Sign out and delete"** also deletes what a save put on the phone while the question was open, or puts there after it was
   answered. What was saved before the question, and isn't named in it, stays.
 - **Small:** no "Unsaved changes" beside "Saving…". "Check their Health ID before you go on." goes once it is put right. An

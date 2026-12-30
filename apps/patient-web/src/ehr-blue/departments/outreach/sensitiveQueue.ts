@@ -569,10 +569,12 @@ export async function removeSensitiveEntriesFor(accountId: string, which: (entry
   try {
     const store = await sensitiveSweepStore()
     if (!store) return 0
-    const removed = await store.change(all => {
+    const remove = () => store.change(all => {
       const own = all.filter(entry => entry.accountId === accountId && which(entry))
       return { remove: own.map(entry => entry.entryId), result: own.length }
     })
+    // Not deleted the first time (the browser stopped it, say): tried once more.
+    const removed = await remove().catch(remove)
     if (removed) sensitiveChanged()
     return removed
   } catch {
