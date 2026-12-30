@@ -3507,5 +3507,10 @@ The last corrections before release, on `feature/outreach-next-person-live`:
 - **What is for the person today comes first,** above "Saved on this device" and "Health checks saved.". What could not be saved still comes before it.
 - **Counselling ticked for a test with no result chosen** is said ("Not saved yet") when the rest is saved, and leaving asks.
 - **What was sent stays sent.** Opened again after the phone sent the rest by itself, the page brings back only what was not in it, on top of what Health ID holds now.
+- **Kept on the phone and then taken off the form** counts as unsaved. If it was never sent, Save takes it off the phone and says so; if it was sent once with no answer, the page says how to mark it.
+- **The hour ends with the registration form open:** the first Save after it stays once and shows what was taken off, the language of the notice with it.
+- **A registration sent while its page is open:** "Next person" looks for what is kept under the registration made since, and never says "saved" of what Health ID refused.
+- **Not accepted by Health ID** is said on the new form too, with "Open the list". A result for a switched-off test is no longer said to be saved on the page.
+- **A carried medicine** keeps its dose when a space is added, or gets it back when the same name is typed again.
 - **"Today" is Nigeria's day,** not the phone's own time zone, for what goes on to the next person.
 - **Tests:** `NextPersonUnsaved.test.tsx`, `ResultsBesideSave.test.tsx`, `HealthChecks.test.tsx`, `nextPersonCarried.test.ts`. Made-up people only.

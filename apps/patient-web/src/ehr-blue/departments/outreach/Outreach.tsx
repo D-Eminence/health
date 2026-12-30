@@ -540,6 +540,7 @@ export function Outreach() {
   if (view.kind === 'new' && canWrite) {
     content = <OutreachNew facilityId={facilityId} accountId={actorId} showCampaign={canReadCampaigns} campaigns={caseCampaigns} campaignsUnread={campaignsUnread}
       attempt={caseAttempt} group={groupForm} keep={group ? undefined : deviceQueue} healthChecksServed={healthChecksServed} resume={view.resume}
+      notAccepted={queue.entries.some(({ state }) => state === 'refused') || queue.checks.some(({ state }) => state !== 'waiting') || queue.sensitive.some(({ state, stopped }) => state !== 'waiting' || Boolean(stopped))}
       saved={view.saved} onBackToSaved={view.saved && (() => backToSaved(view.saved!.back))}
       onBack={() => back()} leaveRef={leaveRef} onSending={() => { clearCreatedNote(); setQueuedNote(null); setSendNote(null) }} onCreated={onCreated} />
   } else if (view.kind === 'case' && (canReadCases || view.created)) {

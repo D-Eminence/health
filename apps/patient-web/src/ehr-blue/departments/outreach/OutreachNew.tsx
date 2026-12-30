@@ -80,6 +80,7 @@ function consentMethodFor(ageText: string, current: OutreachConsentMethod | '', 
  * may have gone meanwhile, so the volunteer checks it is them before saving.
  */
 export const NEW_REGISTRATION_KEPT = 'The registration you were typing is back. Check it is still the same person, then save. To start again, press Cancel, then Discard.'
+export const NOT_ACCEPTED = 'Health ID didn’t accept something saved on this device. See who and why under “Saved on this device” in the list.'
 /** On the form "Next person" opened: the person before is saved, and where while their work waits for signal. */
 export function savedPersonText({ name, where, medicines, noChecks, stuck }: SavedPerson): string {
   if (stuck) return `Not everything recorded for ${name} is in Health ID. Go back to see why.`
@@ -189,7 +190,7 @@ const GROUP_CAMPAIGNS_UNREAD: Readonly<Record<CampaignsUnread, string>> = {
  * before sending (CreateRegistrationCaseDto), and the same command for the same case. The case is then opened, with
  * its next step: linking it to a verified Health ID patient.
  */
-export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, keep, healthChecksServed = false, offline = false, resume = false, onBack, onSending, onCreated, leaveRef, saved, onBackToSaved }: {
+export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, keep, healthChecksServed = false, offline = false, resume = false, onBack, onSending, onCreated, leaveRef, saved, onBackToSaved, notAccepted }: {
   readonly facilityId: string
   /**
    * The signed-in account. With it, at an outreach group, what is typed is kept for this tab, account and facility
@@ -246,6 +247,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   /** Opened with "Next person" from the person just saved: said at the top, with the way back to them. */
   readonly saved?: SavedPerson
   readonly onBackToSaved?: () => void
+  /** Something kept on this device was not accepted: said here too, as "Next person" never passes the list. */
+  readonly notAccepted?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -275,6 +278,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   const [asCame, setAsCame] = useState<CarriedRegistration>(startedWith ?? {})
   const [startedUntil] = useState(() => (startedWith && keeper ? carriedRegistrationUntil(keeper, facilityId) : 0))
   const [tookOff, setTookOff] = useState(false)
+  const tookOffUnseen = useRef(false)
   // Sent with it once: it is this person's, and sent again as it was, so they are registered once.
   const tried = useRef(false)
   const startLanguage = (group && asCame.language) || 'en'
@@ -407,7 +411,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
 
   async function send(element: HTMLFormElement) {
     if (busy) return
-    if (dropPastTime()) { focus(TOOK_OFF_ID); return }
+    // Taken off since the last look at the top of the form, the language of the notice with it: seen before it is saved.
+    if (dropPastTime() || tookOffUnseen.current) { tookOffUnseen.current = false; focus(TOOK_OFF_ID); return }
     const chosenOrShown = shownMethod
     const form = new FormData(element)
     const campaignId = String(form.get('campaignId') ?? '') || undefined
@@ -589,6 +594,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     if (busy || tried.current || !Object.keys(asCame).length || Date.now() < startedUntil) return false
     clearSame()
     setTookOff(true)
+    tookOffUnseen.current = true
     return true
   }
   const dropRef = useRef(dropPastTime)
@@ -657,6 +663,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
         }}>
         {saved ? <Alert intent={saved.stuck ? 'warning' : 'success'} title={savedPersonText(saved)} action={onBackToSaved
           ? <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} aria-label={`Go back to ${saved.name}`} onClick={() => leave(onBackToSaved)}>Go back</Button> : undefined}>{null}</Alert> : null}
+        {notAccepted ? <Alert intent="warning" title={NOT_ACCEPTED} action={
+          <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={back}>Open the list</Button>}>{null}</Alert> : null}
         {keptNote ? <Alert intent="info" live={false} title={keptNote}>{null}</Alert> : null}
         {tookOff ? <div id={TOOK_OFF_ID} tabIndex={-1} className="outline-none"><Alert intent="warning" title={CARRIED_TAKEN_OFF}>{null}</Alert></div> : null}
         {same.length ? (

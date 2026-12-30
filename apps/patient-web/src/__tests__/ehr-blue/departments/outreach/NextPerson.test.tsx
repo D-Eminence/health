@@ -431,7 +431,11 @@ describe('a registration form left open past the time of what came from the last
     expect(value('combobox', /Campaign/)).toBe('campaign-1')
     // Nor does this tab's copy of the form keep it.
     expect(JSON.stringify(Object.values(sessionStorage))).not.toContain('Surulere')
+    // Gone while nobody looked at the top of the form, the language of the notice with it: the first Save shows that once.
     await register('Bola Adewale')
+    expect(api.createOutreachCase).toHaveBeenCalledTimes(1)
+    expect((document.activeElement as HTMLElement).textContent).toContain(TAKEN_OFF)
+    await press(screen.getByRole('button', { name: 'Save registration' }))
     await onPerson('Bola Adewale')
     expect(api.createOutreachCase.mock.calls.at(-1)![1]).toMatchObject({ campaignId: 'campaign-1', fullName: 'Bola Adewale' })
     expect(api.createOutreachCase.mock.calls.at(-1)![1].area).toBeUndefined()
@@ -736,6 +740,19 @@ describe('medicines and complaint from the last person', () => {
     await newForm()
     expect(health.checks.get('case-2')?.medicinesGiven).toEqual([{ name: 'Ibuprofen tablets', dose: '500 mg' }])
     expect(screen.getByText('Bola Adewale is saved. Medicines saved: Ibuprofen tablets, 500 mg.')).toBeTruthy()
+  })
+
+  it('a space after its name, or a letter off and on again, is the same medicine: its dose stays', async () => {
+    await secondPerson()
+    await press(rowButton('Medicines given'))
+    const name = () => within(region()).getByRole('textbox', { name: /^Medicine 1/ }) as HTMLInputElement
+    const dose = () => within(region()).getByRole('textbox', { name: /^Dose of medicine 1/ }) as HTMLInputElement
+    fill(name(), 'Paracetamol ')
+    expect(dose().value).toBe('500 mg')
+    fill(name(), 'Paracetamo')
+    expect(dose().value).toBe('')
+    fill(name(), 'Paracetamol')
+    expect(dose().value).toBe('500 mg')
   })
 
   it('refused by Health ID and then left: nothing is said to be saved but that nothing was', async () => {
