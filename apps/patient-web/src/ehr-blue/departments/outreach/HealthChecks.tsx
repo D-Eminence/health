@@ -1885,8 +1885,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         base.current = screeningForm(current)
         baseInput.current = held
         baseVersion.current = current.version
+        // A part left unfinished since stays as that save has it, not as it was before.
+        if (leftOut.current) input = withUnfinishedLeftOut(input, leftOut.current.errors, held).input
         // With something kept on this device still, it goes on below, which takes that off.
-        if (!kept && sameInput(held, input)) { setCarried(null); nameSaved(input); carryOn(input, tab); show(base.current); setSaid(bySave(SCREENING_SAVED, medicinesSaved.current)); onSaved?.(); return 'saved' }
+        if (!kept && !leftOut.current && sameInput(held, input)) { setCarried(null); nameSaved(input); carryOn(input, tab); show(base.current); setSaid(bySave(SCREENING_SAVED, medicinesSaved.current)); onSaved?.(); return 'saved' }
         version = current.version
       }
     }

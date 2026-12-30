@@ -3672,3 +3672,10 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 - They are taken as offered now where the checks kept on the phone, or what this tab keeps of the typing, were typed with them. So
   the boxes are there, with their warnings, and a save keeps every reading. Outreach's own answer decides again as soon as it comes.
 - **Tests:** `HealthChecksAdded.test.tsx`. Made-up people only.
+
+## 2026-12-30: Outreach, a reading left unfinished keeps what was saved
+
+- **After a save whose answer never came, but that had arrived,** the next save first looks at what Health ID holds and goes on from
+  there. A reading left unfinished meanwhile (one blood pressure number emptied, a blood sugar typed out of range) was then sent as it
+  was before that first save: empty. It stays as Health ID holds it now, as with any other save, and is marked on the page to finish.
+- **Tests:** `HealthChecks.test.tsx`. Made-up people only.
