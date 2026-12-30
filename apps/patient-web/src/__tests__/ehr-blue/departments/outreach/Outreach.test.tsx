@@ -276,7 +276,7 @@ describe('the list', () => {
     await showTab('Linked')
     const two = card(await casesList(), 'Patient Two')
     expect(within(two).getByText('Linked')).toBeTruthy()
-    expect(within(two).getByText('Done: nothing more to do')).toBeTruthy()
+    expect(within(two).getByText('Done: linked to their Health ID')).toBeTruthy()
     // Export (owner, 13 Nov 2026): made on this device from the list as read, after a privacy note (OutreachExport.test.tsx).
     expect(screen.getByRole('button', { name: 'Export' }).getAttribute('aria-disabled')).toBeNull()
   })

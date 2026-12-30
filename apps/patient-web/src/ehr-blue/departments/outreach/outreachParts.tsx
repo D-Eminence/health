@@ -417,6 +417,7 @@ export function caseBadgeTone(item: OutreachCase): Tone {
 
 /** What happens next on a case, said on its card: the one next step, or that it is done. */
 export function nextStepText(item: OutreachCase, canLink: boolean, group = false): string {
+  if (item.status !== PENDING && caseTone(item.status) === 'success') return 'Done: linked to their Health ID'
   if (item.status !== PENDING) return Object.hasOwn(STATUS_LABEL, item.status) ? 'Done: nothing more to do' : 'Nothing else to do here.'
   // A Health ID made at outreach (0119): the registration stays pending identity, but there is nothing to link.
   if (item.healthId) return healthIdMadeText(item.healthId)

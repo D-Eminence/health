@@ -358,6 +358,25 @@ describe('“Save and next person” with something to do for this person today'
     })
   })
 
+  it('Save with results still on their way: nothing can be typed until they are saved, and then the warnings are said', async () => {
+    await open(true)
+    let land = () => {}
+    const answer = api.saveOutreachSensitiveTests.getMockImplementation()!
+    api.saveOutreachSensitiveTests.mockImplementationOnce(async (...args: unknown[]) => { await new Promise<void>(resolve => { land = resolve }); return answer(...args) })
+    type(/^Blood pressure, top/, '200')
+    type(/^Blood pressure, bottom/, '125')
+    type(`${HIV} result`, 'reactive', SENSITIVE)
+    await press(within(region()).getByRole('button', { name: 'Save health checks' }))
+    await waitFor(() => expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1))
+    expect((field(/^Pulse/) as HTMLInputElement).readOnly).toBe(true)
+    expect(held()).toBeNull()
+    await act(async () => { land() })
+    await waitFor(() => expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure))
+    expect(held()!.textContent).toContain(SENSITIVE_HINTS.hivReactive)
+    expect((field(/^Pulse/) as HTMLInputElement).readOnly).toBe(false)
+    expect(go).not.toHaveBeenCalled()
+  })
+
   it('left during a slow save, it does nothing on the page of the person opened since, nor to the results typed there', async () => {
     await open(true)
     let land = () => {}

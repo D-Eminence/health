@@ -1020,10 +1020,13 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       const results = unsavedSensitiveTests.current
       const checks = unsaved || untouched || !results ? await save() : null
       if (!alive.current) return
+      // Read only until the results are saved too: the words for today are of what was saved, never of what is typed since.
+      if (results) setLeaving('checks')
       const tests = results ? await saveResults() : null
       if (alive.current) sayToday(checks !== 'stay' && (tests === null || tests === 'saved' || tests === 'device'))
     } finally {
       goingOn.current = false
+      setLeaving('')
     }
   }
 
