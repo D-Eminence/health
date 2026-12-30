@@ -171,6 +171,18 @@ export function ageInYears(dateOfBirth: string | null | undefined, now: Moment =
   return age >= 0 && age < 150 ? age : null
 }
 
+/**
+ * Whole days from a date of birth to the Lagos day of `now` (0 on the day of birth); null when the date is missing, not
+ * a date, in the future or over 150 years ago. Read as ageInYears reads it (birthDay), for rules counted in days, such as
+ * a newborn's first 28 days.
+ */
+export function ageInDays(dateOfBirth: string | null | undefined, now: Moment = Date.now()): number | null {
+  if (ageInYears(dateOfBirth, now) === null) return null
+  const born = birthDay(dateOfBirth!)!
+  const today = lagosClock(now)!
+  return Math.round((Date.UTC(today.year, today.month - 1, today.day) - Date.UTC(born.year, born.month - 1, born.day)) / 86_400_000)
+}
+
 /*
  * Country calling codes are a prefix code (ITU-T E.164): 1 and 7 are one digit, these are two, and every other code is
  * three. That is enough to put the space after the country code without a phone-number library.

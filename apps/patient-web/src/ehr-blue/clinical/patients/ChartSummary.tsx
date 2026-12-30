@@ -1,7 +1,7 @@
 import { ClipboardList, RotateCcw, Stethoscope } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Flag, LoadingRows, type FlagLevel } from '../../../kasuwa/parts'
+import { Flag, LoadingRows } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, IconChip, ListRow } from '../../../kasuwa/ui'
 import { consultationLabel, priorityLabel, routeLabel, visitClassLabel } from '../../../plainLabels'
 import { staffApi } from '../../../staff/api'
@@ -14,7 +14,8 @@ import type { Chart } from '../parts/chart'
 import { decimalText, formatDate, formatWhen, statusWords } from '../parts/format'
 import { useWorkspaceHref } from '../parts/Workspace'
 import { recordKey } from '../triage/records'
-import { vitalFlag, worstFlag } from '../triage/ranges'
+import type { ShownFlag } from '../triage/usualRanges'
+import { useVitalFlags, type VitalFlags } from '../triage/vitalFlags'
 import { VITAL_FIELDS, bodyMassIndex, vitalNumber } from '../triage/vitals'
 import {
   PROGRESS_UNKNOWN, parseChartSummary, type ChartList, type ChartSummary as Summary, type LatestVital,
@@ -53,6 +54,7 @@ export function ChartSummary({ chart, canStart, opens, fallback }: {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const { facilityId, patientId, verify } = chart
+  const flags = useVitalFlags(chart)
   // Read once per patient: the re-check itself may be a new function on each render.
   const recheck = useRef(verify)
   useLayoutEffect(() => { recheck.current = verify })
@@ -101,12 +103,12 @@ export function ChartSummary({ chart, canStart, opens, fallback }: {
         onClick={() => void refresh()}>{busy ? 'Refreshing…' : 'Refresh'}</Button> : undefined} />
     {read.status === 'loading' ? <LoadingRows rows={3} label="Loading the chart summary" />
       : <SummarySections summary={read.summary} canStart={canStart} laboratory={ownDepartment('laboratory', chart.facilityName)}
-        consultOpen={opens('consult') && chart.can('ehr.encounter.read')} vitalsOpen={opens('triage')} />}
+        consultOpen={opens('consult') && chart.can('ehr.encounter.read')} vitalsOpen={opens('triage')} flags={flags} />}
     {problem ? <div className="border-t border-line px-5 py-3"><Alert intent="error" title={REFRESH_FAILED}>{problem}</Alert></div> : null}
   </Card>
 }
 
-function SummarySections({ summary, canStart, laboratory, consultOpen, vitalsOpen }: {
+function SummarySections({ summary, canStart, laboratory, consultOpen, vitalsOpen, flags }: {
   summary: Summary
   canStart: boolean
   /** This hospital's own laboratory by name (ownDepartment), which a lab request it received names, as the Orders card does. */
@@ -117,6 +119,8 @@ function SummarySections({ summary, canStart, laboratory, consultOpen, vitalsOpe
    */
   consultOpen: boolean
   vitalsOpen: boolean
+  /** How a latest vital is flagged: the backend's usual ranges once served, at the patient's age (vitalFlags.ts). */
+  flags: VitalFlags
 }) {
   const href = useWorkspaceHref()
   const back = fromPatient(href('open'))
@@ -145,7 +149,7 @@ function SummarySections({ summary, canStart, laboratory, consultOpen, vitalsOpe
     <Section title="Latest vitals" section={summary.latestVitals} empty="No vitals recorded here yet.">
       {rows => [...rows.map(row => <li key={row.measure}>
         <ListRow to={vitalsOpen ? href.to('triage', recordKey(row.encounterId, row.vitalId)) : undefined} state={vitalsOpen ? back : undefined}
-          title={<VitalTitle text={`${vitalLabel(row)}: ${vitalValue(row)}`} flag={latestFlag(row)} />}
+          title={<VitalTitle text={`${vitalLabel(row)}: ${vitalValue(row)}`} flag={latestFlag(row, flags)} />}
           subtitle={[formatWhen(row.recordedAt), row.corrected ? 'Corrected' : ''].filter(Boolean).join(' · ') || undefined} />
       </li>), ...latestBmi(rows).map(bmi => <li key="bmi">
         <ListRow to={vitalsOpen ? href.to('triage', recordKey(bmi.reading.encounterId, bmi.reading.vitalId)) : undefined} state={vitalsOpen ? back : undefined}
@@ -270,16 +274,17 @@ function vitalValue(row: LatestVital): string {
   return !unit ? value : unit === '%' ? `${value}%` : `${value} ${unit}`
 }
 
-/** A latest value's flag outside the adult range, as the vitals entry flags it (ranges.ts); blood pressure by its worse number. */
-function latestFlag(row: LatestVital): FlagLevel | null {
-  if (typeof row.value !== 'number') {
-    return worstFlag(vitalFlag('systolicMmhg', row.value.systolicMmhg), vitalFlag('diastolicMmhg', row.value.diastolicMmhg))
-  }
-  return row.measure === 'bloodPressure' ? null : vitalFlag(row.measure, row.value)
+/**
+ * A latest value's flag outside the usual range, as the vitals entry flags it (`flags`, vitalFlags.ts); blood pressure
+ * by its more serious number.
+ */
+function latestFlag(row: LatestVital, flags: VitalFlags): ShownFlag | null {
+  if (typeof row.value !== 'number') return flags.bloodPressure(row.value.systolicMmhg, row.value.diastolicMmhg)
+  return row.measure === 'bloodPressure' ? null : flags.measure(row.measure, row.value)
 }
 
-function VitalTitle({ text, flag }: { text: string; flag: FlagLevel | null }) {
-  return <>{text}{flag ? <>{' '}<Flag level={flag} /></> : null}</>
+function VitalTitle({ text, flag }: { text: string; flag: ShownFlag | null }) {
+  return <>{text}{flag ? <>{' '}<Flag level={flag.level} text={flag.text} /></> : null}</>
 }
 
 /**

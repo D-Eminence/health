@@ -85,7 +85,7 @@ export const PAGE_GUIDES: Readonly<Record<string, PageGuide>> = {
     purpose: 'Record and review vitals for the open patient: blood pressure, pulse, temperature, breathing, oxygen, weight and height.',
     steps: [
       'Open the patient first (Find a patient), or select Record vitals on their page or in a consultation.',
-      'Choose the visit, then enter the readings. Values outside the normal adult range are flagged High or Low as you type, and BMI is worked out from weight and height.',
+      'Choose the visit, then enter the readings. Values outside the usual range are flagged as you type (the form says when the patient’s age leaves a reading unflagged), and BMI is worked out from weight and height.',
       'Select Save record. After saving, Back to consultation returns you to the visit.',
       'Select a reading in the list to see it, or to correct it with a reason.',
     ],

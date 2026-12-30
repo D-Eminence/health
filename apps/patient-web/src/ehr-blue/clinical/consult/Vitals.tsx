@@ -21,6 +21,7 @@ import {
 import { EnteredInErrorForm, canWithdraw, type Withdrawal } from '../triage/EnteredInError'
 import { ActionList } from '../parts/Detail'
 import { VitalsForm, type VitalsInput } from '../triage/VitalsForm'
+import { useVitalFlags, type VitalFlags } from '../triage/vitalFlags'
 import { rowVersion } from './encounters'
 import { ListPaging } from './Notes'
 import { fromHere } from '../parts/cameFrom'
@@ -59,6 +60,7 @@ export function VitalsCard({ chart, encounterId, list, canRecord }: {
   const corrections = useCorrections(chart, list.items?.map(vital => ({ encounterId, vital })) ?? null)
   const vitals = list.items ?? []
   const canCorrect = chart.canWrite && chart.can('ehr.vital.write')
+  const flags = useVitalFlags(chart)
   const [said, setSaid] = useState<{ readonly text: string; readonly error: boolean } | null>(null)
 
   return (
@@ -85,17 +87,17 @@ export function VitalsCard({ chart, encounterId, list, canRecord }: {
                   <span>
                     <strong><Link className="hid-ehr-clinical-link" to={href.to('triage', recordKey(encounterId, vital.id))}>{VITALS_RECORDED}</Link></strong>
                     {retracted ? <span className="hid-ehr-clinical-cell-sub">{RETRACTED_TEXT}</span> : null}
-                    {correctionNumber(vital) === 0 ? <SummaryLine values={vital} /> : null}
+                    {correctionNumber(vital) === 0 ? <SummaryLine values={vital} flags={flags} /> : null}
                     {read.state === 'loading' ? <span className="hid-ehr-clinical-cell-sub" role="status">{LOADING_CORRECTION}</span> : null}
                     {latest ? (
                       <>
-                        <SummaryLine lead={`Corrected (correction ${latest.correctionNo}): `} values={latest.replacementValues} />
+                        <SummaryLine lead={`Corrected (correction ${latest.correctionNo}): `} values={latest.replacementValues} flags={flags} />
                         <span className="hid-ehr-clinical-cell-sub">Reason: {latest.reason}</span>
                         {formatWhen(latest.createdAt) ? <span className="hid-ehr-clinical-cell-sub">Corrected at: {formatWhen(latest.createdAt)}</span> : null}
                       </>
                     ) : null}
                     {read.state === 'failed' ? <span className="hid-ehr-clinical-cell-sub" role="alert">{`${CORRECTION_UNREAD} ${read.message}`}</span> : null}
-                    {correctionNumber(vital) > 0 ? <SummaryLine lead="Originally recorded: " values={vital} /> : null}
+                    {correctionNumber(vital) > 0 ? <SummaryLine lead="Originally recorded: " values={vital} flags={flags} /> : null}
                     {recorded ? <span className="hid-ehr-clinical-cell-sub">Recorded: {recorded}</span> : null}
                   </span>
                   {/* Today's warning badge for vitals entered in error, the only badge classic's row has (Clinical.tsx:779). */}
@@ -119,17 +121,17 @@ export function VitalsCard({ chart, encounterId, list, canRecord }: {
 
 
 /**
- * A reading's one-line summary ("BP 150/95 mmHg High · 36.6 °C · SpO₂ 97% · 70 kg · 165 cm · BMI 25.7 kg/m²"): values
- * without padded decimals, each flagged as the vitals entry flags it (High, Low, Critical), and the BMI from its weight
- * and height (vitalParts, QA 1 Dec 2026).
+ * A reading's one-line summary ("BP 190/95 mmHg High · 36.6 °C · SpO₂ 93% Low · 70 kg · 165 cm · BMI 25.7 kg/m²"):
+ * values without padded decimals, each flagged as the vitals entry flags it (`flags`: the backend's usual ranges once
+ * served, vitalFlags.ts), and the BMI from its weight and height (vitalParts, QA 1 Dec 2026).
  */
-function SummaryLine({ lead, values }: { lead?: string; values: VitalValues }) {
+function SummaryLine({ lead, values, flags }: { lead?: string; values: VitalValues; flags: VitalFlags }) {
   return (
     <span className="hid-ehr-clinical-cell-sub">
       {lead}
-      {vitalParts(values).map((part, index) => (
+      {vitalParts(values, flags).map((part, index) => (
         <Fragment key={part.key}>
-          {index > 0 ? ' · ' : ''}{part.text}{part.flag ? <>{' '}<Flag level={part.flag} /></> : null}
+          {index > 0 ? ' · ' : ''}{part.text}{part.flag ? <>{' '}<Flag level={part.flag.level} text={part.flag.text} /></> : null}
         </Fragment>
       ))}
     </span>
@@ -159,6 +161,7 @@ function VitalActions({ chart, encounterId, vital, corrections, list, canCorrect
   const open = opened === 'correct'
   const attempt = useRef<{ signature: string; key: string } | null>(null)
   const current = canCorrect ? currentValues(vital, corrections) : null
+  const flags = useVitalFlags(chart)
   const withdrawable = canWithdraw(chart, vital)
   if (!current && !withdrawable) return null
   // While the visit's vitals are read again a closed action does not open (classic's disabled={recordsLoading}).
@@ -230,6 +233,7 @@ function VitalActions({ chart, encounterId, vital, corrections, list, canCorrect
           groupLabel="Corrected vital measurements"
           submitLabel={SAVE_CORRECTION}
           onSubmit={amend}
+          flags={flags}
         />
       ) : null}
       {opened === 'withdraw' && withdrawable ? <EnteredInErrorForm chart={chart} encounterId={encounterId} vital={vital} onWithdrawn={withdrawn} /> : null}

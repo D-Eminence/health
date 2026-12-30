@@ -1,6 +1,6 @@
 /** Shared text formats for the clinical workspaces, as the design prints them. */
 
-import { ageInYears as lagosAge, formatDate as lagosDate, formatDateTime } from '@hid/ui/display'
+import { ageInDays as lagosAgeInDays, ageInYears as lagosAge, formatDate as lagosDate, formatDateTime } from '@hid/ui/display'
 
 /*
  * Clinical safety: a date is never written all in numbers. "3/4/1991" is 4 March in Lagos and 3 April in an American
@@ -53,4 +53,9 @@ export function keyLabel(key: string): string {
 /** Whole years from a date of birth to today in Lagos, or null when the date is missing, not a date or in the future. */
 export function ageInYears(dateOfBirth: string | null | undefined, today: Date = new Date()): number | null {
   return lagosAge(dateOfBirth, today)
+}
+
+/** Whole days from a date of birth to today in Lagos (0 on the day of birth), or null as ageInYears. */
+export function ageInDays(dateOfBirth: string | null | undefined, today: Date = new Date()): number | null {
+  return lagosAgeInDays(dateOfBirth, today)
 }
