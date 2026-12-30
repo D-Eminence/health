@@ -9,6 +9,7 @@ import { NOT_ACCEPTED } from '../../../../ehr-blue/departments/outreach/Outreach
 import { forgetOutreachServed, noteOutreachRegistrations } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { claimChecks, memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { TYPE_AGAIN } from '../../../../ehr-blue/departments/outreach/typedWhileSaving'
 
 /*
  * "Next person" at an outreach (owner, 29 Dec 2026): from one person's page to an empty registration, once everything typed
@@ -220,6 +221,29 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
     expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200, pulseBpm: 72 })
     expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+  })
+  it('a box typed in while a save is under way takes none of the number, not the end of it, and asks for it again', async () => {
+    await firstPerson()
+    let answer = () => {}
+    const saveNow = api.saveOutreachScreening.getMockImplementation()!
+    api.saveOutreachScreening.mockImplementationOnce(async (...sent: unknown[]) => { await new Promise<void>(done => { answer = done }); return saveNow(...sent) })
+    await press(rowButton('Vital signs')); fill(field(/^Pulse/), '72')
+    await press(screen.getByRole('button', { name: 'Save health checks' }))
+    const weight = field(/^Weight/), height = field(/^Height/)
+    expect(weight.readOnly).toBe(true)
+    // Copying from a box is not typing in it.
+    act(() => height.focus()); fireEvent.keyDown(height, { key: 'c', ctrlKey: true })
+    act(() => weight.focus()); fireEvent.keyDown(weight, { key: '7' })
+    await act(async () => { answer() }); await settle()
+    expect(weight.readOnly).toBe(false)
+    expect(document.activeElement).not.toBe(weight)
+    expect(weight.value).toBe('')
+    expect(within(region()).getAllByText(TYPE_AGAIN)).toHaveLength(1)
+    expect(document.getElementById(weight.getAttribute('aria-describedby')!.split(' ').find(part => part.endsWith('-error'))!)?.textContent).toBe(TYPE_AGAIN)
+    fill(weight, '72')
+    expect(within(region()).queryByText(TYPE_AGAIN)).toBeNull()
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    expect(health.checks.get('case-1')).toMatchObject({ pulseBpm: 72, weightKg: 72 })
   })
   it('Enter in a number box is the same save: the warning is beside it', async () => {
     await firstPerson()

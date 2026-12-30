@@ -8,6 +8,7 @@ import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreac
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { memorySensitiveStore, setOutreachSensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { TYPE_AGAIN } from '../../../../ehr-blue/departments/outreach/typedWhileSaving'
 
 /*
  * Health checks and sensitive tests as closed rows (owner, 29 Dec 2026; CheckRow.tsx): one open at a time, what is filled
@@ -291,6 +292,15 @@ describe('Test results beside Save, and the way on', () => {
     expect(holdText()).toContain(FINDING_TEXT.bloodPressure)
     expect(holdText()).toContain(HIV)
   })
+  it('a name typed while the results are being saved isn’t cut: it is asked for again', async () => {
+    await open(true)
+    type(`${HIV} result`, 'reactive', SENSITIVE)
+    const tester = () => field(/^Tested by/, SENSITIVE)
+    await slowSave(() => { tester().focus(); fireEvent.keyDown(tester(), { key: 'A' }) })
+    expect(document.activeElement).not.toBe(tester())
+    expect(tester().value).toBe('')
+    expect(region(SENSITIVE).textContent).toContain(TYPE_AGAIN)
+  })
   it('a results field to put right comes first too: nothing over it', async () => {
     await open(true)
     api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(422, 'x', { code: 'OUTREACH_SENSITIVE_TEST_INCOMPLETE', details: { field: 'consentMethod' } }))
@@ -318,4 +328,74 @@ describe('Test results beside Save, and the way on', () => {
       await tap()
       expect(go).not.toHaveBeenCalled()
     })
+  it.each([false, true])('typed on in a locked box while a field is left out: the rest of the number doesn’t go into that field either (result typed first: %s)', async result => {
+    await open(true)
+    type(/^Pulse/, '7')
+    if (result) type(`${HIV} result`, 'reactive', SENSITIVE)
+    const weight = () => field(/^Weight/)
+    await slowSave(() => { weight().focus(); fireEvent.keyDown(weight(), { key: '8' }) })
+    expect(field(/^Pulse/).getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement?.matches('input, textarea')).toBe(false)
+    expect(weight().value).toBe('')
+    expect(region().textContent).toContain(TYPE_AGAIN)
+  })
+  /** Blood sugar with no unit: the save leaves it out, and the volunteer is in "Tested by" when it ends. */
+  const leftOut = async (result: boolean, meanwhile: () => void) => {
+    await open(true)
+    sugar('25')
+    if (result) type(`${HIV} result`, 'reactive', SENSITIVE)
+    await slowSave(meanwhile)
+  }
+  const unit = () => document.querySelector('select[name="glucoseUnit"]') as HTMLSelectElement
+  it('a name typed on while the save leaves a list to choose from: the list never takes the cursor, as a letter would choose in it', async () => {
+    const tester = () => field(/^Tested by/, SENSITIVE)
+    const focused = vi.spyOn(HTMLElement.prototype, 'focus')
+    try {
+      await leftOut(false, () => { tester().focus(); type(/^Tested by/, 'Amina', SENSITIVE); focused.mockClear() })
+      expect(unit().getAttribute('aria-invalid')).toBe('true')
+      expect(focused.mock.contexts).not.toContain(unit())
+      expect(document.activeElement).toBe(tester())
+      expect(tester().value).toBe('Amina')
+    } finally { focused.mockRestore() }
+  })
+  it('the same with a result to save, the box locked: neither the list nor the box has the cursor after', async () => {
+    const tester = () => field(/^Tested by/, SENSITIVE)
+    const focused = vi.spyOn(HTMLElement.prototype, 'focus')
+    try {
+      await leftOut(true, () => { tester().focus(); fireEvent.keyDown(tester(), { key: 'A' }); focused.mockClear() })
+      expect(unit().getAttribute('aria-invalid')).toBe('true')
+      expect(focused.mock.contexts).not.toContain(unit())
+      expect(document.activeElement).toBe(document.body)
+      expect(region(SENSITIVE).textContent).toContain(TYPE_AGAIN)
+      // Said all the same, and "Next person" stays for it.
+      expect(holdText()).toContain(FINDING_TEXT.bloodPressure)
+      confirm.mockReturnValue(true)
+      await tap()
+      expect(go).not.toHaveBeenCalled()
+    } finally { focused.mockRestore() }
+  })
+  it('Enter, then typed on in the same box: the list left to choose from doesn’t take the rest of it', async () => {
+    await open(true)
+    let answer = () => {}
+    const saveNow = api.saveOutreachScreening.getMockImplementation()!
+    api.saveOutreachScreening.mockImplementationOnce(async (...sent: unknown[]) => { await new Promise<void>(done => { answer = done }); return saveNow(...sent) })
+    sugar('25'); type(/^Pulse/, '72')
+    const pulse = field(/^Pulse/)
+    aSecondLater(); pulse.focus()
+    await act(async () => { fireEvent.submit(pulse.closest('form')!) })
+    fireEvent.keyDown(pulse, { key: '8' })
+    await act(async () => { answer() }); await settle()
+    expect(unit().getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(document.body)
+  })
+  it('a results field named as missing doesn’t take the cursor from a name being typed', async () => {
+    await open(true)
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(422, 'x', { code: 'OUTREACH_SENSITIVE_TEST_INCOMPLETE', details: { field: 'consentMethod' } }))
+    type(`${HIV} result`, 'reactive', SENSITIVE)
+    const tester = () => field(/^Tested by/, SENSITIVE)
+    await slowSave(() => { tester().focus(); fireEvent.keyDown(tester(), { key: 'P' }) })
+    const agreed = document.querySelector('select[name="consentMethod"]')!
+    expect(agreed.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(document.body)
+  })
 })

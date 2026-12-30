@@ -5,7 +5,6 @@ import { EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
 import { HeartPulse, Plus, Trash2 } from 'lucide-react'
 import { FormActions } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, cx } from '../../../kasuwa/ui'
-import { focusLost } from '../../../pageFocus'
 import { staffApi, type OutreachScreening, type OutreachScreeningInput } from '../../../staff/api'
 import { useStaff } from '../../../staff/App'
 import { useFocusById } from '../../../staff/focus'
@@ -33,6 +32,7 @@ import { onForgetOutreachTab, readTab, unsavedHealthChecks, unsavedSensitiveTest
 import { noteScreeningOffers, outreachServed } from './outreachServed'
 import { SensitiveTests, SENSITIVE_NOT_SHOWN, SENSITIVE_SAVED, SENSITIVE_TEST_CODES, useSensitiveKept, type ResultsKept, type SensitiveHandle } from './SensitiveTests'
 import { sensitiveKeptFor, stopOf } from './sensitiveQueue'
+import { focusFree, goneOn, savePressed, TYPE_AGAIN, useTypedWhileSaving } from './typedWhileSaving'
 import { offlineShellSite } from '../../../productHostname'
 
 /*
@@ -581,8 +581,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   const [hold, setHold] = useState<{ readonly words: readonly Hold[]; readonly at: number } | null>(null)
   const heldFor = useRef('')
   // A save has ended, and what they need today is still to be said for it (below).
-  // `from`: what had the focus when Save was pressed; `results`: the test results typed then were part of it.
-  const [sayNow, setSayNow] = useState<{ readonly saved: boolean; readonly from?: Element | null; readonly results?: boolean } | null>(null)
+  // `results`: the test results typed when Save was pressed were part of it.
+  const [sayNow, setSayNow] = useState<{ readonly saved: boolean; readonly results?: boolean } | null>(null)
   // Test results typed in the section below and not saved, which the buttons here save too; and what the last press came to for them.
   const [resultsUnsaved, setResultsUnsaved] = useState(false)
   const [resultsSaid, setResultsSaid] = useState<'' | 'saved' | 'device' | 'stay'>('')
@@ -1000,6 +1000,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   const goingOn = useRef(false)
   // Going on, with these saved: read only from then on ('all': the results too), as what was typed now would be left behind.
   const [leaving, setLeaving] = useState<'' | 'checks' | 'all'>('')
+  const typedWhileSaving = useTypedWhileSaving(!canWrite || busy || sending || leaving !== '', names => {
+    const lost = names.filter(name => name in form) as ScreeningField[]
+    if (lost.length) setProblems(previous => ({ errors: { ...previous.errors, ...Object.fromEntries(lost.map(name => [name, TYPE_AGAIN])) }, alert: lost.at(-1), seq: previous.seq + 1 }))
+  })
   const sensitive = useRef<SensitiveHandle | null>(null)
   useEffect(() => {
     const ref = next?.ref
@@ -1022,8 +1026,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // A list to choose from can't take the focus while the page is read only. Once all is saved but what is in red, that takes
   // it, unless the volunteer, or the reason of a refused save, has it elsewhere.
   useLayoutEffect(() => {
-    if (!sayNow || sayNow.saved || !(focusLost() || document.activeElement === sayNow.from)) return
-    document.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')?.focus()
+    if (!sayNow || sayNow.saved || !focusFree()) return
+    document.querySelector<HTMLElement>('select[aria-invalid="true"]:not(:disabled)')?.focus()
   }, [sayNow])
 
   /**
@@ -1038,11 +1042,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   useEffect(() => {
     if (!sayNow) return
     setSayNow(null)
-    const at = document.activeElement
-    const words = touched.current && at?.getAttribute('aria-invalid') !== 'true' ? toDoToday(Boolean(sayNow.results) || !unsavedSensitiveTests.current) : []
+    const words = touched.current && document.activeElement?.getAttribute('aria-invalid') !== 'true' ? toDoToday(Boolean(sayNow.results) || !unsavedSensitiveTests.current) : []
     if (!words.length) return
     setHold({ words, at: Date.now() })
-    if (!sayNow.saved || (at !== sayNow.from && at?.matches('input, select, textarea'))) return
+    if (!sayNow.saved || goneOn()) return
     heldFor.current = JSON.stringify(words)
     setToHold(true)
   })
@@ -1059,14 +1062,14 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     setResultsSaid('')
     try {
       const results = unsavedSensitiveTests.current
-      const from = document.activeElement
+      savePressed()
       // With results to save, both sections are read only until all of it is saved: a name half typed isn't saved with them,
       // and the words for today are of what was saved, never of what is typed since. With none, a name can be typed meanwhile.
       if (results) setLeaving('all')
       const checks = unsaved || untouched || !results ? await save() : null
       if (!alive.current) return
       const tests = results ? await saveResults() : null
-      if (alive.current) setSayNow({ saved: checks !== 'stay' && (tests === null || tests === 'saved' || tests === 'device'), from, results })
+      if (alive.current) setSayNow({ saved: checks !== 'stay' && (tests === null || tests === 'saved' || tests === 'device'), results })
     } finally {
       goingOn.current = false
       setLeaving('')
@@ -1075,9 +1078,9 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
 
   /** Save where there is no "Next person": the health checks alone, as the test results have their own there. */
   async function saveChecks() {
-    const from = document.activeElement
+    if (!busy && !sending) savePressed()
     const outcome = await save()
-    if (alive.current) setSayNow({ saved: outcome !== 'stay', from })
+    if (alive.current) setSayNow({ saved: outcome !== 'stay' })
   }
 
   /** Saves the results typed, whatever became of the health checks, and says it beside Save too. */
@@ -1148,7 +1151,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     }
     if (!withCarried && untouched && (unsaved || unsavedSensitiveTests.current)) { checkCarried(); return }
     goingOn.current = true
-    const from = document.activeElement
+    savePressed()
     setResultsSaid('')
     try {
       let left: LeftAs = pending ? 'device' : 'saved'
@@ -1184,7 +1187,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         else if (outcome === 'device' && left === 'saved') left = 'device'
         savedNow = true
       }
-      if (stays) { setSayNow({ saved: false, from, results: true }); return }
+      if (stays) { setSayNow({ saved: false, results: true }); return }
       if (!leaveHealthChecks(checksHere, resultsHere || resultsOff)) return
       if (resultsOff) left = 'stuck'
       else if (checksHere || resultsHere) left = 'page'
@@ -1266,7 +1269,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     openRow(...groupsIn(errors))
     const here = document.activeElement?.id === id(first)
     setProblems(previous => ({ errors, alert: here ? first : undefined, seq: previous.seq + 1 }))
-    if (!here) focus(id(first))
+    if (!here && !goneOn()) focus(id(first))
   }
 
   async function save(): Promise<SaveOutcome> {
@@ -1417,7 +1420,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       setSaid(bySave(unfinished ? `${keptText} ${keptExceptText(partsOf(unfinished.left))}` : keptText, entry.state === 'waiting' ? medicinesSaved.current : ''))
       // Some parts left out: focus on the first, its red note beside it.
       const first = unfinished ? firstRefused(unfinished.errors, unfinished.form.medicines) : undefined
-      if (first) { openRow(...groupsIn(unfinished!.errors)); focus(id(first)); setCentre(id(first)) }
+      if (first) { openRow(...groupsIn(unfinished!.errors)); if (!goneOn()) { focus(id(first)); setCentre(id(first)) } }
       return unfinished || !durable || entry.state !== 'waiting' ? 'stay' : 'device'
     } catch {
       setFormError(SCREENING_KEEP_FAILED)
@@ -1504,7 +1507,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         setSaid(bySave(round ? `${savedOverText(both)} ${except}` : except, medicinesSaved.current))
         // Focus on the first part left out (M4), its red note beside it: the rest is saved.
         const first = firstRefused(unfinished.errors, unfinished.form.medicines)
-        if (first) { openRow(...groupsIn(unfinished!.errors)); focus(id(first)); setCentre(id(first)) }
+        if (first) { openRow(...groupsIn(unfinished!.errors)); if (!goneOn()) { focus(id(first)); setCentre(id(first)) } }
       } else {
         setForm(base.current)
         setSaid(bySave(round ? savedOverText(both) : SCREENING_SAVED, medicinesSaved.current))
@@ -1726,6 +1729,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   } else {
     body = (
       <form id={id('form')} className="flex flex-col gap-4" noValidate aria-labelledby={headingId} style={{ overflowAnchor: 'none' }} onSubmit={event => { event.preventDefault(); void (next ? saveAll() : saveChecks()) }}
+        onKeyDownCapture={typedWhileSaving}
         onKeyDown={event => {
           // Enter in a box saves as ever, but never what came from the last person: that line may be out of sight, under a phone's
           // keyboard. Also while the keyboard is still suggesting a word: a phone's own Enter key can say so and still save.

@@ -27,6 +27,7 @@ import {
 } from './sensitiveQueue'
 import { saveSensitive, type Recalled, type SensitiveSave, type SensitiveSaved } from './sensitiveSave'
 import { caseMadeFor } from './sentRegistrations'
+import { goneOn, savePressed, TYPE_AGAIN, useTypedWhileSaving } from './typedWhileSaving'
 
 /*
  * Sensitive tests at an outreach event (outreach-api 0171; owner, 17 Dec 2026: "yes add respiration, HIV, AID and
@@ -1172,6 +1173,9 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     }
     return () => { handleRef.current = null }
   })
+  const typedWhileSaving = useTypedWhileSaving(!canWrite || busy || lockedByPage, names => {
+    if (names.length) setProblems(previous => ({ errors: { ...previous.errors, ...Object.fromEntries(names.map(name => [name, TYPE_AGAIN])) }, alert: names.at(-1) as SensitiveField, seq: previous.seq + 1 }))
+  })
 
   if (read.kind === 'hidden' || !target) return null
   // Every test switched off here: nothing to draw, but for a result kept on this device that wasn't sent.
@@ -1354,7 +1358,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       const here = document.activeElement?.id === id(first)
       setProblems(previous => ({ errors, alert: here ? first : undefined, seq: previous.seq + 1 }))
       for (const field of Object.keys(errors)) openRow(field)
-      if (!here) focus(id(first))
+      if (!here && !goneOn()) focus(id(first))
       return 'stay'
     }
     setProblems(previous => (Object.keys(previous.errors).length ? { errors: {}, seq: previous.seq } : previous))
@@ -1530,7 +1534,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       const here = document.activeElement?.id === id(named.field)
       setProblems(previous => ({ errors: { [named.field]: named.text }, alert: here ? named.field : undefined, seq: previous.seq + 1 }))
       openRow(named.field)
-      if (!here) focus(id(named.field))
+      if (!here && !goneOn()) focus(id(named.field))
     }
     if (waiting && !phone && outcome.why === 'crowded') setConflict(true)
     if (error) setFormError([error, also].filter(Boolean).join(' '))
@@ -1651,7 +1655,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     // Under the age of consent only a parent or legal guardian can agree, so only they are offered.
     const methods = minor ? SENSITIVE_CONSENT_METHODS.filter(option => option.value === 'guardian') : SENSITIVE_CONSENT_METHODS
     body = (
-      <form className="flex flex-col gap-4" noValidate aria-labelledby={headingId} style={{ overflowAnchor: 'none' }} onSubmit={event => { event.preventDefault(); onSave?.(); void save() }}>
+      <form className="flex flex-col gap-4" noValidate aria-labelledby={headingId} style={{ overflowAnchor: 'none' }} onKeyDownCapture={typedWhileSaving} onSubmit={event => { event.preventDefault(); if (!busy && !lockedByPage) savePressed(); onSave?.(); void save() }}>
         {earlierUnknown ? <Alert intent="info" live={false}>{SENSITIVE_EARLIER_UNKNOWN}</Alert> : null}
         {/* No test to do here now: only the results already saved are drawn. */}
         {shown.length === 0 ? null : <>
