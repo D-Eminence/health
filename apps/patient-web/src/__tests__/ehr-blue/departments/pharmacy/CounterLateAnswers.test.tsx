@@ -131,7 +131,7 @@ describe('Check again answering after the next customer’s sale was started', (
     next = async () => ok(sale())
     fireEvent.click(screen.getByRole('button', { name: 'Take payment' }))
     fireEvent.change(await screen.findByLabelText('Amount to pay'), { target: { value: '50' } })
-    fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦50\.00/ }))
+    fireEvent.click(await within(await drawer()).findByRole('button', { name: /^Take payment ₦50\.00/ }))
     await readThenDone()
     expect(await screen.findByText('Part paid. ₦150.00 still due.')).toBeTruthy()
     await slow.come(ok(sale()))
@@ -164,7 +164,7 @@ describe('Check again answering while something is open over the payment step', 
       const slow = await checkSlowly()
       fireEvent.click(screen.getByRole('button', { name: 'Take payment' }))
       fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '1000' } })
-      fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+      fireEvent.click(await within(await drawer()).findByRole('button', { name: /^Take payment ₦200\.00/ }))
       await screen.findByRole('dialog', { name: 'Paid' })
       await slow.come(ok(answer()))
       expect((await screen.findByRole('dialog', { name: 'Paid' })).textContent).toContain('Change to give: ₦800.00')
@@ -187,7 +187,7 @@ describe('Check again answering while something is open over the payment step', 
     commerceApi.receipt = async () => ok(receiptOf(paid(), 'Demo Scientist'))
     fireEvent.click(screen.getByRole('button', { name: 'Take payment' }))
     fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '1000' } })
-    fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+    fireEvent.click(await within(await drawer()).findByRole('button', { name: /^Take payment ₦200\.00/ }))
     await screen.findByText(/We don’t know yet if this payment was saved/)
     closeDrawer()
     fireEvent.click(screen.getByRole('button', { name: 'Start again' }))
@@ -237,7 +237,7 @@ describe('a payment just answered whose receipt is slow', () => {
     commerceApi.receipt = (() => new Promise(() => undefined)) as never
     await open()
     fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '1000' } })
-    fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+    fireEvent.click(await within(await drawer()).findByRole('button', { name: /^Take payment ₦200\.00/ }))
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('button', { name: 'Handed over' })).toBeNull()
     await answer.come(ok(paid()))
@@ -363,7 +363,7 @@ describe('a slow reading of a sale changed meanwhile', () => {
       permissions={PHARMACIST} subject={null} verb="dispense" headingId="step-payment" onCleared={() => {}} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Take payment' }))
     fireEvent.change(await screen.findByLabelText('Amount to pay'), { target: { value: '50' } })
-    fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦50\.00/ }))
+    fireEvent.click(await within(await drawer()).findByRole('button', { name: /^Take payment ₦50\.00/ }))
     await readThenDone()
     expect(await screen.findByText('Part paid. ₦150.00 still due.')).toBeTruthy()
     await slow.come(ok(sale({ counter: false })))
@@ -407,7 +407,7 @@ describe('a payment nobody knew the end of, once the bill is read', () => {
   /** ₦50.00 in cash with its answer lost and the bill unreadable, then the drawer closed. */
   async function loseIt() {
     fireEvent.change(await screen.findByLabelText('Amount to pay'), { target: { value: '50' } })
-    fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦50\.00/ }))
+    fireEvent.click(await within(await drawer()).findByRole('button', { name: /^Take payment ₦50\.00/ }))
     await screen.findByText(/We don’t know yet if this payment was saved/)
     closeDrawer()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -445,7 +445,7 @@ describe('a payment nobody knew the end of, once the bill is read', () => {
       renderDept(<Sell />)
       await makeSale()
       fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '1000' } })
-      fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+      fireEvent.click(await within(await drawer()).findByRole('button', { name: /^Take payment ₦200\.00/ }))
       await screen.findByText(/We don’t know yet if this payment was saved/)
       closeDrawer()
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -479,7 +479,7 @@ describe('a payment nobody knew the end of, once the bill is read', () => {
     async function payLost(after: () => Bill, readable = false) {
       commerceApi.recordPayment = vi.fn(async () => { online = readable; bill = after(); return lost() })
       fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '1000' } })
-      fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+      fireEvent.click(await within(await drawer()).findByRole('button', { name: /^Take payment ₦200\.00/ }))
     }
     /** The payment is on the bill, and its receipt takes a while. */
     function slowReceipt(by: string) {
@@ -503,7 +503,7 @@ describe('a payment nobody knew the end of, once the bill is read', () => {
         await screen.findByText(/We don’t know yet if this payment was saved/)
         online = true
         // In the drawer the sale opened, then in the one Check again opens.
-        fireEvent.click(within(await drawer()).getByRole('button', { name: /Check the bill again/ }))
+        fireEvent.click(await within(await drawer()).findByRole('button', { name: /Check the bill again/ }))
         for (const looked of [1, 2]) {
           await waitFor(() => expect(receipt).toHaveBeenCalledTimes(looked))
           closeDrawer()
@@ -525,7 +525,7 @@ describe('a payment nobody knew the end of, once the bill is read', () => {
       await payLost(() => sale(), true)
       await screen.findByText(/It was not saved/)
       commerceApi.recordPayment = async () => { bill = taken; return refused('VERSION_CONFLICT', 'Changed.', 412) }
-      fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+      fireEvent.click(await within(await drawer()).findByRole('button', { name: /^Take payment ₦200\.00/ }))
       await waitFor(() => expect(receipt).toHaveBeenCalledTimes(1))
       closeDrawer()
       stillPay()
@@ -632,7 +632,7 @@ describe('a payment nobody knew the end of, once the bill is read', () => {
       renderDept(<Sell />)
       await makeSale()
       fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '1000' } })
-      fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+      fireEvent.click(await within(await drawer()).findByRole('button', { name: /^Take payment ₦200\.00/ }))
       await screen.findByText(/It was not saved/)
       closeDrawer('Cancel')
     }
@@ -744,7 +744,7 @@ describe('a payment nobody knew the end of, once the bill is read', () => {
 
   it.each([['no payment was sent', async () => { closeDrawer('Cancel') }], ['the payment was refused', async () => {
     commerceApi.recordPayment = async () => refused('TILL_DAY_NOT_OPEN', 'Open your day first.', 409)
-    fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+    fireEvent.click(await within(await drawer()).findByRole('button', { name: /^Take payment ₦200\.00/ }))
     await screen.findByText('Open your day first.')
     closeDrawer('Cancel')
   }]])('Start again asks nothing and reads nothing where %s', async (_what, before) => {
@@ -824,7 +824,7 @@ describe('where the keyboard goes as a payment drawer closes', () => {
   })
   async function payByTransfer() {
     fireEvent.change(await screen.findByLabelText('Transfer reference'), { target: { value: 'TRF-0042' } })
-    fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+    fireEvent.click(await within(await drawer()).findByRole('button', { name: /^Take payment ₦200\.00/ }))
     await screen.findByRole('dialog', { name: 'Waiting for check' })
     await readThenDone()
   }
