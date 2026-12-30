@@ -219,7 +219,7 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'identity.sharedWithMe', 'identity.staffShareInvitations', 'identity.staffShareInvitationAccept',
       // "Start an outreach group" with the same login, an outreach group's team invitations, and accepting one signed in
       // (open sign-up on outreach.; proposed, 404 until served).
-      'identity.outreachGroupAvailability', 'identity.outreachGroupStart', 'identity.outreachInvitations',
+      'identity.outreachGroupAvailability', 'identity.outreachGroupStart', 'identity.outreachInvitations', 'identity.outreachInvitationRevoke',
       'identity.outreachInvitationSignedInAccept',
       // Appointments' printable call list, with the phone this facility recorded (hid-system APPT-1, 0156).
       'identity.appointmentCallList'],

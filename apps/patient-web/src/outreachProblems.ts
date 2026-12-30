@@ -60,14 +60,15 @@ const OUTREACH_PROBLEMS: Readonly<Record<string, string>> = {
   ORIGIN_DENIED: 'This site isn’t allowed to send outreach sign-ups. Open this page from Health ID Outreach and try again.',
   // The team: invitations.
   OUTREACH_ORGANISER_REQUIRED: 'Only the organiser of this outreach group can invite helpers.',
-  OUTREACH_INVITATION_PENDING_LIMIT: 'You have many invitations waiting to be accepted. Wait for some to be accepted before inviting more.',
+  OUTREACH_INVITATION_PENDING_LIMIT: 'You have many invitations waiting to be accepted. Wait for some to be accepted, or cancel some, before inviting more.',
   OUTREACH_INVITATION_DAILY_LIMIT: 'You have sent as many invitations as you can today. Try again tomorrow.',
   OUTREACH_INVITEE_ALREADY_MEMBER: 'This person is already in your team.',
   OUTREACH_ORGANISER_SUSPENDED: 'This outreach group has been paused by Health ID. Contact Health ID support.',
   OUTREACH_INVITATION_ALREADY_SENT: 'This person already has an invitation waiting.',
   // Accepting an invitation.
   OUTREACH_INVITATION_INVALID: 'This invitation link is not right. Open the link from the email again, or copy all of it into your browser.',
-  OUTREACH_INVITATION_EXPIRED: 'This invitation has expired. Ask the organiser to invite you again.',
+  // Identity answers this for a cancelled one too.
+  OUTREACH_INVITATION_EXPIRED: 'This invitation has expired or was cancelled. If you should still join, ask the organiser to invite you again.',
   OUTREACH_INVITATION_SUPERSEDED: 'A newer invitation was sent to you. Use the link in the newest email.',
   OUTREACH_INVITATION_REVOKED: 'This invitation was withdrawn. Ask the organiser if you should still join.',
   OUTREACH_INVITATION_ALREADY_ACCEPTED: 'This invitation has already been accepted. Sign in to start helping.',

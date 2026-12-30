@@ -3440,6 +3440,14 @@ export const staffApi = {
       { headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': idempotencyKey }, retry: NO_RETRY }),
 
   /**
+   * Cancels an invitation nobody has accepted yet: its link stops working. Sent once (NO_RETRY). 404
+   * OUTREACH_INVITATION_NOT_FOUND when it isn't waiting any more (accepted, cancelled or expired).
+   */
+  cancelOutreachInvitation: (facilityId: string, invitationId: string) =>
+    client.post<{ revoked: true; invitationId: string }>(`/api/v1/identity/outreach-invitations/${encodeURIComponent(invitationId)}/revoke`, {},
+      { headers: facilityHeaders(facilityId), retry: NO_RETRY }),
+
+  /**
    * "Start an outreach group" (owner decision 5 of 11 November 2026): the signed-in account starts its own outreach group
    * with the same login and becomes its organiser, keeping every role it has at a hospital. No facility: the account
    * does not belong to the new group yet. Whether it is open: `{ open, termsVersion }`, never an error.

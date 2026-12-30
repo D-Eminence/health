@@ -635,7 +635,7 @@ export function Outreach() {
         tab={listTab} onTab={setListTab}
         waitingOnPhone={keepsOnDevice && (group || waitingHere > 0) ? waitingHere : undefined}
         checksWaitingOnPhone={keepsOnDevice ? checksWaiting : undefined} checksByCase={checksByCase} sensitiveByCase={sensitiveByCase} checksOnPhone={keepsOnDevice ? queue.checks.length : 0}
-        bottom={organiser ? <OutreachTeam facilityId={facilityId} /> : undefined}
+        bottom={organiser ? <OutreachTeam key={facilityId} facilityId={facilityId} /> : undefined}
         onNewCampaign={canManage ? () => open({ kind: 'newCampaign' }, undefined, 'outreach-new-campaign') : undefined}
         onOpenCase={item => open({ kind: 'case', id: item.id, snapshot: item, created: false }, undefined, `outreach-case-${item.id}-open`)}
         onOpenCampaign={campaign => open({ kind: 'campaign', id: campaign.id, snapshot: campaign }, undefined, `outreach-campaign-${campaign.id}-open`)}

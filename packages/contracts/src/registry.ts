@@ -1511,6 +1511,11 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'expiresAt, deliveryOutcome, replayed: false }. Not replayed: the same person again answers 409 '
     + 'OUTREACH_INVITATION_ALREADY_SENT. 429 OUTREACH_INVITATION_PENDING_LIMIT, 409 OUTREACH_INVITEE_ALREADY_MEMBER, 423 '
     + 'OUTREACH_ORGANISER_SUSPENDED.')),
+  proposed(r('identity.outreachInvitationRevoke','identity','/api/v1/identity/outreach-invitations/:invitationId/revoke',P,false,
+    { POST: ['outreach.campaign.write'] },
+    `${OUTREACH_SIGNUP} The organiser at the X-Facility-ID outreach group cancels an invitation still waiting: no body fields; 200 { `
+    + 'revoked: true, invitationId }. Its link stops working. 404 OUTREACH_INVITATION_NOT_FOUND when it is not waiting any more, '
+    + '403 OUTREACH_ORGANISER_REQUIRED.')),
   proposed(r('enrollment.outreachInvitationAccept','enrollment','/api/v1/identity/outreach-invitations/accept',P,true,undefined,
     `${OUTREACH_SIGNUP} Accountless (409 OUTREACH_INVITATION_REQUIRES_SIGN_OUT when signed in); Origin and Turnstile action `
     + 'outreach-invitation. Body { invitationId, token } (the link only: the email has no code), with password, turnstileAction and '

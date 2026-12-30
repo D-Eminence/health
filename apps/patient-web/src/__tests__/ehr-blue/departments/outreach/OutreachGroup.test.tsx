@@ -144,8 +144,11 @@ describe('Your team', () => {
     expect(within(within(team).getByRole('list', { name: 'Team members' })).getByText('Joined')).toBeTruthy()
     expect(within(within(team).getByRole('list', { name: 'Team invitations' })).getByText('Tayo Ojo')).toBeTruthy()
     expect(within(team).getByText('Waiting to accept')).toBeTruthy()
-    // Joining adds no one to a campaign: the organiser is told how to add them.
-    expect(within(team).getByText('Helpers who have joined must be added to a campaign before they can register people: open the campaign and press Add everyone who has joined.')).toBeTruthy()
+    // Health ID puts who joins in the group's campaigns: the organiser is not told to add them.
+    expect(within(team).getByText('Helpers who have joined can register people in all open campaigns of the group.')).toBeTruthy()
+    expect(team.textContent).not.toMatch(/must be added|Add everyone/)
+    // Said before anyone is invited: what joining lets them read.
+    expect(team.textContent).toContain('They will see everyone registered in your group’s open campaigns, including test results.')
     fireEvent.change(within(team).getByRole('textbox', { name: /Their name/ }), { target: { value: 'Chinedu Eze' } })
     fireEvent.change(within(team).getByRole('textbox', { name: /Their email/ }), { target: { value: 'chinedu@example.test' } })
     await press(within(team).getByRole('button', { name: 'Send invitation' }))
@@ -188,7 +191,7 @@ describe('Your team', () => {
     renderDept(<Outreach />)
     const team = await screen.findByRole('region', { name: 'Your team' })
     await within(team).findByText('No one invited yet.')
-    expect(within(team).queryByText(/Helpers who have joined must be added to a campaign/)).toBeNull()
+    expect(within(team).queryByText(/Helpers who have joined can register people/)).toBeNull()
   })
 
   it('checks the helper’s name and email before sending anything', async () => {
