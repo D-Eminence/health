@@ -69,7 +69,7 @@ const NOT_ON_MAIN = [
   // invitations and accepting one, and support's queue and tools.
   'enrollment.outreachOrganiserAvailability', 'enrollment.outreachOrganiserStart', 'enrollment.outreachOrganiserVerify',
   'enrollment.outreachOrganiserActivate', 'identity.outreachGroupAvailability', 'identity.outreachGroupStart',
-  'identity.outreachInvitations', 'enrollment.outreachInvitationAccept', 'identity.outreachInvitationSignedInAccept',
+  'identity.outreachInvitations', 'identity.outreachInvitationRevoke', 'enrollment.outreachInvitationAccept', 'identity.outreachInvitationSignedInAccept',
   'admin.outreachOrganisers', 'admin.outreachOrganiserSuspend', 'admin.outreachCampaignClose',
   'admin.outreachCampaignAdmins', 'admin.outreachRegistrationSearch', 'admin.outreachRegistrationRedact',
   // Outreach health checks (outreach-api 0118).

@@ -7,6 +7,7 @@ import { invitationSendProblemText, isOutreachProblem } from '../../../outreachP
 import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { controlProps, ErrorBox, OutreachField } from './outreachParts'
+import { TeamInvitations } from './TeamInvitations'
 import { checksSendable, sensitiveSendable, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult, type WaitReason } from './offlineQueue'
 import { moreResultsText, oldestTypedAt, sensitiveWaitingText, type PendingSensitiveTests } from './sensitiveQueue'
 import type { ClearedCounts } from './tabMemory'
@@ -45,14 +46,6 @@ export function OutreachGroupBanner({ status }: { readonly status: OutreachOrgan
     )
   }
   return null
-}
-
-const INVITATION_STATUS: Readonly<Record<string, { label: string; tone: 'success' | 'warn' | 'neutral' }>> = {
-  pending: { label: 'Waiting to accept', tone: 'warn' },
-  accepted: { label: 'Joined', tone: 'success' },
-  expired: { label: 'Expired', tone: 'neutral' },
-  revoked: { label: 'Withdrawn', tone: 'neutral' },
-  superseded: { label: 'Replaced by a newer invitation', tone: 'neutral' },
 }
 
 /** The team as Identity answers it: who has joined, then the invitations still waiting. */
@@ -154,25 +147,7 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
           {team.value?.members.some(member => member.status === 'active' && member.roleCode === 'outreach_volunteer') ? (
             <p className="m-0 text-caption text-ink-3">Helpers who have joined must be added to a campaign before they can register people: open the campaign and press Add everyone who has joined.</p>
           ) : null}
-          {team.value && team.value.invitations.length > 0 ? (
-            <ul aria-label="Team invitations" className="m-0 list-none divide-y divide-line p-0">
-              {team.value.invitations.map(invitation => {
-                const status = INVITATION_STATUS[invitation.status] ?? { label: 'Status not known', tone: 'neutral' as const }
-                return (
-                  <li key={invitation.invitationId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                    <span className="flex min-w-0 flex-col">
-                      <span className="font-semibold break-words">{invitation.name}</span>
-                      <span className="text-[13px] text-ink-3 break-all">{invitation.email}</span>
-                    </span>
-                    <span className="flex items-center gap-2 text-[13px] text-ink-3">
-                      {invitation.status === 'pending' && invitation.expiresAt ? <span>Expires {dateText(invitation.expiresAt)}</span> : null}
-                      <Badge size="sm" tone={status.tone}>{status.label}</Badge>
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
-          ) : null}
+          {team.value ? <TeamInvitations facilityId={facilityId} invitations={team.value.invitations} onRefresh={team.refresh} onAsked={() => setNotice('')} /> : null}
         </div>
       </Card>
     </section>
