@@ -367,6 +367,8 @@ export const clockRight = (now: number): boolean => now >= seenClock().latest - 
 
 /** Whether an answer heard on this page showed the clock to be more than a day off: known, not only unheard of for a while. */
 export const clockKnownWrong = (): boolean => Math.abs(clockOff) > HEARD_SLACK_MS
+/** The time at Health ID as last heard, where the clock is known to be wrong (clockKnownWrong); else null. */
+export const healthIdTime = (): number | null => (clockKnownWrong() ? heardAt() : null)
 
 /** The date of what is kept now, with the clock noted where it outlasts the page (`durable`). */
 export function dateKept(durable: boolean): string {
@@ -380,13 +382,26 @@ export function clockWasBehind(at: number): boolean {
   return seenClock().behind.some(([from, to]) => at >= from && at <= to)
 }
 
+/** How long a first look is remembered: far longer than anything waits on a device that is seldom opened. */
+const LOOKS_KEPT_MS = 365 * 24 * 60 * 60 * 1000
 /** When something whose date can't be right (`name`) was first looked at: now, if never. */
 export function firstLookAt(name: string, now: number): number {
   const seen = seenClock()
   const before = seen.looks[name]
   if (before !== undefined && before <= now + CLOCK_SLACK_MS) return before
-  keepClock({ ...seen, looks: { ...Object.fromEntries(Object.entries(seen.looks).filter(([, at]) => now - at < 2 * KEPT_FOR_MS)), [name]: now } })
+  keepClock({ ...seen, looks: { ...Object.fromEntries(Object.entries(seen.looks).filter(([, at]) => now - at < LOOKS_KEPT_MS)), [name]: now } })
   return now
+}
+
+/**
+ * How long something kept on a device whose own clock is wrong (`name`) has waited, by the time at Health ID (`heard`,
+ * healthIdTime): from the first answer heard after it was looked at here. The answer before that may be older than the
+ * thing itself, on a page left open without signal. Apart from the looks by the device's own clock (firstLookAt).
+ */
+export function waitedAtHealthId(name: string, heard: number): number {
+  const [seen, from] = [`seen:${name}`, `from:${name}`]
+  const at = firstLookAt(seen, heard)
+  return heard > at ? heard - firstLookAt(from, heard) : 0
 }
 
 /** How long a cross-tab send lock holds when its tab never lets it go (closed while sending). */

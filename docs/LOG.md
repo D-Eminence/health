@@ -3699,3 +3699,27 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 - What is kept on the phone can still be read by the version of the site before this one.
 - **Tests:** `removedVolunteerDays.test.tsx`, `OutreachAccessEnded.test.tsx`, `keptOnPhone.test.tsx`, `keptClock.test.tsx`,
   `offlineQueue.test.ts`, `client.test.ts`. Made-up people only.
+
+## 2026-12-30: Outreach, 14 days also on a phone whose date is never put right
+
+- **A phone whose clock is more than a day from Health ID's** counts the 14 days of everything kept on it by Health ID's time, from the
+  first look that finds an answer heard since it was saved. So nothing goes sooner than 14 days after it was saved; on a phone seldom
+  opened, or whose clock is put right midway, it goes later.
+- Still nothing is deleted by such a phone's own date, and a phone opened again after more than a day without signal deletes nothing until
+  it hears from Health ID. What the person signed in saved is tried first, as always.
+- **Tests:** `removedVolunteerDays.test.tsx`, `keptOnPhone.test.tsx`. Made-up people only.
+
+## 2026-12-30: Staff sign-in, the security check can be tried again in place
+
+- **Reported from the live site:** Cloudflare's check said "Verification failed", the page asked for a refresh, and "Sign in" stayed grey.
+  Why Cloudflare refused that browser is not known from the page alone; its code, now shown, says which kind of failure it was.
+- **Try again** under the message renders a new check, or loads Cloudflare's script again if it had not loaded. The email and password
+  stay. Focus waits with the check, and goes to the new Try again if it fails again, as on the patient pages.
+- **When Cloudflare's own retry succeeds,** the message goes and "Sign in" opens. Before, the message stayed.
+- **Two messages in plain words:** the check could not load (connection), or it did not pass in this browser (VPN or ad blocker, private
+  window, another browser or network). For codes 110600 and 200100 it also says to check the device's date and time, and for the codes
+  about the site's own set-up it says that nothing is wrong with the device and to tell support. "Code 300030" stands under it, digits
+  only. The same failure reported again is not announced again and does not move focus.
+- On both sign-in pages, the blue one and the classic one; the words are in `staffSignInCheck.ts`. What is sent, the site key, the action
+  and when "Sign in" can be pressed are as before.
+- **Tests:** `staff/routes/SignIn.test.tsx`, `BlueAuth.test.tsx`. Made-up people only.
