@@ -3,6 +3,7 @@ import {
   carriedRegistration, checksSaved, forgetCarriedChecks, forgetCarriedRegistration, keepNextPersonFor, NEXT_PERSON_KEEP_MS,
   personRegistered, takeCarriedChecks,
 } from '../../../../ehr-blue/departments/outreach/nextPerson'
+import { noteRegistrationSent } from '../../../../ehr-blue/departments/outreach/sentRegistrations'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 
 /*
@@ -103,6 +104,19 @@ describe('what the next person starts with', () => {
     expect(of('case-2')).toBeNull()
     forgetCarriedRegistration('one', 'group')
     expect(carriedRegistration('one', 'group', NOW)).toBeNull()
+  })
+
+  it('is forgotten with the one it came from, and stays where it came from someone else', () => {
+    checksSaved('one', 'group', CHECKS, { ...ADULT, subject: 'case-1' }, NOW)
+    forgetCarriedChecks('one', 'group', 'case-0')
+    personRegistered('one', 'group', 'case-2', { campaignId: 'campaign-1' }, NOW)
+    expect(of('case-2')).toEqual(HELD)
+    // Saved while their registration waited on the phone, and taken off once it was sent.
+    checksSaved('one', 'group', CHECKS, { ...ADULT, subject: 'pending-a' }, NOW)
+    noteRegistrationSent('a', 'case-3')
+    forgetCarriedChecks('one', 'group', 'case-3')
+    personRegistered('one', 'group', 'case-4', { campaignId: 'campaign-1' }, NOW)
+    expect(of('case-4')).toBeNull()
   })
 
   it('is never written to the browser', () => {

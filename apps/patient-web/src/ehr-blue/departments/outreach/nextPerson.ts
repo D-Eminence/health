@@ -1,5 +1,6 @@
 import { lagosDay } from '@hid/ui/display'
 import type { OutreachConsentLanguage } from '../../../staff/api'
+import { caseMadeFor } from './sentRegistrations'
 import { onForgetOutreachTab } from './tabMemory'
 import { lagosDayInstant } from './outreachParts'
 import type { ScreeningForm } from './screening'
@@ -44,6 +45,8 @@ interface HeldChecks extends Held<CarriedChecks> {
   readonly campaignId: string | undefined
   /** Its doses are an adult's. */
   readonly adult: boolean
+  /** Whose they were (as `subject` below). */
+  readonly from: string | undefined
 }
 interface Carried {
   readonly accountId: string
@@ -111,12 +114,12 @@ export function forgetCarriedRegistration(accountId: string, facilityId: string)
  * (nobody registered before: `next` waits for that registration). `person`: their age, and the campaign they are in.
  */
 export function checksSaved(accountId: string, facilityId: string, form: Pick<ScreeningForm, 'mainComplaint' | 'medicines'>,
-  person: { readonly ageYears?: number | null; readonly campaignId?: string | null } = {}, now = Date.now()): void {
+  person: { readonly ageYears?: number | null; readonly campaignId?: string | null; readonly subject?: string } = {}, now = Date.now()): void {
   const place = here(accountId, facilityId)
   const mainComplaint = form.mainComplaint.trim()
   const medicines = form.medicines.filter(row => row.name.trim()).map(({ name, dose }) => ({ name, dose }))
   place.checks = mainComplaint || medicines.length
-    ? { value: { mainComplaint, medicines }, campaignId: person.campaignId || undefined, adult: adultAt(person.ageYears), ...heldFrom(now) } : null
+    ? { value: { mainComplaint, medicines }, campaignId: person.campaignId || undefined, adult: adultAt(person.ageYears), from: person.subject, ...heldFrom(now) } : null
   place.next = null
 }
 
@@ -135,9 +138,12 @@ export function takeCarriedChecks(accountId: string, facilityId: string, subject
   const doses = checks.adult && adultAt(ageYears)
   return { value: { ...checks.value, medicines: checks.value.medicines.map(({ name, dose }) => ({ name, dose: doses ? dose : '' })) }, until: checks.until }
 }
-/** Its Remove. */
-export function forgetCarriedChecks(accountId: string, facilityId: string): void {
-  here(accountId, facilityId).checks = null
+/** The same person before and after their registration was sent from this page. */
+const personOf = (subject: string | undefined) => (subject?.startsWith('pending-') ? caseMadeFor(subject.slice('pending-'.length)) ?? subject : subject)
+/** Its Remove. `from`: only what came from this person, whose own were taken off again. */
+export function forgetCarriedChecks(accountId: string, facilityId: string, from?: string): void {
+  const place = here(accountId, facilityId)
+  if (from === undefined || personOf(place.checks?.from) === personOf(from)) place.checks = null
 }
 
 /** The person a new registration was opened from, saved: said on it, with the way back to them. */
@@ -151,10 +157,12 @@ export interface SavedPerson {
   readonly noChecks?: boolean
   /** Something kept for them can't be sent as it is: never said to be saved. */
   readonly stuck?: true
+  /** The campaign they were registered in has ended: nobody else can be registered in it. */
+  readonly campaignEnded?: true
 }
 /** What "Next person" leaves behind for them: all at Health ID, waiting on this device or on this page only, or something that can't be sent as it is. */
 export type LeftAs = 'saved' | 'device' | 'page' | 'stuck'
-export function savedPerson(name: string, left: LeftAs, said: Pick<SavedPerson, 'medicines' | 'noChecks'> = {}): SavedPerson {
-  if (left === 'stuck') return { name, stuck: true }
+export function savedPerson(name: string, left: LeftAs, said: Pick<SavedPerson, 'medicines' | 'noChecks' | 'campaignEnded'> = {}): SavedPerson {
+  if (left === 'stuck') return { name, stuck: true, ...(said.campaignEnded ? { campaignEnded: true } : {}) }
   return { name, ...(left === 'device' ? { where: 'on this device' } : left === 'page' ? { where: 'on this page only' } : {}), ...said }
 }

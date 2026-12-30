@@ -15,6 +15,7 @@ import {
   reportStaffSessionRead, staffMfaRequired, staffSessionActor, staffSessionGeneration, staffSessionReadyFor, staffSessionSignal,
   untilStaffSessionReady,
 } from './session'
+import { noteOutreachAccess, noteOutreachAnswered } from './outreachAccess'
 import { inRefreshTurn, refreshInTurn, signOutInTurn } from '../sessionRefreshTurn'
 import { heldByOtherPortal } from '../sessionChange'
 import { staffLoginAction, type StaffProductKey } from '../productHostname'
@@ -2031,6 +2032,18 @@ export interface OutreachTeamMember {
 }
 
 /**
+ * A helper's access to an outreach group ended (POST identity/outreach-team/:membershipId/remove). Asked again for the
+ * same person, the same answer and nothing changes. `campaignsHandedOver`: the campaigns only they were running, whose
+ * admin the organiser who removed them has become.
+ */
+export interface OutreachTeamMemberRemoved {
+  membershipId: string
+  status: string
+  endedAt: string | null
+  campaignsHandedOver: number
+}
+
+/**
  * The answer to an invitation sent (201). Identity does not replay: the same person invited again while one waits is
  * refused with 409 OUTREACH_INVITATION_ALREADY_SENT, so no second email goes.
  */
@@ -2111,8 +2124,11 @@ function reportingSessionEnd(inner: ApiClient): ApiClient {
         // A request whose session has since ended, or sent while none is in use (the
         // session-ended screen), is never restored and repeated: by the time its 401
         // arrives the browser may hold the next person's session.
-        refreshOnUnauthorized: error => staffSessionGeneration() === sentIn && staffSessionActor() !== null
-          && (spec.refreshOnUnauthorized?.(error) ?? true),
+        refreshOnUnauthorized: error => {
+          // Heard before the refresh, which shows the group gone and stops this request here.
+          noteOutreachAccess(error, spec.headers)
+          return staffSessionGeneration() === sentIn && staffSessionActor() !== null && (spec.refreshOnUnauthorized?.(error) ?? true)
+        },
         // It is also cancelled when its session ends, so the next session's identical
         // read never joins it. Calls under /api/v1/auth/ run to completion: an
         // abandoned refresh could leave the browser holding a used refresh token.
@@ -2129,8 +2145,13 @@ function reportingSessionEnd(inner: ApiClient): ApiClient {
           },
         } : {}),
       }
-      try { return await inner.request<T>(own) }
-      catch (error) {
+      const startedAt = Date.now()
+      try {
+        const answer = await inner.request<T>(own)
+        noteOutreachAnswered(spec.headers, startedAt)
+        return answer
+      } catch (error) {
+        noteOutreachAccess(error, spec.headers)
         // Heard on any call, a refresh or session read included: the provider says why once it finds the session ended.
         noteStaffSessionRefusal(error, sentIn)
         // A 403 is reported only when it says the session is a patient's, or one without an
@@ -2259,6 +2280,8 @@ async function signOutStaffSession(confirmFirst: boolean): Promise<void> {
   const sentIn = staffSessionGeneration()
   // The account this sign-out is for, named now: leaving the workspace clears it.
   const actorId = staffSessionActor()
+  // A page with no workspace (an invitation) means whichever session the browser holds, whoever's it is.
+  const stillOurs = async () => actorId === null || stillThisAccount(actorId)
   // From a workspace locked while its session is checked, the browser may already
   // hold another account's session (signed in from another tab): logout ends
   // whichever session the cookies carry. The server is asked first. A browser
@@ -2271,7 +2294,7 @@ async function signOutStaffSession(confirmFirst: boolean): Promise<void> {
     if (found === 'unknown') throw new PlainError(PLAIN.signOutFailed)
   }
   for (let attempt = 1; ; attempt += 1) {
-    try { await signOutInTurn(() => stillThisAccount(actorId), () => client.post<null>('/api/v1/auth/logout')); return }
+    try { await signOutInTurn(stillOurs, () => client.post<null>('/api/v1/auth/logout')); return }
     catch (error) {
       // The browser holds a patient's sign-in now, which Identity neither ended nor
       // changed: this session has already left it.
@@ -2292,9 +2315,9 @@ async function signOutStaffSession(confirmFirst: boolean): Promise<void> {
  * as a refused sign-out: the session is restored, and its account confirmed,
  * before the sign-out is sent again.
  */
-async function stillThisAccount(actorId: string | null): Promise<boolean> {
+async function stillThisAccount(actorId: string): Promise<boolean> {
   const session = await client.get<StaffSession | null>('/api/v1/auth/session', { auth: 'optional', dedupe: false })
-  return actorId !== null && isSessionOf(session, actorId)
+  return isSessionOf(session, actorId)
 }
 
 /**
@@ -2583,6 +2606,14 @@ export const outreachOrganiserApi = {
   acceptInvitation: (proof: { invitationId: string; token: string }, password: string,
     turnstileToken?: string) => inRefreshTurn(() => client.post<OutreachInvitationAccepted>('/api/v1/identity/outreach-invitations/accept',
     { ...proof, password, turnstileAction: 'outreach-invitation', ...(turnstileToken ? { turnstileToken } : {}) },
+    { auth: 'none', retry: NO_RETRY })),
+  /**
+   * Someone with a staff login accepts with its email and password and the link, in one request, and is signed in (owner,
+   * 30 December 2026). A wrong password is answered and counted as at sign-in. An Identity without the route answers 404.
+   */
+  acceptInvitationWithLogin: (proof: { invitationId: string; token: string }, email: string, password: string,
+    turnstileToken?: string) => inRefreshTurn(() => client.post<OutreachInvitationAccepted>('/api/v1/identity/outreach-invitations/accept/with-login',
+    { ...proof, email, password, turnstileAction: 'outreach-invitation', ...(turnstileToken ? { turnstileToken } : {}) },
     { auth: 'none', retry: NO_RETRY })),
 }
 
@@ -3438,6 +3469,13 @@ export const staffApi = {
   createOutreachInvitation: (facilityId: string, input: { name: string; email: string }, idempotencyKey: string) =>
     client.post<OutreachInvitationCreated>('/api/v1/identity/outreach-invitations', input,
       { headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': idempotencyKey }, retry: NO_RETRY }),
+  /**
+   * Ends a helper's access to the group (owner, 29 December 2026): the organiser only, with no password, as inviting
+   * needs none and the person can be invited again. An Identity without the route answers 404 with no code of its own.
+   */
+  removeOutreachTeamMember: (facilityId: string, membershipId: string) =>
+    client.post<OutreachTeamMemberRemoved>(`/api/v1/identity/outreach-team/${encodeURIComponent(membershipId)}/remove`, {},
+      { headers: facilityHeaders(facilityId), retry: NO_RETRY }),
 
   /**
    * Cancels an invitation nobody has accepted yet: its link stops working. Sent once (NO_RETRY). 404
@@ -3456,9 +3494,14 @@ export const staffApi = {
     client.get<OutreachOrganiserAvailability>('/api/v1/identity/outreach-organisers/for-my-account/availability', { retry: NO_RETRY, timeoutMs: 10_000 }),
   startOutreachGroup: (input: OutreachGroupDetails & { termsVersion: string; acceptTerms: true }) =>
     client.post<OutreachGroupStarted>('/api/v1/identity/outreach-organisers/for-my-account', input, { retry: NO_RETRY }),
-  /** A signed-in account accepts an outreach invitation with its link (the email carries no code). */
-  acceptOutreachInvitationSignedIn: (proof: { invitationId: string; token: string }) =>
-    client.post<OutreachInvitationAccepted>('/api/v1/identity/outreach-invitations/signed-in/accept', proof, { retry: NO_RETRY }),
+  /**
+   * The browser's signed-in account accepts an outreach invitation with its link (the email carries no code). The page is
+   * outside the workspace, where a protected request would wait for a session nobody opens: so this one doesn't
+   * (`auth: 'none'`; the cookies and the CSRF header go with it as ever), and an expired one is restored here, once. A 401
+   * says that the session has ended, and the refused refresh has then cleared its cookies.
+   */
+  acceptOutreachInvitationSignedIn: (proof: { invitationId: string; token: string }) => withRestoredSession(() =>
+    client.post<OutreachInvitationAccepted>('/api/v1/identity/outreach-invitations/signed-in/accept', proof, { auth: 'none', retry: NO_RETRY })),
 }
 
 /** The EHR path of an order's routes. */

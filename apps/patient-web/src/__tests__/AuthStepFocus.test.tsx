@@ -158,7 +158,7 @@ describe('patient password recovery', () => {
     await press('Reset password')
     await waitFor(() => expect(document.activeElement).toBe(password))
     expect(password.getAttribute('aria-invalid')).toBeNull()
-    expect(described(password)).toBe('At least 12 characters. Tap Show to check it.')
+    expect(described(password)).toBe('At least 8 characters. Tap Show to check it.')
     expect(shownText(screen.getByRole('alert'))).toBe('That code is wrong or has expired. Check the latest message, or start again for a new code.')
   })
 
@@ -234,12 +234,12 @@ describe('provider and platform password recovery', () => {
     await toPassword()
     const password = screen.getByLabelText('New password')
     expect(screen.queryByLabelText('Confirm new password')).toBeNull()
-    fireEvent.change(password, { target: { value: 'too-short' } })
+    fireEvent.change(password, { target: { value: '7 chars' } })
     await press('Reset password')
     expect(password.getAttribute('aria-invalid')).toBe('true')
-    expect(described(password)).toContain('Use at least 12 characters.')
+    expect(described(password)).toContain('Use at least 8 characters.')
     expect(principal.complete).not.toHaveBeenCalled()
-    fireEvent.change(password, { target: { value: 'a-long-new-password' } })
+    fireEvent.change(password, { target: { value: '8 chars.' } })
     expect(password.getAttribute('aria-invalid')).toBeNull()
   })
 
@@ -348,7 +348,7 @@ describe('patient enrollment', () => {
     const password = screen.getByLabelText('Password')
     await waitFor(() => expect(document.activeElement).toBe(password))
     expect(password.getAttribute('aria-invalid')).toBeNull()
-    expect(described(password)).toBe('At least 12 characters. Tap Show to check it.')
+    expect(described(password)).toBe('At least 8 characters. Tap Show to check it.')
 
     api.enrollmentActivate.mockResolvedValue({ hidCode: 'HID-ABCDEF23' })
     fireEvent.change(password, { target: { value: 'a-long-new-password' } })

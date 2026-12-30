@@ -13,9 +13,11 @@ import { NO_SIGNAL_DEVICE_TEXT, NoSignalBanner } from './noSignal'
 import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachGroupForm } from './OutreachNew'
 import { checksMovedText, KeptHealthChecksPage, PendingHealthChecksPage } from './HealthChecks'
 import type { SavedPerson } from './nextPerson'
+import { knownEndedCampaign } from './outreachServed'
 import type { PendingRegistration } from './offlineQueue'
 import { showKeptResults } from './SensitiveTests'
-import { keptChecksProps, OutreachClearedNote, OutreachQueuePanel, queuedText } from './outreachGroup'
+import { keptChecksProps, OutreachQueuePanel, queuedText } from './outreachGroup'
+import { OutreachClearedNote } from './OutreachClearedNote'
 import { campaignOpenNow } from './outreachParts'
 
 /** How often the page asks whether there is signal again, while it is shown. */
@@ -78,7 +80,7 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
     return () => window.clearInterval(timer)
   }, [])
 
-  const campaigns = offlineCampaigns(snapshot).filter(campaign => campaignOpenNow(campaign))
+  const campaigns = offlineCampaigns(snapshot).filter(campaign => campaignOpenNow(campaign) && !knownEndedCampaign(campaign.id))
   // The campaigns could not all be read the last time Outreach was open with signal (offlineStart.ts `campaignsUnread`):
   // an empty list then says they couldn't be loaded, and what to do, never that the volunteer is in no campaign.
   const campaignsUnread = snapshot.campaignsUnread ? 'offline' : undefined

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  bmiOf, bothChanged, checkScreening, fieldNamedIn, medicineRow, mergeOnto, NOTHING_RECORDED, parseNumber, rebaseInput, screeningForm, type ScreeningForm,
+  bmiOf, bothChanged, checkScreening, fieldNamedIn, medicineRow, mergeOnto, NOTHING_RECORDED, outcomeMayBecome, parseNumber, rebaseInput, screeningForm, type ScreeningForm,
   withUnfinishedLeftOut,
 } from '../../../../ehr-blue/departments/outreach/screening'
 
@@ -144,6 +144,61 @@ describe('the helpers', () => {
  * save by groups of fields saved together, never mixing a reading with the other station's unit or a top number with
  * their bottom one, and only a true clash is said or kept to check.
  */
+/*
+ * The one rule for "Outcome or advice" and the blood group once a campaign has ended: outreach-api's (contract 48.9), its
+ * ended-campaign.ts. A form allowed there later gets its row here.
+ */
+describe('what a saved “Outcome or advice” may become once the campaign has ended', () => {
+  it.each<[string, string | null, string | null, boolean]>([
+    ['nothing saved yet: any text', null, 'Rest', true],
+    ['nothing saved yet: a blood group', null, 'Blood group: O+.', true],
+    ['the same text', 'Rest', 'Rest', true],
+    ['the same text, other spaces', 'Rest  at home ', ' Rest at home', true],
+    ['a space and more after it', 'Rest', 'Rest To hospital today', true],
+    ['advice after a saved blood group', 'Blood group: O+.', 'Blood group: O+. To hospital today', true],
+    ['more after a saved blood group and advice', 'Blood group: O+. Rest', 'Blood group: O+. Rest Come back', true],
+    ['a blood group before a text that says none', 'Rest', 'Blood group: O+. Rest', true],
+    ['its minus is the sign', 'Rest', 'Blood group: AB−. Rest', true],
+    ['“Not known” is one of the list', 'Rest', 'Blood group: Not known. Rest', true],
+    ['a full stop directly after it, a space and more', 'Rest', 'Rest. To hospital today', true],
+    ['a comma', 'Rest', 'Rest, then home', true],
+    ['a semicolon', 'Blood group: O+. Rest', 'Blood group: O+. Rest; come back', true],
+    ['a sign alone', 'Rest', 'Rest.', false],
+    ['a sign with no space after it', 'Rest', 'Rest.To hospital', false],
+    ['two signs', 'Rest', 'Rest.. To hospital', false],
+    ['another sign', 'Rest', 'Rest! To hospital', false],
+    ['letters directly after it', 'Rest', 'Restful sleep', false],
+    ['a blood group and more, in one save', 'Rest', 'Blood group: O+. Rest To hospital', true],
+    ['the same with a full stop', 'Rest', 'Blood group: O+. Rest. To hospital', true],
+    ['a blood group over “Not known”', 'Blood group: Not known. Rest', 'Blood group: O+. Rest', true],
+    ['the same with nothing else saved, and more', 'Blood group: Not known.', 'Blood group: O+. To hospital', true],
+    ['“Not known” over a blood group', 'Blood group: O+. Rest', 'Blood group: Not known. Rest', false],
+    ['a blood group taken out', 'Blood group: Not known. Rest', 'Rest', false],
+    ['a blood group after an old genotype', 'Genotype: AS. Rest', 'Genotype: AS. Blood group: O+. Rest', true],
+    ['the same with nothing else saved', 'Genotype: AS.', 'Genotype: AS. Blood group: O+.', true],
+    ['the same, over “Not known” and with more', 'Genotype: AS. Blood group: Not known. Rest', 'Genotype: AS. Blood group: O+. Rest, then home', true],
+    ['a blood group before an old genotype', 'Genotype: AS. Rest', 'Blood group: O+. Genotype: AS. Rest', false],
+    ['another genotype', 'Genotype: AS. Rest', 'Genotype: AA. Blood group: O+. Rest', false],
+    ['a genotype put before it', 'Rest', 'Genotype: AS. Blood group: O+. Rest', false],
+    ['a second blood group put in, typed by hand', 'Rest', 'Blood group: O+. Rest Group A+', false],
+    ['another word', 'Rest', 'Go home', false],
+    ['a shorter text', 'Rest at home', 'Rest', false],
+    ['emptied', 'Rest', null, false],
+    ['a word in the middle', 'Rest at home', 'Rest well at home', false],
+    ['more before it', 'Rest', 'Please Rest', false],
+    ['other upper or lower case', 'Rest', 'rest To hospital', false],
+    ['another blood group', 'Blood group: O+. Rest', 'Blood group: A+. Rest', false],
+    ['one with a hyphen, not of the list', 'Rest', 'Blood group: O-. Rest', false],
+    ['one before “Blood group O+”, typed by hand', 'Blood group O+', 'Blood group: A+. Blood group O+', false],
+    ['one before “bloodgroup: o+”', 'bloodgroup: o+', 'Blood group: O+. bloodgroup: o+', false],
+    ['one before “Blood type A”', 'Blood type A', 'Blood group: A+. Blood type A', false],
+    ['one before “Group O positive”', 'Rest. Group O positive', 'Blood group: O+. Rest. Group O positive', false],
+    ['“group” of something else says none', 'Joined a support group', 'Blood group: O+. Joined a support group', true],
+  ])('%s', (_what, saved, next, may) => {
+    expect(outcomeMayBecome(saved, next)).toBe(may)
+  })
+})
+
 describe('merging two stations’ checks', () => {
   it('keeps a blood sugar typed in mmol/L whole against another station’s mg/dL reading', () => {
     const theirs = form({ glucoseValue: '100', glucoseUnit: 'mg/dL' })
@@ -206,5 +261,22 @@ describe('merging two stations’ checks', () => {
     const clash = rebaseInput({ ...NULLS, glucoseValue: 100, glucoseUnit: 'mg/dL' }, { ...NULLS, glucoseValue: 20, glucoseUnit: 'mmol/L' }, null)
     expect(clash.conflicts.sort()).toEqual(['glucoseMeterLimit', 'glucoseTiming', 'glucoseUnit', 'glucoseValue'].filter(key => key in NULLS).sort())
     expect([clash.input.glucoseValue, clash.input.glucoseUnit]).toEqual([20, 'mmol/L'])
+  })
+
+  it.each<[string, string | null, string | null, string | null, string | null]>([
+    ['the desk’s blood group and this device’s advice', 'Blood group: O+.', 'To hospital today', null, 'Blood group: O+. To hospital today'],
+    ['the advice and this device’s blood group', 'To hospital today', 'Blood group: O+.', null, 'Blood group: O+. To hospital today'],
+    ['the same blood group, and advice here only', 'Blood group: O+.', 'Blood group: O+. To hospital today', null, 'Blood group: O+. To hospital today'],
+    ['the same advice, and a blood group here only', 'Rest', 'Blood group: O+. Rest', null, 'Blood group: O+. Rest'],
+    ['advice corrected here on a blood group added since', 'Blood group: O+. Rest', 'Go home', 'Rest', 'Blood group: O+. Go home'],
+    ['another blood group', 'Blood group: A+.', 'Blood group: O+. To hospital today', null, null],
+    ['another advice', 'Blood group: O+. Rest', 'To hospital today', null, null],
+    ['a blood group written by hand in the advice', 'Blood group: A+.', 'Group O+', null, null],
+    ['the same the other way round', 'Blood group O+', 'Blood group: A+.', null, null],
+    ['too long together', 'a'.repeat(490), 'Blood group: O+.', null, null],
+  ])('on this device, “Outcome or advice” is two parts: %s', (_what, held, mine, before, joined) => {
+    const { input, conflicts } = rebaseInput({ ...NULLS, outcome: held }, { ...NULLS, outcome: mine }, { ...NULLS, outcome: before })
+    expect(conflicts).toEqual(joined === null ? ['outcome'] : [])
+    if (joined !== null) expect(input.outcome).toBe(joined)
   })
 })

@@ -96,7 +96,7 @@ export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure, l
   useLeaveGuard(leaveRef, leave)
   return (
     <FormPage title="New campaign"
-      description="Plan outreach work. You become the campaign’s first admin: you add the people who work on it, and open and close it."
+      description="Plan outreach work. You become the campaign’s first admin: you can open it, close it and add people to it."
       back={{ label: 'Back to list', onClick: back, unavailable: busy }}>
       <form className="flex flex-col gap-4" noValidate onSubmit={event => void create(event)}>
         <p className="m-0 text-caption text-ink-3">Fields marked * are required.</p>

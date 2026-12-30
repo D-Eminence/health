@@ -96,7 +96,8 @@ export function useTypedWhileSaving(readOnly: boolean, onLost: (names: readonly 
       here.blur()
       holdSpaces()
     }
-    onLost(lost.map(box => box.name).filter(Boolean))
+    // Not one that is locked for good now, as the campaign has ended: there is nothing to type again.
+    onLost(lost.filter(box => !box.isConnected || !box.readOnly).map(box => box.name).filter(Boolean))
   })
   return (event: ReactKeyboardEvent<HTMLElement>) => {
     const box = event.target

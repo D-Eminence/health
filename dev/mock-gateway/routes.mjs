@@ -357,6 +357,12 @@ function outreachSignupRoute(method, path, { body } = {}) {
     outreachInvitationStore.unshift(created)
     return [201, { invitationId: created.invitationId, expiresAt: created.expiresAt, deliveryOutcome: 'accepted', replayed: false }]
   }
+  if (method === 'POST' && path === `${invitations}/accept/with-login`) {
+    if (!body?.invitationId || !body?.token || !body?.email || !body?.password) return outreachProblem(400, 'VALIDATION_FAILED', 'Enter the email and password.')
+    if (body.password === 'wrong-password') return outreachProblem(401, 'AUTHENTICATION_REQUIRED', 'Invalid credentials')
+    return [200, { accepted: true, facilityId: OUTREACH_GROUP_ID, membershipId: 'b2000000-0000-4000-8000-000000000002', roleCode: 'outreach_volunteer',
+      actor: staffSession().actor, expiresAt: iso(15 * MIN) }]
+  }
   if (method === 'POST' && (path === `${invitations}/accept` || path === `${invitations}/signed-in/accept`)) {
     // By link only: the email carries no code.
     if (!body?.invitationId || !body?.token || 'code' in body || 'email' in body) return outreachProblem(400, 'VALIDATION_FAILED', 'Open the link from the email again.')

@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useLayoutEffect, useState, type FormEvent } from 'react'
 import { EhrButton, EhrField, EhrInput } from '@hid/ui/ehr'
+import { passwordLength } from '../../authSteps'
 import { Turnstile } from '../../Turnstile'
 import { organizationTypeNote } from '../../staff/routes/ProviderEnrollment'
 import { registeringDetails, seconds, waitWords, type OrganizationType } from './enrollmentRules'
@@ -87,10 +88,12 @@ export function PasswordStep({ e }: { readonly e: Enrollment }) {
   const [confirm, setConfirm] = useState('')
   const [mismatch, setMismatch] = useState(false)
   const registering = e.registering
+  // The password was refused: back to its field, whose error says why.
+  useLayoutEffect(() => { if (e.passwordRefused) document.getElementById('hid-ehr-signup-password')?.focus() }, [e.passwordRefused])
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (e.busy || e.password.length < 12) return
+    if (e.busy || passwordLength(e.password) < 8) return
     if (confirm !== e.password) { setMismatch(true); return }
     setMismatch(false)
     void e.activate()
@@ -112,19 +115,20 @@ export function PasswordStep({ e }: { readonly e: Enrollment }) {
       </div>
       <Alert e={e} />
       <form className="hid-ehr-signup-form hid-ehr-signup-stack" noValidate onSubmit={submit}>
-        <p id="hid-ehr-signup-password-hint" className="hid-ehr-hint">Choose a password of at least 12 characters. You’ll use
+        <p id="hid-ehr-signup-password-hint" className="hid-ehr-hint">Choose a password of at least 8 characters. You’ll use
           it with {e.accountEmail} to sign in. Once your account is created, you go straight into the Provider Portal as your
           facility’s administrator.</p>
         {/* Lets a password manager save the new password with its email. */}
         <input type="email" hidden readOnly autoComplete="username" value={e.accountEmail} />
         <PasswordField label="Password" controlId="hid-ehr-signup-password" required autoComplete="new-password"
-          minLength={12} maxLength={256} aria-describedby="hid-ehr-signup-password-hint" value={e.password}
-          onChange={event => e.setPassword(event.target.value)} />
+          minLength={8} maxLength={256} aria-describedby="hid-ehr-signup-password-hint" value={e.password}
+          error={e.passwordRefused}
+          onChange={event => e.changePassword(event.target.value)} />
         <PasswordField label="Confirm password" controlId="hid-ehr-signup-confirm" toggleLabel="Show password confirmation" required
           autoComplete="new-password"
           maxLength={256} value={confirm} error={mismatch ? 'Passwords do not match.' : undefined}
           onChange={event => setConfirm(event.target.value)} />
-        <EhrButton type="submit" className="hid-ehr-signup-wide" busy={e.busy} disabled={e.password.length < 12}>
+        <EhrButton type="submit" className="hid-ehr-signup-wide" busy={e.busy} disabled={passwordLength(e.password) < 8}>
           {e.busy ? 'Creating provider account…' : 'Create provider account'}
         </EhrButton>
       </form>

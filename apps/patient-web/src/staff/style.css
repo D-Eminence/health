@@ -19,6 +19,8 @@ body { margin: 0; }
 .staff-app { min-height: 100svh; background: var(--color-page); }
 /* Outreach with no signal: a calm line above the open workspace (staff/App.tsx NoSignalBanner). */
 .staff-no-signal { margin: 0; padding: 8px 16px; background: var(--color-surface-tint); border-bottom: 1px solid var(--color-line); color: var(--color-ink); font-size: 14px; line-height: 1.4; text-align: center; position: sticky; top: 0; z-index: var(--z-dropdown); }
+/* Long, and read once: it scrolls away with the page. */
+.staff-cleared-note { position: static; }
 /* Asked before signing out while it would delete something on this device (staff/App.tsx SignOutPrompt). A long list
    of registrations Health ID refused scrolls inside the question, so its buttons stay reachable on a small phone. */
 .staff-sign-out-prompt-backdrop { position: fixed; inset: 0; z-index: var(--z-dialog); display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / .4); }

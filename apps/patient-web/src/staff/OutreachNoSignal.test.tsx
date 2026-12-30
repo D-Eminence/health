@@ -703,6 +703,23 @@ describe('the page shown once Health ID ended the session', () => {
   })
 })
 
+describe('a session that ended, of someone removed from the group', () => {
+  it('doesn’t tell them that signing in sends what they saved for it', async () => {
+    serve({
+      [SESSION]: [sessionOf(), () => problem(401, 'AUTHENTICATION_REQUIRED', 'Valid authentication is required')],
+      [REFRESH]: [() => problem(401, 'AUTHENTICATION_REQUIRED', 'Refresh session is no longer active')],
+    })
+    // Their session lists the hospital only: the group it was saved for is not among their facilities any more.
+    const { store } = await queueWith([{ localCommandId: 'c-1', accountId: 'staff-1', facilityId: 'group-left' }])
+    await open('/provider/outreach')
+    screenOffFor(5)
+    const page = (await screen.findByRole('heading', { name: SESSION_ENDED })).closest('section')!
+    await act(async () => { await new Promise(resolve => { setTimeout(resolve, 20) }) })
+    expect(within(page).getByRole('status').textContent).toBe('')
+    expect(await store.list()).toHaveLength(1)
+  })
+})
+
 describe('a session Health ID ended while registrations wait', () => {
   it('keeps them on the phone for the same account to send after signing in again; another account never sees or sends them', async () => {
     const calls = serve({

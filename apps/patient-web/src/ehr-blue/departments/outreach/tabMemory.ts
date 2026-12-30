@@ -12,13 +12,15 @@
  *    Idempotency-Key in use, never the code itself; and a claim code just made, for up to 15 minutes, so the slip can
  *    still print it after an accidental reload;
  *  - the outreach group this tab last chose, so a reload lands back on it (staff/App.tsx);
+ *  - the ids of the outreach groups this person's access has ended at, as Health ID said (staff/outreachAccess.ts);
  *  - this tab's own random id, for the lock below.
  *
  * Nothing about a person ever goes in localStorage. It holds only the cross-tab send lock (claimStorageLock: a
  * registration's random command id, a random tab id and a time, only where the browser has no Web Locks), and how many
  * things were cleared from this device past their 14 days, by account id, until that account has read it (noteCleared:
- * counts only), and what this device's clock read, to know a date it got wrong (noteClock: times and random ids). Every read and write is wrapped: a browser that refuses storage keeps nothing and loses
- * nothing more than before. Browser storage is allowed in this one module only (eslint.config.js, docs/ARCHITECTURE.md).
+ * counts only), what this device's clock read, to know a date it got wrong (noteClock: times and random ids), and which
+ * accounts no longer work at a group they kept something for (noteAccessEnded: account and facility ids). Every read and
+ * write is wrapped: a browser that refuses storage keeps nothing and loses nothing more than before. Browser storage is allowed in this one module only (eslint.config.js, docs/ARCHITECTURE.md).
  */
 
 import type { Facility, StaffSession } from '../../../staff/api'
@@ -69,20 +71,33 @@ export function onForgetOutreachTab(forget: () => void): void {
 /** What a person's page on screen does as its unsaved work is given up. */
 type GiveUp = (deletedSince?: number) => void | Promise<unknown>
 const givingUp = new Set<GiveUp>()
+/*
+ * The same of the pages that went last. A save of theirs may still be on its way, or have been put on this device after the
+ * question was asked (their access to the group ended meanwhile, and the page went by itself): "Sign out and delete" is
+ * told to them too. "Leave anyway?" on another person's page is not.
+ */
+const wentLast = new Set<GiveUp>()
+const WENT_LAST = 20
+memories.add(() => wentLast.clear())
 
-/** Tells `giveUp` as what isn't saved on screen is given up (giveUpWork); answers how to stop being told. */
+/** Tells `giveUp` as what isn't saved on screen is given up (giveUpWork); answers what to do as its page goes. */
 export function onGiveUpWork(giveUp: GiveUp): () => void {
   givingUp.add(giveUp)
-  return () => { givingUp.delete(giveUp) }
+  return () => {
+    if (!givingUp.delete(giveUp)) return
+    wentLast.add(giveUp)
+    for (const oldest of wentLast) { if (wentLast.size <= WENT_LAST) break; wentLast.delete(oldest) }
+  }
 }
 
 /**
  * The volunteer gave up what isn't saved on the page on screen: "Leave anyway?" answered yes, or "Sign out and delete". A save
  * of it still on its way sends and keeps nothing more. Only that page's: another person's save goes on. Signed out so
- * (`deletedSince`: when the question was asked), what such a save put on this device since then is taken off again too.
+ * (`deletedSince`: when the question was asked), what such a save put on this device since then is taken off again too, also
+ * by a page that went meanwhile.
  */
 export async function giveUpWork(deletedSince?: number): Promise<void> {
-  await Promise.all([...givingUp].map(giveUp => giveUp(deletedSince)))
+  await Promise.all([...givingUp, ...(deletedSince === undefined ? [] : wentLast)].map(giveUp => giveUp(deletedSince)))
 }
 
 /** Removes everything outreach kept in this tab (signing out), and what its pages keep in memory. Never throws. */
@@ -117,14 +132,15 @@ export const unsavedTestResults = (): boolean => unsavedSensitiveTests.current
 /**
  * Whether the account has health checks typed and not saved in this tab: on screen now, or kept for a reload on any
  * registration (HealthChecks.tsx keeps them as `health-checks:{account}:{facility}:{registration}`). Signing out deletes
- * what this tab keeps (forgetOutreachTab), so the sign-out question asks first while this is true. Never throws.
+ * what this tab keeps (forgetOutreachTab), so the sign-out question asks first while this is true. `null`: anyone's.
+ * Never throws.
  */
-export function unsavedHealthChecksFor(accountId: string): boolean {
+export function unsavedHealthChecksFor(accountId: string | null): boolean {
   if (unsavedHealthChecks.current) return true
   try {
     const store = tabStore()
     if (!store) return false
-    const own = `${PREFIX}health-checks:${accountId}:`
+    const own = `${PREFIX}health-checks:${accountId === null ? '' : `${accountId}:`}`
     for (let index = 0; index < store.length; index += 1) {
       const key = store.key(index)
       if (!key?.startsWith(own)) continue
@@ -154,16 +170,16 @@ export interface ClearedCounts {
 }
 const CLEARED = `${PREFIX}cleared:`
 const count = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0)
-// Where the browser refuses storage: this page's memory.
+// What the browser couldn't store: this page's memory of it, newer than what is stored. Never a copy of what is: read in another tab, it's gone there.
 const clearedHere = new Map<string, ClearedCounts>()
 
 /** What was cleared of this account's and not read yet, or null. */
 export function clearedFor(accountId: string): ClearedCounts | null {
   let kept = clearedHere.get(accountId) ?? null
   try {
-    const raw = JSON.parse(sharedStore()?.getItem(CLEARED + accountId) ?? 'null') as Partial<Record<keyof ClearedCounts, unknown>> | null
+    const raw = kept ? null : JSON.parse(sharedStore()?.getItem(CLEARED + accountId) ?? 'null') as Partial<Record<keyof ClearedCounts, unknown>> | null
     if (raw && typeof raw === 'object') kept = { registrations: count(raw.registrations), checks: count(raw.checks), sensitive: count(raw.sensitive) }
-  } catch { /* unreadable: as this page knows it */ }
+  } catch { /* unreadable: nothing to say */ }
   return kept && kept.registrations + kept.checks + kept.sensitive > 0 ? kept : null
 }
 
@@ -172,13 +188,65 @@ export function noteCleared(accountId: string, what: keyof ClearedCounts): void 
   const before = clearedFor(accountId) ?? { registrations: 0, checks: 0, sensitive: 0 }
   const now = { ...before, [what]: before[what] + 1 }
   clearedHere.set(accountId, now)
-  try { sharedStore()?.setItem(CLEARED + accountId, JSON.stringify(now)) } catch { /* said on this page only */ }
+  try {
+    const store = sharedStore()
+    if (!store) return
+    store.setItem(CLEARED + accountId, JSON.stringify(now))
+    clearedHere.delete(accountId)
+  } catch { /* said on this page only */ }
 }
 
 /** The account has read it. Never throws. */
 export function forgetCleared(accountId: string): void {
   clearedHere.delete(accountId)
   try { sharedStore()?.removeItem(CLEARED + accountId) } catch { /* nothing is kept */ }
+}
+
+/** Whose access to which group has ended, as their session showed, and since when: one key for each account and group. */
+const ENDED = `${PREFIX}ended:`
+const endedKey = (accountId: string, facilityId: string) => `${ENDED}${accountId}:${facilityId}`
+function endedSince(accountId: string, facilityId: string): number | null {
+  try {
+    const at = Number(sharedStore()?.getItem(endedKey(accountId, facilityId)) ?? Number.NaN)
+    return Number.isFinite(at) ? at : null
+  } catch { return null }
+}
+function dropEnded(goes: (key: string) => boolean): void {
+  try {
+    const store = sharedStore()
+    if (!store) return
+    for (const key of Array.from({ length: store.length }, (_, index) => store.key(index))) if (key?.startsWith(ENDED) && goes(key)) store.removeItem(key)
+  } catch { /* nothing is kept */ }
+}
+
+/**
+ * This account's session no longer shows the group: remembered on this device, after signing out too, so what it saved for
+ * that group stays no longer than its 14 days (offlineQueue.ts). Only on this device's storage, which every tab reads: a
+ * page's own memory of it could outlive the group letting them in again. Never throws.
+ */
+export function noteAccessEnded(accountId: string, facilityId: string, now = Date.now()): void {
+  const since = endedSince(accountId, facilityId)
+  if (since !== null && since <= now) return
+  try { sharedStore()?.setItem(endedKey(accountId, facilityId), String(now)) } catch { /* not known: nothing goes early */ }
+}
+/** The group let them in (again), as the session says, or an invitation accepted here (`accountId` null: anyone's). Never throws. */
+export function forgetAccessEnded(accountId: string | null, facilityIds: readonly string[]): void {
+  dropEnded(key => facilityIds.some(id => (accountId === null ? key.endsWith(`:${id}`) : key === endedKey(accountId, id))))
+}
+/** Only what these keep here still needs it: `kept` are the account and group of each thing left on this device. Never throws. */
+export function keepAccessEndedOnly(kept: readonly { readonly accountId: string; readonly facilityId: string }[]): void {
+  const needed = new Set(kept.map(entry => endedKey(entry.accountId, entry.facilityId)))
+  dropEnded(key => !needed.has(key))
+}
+/** Someone here is in their group after all, and which one isn't known. Never throws. */
+export const forgetEveryAccessEnded = (): void => dropEnded(() => true)
+/** Whether the account's last session here no longer showed the group. */
+export const accessEndedFor = (accountId: string, facilityId: string): boolean => endedSince(accountId, facilityId) !== null
+/** One answer without the group deletes nothing at once: the group, shown again within this, still has its 14-day-old work tried first. */
+export const ENDED_SURE_MS = 60 * 60 * 1000
+export function accessSurelyEnded(accountId: string, facilityId: string, now = Date.now()): boolean {
+  const since = endedSince(accountId, facilityId)
+  return since !== null && now - since >= ENDED_SURE_MS
 }
 
 const CLOCK = `${PREFIX}clock`
@@ -443,15 +511,15 @@ export function newRegistrationToContinue(accountId: string, facilityId: string,
 
 /**
  * Whether this tab (or this page's memory) keeps a New registration half typed for the account, at any facility, still
- * within its time: the sign-out question names it before signing out deletes it. Never throws.
+ * within its time: the sign-out question names it before signing out deletes it. `null`: for anyone. Never throws.
  */
-export function halfTypedRegistrationFor(accountId: string, now = Date.now()): boolean {
-  const inMemory = `new-registration:${accountId}:`
+export function halfTypedRegistrationFor(accountId: string | null, now = Date.now()): boolean {
+  const inMemory = `new-registration:${accountId === null ? '' : `${accountId}:`}`
   for (const [key, held] of newRegistrationsInMemory) if (key.startsWith(inMemory) && held.until > now) return true
   try {
     const store = tabStore()
     if (!store) return false
-    const own = `${PREFIX}new-registration:${accountId}:`
+    const own = `${PREFIX}${inMemory}`
     for (let index = 0; index < store.length; index += 1) {
       const key = store.key(index)
       if (!key?.startsWith(own)) continue

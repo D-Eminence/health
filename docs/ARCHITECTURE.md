@@ -1259,8 +1259,9 @@ just made with no email or phone, for 15 minutes, so the slip can still print it
 after an accidental reload (the screen does not show it again), the outreach group
 this tab last chose, and the tab's own random id. Its only localStorage values are
 the send lock above and, until its owner has read it, how many registrations and
-people's results were cleared past their 14 days (counts by account id, nothing of a person), and what this device's
-clock read (`noteClock`: times and random ids). This is a reviewed exception for field work with patchy
+people's results were cleared past their 14 days (counts by account id, nothing of a person), what this device's
+clock read (`noteClock`: times and random ids), and, while something unsent of theirs is kept, whose access to which
+outreach group has ended and since when (`noteAccessEnded`: account and facility ids). This is a reviewed exception for field work with patchy
 networks; it needs the owner's sign-off before release.
 Outreach with no signal (owner, 13 November 2026): on Health ID
 Outreach's own site, for an outreach group's members, and (owner, 14 December

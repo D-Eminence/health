@@ -5,7 +5,7 @@ import { PasswordInput } from '@hid/ui'
 import { Turnstile } from '../Turnstile'
 import type { AuthStep } from '../AuthLayout'
 import { createPrincipalRecoveryApi, type RecoveryAudience } from '../recoveryApi'
-import { describedBy, isFieldProblem, recoveryRefusal, useDocumentTitle, useStepFocus } from '../authSteps'
+import { describedBy, isFieldProblem, newPasswordRefusal, passwordLength, recoveryRefusal, useDocumentTitle, useStepFocus } from '../authSteps'
 import { CodeBoxes, codeComplete } from '../CodeBoxes'
 import { CODE_BUDGET_HINT, useCodeBudgetNote, useResendWait } from './recoveryWait'
 import { Alert, Button, buttonClass, Field } from '../kasuwa/ui'
@@ -79,8 +79,8 @@ export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout 
       if (isHidApiError(reason) && reason.code === 'OTP_INVALID_OR_EXPIRED') budget.refused(identifier)
       const aboutField = isFieldProblem(reason, stepCodes)
       // A staff reset is said in plain words (owner's rule, 1 Nov 2026); the admin console's wording is its own.
-      setError(audience === 'staff' ? recoveryRefusal(reason, 'facility')
-        : isHidApiError(reason) ? reason.message : 'We could not complete that step. Please try again.')
+      setError(audience === 'staff' ? recoveryRefusal(reason, 'facility', password)
+        : newPasswordRefusal(reason, password) ?? (isHidApiError(reason) ? reason.message : 'We could not complete that step. Please try again.'))
       setFieldError(aboutField)
       setErrorAlert(!aboutField || fromField)
     } finally {
@@ -125,7 +125,7 @@ export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout 
   function complete(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || !challengeId || !verificationToken) return
-    if (password.length < 12) { setTooShort(true); stepFocus.focus(); return }
+    if (passwordLength(password) < 8) { setTooShort(true); stepFocus.focus(); return }
     void run(async () => {
       await api.complete(challengeId, verificationToken, password)
       setVerificationToken('')
@@ -184,12 +184,12 @@ export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout 
         {budget.shown && <p className="m-0 text-[13px] text-ink-3">{CODE_BUDGET_HINT}</p>}
       </form>}
       {step === 'password' && <form onSubmit={complete} noValidate className="flex flex-col gap-4">
-        <Field label="New password" htmlFor="work-recovery-password" hintId="work-recovery-password-hint" hint="At least 12 characters. Tap Show to check it."
+        <Field label="New password" htmlFor="work-recovery-password" hintId="work-recovery-password-hint" hint="At least 8 characters. Tap Show to check it."
           errorId={fieldError ? errorId : tooShort ? 'work-recovery-short' : undefined}
-          error={fieldError ? problem : tooShort && password.length < 12 ? 'Use at least 12 characters.' : undefined}>
+          error={fieldError ? problem : tooShort && passwordLength(password) < 8 ? 'Use at least 8 characters.' : undefined}>
           <PasswordInput id="work-recovery-password" toggleLabel="Show new password" ref={stepFocus.target} required autoComplete="new-password"
-            minLength={12} maxLength={256} value={password}
-            onChange={event => { setPassword(event.target.value); if (event.target.value.length >= 12) setTooShort(false) }}
+            minLength={8} maxLength={256} value={password}
+            onChange={event => { setPassword(event.target.value); if (passwordLength(event.target.value) >= 8) setTooShort(false) }}
             aria-invalid={invalid ?? (tooShort || undefined)} aria-describedby={describedBy('work-recovery-password-hint', errorId, tooShort && 'work-recovery-short')} />
         </Field>
         <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy}>{busy ? 'Saving…' : 'Reset password'}</Button>

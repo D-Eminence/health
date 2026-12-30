@@ -3,8 +3,9 @@ import { reportHandled } from '@hid/observability'
 import {
   staffApi, type OutreachSensitiveTest, type OutreachSensitiveTestCode, type OutreachSensitiveTestInput, type OutreachSensitiveTests,
 } from '../../../staff/api'
+import { refusedNotInTeam } from '../../../outreachProblems'
 import { holdDatabase, request, type WithinStore } from './offlineDb'
-import { SENSITIVE_TEST_OFF } from './screening'
+import { CAMPAIGN_ENDED_CODE, CAMPAIGN_ENDED_REFUSED, SENSITIVE_TEST_OFF } from './screening'
 import { caseMadeFor } from './sentRegistrations'
 import { dateKept } from './tabMemory'
 
@@ -184,7 +185,7 @@ export interface SensitiveStore {
   change<T>(update: (all: readonly PendingSensitiveTests[]) => Written & { readonly result: T }): Promise<T>
 }
 
-const SENSITIVE_DATABASE = 'hid-outreach-offline-sensitive'
+export const SENSITIVE_DATABASE = 'hid-outreach-offline-sensitive'
 const SENSITIVE_STORE = 'pending-sensitive-tests'
 
 /** Their failures, by a fixed code only (never an entry, a test, a result or an id). */
@@ -851,6 +852,33 @@ export function withTheirs(test: OutreachSensitiveTestInput, theirs: OutreachSen
   return Object.keys(ticks).length || referredTo !== mine ? { ...named, ...ticks, ...(referredTo === mine ? {} : { referredTo: referredTo || null }) } : named
 }
 
+const DETAILS = ['hivPretestCounselled', 'repeatedAfterInvalid', 'testerName', 'testerTrained'] as const
+/**
+ * The same result as Health ID holds it (`theirs`), with only what may still be added once the campaign has ended (contract
+ * 48.9): who tested and who agreed stay as they are saved, while the counselling, the referral and whatever was left empty
+ * go with it. Null where it is another result, or nothing of it is left to add.
+ */
+function addedTo(test: OutreachSensitiveTestInput, theirs: OutreachSensitiveTestInput): OutreachSensitiveTestInput | null {
+  if (test.result !== theirs.result) return null
+  const agreed = theirs.consented === true ? theirs : test
+  const next: OutreachSensitiveTestInput = {
+    ...sensitiveInputOf(test), ...Object.fromEntries(DETAILS.map(key => [key, theirs[key] || test[key] || theirs[key]])),
+    consented: agreed.consented, consentMethod: agreed.consentMethod, guardianName: agreed.guardianName, consentNoticeVersion: agreed.consentNoticeVersion,
+    resultGivenInPerson: test.resultGivenInPerson || theirs.resultGivenInPerson, posttestCounselled: test.posttestCounselled || theirs.posttestCounselled,
+    referredTo: test.referredTo || theirs.referredTo, counsellorName: test.counsellorName || theirs.counsellorName,
+  }
+  return sameTestResult(next, theirs) ? null : next
+}
+/** What of a result typed here Health ID doesn't hold, where it holds the same one (`held`): only what was refused in it. */
+export function refusedIn(test: OutreachSensitiveTestInput, held: OutreachSensitiveTestInput | null | undefined): OutreachSensitiveTestInput {
+  if (held?.result !== test.result) return test
+  const next: Record<string, unknown> = { ...test }
+  for (const key of ['hivPretestCounselled', 'repeatedAfterInvalid', 'resultGivenInPerson', 'posttestCounselled'] as const) if (test[key] && held[key]) next[key] = false
+  for (const key of ['referredTo', 'testerName', 'counsellorName'] as const) if (test[key] === held[key]) next[key] = null
+  if (sameAgreement(test, held)) Object.assign(next, { consented: false, consentMethod: null, guardianName: null })
+  return next as unknown as OutreachSensitiveTestInput
+}
+
 /**
  * How a result to send stands against what Health ID holds for its test now (`now`): 'there' already; 'free' to go; or
  * 'theirs': someone else recorded another result that nobody here has seen. Free where Health ID holds what was on screen
@@ -941,8 +969,19 @@ export function testSwitchedOff(caught: unknown): string | null {
   return typeof details.test === 'string' ? details.test : null
 }
 
-/** The one test a refusal is about, so the others can go without it: switched off here, or a pregnancy test for someone registered as male. */
+/** The first test whose saved result the campaign's end keeps as it is (409 OUTREACH_CAMPAIGN_ENDED's `details.test`), or null. */
+export function endedTest(caught: unknown): string | null {
+  if (!isHidApiError(caught) || caught.code !== CAMPAIGN_ENDED_CODE) return null
+  const details = caught.details && typeof caught.details === 'object' && !Array.isArray(caught.details) ? caught.details as Record<string, unknown> : {}
+  return typeof details.test === 'string' ? details.test : null
+}
+
+/**
+ * The one test a refusal is about, so the others can go without it: switched off here, a pregnancy test for someone
+ * registered as male, or a saved result the campaign's end keeps.
+ */
 export function refusedTest(caught: unknown): string | null {
+  if (endedTest(caught) !== null) return endedTest(caught)
   return isHidApiError(caught) && caught.code === 'OUTREACH_PREGNANCY_TEST_NOT_APPLICABLE' ? 'pregnancy' : testSwitchedOff(caught)
 }
 
@@ -952,6 +991,8 @@ export function sensitiveRefusal(caught: unknown): string | null {
   switch (caught.code) {
     case 'OUTREACH_SENSITIVE_TEST_OFF': return SENSITIVE_TEST_OFF
     case 'OUTREACH_PREGNANCY_TEST_NOT_APPLICABLE': return SENSITIVE_PREGNANCY_NOT_APPLICABLE
+    // Never a clash: sending it again, or reading and sending again, can't help.
+    case CAMPAIGN_ENDED_CODE: return CAMPAIGN_ENDED_REFUSED
     case 'OUTREACH_REGISTRATION_REDACTED': return SENSITIVE_REDACTED
     case 'OUTREACH_REGISTRATION_NOT_FOUND': return SENSITIVE_NOT_FOUND
     case 'PERMISSION_DENIED': return caught.status === 403 ? SENSITIVE_NOT_ALLOWED : null
@@ -962,6 +1003,11 @@ export function sensitiveRefusal(caught: unknown): string | null {
       if (caught.status === 422 || caught.status === 400) return SENSITIVE_INVALID
       return null
   }
+}
+
+/** The same for results kept on this device, which always say why: the helper was not in the team then, or the general words. */
+export function sensitiveRefusalKept(caught: unknown): string {
+  return sensitiveRefusal(caught) ?? refusedNotInTeam(caught, 'results') ?? SENSITIVE_INVALID
 }
 
 /** What sending one registration's results came to. */
@@ -1132,22 +1178,46 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
   }
   /** Sends what is still to be sent on this version, without any test Health ID refuses by name. */
   const sendOn = async (on: number | null, fresh: boolean): Promise<SensitiveOutcome> => {
-    for (let again = fresh; ; again = false) {
+    // The very result saved, by another tester or agreement, once the campaign has ended: only what it adds goes.
+    const adding = new Map<string, OutreachSensitiveTestInput>()
+    /** Those, as Health ID holds them (`held`), stay here with only what was refused in them, and why. */
+    const keepRefused = (held: ReadonlyMap<string, OutreachSensitiveTestInput>) => write(current => rebodied(current, current.tests.map(row => refusedIn(row, held.get(row.test))),
+      { ...stopsOf(current), ...labelled([...held.keys()], { refusal: CAMPAIGN_ENDED_REFUSED }) })).then(written => { sensitiveChanged(); return written })
+    let again = fresh
+    for (;;) {
       // On another version than this key was sent on, it goes with a new one (the read showed that it never landed).
       const written = await write(current => ({
         ...current, idempotencyKey: again || (current.attempted && on !== sentVersion(current)) ? crypto.randomUUID() : current.idempotencyKey, attempted: true, sentOn: on,
+        // Not the body kept here: what Health ID holds is read before it is sent again.
+        ...(adding.size ? { baseVersion: 'unknown' as const } : {}),
         ...(named.size ? { own: distinct([...(current.own ?? []), ...named.values()]) } : {}),
         sentAs: sentAlso(current.sentAs ?? [], toSend(current).map(row => ({ row, ...(onto.has(row.test) ? { on: onto.get(row.test)! } : {}), ...(named.has(row.test) ? { as: named.get(row.test)! } : {}) }))),
       }))
       if (!written) return { kind: 'waiting' }
-      const sending = toSend(now).map(row => named.get(row.test) ?? row)
+      again = false
+      const sending = toSend(now).map(row => adding.get(row.test) ?? named.get(row.test) ?? row)
       try {
         const answer = await staffApi.saveOutreachSensitiveTests(facilityId, caseId, sending, { idempotencyKey: now.idempotencyKey, version: on })
         const over = now.over ?? []
+        if (adding.size && !await keepRefused(adding)) return { kind: 'waiting' }
         await settle(store, now)
         return sent(answer?.sensitiveTests ?? null, over)
       } catch (caught) {
         const off = refusedTest(caught)
+        if (off !== null && endedTest(caught) === off && !adding.has(off)) {
+          const mine = sending.find(({ test }) => test === off)
+          const held = await readHeld(facilityId, caseId)
+          onRead?.(held)
+          const theirs = heldRow(held, off as OutreachSensitiveTestCode)
+          if (mine && theirs?.result === mine.result) {
+            onRefused?.(caught)
+            const more = addedTo(mine, theirs)
+            if (more) { adding.set(off, more); again = true; continue }
+            if (!await keepRefused(new Map([[off, theirs]]))) return { kind: 'waiting' }
+            if (toSend(now).length) continue
+            return { kind: 'refused', refusal: CAMPAIGN_ENDED_REFUSED }
+          }
+        }
         if (off === null || sending.length < 2 || !sending.some(({ test }) => test === off)) throw caught
         onRefused?.(caught)
         if (!await stop([off], { refusal: sensitiveRefusal(caught) ?? SENSITIVE_INVALID })) return { kind: 'waiting' }
@@ -1195,12 +1265,12 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
   }
 }
 
-/** Health ID's answer that is none of those expected: what was to be sent is kept as refused, in fixed words. */
-export function refuseSensitive(store: SensitiveStore, entry: PendingSensitiveTests): Promise<void> {
+/** Health ID's answer that is none of those expected: what was to be sent is kept as refused, in fixed words (sensitiveRefusalKept). */
+export function refuseSensitive(store: SensitiveStore, entry: PendingSensitiveTests, refusal: string): Promise<void> {
   return store.change(all => {
     const now = all.find(other => other.entryId === entry.entryId)
     // Saved again from a page meanwhile: the newer was never refused.
     if (!now || now.keptAt !== entry.keptAt || toSend(now).length === 0) return { result: undefined }
-    return { put: [standing(now, { ...stopsOf(now), ...labelled(toSend(now).map(({ test }) => test), { refusal: SENSITIVE_INVALID }) })], result: undefined }
+    return { put: [standing(now, { ...stopsOf(now), ...labelled(toSend(now).map(({ test }) => test), { refusal }) })], result: undefined }
   }).catch(() => sensitiveFailed('OUTREACH_SENSITIVE_READ_FAILED'))
 }

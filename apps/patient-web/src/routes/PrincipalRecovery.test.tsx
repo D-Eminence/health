@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { HidApiError } from '@hid/http'
 import { PrincipalRecovery } from './PrincipalRecovery'
 import { enterCode } from '../__tests__/codeBoxes'
-import { shownText } from '../__tests__/portalHarness'
+import { described, shownText } from '../__tests__/portalHarness'
 
 const calls = vi.hoisted(() => ({ start: vi.fn(), verify: vi.fn(), complete: vi.fn() }))
 
@@ -163,7 +164,16 @@ describe('staff and admin password recovery', () => {
     expect(calls.verify).toHaveBeenCalledWith('challenge-1', '654321')
     const password = await screen.findByLabelText('New password')
     expect(screen.queryByLabelText('Confirm new password')).toBeNull()
-    expect(screen.getByText('At least 12 characters. Tap Show to check it.')).toBeTruthy()
+    expect(screen.getByText('At least 8 characters. Tap Show to check it.')).toBeTruthy()
+    calls.complete.mockReset().mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'PASSWORD_TOO_COMMON' }))
+      .mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' })).mockResolvedValueOnce({ completed: true })
+    fireEvent.change(password, { target: { value: 'password1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    await waitFor(() => expect(described(password)).toContain('This password is too easy to guess. Choose another one.'))
+    // One of 8 to 11 characters that can't be taken just now: said, and kept.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    await waitFor(() => expect(described(password)).toContain('This password couldn’t be taken right now. Try a longer one, with 12 characters or more, or try again later.'))
+    expect((password as HTMLInputElement).value).toBe('password1')
     fireEvent.change(password, { target: { value: 'an-admin-passphrase' } })
     fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
     expect(await screen.findByRole('heading', { level: 2, name: 'Your password is reset.' })).toBeTruthy()

@@ -14,6 +14,8 @@ export function personAbout(person: { readonly ageYears?: number | null; readonl
 const FREE_FOR_BOXES = 120
 /** With the first warning in the bar, room for the line that says there are more (departments.css). */
 const MORE_LINE = 40
+/** What more there has to be before a bar that went into the page is pinned again. */
+const CLEAR_ROOM = 8
 /** A window no taller than this (a phone on its side, a keyboard that shortens the page) keeps the bar in the page (departments.css). */
 const SHORT_WINDOW = 500
 
@@ -31,6 +33,8 @@ function useBars() {
   const page = useRef<HTMLDivElement | null>(null)
   const [bars, setBars] = useState({ under: 0, top: 0, warnings: 0, inPage: false, said: 0, more: false, foot: 0 })
   useLayoutEffect(() => {
+    // Where the bar was put last: it measures a pixel more or less in the page, and would go to and fro by that alone.
+    let there = false
     const measure = () => {
       const under = Math.max(0, ...[...document.querySelectorAll<HTMLElement>('[data-hid-app-header], .staff-no-signal')]
         .filter(bar => getComputedStyle(bar).position === 'sticky').map(bar => bar.offsetHeight))
@@ -42,7 +46,8 @@ function useBars() {
       const [first, last] = [hold?.firstElementChild, hold?.lastElementChild] as (HTMLElement | null | undefined)[]
       const room = height - top - FREE_FOR_BOXES - ((bar?.offsetHeight ?? 0) - (hold?.offsetHeight ?? 0))
       const least = (first?.offsetHeight ?? 0) + (first === last ? 0 : MORE_LINE)
-      const inPage = height <= SHORT_WINDOW || room < least
+      const inPage = height <= SHORT_WINDOW || room < least + (there ? CLEAR_ROOM : 0)
+      there = inPage
       // Why a save was refused has the focus: as much of it as can be stays clear of the bar, beside the first warning.
       const refused = document.activeElement as HTMLElement | null
       const taller = refused?.matches('[data-refused]') && page.current?.contains(refused) ? Math.max(0, refused.offsetHeight + 16 - FREE_FOR_BOXES) : 0

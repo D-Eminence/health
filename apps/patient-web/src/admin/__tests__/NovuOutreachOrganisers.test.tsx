@@ -134,6 +134,9 @@ describe('Outreach organisers', () => {
     const calls = serve(SUPPORT)
     await openAt('/admin/outreach-organisers')
     const rescue = await screen.findByRole('region', { name: 'A campaign has lost its admin' })
+    // What to do before closing one, the same words as its own admin reads.
+    const closing = document.getElementById(within(rescue).getByRole('button', { name: 'Close campaign' }).getAttribute('aria-describedby') ?? '')
+    expect(closing?.textContent).toContain('Ask everyone first to open Outreach with signal and wait until nothing is waiting to be sent. After closing, nobody can be registered in this campaign, and volunteers can’t change results that are saved. Counselling and referral can still be recorded.')
     fireEvent.change(within(rescue).getByLabelText('Campaign reference'), { target: { value: CAMPAIGN } })
     await act(async () => { fireEvent.click(within(rescue).getByRole('button', { name: 'Close campaign' })) })
     expect(within(rescue).getByRole('alert').textContent).toMatch(/its version and a reason of 8 to 500 characters/)

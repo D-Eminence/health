@@ -16,7 +16,7 @@ const team = (invitations: readonly unknown[], members: readonly unknown[] = [OR
 const click = (element: HTMLElement) => act(async () => { fireEvent.click(element) })
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const open = async () => {
-  render(<OutreachTeam facilityId={GROUP} />)
+  render(<OutreachTeam groupName="Demo Volunteers" facilityId={GROUP} />)
   await screen.findByText('Tayo Ojo')
 }
 /** Presses "Cancel invitation" beside Tayo, and answers the question. */

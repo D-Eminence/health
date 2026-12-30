@@ -4,7 +4,7 @@ import { isHidApiError, plainErrorText } from '@hid/http'
 import { Field, Input, PasswordInput, Select } from '@hid/ui'
 import './providerSetup.css'
 import { AuthLayout } from '../../AuthLayout'
-import { useDocumentTitle } from '../../authSteps'
+import { newPasswordRefusal, passwordLength, useDocumentTitle } from '../../authSteps'
 import { Turnstile } from '../../Turnstile'
 import { usesNovuBackend } from '../../backendContract'
 import {
@@ -523,6 +523,8 @@ function EnrollmentSteps() {
   const [challengeId, setChallengeId] = useState('')
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
+  // Identity refused the password as a very common one: said at the field until it is changed.
+  const [passwordRefused, setPasswordRefused] = useState<string | undefined>()
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   const [resetKey, setResetKey] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -874,9 +876,10 @@ function EnrollmentSteps() {
 
   async function activate(event: FormEvent) {
     event.preventDefault()
-    if (busy || password.length < 12) return
+    if (busy || passwordLength(password) < 8) return
     setBusy(true)
     setError(null)
+    setPasswordRefused(undefined)
     try {
       const activated = await providerEnrollmentApi.activate(password)
       setPassword('')
@@ -894,7 +897,11 @@ function EnrollmentSteps() {
       if (novu) { setStage('done'); setBusy(false) }
       else openWorkspace()
     } catch (reason) {
-      await refuse(reason, 'activate')
+      const refusal = newPasswordRefusal(reason, password)
+      if (refusal) {
+        setPasswordRefused(refusal)
+        document.getElementById('provider-password')?.focus()
+      } else await refuse(reason, 'activate')
       setBusy(false)
     }
   }
@@ -1181,17 +1188,18 @@ function EnrollmentSteps() {
               <button type="button" className="patient-text-button" disabled={busy} onClick={() => void notMine()}>This isn’t my organization</button>
             </div>}
             <p id="provider-password-hint" className="patient-field-hint">{novu
-              ? `Choose a password of at least 12 characters. You’ll use it with ${accountEmail} to sign in. Once your account `
+              ? `Choose a password of at least 8 characters. You’ll use it with ${accountEmail} to sign in. Once your account `
                 + 'is created, you go straight into the Provider Portal as your facility’s administrator.'
-              : 'Choose a password of at least 12 characters. After activation, you will set up an authenticator app, then enter '
+              : 'Choose a password of at least 8 characters. After activation, you will set up an authenticator app, then enter '
                 + 'the Provider Portal as your facility administrator.'}</p>
             {/* Lets a password manager save the new password with its email. */}
             <input type="email" hidden readOnly autoComplete="username" value={accountEmail} />
-            <Field label="Password" htmlFor="provider-password">
-              <PasswordInput id="provider-password" required autoComplete="new-password" minLength={12} maxLength={256}
-                aria-describedby="provider-password-hint" value={password} onChange={event => setPassword(event.target.value)} />
+            <Field label="Password" htmlFor="provider-password" error={passwordRefused}>
+              <PasswordInput id="provider-password" required autoComplete="new-password" minLength={8} maxLength={256}
+                aria-describedby="provider-password-hint" value={password}
+                onChange={event => { setPassword(event.target.value); setPasswordRefused(undefined) }} />
             </Field>
-            <button type="submit" className="patient-primary-button" disabled={busy || password.length < 12}>
+            <button type="submit" className="patient-primary-button" disabled={busy || passwordLength(password) < 8}>
               {busy ? 'Creating provider account…' : 'Create provider account'}
             </button>
           </form>

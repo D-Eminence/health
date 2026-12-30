@@ -72,6 +72,9 @@ describe('a staff login with no facility yet (Q88)', () => {
       await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/provider/start-outreach-group'))
       expect(await screen.findByRole('textbox', { name: /Group name/ })).toBeTruthy()
       expect(screen.getByText('Signed in as Demo Organiser')).toBeTruthy()
+      // A helper whose group ended their access lands here too: told so, and what to do.
+      expect(screen.getByRole('note').textContent).toContain('You aren’t in an outreach group')
+      expect(screen.getByRole('note').textContent).toContain('its organiser may have ended your access. Ask them to invite you again.')
       expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
       // No workspace around it: no menu, no other page, and nothing read but the session and whether sign-up is open.
       expect(screen.queryByRole('navigation')).toBeNull()
@@ -79,6 +82,57 @@ describe('a staff login with no facility yet (Q88)', () => {
       expect(document.title).toBe('Start an outreach group · Health ID Provider')
       expect(new Set(calls.map(call => call.route))).toEqual(new Set(['GET /api/v1/auth/session', AVAILABILITY]))
     })
+
+  it('tells a helper whose work still waits on this phone what becomes of it, in the clinical lead’s words', async () => {
+    serve({ 'GET /api/v1/auth/session': [() => session()], [AVAILABILITY]: [() => json({ open: true, termsVersion: ORGANISER_TERMS_VERSION })] })
+    const { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } = await import('../ehr-blue/departments/outreach/offlineQueue')
+    const store = memoryQueueStore()
+    setOutreachQueueStore(store)
+    setOutreachChecksStore(memoryChecksStore())
+    await store.put({ localCommandId: 'c0000000-0000-4000-8000-000000000001', temporaryPatientId: 'tmp_1', accountId: 'staff-1', facilityId: GROUP.id,
+      savedAt: new Date().toISOString(), state: 'waiting', input: { campaignId: 'campaign-1', fullName: 'Kemi Balogun', sex: 'female', ageYears: 30 } })
+    await open('outreach.healthidentitydirectory.com', '/provider/outreach')
+    await waitFor(() => expect(screen.getByRole('note').textContent).toContain('Your access to this group has ended. What is saved on this phone is not sent yet. '
+      + 'Ask the organiser for a new invitation: after you accept it, it is sent by itself. After 14 days it can be deleted from this phone. Then it is gone.'), { timeout: 5000 })
+    expect(screen.getByRole('note').textContent).toContain('You only need this page to start a group of your own.')
+    expect(await store.list()).toHaveLength(1)
+  })
+
+  it('says how much went from this phone past its 14 days, until it is read', async () => {
+    serve({ 'GET /api/v1/auth/session': [() => session()], [AVAILABILITY]: [() => json({ open: true, termsVersion: ORGANISER_TERMS_VERSION })] })
+    const { clearedFor, noteCleared } = await import('../ehr-blue/departments/outreach/tabMemory')
+    noteCleared('staff-1', 'registrations')
+    await open('outreach.healthidentitydirectory.com', '/provider/outreach')
+    expect(await screen.findByText(/^Health ID never took these in the 14 days they can stay on this device: 1 registration\./, undefined, { timeout: 5000 })).toBeTruthy()
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'OK, I’ve read this' })) })
+    expect(screen.queryByText(/^Health ID never took these/)).toBeNull()
+    expect(clearedFor('staff-1')).toBeNull()
+  })
+
+  it('says it once, also for what is kept a moment after the access ended, and nowhere else on the page', async () => {
+    serve({ 'GET /api/v1/auth/session': [() => session()], [AVAILABILITY]: [() => json({ open: true, termsVersion: ORGANISER_TERMS_VERSION })] })
+    const { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } = await import('../ehr-blue/departments/outreach/offlineQueue')
+    const store = memoryQueueStore()
+    setOutreachQueueStore(store)
+    setOutreachChecksStore(memoryChecksStore())
+    await open('outreach.healthidentitydirectory.com', '/provider/outreach')
+    await screen.findByRole('textbox', { name: /Group name/ }, { timeout: 5000 })
+    const { HidApiError } = await import('@hid/http')
+    const { noteOutreachAccess, OUTREACH_ACCESS_ENDED } = await import('./outreachAccess')
+    act(() => noteOutreachAccess(new HidApiError(401, 'x', { code: 'OUTREACH_MEMBERSHIP_ENDED' }), { 'X-Facility-Id': GROUP.id }))
+    await store.put({ localCommandId: 'c0000000-0000-4000-8000-000000000002', temporaryPatientId: 'tmp_2', accountId: 'staff-1', facilityId: GROUP.id,
+      savedAt: new Date().toISOString(), state: 'waiting', input: { campaignId: 'campaign-1', fullName: 'Kemi Balogun', sex: 'female', ageYears: 30 } })
+    await waitFor(() => expect(screen.getByRole('note').textContent).toContain(OUTREACH_ACCESS_ENDED), { timeout: 8000 })
+    await act(async () => { await new Promise(done => { setTimeout(done, 100) }) })
+    expect(document.body.textContent!.split(OUTREACH_ACCESS_ENDED)).toHaveLength(2)
+  }, 20_000)
+
+  it('says that they aren’t in a group when the terms have changed too', async () => {
+    serve({ 'GET /api/v1/auth/session': [() => session()], [AVAILABILITY]: [() => json({ open: true, termsVersion: '2099-01-01' })] })
+    await open('outreach.healthidentitydirectory.com', '/provider/start-outreach-group')
+    expect(await screen.findByText('The terms have changed', {}, { timeout: 5000 })).toBeTruthy()
+    expect(screen.getByText('You aren’t in an outreach group')).toBeTruthy()
+  })
 
   it('says so when open sign-up is off, as the page does for anyone (the platform control still applies)', async () => {
     serve({ 'GET /api/v1/auth/session': [() => session()], [AVAILABILITY]: [() => json({ open: false })] })

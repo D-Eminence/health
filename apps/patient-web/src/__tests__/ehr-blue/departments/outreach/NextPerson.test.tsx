@@ -724,6 +724,22 @@ describe('medicines and complaint from the last person', () => {
     expect(health.checks.get('case-2')).toMatchObject({ pulseBpm: 72, medicinesGiven: null })
   })
 
+  it('after their hour, "Next person" stays once with what was taken off, then goes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await secondPerson()
+    await act(async () => { vi.advanceTimersByTime(NEXT_PERSON_KEEP_MS + 1000) })
+    expect(carriedLine()).toBeNull()
+    await press(both())
+    expect(screen.getByRole('heading', { level: 1, name: 'Bola Adewale' })).toBeTruthy()
+    expect(screen.getAllByText(CARRIED_PAST_TIME)).toHaveLength(1)
+    // The second of two quick taps is still the first one's.
+    await quickPress(both())
+    expect(screen.getByRole('heading', { level: 1, name: 'Bola Adewale' })).toBeTruthy()
+    await press(both())
+    await newForm()
+    expect(health.checks.has('case-2')).toBe(false)
+  })
+
   it('another name in place of one empties its dose, and the medicines are named after the save also when all were changed', async () => {
     await secondPerson()
     await press(rowButton('Consultation'))
@@ -931,6 +947,32 @@ describe('one tap too many on “Save registration”', () => {
     expect(health.checks.get('case-2')).toMatchObject({ mainComplaint: 'Headache' })
   })
 
+  it('what the last person had, put in as the signal comes back: no tap in the first second after it saves it', async () => {
+    await firstPerson()
+    await giveMedicines()
+    await press(both())
+    await newForm()
+    const reads = api.outreachScreening.getMockImplementation()!
+    api.outreachScreening.mockRejectedValue(NO_SIGNAL)
+    await register('Bola Adewale')
+    await onPerson('Bola Adewale')
+    await screen.findByRole('button', { name: 'Save health checks' })
+    expect(carriedLine()).toBeNull()
+    const pass = stopClock()
+    pass(5000)
+    api.outreachScreening.mockImplementation(reads)
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(carriedLine()).not.toBeNull())
+    pass(200)
+    await quickPress(both())
+    expect(screen.getByRole('heading', { level: 1, name: 'Bola Adewale' })).toBeTruthy()
+    expect(health.checks.has('case-2')).toBe(false)
+    pass(1000)
+    await quickPress(both())
+    await newForm()
+    expect(health.checks.get('case-2')).toMatchObject({ mainComplaint: 'Headache' })
+  })
+
   it('a clock put back meanwhile never keeps the buttons from working', async () => {
     await firstPerson()
     const now = Date.now
@@ -982,9 +1024,10 @@ describe('with no signal', () => {
     await press(both())
     await newForm()
     const [entry] = await store.list()
-    // As today's phones keep it: the form and the request, and nothing about where the medicines came from.
+    // The form and the request, with the campaign and whether they may correct results in it (contract 48.9), and nothing about
+    // where the medicines came from.
     expect(Object.keys(entry!).filter(key => (entry as unknown as Record<string, unknown>)[key] !== undefined).sort())
-      .toEqual(['accountId', 'attempted', 'base', 'baseVersion', 'entryId', 'facilityId', 'form', 'idempotencyKey', 'input', 'keptAt', 'personName', 'savedAt', 'state', 'target'])
+      .toEqual(['accountId', 'attempted', 'base', 'baseVersion', 'campaignId', 'corrects', 'entryId', 'facilityId', 'form', 'idempotencyKey', 'input', 'keptAt', 'personName', 'savedAt', 'state', 'target'])
     expect(entry!.form.medicines).toEqual([{ name: 'Paracetamol', dose: '500 mg' }, { name: 'Vitamin C', dose: '' }])
     expect(Object.keys(entry!.input).sort()).toEqual(Object.keys(api.saveOutreachScreening.mock.calls[0]![2]).sort())
     expect(JSON.stringify(entry)).not.toMatch(/carried|last|Kemi/i)
