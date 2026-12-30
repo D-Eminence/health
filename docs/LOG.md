@@ -3457,3 +3457,14 @@ Branch `fix/held-page-number`. Release tools only: no page and no backend change
 - **To take it out**, delete the line. Any change to the portal, the shared packages or the dependencies has to do that in the same pull request. A release without it is as before and needs no network for this.
 - **Pins:** the nine backend pins are at what is live since 29 December (hid-system#461, #473 and #482).
 - **Tests:** `scripts/test_production_deployment_held_pages.py` (`production_deployment_held_pages.py`).
+
+## 2026-12-30: Outreach health checks fit one screen, and the next person is one tap away
+
+Branch `feature/outreach-next-person-live`. No backend change, and nothing changes in what is sent or in what a phone keeps.
+
+- **Closed rows.** Each group of health checks, and each sensitive test, is one row that opens on a tap. A closed row shows what is recorded with its unit, or "Not done", and every warning in full, "Refer today" first. A row opens by itself when a value in it is refused, half there or was changed by someone else. A sensitive test's row never shows its result.
+- **"Save and next person"** saves what is typed, or keeps it on the phone, and only then opens a new registration. With a "Refer today" or a reactive result it saves at once and stays, with those words and a "Next person" button.
+- **Never lost, mixed up or falsely said.** While results are being saved, what is on the page is read only. A person left during a slow save is left for good: the save never opens a page over the next one. What Health ID did not accept is never said to be saved. Enter in a box never saves what came from the last person: only a button beside it does.
+- **What comes along.** The campaign, area and language of the last registration, and the medicines and complaint of the last person saved. They are named above Save ("Also saved for this person"), with Change and Remove. A dose goes from adult to adult only. They go only into the empty, never saved health checks of the person registered just now, once, and end after an hour, with the day, at sign-out, and with another account, group or campaign. They are held in the page's memory only. Nothing else is carried.
+- **`page_build` is out of `config/production.json`**, as portal pages change.
+- **Tests:** `CheckRows.test.tsx`, `NextPerson.test.tsx`, `nextPersonCarried.test.ts`. Made-up people only.
