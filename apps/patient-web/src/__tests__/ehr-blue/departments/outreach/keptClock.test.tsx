@@ -6,7 +6,7 @@ const api = vi.hoisted(() => ({ createOutreachCase: vi.fn(), outreachScreening: 
 vi.mock('../../../../staff/api', () => ({ staffApi: api }))
 import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore, sweepOutreachQueue, useOutreachQueue } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { memorySensitiveStore, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
-import { clearedFor, forgetCleared, forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { clearedFor, forgetCleared, forgetOutreachTab, noteHeard } from '../../../../ehr-blue/departments/outreach/tabMemory'
 
 const ACCOUNT = 'staff-demo-1'
 const DAY = 24 * 60 * 60 * 1000
@@ -16,7 +16,8 @@ const keep = (values: Partial<PendingSensitiveTests>) => store.change(() => ({ p
   entryId: 'e-1', accountId: ACCOUNT, facilityId: 'f-1', target: { caseId: 'case-1' }, idempotencyKey: 'key-1', baseVersion: null, base: {}, attempted: false, savedAt: new Date(NOW).toISOString(),
   keptAt: new Date(NOW).toISOString(), state: 'waiting', tests: [{ test: 'hiv', result: 'reactive' } as never], ...values }], result: undefined }))
 const kept = async () => (await store.list()).map(one => one.entryId)
-const lookAt = async (ms: number) => { vi.setSystemTime(ms); await act(async () => { await sweepOutreachQueue(ACCOUNT) }) }
+/** Looked at when the phone's clock reads `ms`, with the time at Health ID heard: the same, unless the phone's is `ahead`. */
+const lookAt = async (ms: number, ahead = 0) => { vi.setSystemTime(ms); noteHeard(new Date(ms - ahead).toISOString()); await act(async () => { await sweepOutreachQueue(ACCOUNT) }) }
 
 beforeEach(() => {
   for (const call of Object.values(api)) call.mockReset()
@@ -47,14 +48,14 @@ it.each(['session, memory', 'session, null', 'page, memory'])('registrations tha
 })
 
 it.each([1, 7, 14, 15, 30])('clock once ahead: looked at every %s days', async (days) => {
-  await lookAt(NOW + 400 * DAY)
+  await lookAt(NOW + 400 * DAY, 400 * DAY)
   vi.setSystemTime(NOW)
   await keep({ accountId: 'staff-demo-2' })
   for (let day = 0; day <= 180; day += days) await lookAt(NOW + day * DAY)
   expect(await kept()).toEqual([])
 })
 it('clock once ahead: every 30 days, but one week of daily use and a look a week later, once', async () => {
-  await lookAt(NOW + 400 * DAY)
+  await lookAt(NOW + 400 * DAY, 400 * DAY)
   vi.setSystemTime(NOW)
   await keep({ accountId: 'staff-demo-2' })
   for (const day of [0, 30, 60, 61, 62, 63, 70, 75, 105]) await lookAt(NOW + day * DAY)

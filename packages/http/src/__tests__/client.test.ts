@@ -87,6 +87,15 @@ describe('createApiClient: request construction', () => {
     expect(headers.get('Accept')).toBe('application/json')
   })
 
+  it('gives the headers of every answer, a refusal\u2019s too', async () => {
+    const heard: (string | null)[] = []
+    const { client } = makeClient({ onAnswerHeaders: headers => heard.push(headers.get('Date')) },
+      [{ body: { ok: true }, headers: { Date: 'one' } }, { status: 404, body: {}, headers: { Date: 'two' } }])
+    await client.get('/a', { auth: 'none' })
+    await client.get('/b', { auth: 'none' }).catch(() => undefined)
+    expect(heard).toEqual(['one', 'two'])
+  })
+
   it('never lets the browser cache or attach cookies to a clinical call', async () => {
     const { client, calls } = makeClient()
     await client.get('/patients-records', { auth: 'none' })

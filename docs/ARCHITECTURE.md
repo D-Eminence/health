@@ -949,8 +949,16 @@ nothing is cleared for want of signal; another account's past its 14 days is cle
 A date the device's clock got wrong is not taken as an age (`waitedLimit`): what
 is dated from a time the clock was behind what it had read before (`noteClock`),
 from before anything could be kept, or ahead of now has 14 days from when it was
-first looked at with the clock right.
-Nothing is sent or cleared on the sign-in page. What was cleared is said to its
+first looked at with the clock right. Nothing is cleared while the device's clock
+is more than a day from the time at Health ID as last heard (`noteHeard`, from the
+`Date` of every staff answer), so not on a device with no signal for longer, until
+it hears from Health ID again. What someone kept for an outreach group they no
+longer work at can't be sent, and is cleared past its 14 days once two answers at
+least an hour apart did not show the group, or 14 days have passed since one that
+did not and none since has shown it (`accessSurelyEnded`; both by the time at Health
+ID). While the device's clock is more than a day wrong it goes 14 days after that first
+answer (`accessEndedLongAgo`).
+On the sign-in page nothing is sent, and only that is cleared. What was cleared is said to its
 owner on the Outreach page until they have read it (a count of registrations and
 people by account id in localStorage, `noteCleared` in `tabMemory.ts`). A paused
 outreach group, or Outreach switched off for a time (423), is never a refusal:
@@ -1260,8 +1268,9 @@ after an accidental reload (the screen does not show it again), the outreach gro
 this tab last chose, and the tab's own random id. Its only localStorage values are
 the send lock above and, until its owner has read it, how many registrations and
 people's results were cleared past their 14 days (counts by account id, nothing of a person), what this device's
-clock read (`noteClock`: times and random ids), and, while something unsent of theirs is kept, whose access to which
-outreach group has ended and since when (`noteAccessEnded`: account and facility ids). This is a reviewed exception for field work with patchy
+clock read (`noteClock`: times and random ids), the time at Health ID as last heard (`noteHeard`),
+and, while something unsent of theirs is kept, whose access to which outreach group has ended and since when
+(`noteAccessEnded`: account and facility ids). This is a reviewed exception for field work with patchy
 networks; it needs the owner's sign-off before release.
 Outreach with no signal (owner, 13 November 2026): on Health ID
 Outreach's own site, for an outreach group's members, and (owner, 14 December

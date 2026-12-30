@@ -27,7 +27,7 @@ const WORDS = 'Your access to this group has ended. What is saved on this phone 
 const HOSPITAL = { id: 'facility-1', membershipId: 'member-1', organizationId: 'org-1', name: 'Demo General', roles: ['clinician'], permissions: ['identity.patient.read'], isPrimary: true }
 const GROUP = { id: '0e7c0000-0000-4000-8000-000000000001', membershipId: 'member-2', organizationId: 'org-2', name: 'Demo Health Volunteers', roles: ['outreach_volunteer'],
   permissions: ['outreach.registration.read', 'outreach.registration.write'], isPrimary: false }
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', Date: new Date().toUTCString() } })
 
 /** A server where the group's access ends when `member` turns false. */
 function serve(code: string, left: readonly unknown[] = [HOSPITAL]) {
@@ -47,7 +47,7 @@ function serve(code: string, left: readonly unknown[] = [HOSPITAL]) {
   }))
   return world
 }
-async function open(entries: readonly { readonly facilityId: string; readonly accountId: string }[], path = '/provider') {
+async function open(entries: readonly { readonly facilityId: string; readonly accountId: string; readonly savedAt?: string }[], path = '/provider') {
   const queue = await import('../ehr-blue/departments/outreach/offlineQueue')
   const store = queue.memoryQueueStore()
   for (const [index, entry] of entries.entries()) await store.put({ localCommandId: `cmd-${index}`, temporaryPatientId: `tmp-${index}`, savedAt: new Date().toISOString(), state: 'waiting',
@@ -61,6 +61,57 @@ async function open(entries: readonly { readonly facilityId: string; readonly ac
 const tick = (ms = 50) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)) })
 
 describe('someone whose access to an outreach group was ended', () => {
+  it('what they saved goes after its 14 days, by Health ID\u2019s own time, once a second answer an hour later says so', async () => {
+    localStorage.clear()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      serve('OUTREACH_MEMBERSHIP_ENDED').member = false
+      const { store } = await open([{ facilityId: GROUP.id, accountId: 'staff-1', savedAt: new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString() }])
+      await tick()
+      expect(await store.list()).toHaveLength(1)
+      vi.setSystemTime(Date.now() + 2 * 60 * 60 * 1000)
+      const { staffApi } = await import('./api')
+      const { staffSessionGeneration } = await import('./session')
+      await act(async () => { await staffApi.checkSession('staff-1', staffSessionGeneration()) })
+      const { clearEndedOutreach } = await import('../ehr-blue/departments/outreach/offlineQueue')
+      await act(async () => { await clearEndedOutreach() })
+      expect(await store.list()).toEqual([])
+    } finally { vi.useRealTimers(); localStorage.clear() }
+  })
+
+  it('what they saved goes after 14 days on the sign-in page, though they opened the app only once without the group', async () => {
+    localStorage.clear()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const first = Date.now()
+      serve('OUTREACH_MEMBERSHIP_ENDED').member = false
+      const { store } = await open([{ facilityId: GROUP.id, accountId: 'staff-1', savedAt: new Date(first - 24 * 60 * 60 * 1000).toISOString() }])
+      await tick()
+      vi.stubGlobal('fetch', vi.fn(async () => json({ status: 401, code: 'AUTHENTICATION_REQUIRED', detail: 'x' }, 401)))
+      const signIn = async (day: number) => {
+        cleanup(); vi.resetModules(); vi.setSystemTime(first + day * 24 * 60 * 60 * 1000)
+        ;(await import('../ehr-blue/departments/outreach/offlineQueue')).setOutreachQueueStore(store)
+        const { App } = await import('./App')
+        render(<MemoryRouter initialEntries={['/provider']}><Routes><Route path="/provider/*" element={<App />} /></Routes></MemoryRouter>)
+        await tick(300)
+      }
+      await signIn(13)
+      expect(await store.list()).toHaveLength(1)
+      await signIn(15)
+      expect(await store.list()).toEqual([])
+    } finally { vi.useRealTimers(); localStorage.clear() }
+  })
+
+  it('the sign-in page hears what time it is at Health ID too, from the answer that nobody is signed in', async () => {
+    localStorage.clear()
+    vi.stubGlobal('fetch', vi.fn(async () => json({ status: 401, code: 'AUTHENTICATION_REQUIRED', detail: 'x' }, 401)))
+    const { staffApi } = await import('./api')
+    await staffApi.session().catch(() => undefined)
+    const { clockRight } = await import('../ehr-blue/departments/outreach/tabMemory')
+    expect([clockRight(Date.now()), clockRight(Date.now() + 2 * 24 * 60 * 60 * 1000)]).toEqual([true, false])
+    localStorage.clear()
+  })
+
   it('reads why what they saved isn’t sent; it stays on the phone, waiting, and the request is not made for ever', async () => {
     const world = serve('OUTREACH_MEMBERSHIP_ENDED')
     const { queue, store } = await open([{ facilityId: GROUP.id, accountId: 'staff-1' }])

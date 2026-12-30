@@ -12,7 +12,7 @@ import {
   checksEntriesLeftFor, healthChecksEntry, healthChecksKeptFor, indexedDbChecksStore, keepHealthChecks, memoryChecksStore, moveHealthChecks, removeOutreachChecksEntries,
   setOutreachChecksStore, undoHealthChecks, type HealthChecksStore, type PendingHealthChecks,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
-import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { forgetOutreachTab, noteHeard } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { CHECKS_ORPHANED, formOfInput, keptForm, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_FOUND, SCREENING_REDACTED, SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
 import { STORAGE_LOCK_MS, tabId } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { listenForReports, withoutRandom } from '../../../reports'
@@ -62,6 +62,7 @@ describe('the offline queue', () => {
     setOutreachQueueStore(store)
     try {
       const now = Date.now()
+      noteHeard(new Date(now).toISOString())
       const entry = (id: string, accountId: string, age: number): PendingRegistration => ({ localCommandId: id, temporaryPatientId: `tmp_${id}`,
         accountId, facilityId: 'f', savedAt: new Date(now - age).toISOString(), state: 'waiting', input: { fullName: 'Kemi Balogun', sex: 'female', ageYears: 30 } })
       await store.put(entry('old', 'account-b', QUEUE_MAX_AGE_MS + 1000))
@@ -84,9 +85,11 @@ describe('the offline queue', () => {
     const entry: PendingRegistration = { localCommandId: 'old', temporaryPatientId: 'tmp_old', accountId: 'account-a', facilityId: 'f',
       savedAt: new Date(Date.now() - QUEUE_MAX_AGE_MS - 1000).toISOString(), state: 'refused', input: { fullName: 'Kemi Balogun', sex: 'female', ageYears: 30 } }
     await store.put(entry)
+    noteHeard(new Date().toISOString())
     try {
       setOutreachQueueStore({ ...store, remove: () => Promise.reject(new Error('IndexedDB request failed')) })
-      expect(await purgeExpiredOutreachQueue()).toBe(1)
+      // Still here, so not counted as removed.
+      expect(await purgeExpiredOutreachQueue()).toBe(0)
       expect(await removeRefusedOutreachEntriesFor('account-a')).toBe(1)
       setOutreachQueueStore({ ...store, list: () => Promise.reject(new Error('IndexedDB request failed')) })
       expect(await purgeExpiredOutreachQueue()).toBe(0)
@@ -793,6 +796,7 @@ describe('health checks kept on this device', () => {
       checks(2, { target: { localCommandId: old.localCommandId, temporaryPatientId: old.temporaryPatientId } }),
       checks(3), checks(4, { accountId: 'acct-2' }), checks(5),
     ])
+    noteHeard(new Date(now).toISOString())
     expect(await purgeExpiredOutreachQueue(now)).toBe(3)
     expect((await store.list()).map(entry => entry.entryId).sort()).toEqual([checks(3).entryId, checks(4).entryId, checks(5).entryId])
     // Named only: one asked about; one saved after the question was asked is kept.

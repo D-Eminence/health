@@ -3679,3 +3679,22 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   there. A reading left unfinished meanwhile (one blood pressure number emptied, a blood sugar typed out of range) was then sent as it
   was before that first save: empty. It stays as Health ID holds it now, as with any other save, and is marked on the page to finish.
 - **Tests:** `HealthChecks.test.tsx`. Made-up people only.
+
+## 2026-12-30: Outreach, the 14 days on the phone are counted more carefully
+
+- **A send that was stopped** as the session, or the person's access to the group, ended is not an answer: what waits past its 14 days
+  stays, and is tried again. Only Health ID's own answer counts.
+- **The phone's clock is checked against Health ID's.** The time on every answer is remembered on the phone. While the two are more
+  than a day apart nothing is deleted, so nor on a phone with no signal for longer than a day: it goes once Health ID is heard again.
+  What was kept while the clock was known to be days behind has its 14 days from when it is right. Everything
+  else counts by the date it was given.
+- **Someone no longer in a group:** what they saved for it goes after its 14 days once two answers, at least an hour apart, came without
+  the group. One alone is enough only 14 days after it, as someone removed may never sign in on that phone again: from then on, and
+  once its own 14 days are over, what they saved goes the next time the site is opened there with signal. An answer that shows the group
+  starts it again. The time between the answers is Health ID's, not the phone's. On a phone whose clock is more than a day wrong it
+  goes 14 days after the first answer, by Health ID's time.
+- **A page that has gone** as the access ended no longer takes back that it did, so what is kept for that group still goes after its 14 days.
+- **A registration the phone would not delete** is counted as removed only once it has gone.
+- What is kept on the phone can still be read by the version of the site before this one.
+- **Tests:** `removedVolunteerDays.test.tsx`, `OutreachAccessEnded.test.tsx`, `keptOnPhone.test.tsx`, `keptClock.test.tsx`,
+  `offlineQueue.test.ts`, `client.test.ts`. Made-up people only.

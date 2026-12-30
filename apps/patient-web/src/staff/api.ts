@@ -16,6 +16,7 @@ import {
   untilStaffSessionReady,
 } from './session'
 import { noteOutreachAccess, noteOutreachAnswered } from './outreachAccess'
+import { noteHeard } from '../ehr-blue/departments/outreach/tabMemory'
 import { inRefreshTurn, refreshInTurn, signOutInTurn } from '../sessionRefreshTurn'
 import { heldByOtherPortal } from '../sessionChange'
 import { staffLoginAction, type StaffProductKey } from '../productHostname'
@@ -2084,6 +2085,8 @@ const transport = createApiClient({
   baseUrl: getEnvironment().apiBaseUrl,
   clientId: 'staff-web',
   sessionMode: 'cookie',
+  // Every answer, a refusal too, says what time it is at Health ID: what Outreach keeps on a phone is not cleared by a phone's clock alone.
+  onAnswerHeaders: headers => noteHeard(headers.get('Date')),
   refreshSession: async () => {
     const sentIn = staffSessionGeneration()
     reportStaffSessionRead(await restoreStaffSession(), sentIn)

@@ -10,7 +10,8 @@ vi.mock('../../../../staff/api', () => ({ staffApi: api }))
 import { claimSend, forgetOutreachSendOrder, useOutreachQueue, memoryChecksStore, memoryQueueStore, clearEndedOutreach, QUEUE_MAX_AGE_MS, setOutreachChecksStore, setOutreachQueueStore, sweepOutreachQueue, type HealthChecksStore, type OutreachQueueStore, type PendingHealthChecks, type PendingRegistration } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { memorySensitiveStore, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach/screening'
-import { clearedFor, ENDED_SURE_MS, forgetAccessEnded, forgetCleared, forgetEveryAccessEnded, forgetOutreachTab, accessEndedFor, noteAccessEnded, noteCleared } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { clearedFor, ENDED_SURE_MS, forgetAccessEnded, forgetCleared, forgetEveryAccessEnded, forgetOutreachTab, accessEndedFor, noteAccessAnswer, noteAccessEnded, noteCleared, noteHeard } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { noteOutreachAccess } from '../../../../staff/outreachAccess'
 import type { OutreachSensitiveTestInput } from '../../../../staff/api'
 
 /*
@@ -49,6 +50,8 @@ let queue: OutreachQueueStore
 let checksStore: HealthChecksStore
 let store: SensitiveStore
 const online = { value: true }
+/** Health ID answered just now, with the time it is there: by this phone's clock, or `ahead` of it. */
+const heard = (ahead = 0) => noteHeard(new Date(Date.now() + ahead).toISOString())
 const keep = (...entries: PendingSensitiveTests[]) => store.change(() => ({ put: entries, result: undefined }))
 const keepChecks = (...entries: PendingHealthChecks[]) => checksStore.change(() => ({ put: entries, result: undefined }))
 
@@ -59,6 +62,7 @@ beforeEach(() => {
   forgetOutreachSendOrder()
   forgetOutreachTab()
   localStorage.clear()
+  heard()
   for (const account of [ACCOUNT, OTHER]) forgetCleared(account)
   online.value = true
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online.value })
@@ -91,12 +95,12 @@ const fill = async (n: number, savedAt: string, from = 1) => {
 const left = async () => [(await queue.list()).length, (await checksStore.list()).length, (await store.list()).length]
 const start = (account: string | null, facilities?: readonly string[]) => act(async () => { await sweepOutreachQueue(account, facilities) })
 const signedOut = () => act(async () => { await clearEndedOutreach() })
-/** Their session showed the group gone some time ago already. */
-const goneSince = (ms = ENDED_SURE_MS, account = ACCOUNT) => noteAccessEnded(account, FACILITY, Date.now() - ms)
-/** The same, this much later by the phone's clock. */
-const later = async (ms: number, run: () => Promise<void>) => {
+/** Their session showed the group gone some time ago already, and again an hour later. */
+const goneSince = (ms = ENDED_SURE_MS, account = ACCOUNT) => { for (const at of [2 * ms, ms]) noteAccessEnded(account, FACILITY, Date.now() - at) }
+/** This much later by the phone's clock; Health ID is heard from then too, unless there is no `signal`. */
+const later = async (ms: number, run: () => Promise<void>, signal = true) => {
   vi.useFakeTimers({ now: Date.now() + ms, toFake: ['Date'] })
-  try { await run() } finally { vi.useRealTimers() }
+  try { if (signal) heard(); await run() } finally { vi.useRealTimers() }
 }
 
 describe('someone removed from their group', () => {
@@ -122,11 +126,11 @@ describe('someone removed from their group', () => {
   it('signed out: what passes its 14 days later goes on the sign-in page too', async () => {
     await fill(3, ago(13 * DAY))
     await start(ACCOUNT, [HOSPITAL])
+    await later(2 * ENDED_SURE_MS, () => start(ACCOUNT, [HOSPITAL]))
     forgetOutreachTab()
     await signedOut()
     expect(await left()).toEqual([3, 3, 3])
-    vi.useFakeTimers({ now: Date.now() + 2 * DAY, toFake: ['Date'] })
-    try { await signedOut() } finally { vi.useRealTimers() }
+    await later(2 * DAY, signedOut)
     expect(await left()).toEqual([0, 0, 0])
     expect(clearedFor(ACCOUNT)).toEqual({ registrations: 3, checks: 3, sensitive: 3 })
   })
@@ -136,6 +140,7 @@ describe('someone removed from their group', () => {
     await start(ACCOUNT, [HOSPITAL])
     expect(accessEndedFor(ACCOUNT, FACILITY)).toBe(true)
     vi.useFakeTimers({ now: Date.now() + 2 * DAY, toFake: ['Date'] })
+    heard()
     try {
       for (const call of EVERY) call.mockRejectedValue(NO_SIGNAL)
       await start(ACCOUNT, [HOSPITAL, FACILITY])
@@ -288,6 +293,281 @@ describe('nothing goes early', () => {
     await signedOut()
     expect(await left()).toEqual([0, 0, 0])
     expect(Object.keys(localStorage).filter(key => key.includes('ended'))).toEqual([])
+  })
+})
+
+describe('a send that was stopped', () => {
+  it('is no answer: once let in again, what waits past its 14 days stays when the session ends under the send', async () => {
+    noteOutreachAccess(ENDED, { 'X-Facility-Id': FACILITY })
+    await fill(3, LONG_AGO())
+    for (const call of EVERY) call.mockRejectedValue(new HidApiError(0, 'x', { code: 'REQUEST_CANCELLED' }))
+    await start(ACCOUNT, [HOSPITAL, FACILITY])
+    expect(api.createOutreachCase).toHaveBeenCalled()
+    expect(await left()).toEqual([3, 3, 3])
+    expect(clearedFor(ACCOUNT)).toBeNull()
+  })
+
+  it('takes back an older answer about it too', async () => {
+    await queue.put(registration(1, { savedAt: LONG_AGO() }))
+    // Heard as the signal went: nothing is cleared then.
+    api.createOutreachCase.mockImplementation(async () => { online.value = false; throw ENDED })
+    await start(ACCOUNT, [HOSPITAL, FACILITY])
+    online.value = true
+    noteOutreachAccess(ENDED, { 'X-Facility-Id': FACILITY })
+    api.createOutreachCase.mockRejectedValue(new HidApiError(0, 'x', { code: 'REQUEST_CANCELLED' }))
+    await start(ACCOUNT, [HOSPITAL, FACILITY])
+    expect(await left()).toEqual([1, 0, 0])
+  })
+})
+
+describe('the phone\u2019s clock and Health ID\u2019s', () => {
+  it.each([['signed in', () => start(ACCOUNT, [HOSPITAL])], ['on the sign-in page', signedOut]])('15 days ahead, yesterday\u2019s work stays, heard from Health ID or not: %s', async (_name, look) => {
+    await fill(2, ago(DAY))
+    goneSince()
+    const now = Date.now()
+    for (const signal of [false, true]) {
+      await later(15 * DAY, async () => { if (signal) noteHeard(new Date(now + 60_000).toISOString()); await look() }, false)
+      expect(await left()).toEqual([2, 2, 2])
+    }
+    expect(clearedFor(ACCOUNT)).toBeNull()
+  })
+
+  it('ahead, a colleague\u2019s work on the same phone stays too', async () => {
+    await queue.put(registration(1, { accountId: OTHER }))
+    await later(15 * DAY, () => start(ACCOUNT, [FACILITY]), false)
+    expect(await left()).toEqual([1, 0, 0])
+  })
+
+  it('right, with no signal for a while: it goes once Health ID is heard again, and is remembered over a reload', async () => {
+    await fill(2, ago(DAY))
+    goneSince()
+    await later(15 * DAY, signedOut, false)
+    expect(await left()).toEqual([2, 2, 2])
+    await later(15 * DAY, async () => {
+      heard()
+      vi.resetModules()
+      const reloaded = await import('../../../../ehr-blue/departments/outreach/tabMemory')
+      expect(reloaded.clockRight(Date.now())).toBe(true)
+      expect(reloaded.clockRight(Date.now() + 2 * DAY)).toBe(false)
+      await signedOut()
+    }, false)
+    expect(await left()).toEqual([0, 0, 0])
+  })
+
+  it('days behind Health ID\u2019s as something is kept: its 14 days start once the clock is right', async () => {
+    localStorage.clear()
+    vi.useFakeTimers({ now: Date.now() - 20 * DAY, toFake: ['Date'] })
+    try {
+      heard(20 * DAY)
+      queue = { ...memoryQueueStore(), durable: true }
+      setOutreachQueueStore(queue)
+      await start(ACCOUNT, [HOSPITAL])
+      await queue.put(registration(1, { savedAt: new Date().toISOString() }))
+      await start(ACCOUNT, [HOSPITAL])
+    } finally { vi.useRealTimers() }
+    goneSince()
+    await signedOut()
+    await later(13 * DAY, signedOut)
+    expect(await left()).toEqual([1, 0, 0])
+    await later(15 * DAY, signedOut)
+    expect(await left()).toEqual([0, 0, 0])
+  })
+
+  it('days behind Health ID\u2019s for weeks, then put right: what was kept meanwhile has its 14 days from then', async () => {
+    localStorage.clear()
+    const now = Date.now()
+    queue = { ...memoryQueueStore(), durable: true }
+    setOutreachQueueStore(queue)
+    vi.useFakeTimers({ now: now - 5 * DAY, toFake: ['Date'] })
+    try {
+      heard(5 * DAY)
+      await start(OTHER, [FACILITY])
+      vi.setSystemTime(now + 7 * DAY)
+      heard(5 * DAY)
+      await start(OTHER, [FACILITY])
+      await queue.put(registration(1, { savedAt: new Date().toISOString() }))
+      vi.setSystemTime(now + 10 * DAY)
+      heard(5 * DAY)
+      await start(OTHER, [FACILITY])
+    } finally { vi.useRealTimers() }
+    // Put right on the 15th day: kept 3 days before by Health ID\u2019s time, 8 by its date.
+    for (const day of [15, 22, 28]) await later(day * DAY, () => start(OTHER, [FACILITY]))
+    expect(await left()).toEqual([1, 0, 0])
+    await later(29 * DAY + 60_000, () => start(OTHER, [FACILITY]))
+    expect(await left()).toEqual([0, 0, 0])
+  })
+
+  it('someone removed whose clock is right, and who opens the app with signal every day: all of it goes after its 14 days', async () => {
+    await fill(2, ago(0))
+    for (const call of EVERY) call.mockRejectedValue(ENDED)
+    for (let day = 0; day <= 13; day += 1) await later(day * DAY + 1000, () => start(ACCOUNT, [HOSPITAL]))
+    expect(await left()).toEqual([2, 2, 2])
+    await later(14 * DAY + 60_000, () => start(ACCOUNT, [HOSPITAL]))
+    expect(await left()).toEqual([0, 0, 0])
+    expect(EVERY.every(call => call.mock.calls.length === 0)).toBe(true)
+  })
+
+  it.each([['5 days behind', -5], ['5 days ahead', 5], ['years behind', -2000]])('never put right, %s: what someone removed kept goes 14 days after the first answer without the group', async (_name, off) => {
+    const now = Date.now()
+    vi.useFakeTimers({ now: now + off * DAY, toFake: ['Date'] })
+    const on = async (day: number, look: () => Promise<void>, signal = true) => {
+      vi.setSystemTime(now + (day + off) * DAY)
+      if (signal) heard(-off * DAY)
+      await look()
+    }
+    try {
+      await fill(2, ago(0))
+      await queue.put(registration(9, { accountId: OTHER }))
+      await on(1, () => start(ACCOUNT, [HOSPITAL]))
+      for (const day of [2, 10, 14.9]) await on(day, signedOut)
+      expect(await left()).toEqual([3, 2, 2])
+      await on(15.1, signedOut)
+      // A colleague's, who may still work there, stays.
+      expect((await queue.list()).map(one => one.accountId)).toEqual([OTHER])
+      expect(await left()).toEqual([1, 0, 0])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('5 days behind: an answer that shows the group again takes it back, however long ago the first was', async () => {
+    const now = Date.now()
+    vi.useFakeTimers({ now: now - 5 * DAY, toFake: ['Date'] })
+    const on = async (day: number, look: () => Promise<void>) => { vi.setSystemTime(now + (day - 5) * DAY); heard(5 * DAY); await look() }
+    try {
+      await fill(1, ago(0))
+      await on(1, () => start(ACCOUNT, [HOSPITAL]))
+      await on(3, async () => noteAccessAnswer(ACCOUNT, [HOSPITAL, FACILITY]))
+      await on(30, signedOut)
+      expect(await left()).toEqual([1, 1, 1])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('days behind, with a mark the version before this one wrote by that clock: nothing goes by it', async () => {
+    const now = Date.now()
+    vi.useFakeTimers({ now: now - 400 * DAY, toFake: ['Date'] })
+    try {
+      await fill(1, ago(0))
+      localStorage.setItem(`hid-outreach:ended:${ACCOUNT}:${FACILITY}`, String(Date.now()))
+      heard(400 * DAY)
+      await signedOut()
+      expect(await left()).toEqual([1, 1, 1])
+    } finally { vi.useRealTimers() }
+  })
+})
+
+describe('two answers without the group', () => {
+  it('one deletes nothing on the sign-in page for 14 days; it is enough once nothing has said otherwise in that time', async () => {
+    await fill(2, LONG_AGO())
+    await start(ACCOUNT, [HOSPITAL])
+    for (const since of [2 * ENDED_SURE_MS, 13 * DAY]) await later(since, signedOut)
+    // The phone\u2019s own clock doesn\u2019t count here, only when Health ID was last heard.
+    await later(14 * DAY + 60_000, signedOut, false)
+    expect(await left()).toEqual([2, 2, 2])
+    await later(14 * DAY + 60_000, signedOut)
+    expect(await left()).toEqual([0, 0, 0])
+  })
+
+  it('one that a later answer took back is never enough, however long ago', async () => {
+    await fill(1, LONG_AGO())
+    await start(ACCOUNT, [HOSPITAL])
+    await later(DAY, async () => noteAccessAnswer(ACCOUNT, [HOSPITAL, FACILITY]))
+    await later(20 * DAY, signedOut)
+    expect(await left()).toEqual([1, 1, 1])
+  })
+
+  it('the time between them is Health ID\u2019s, whatever the phone\u2019s clock reads', async () => {
+    await fill(1, LONG_AGO())
+    await start(ACCOUNT, [HOSPITAL])
+    // A minute later, by a clock two hours ahead.
+    await later(2 * ENDED_SURE_MS, async () => { heard(60_000 - 2 * ENDED_SURE_MS); noteAccessAnswer(ACCOUNT, [HOSPITAL]); await signedOut() }, false)
+    await later(2 * 60_000, signedOut)
+    expect(await left()).toEqual([1, 1, 1])
+    // A first answer by a clock 20 hours behind, and a second a minute after it with the clock right.
+    forgetAccessEnded(ACCOUNT, [FACILITY])
+    await later(4 * ENDED_SURE_MS, async () => { heard(20 * ENDED_SURE_MS); noteAccessEnded(ACCOUNT, FACILITY) }, false)
+    await later(24 * ENDED_SURE_MS + 60_000, async () => { noteAccessAnswer(ACCOUNT, [HOSPITAL]); await signedOut() })
+    expect(await left()).toEqual([1, 1, 1])
+  })
+
+  it('a second less than an hour after it deletes nothing either; one later does', async () => {
+    await fill(2, LONG_AGO())
+    await start(ACCOUNT, [HOSPITAL])
+    await later(ENDED_SURE_MS / 2, () => start(ACCOUNT, [HOSPITAL]))
+    await later(2 * ENDED_SURE_MS, signedOut)
+    expect(await left()).toEqual([2, 2, 2])
+    await later(3 * ENDED_SURE_MS, () => start(ACCOUNT, [HOSPITAL]))
+    expect(await left()).toEqual([0, 0, 0])
+    expect(Object.keys(localStorage).filter(key => key.includes('ended'))).toEqual([])
+  })
+
+  it('the first is written as the version of the site before this one reads it', async () => {
+    await fill(1, ago(DAY))
+    await start(ACCOUNT, [HOSPITAL])
+    await later(2 * ENDED_SURE_MS, () => start(ACCOUNT, [HOSPITAL]))
+    expect(Number(localStorage.getItem(`hid-outreach:ended:${ACCOUNT}:${FACILITY}`))).toBeGreaterThan(0)
+  })
+
+  it('a later answer in the same session counts too, unless one between them shows the group', async () => {
+    await fill(1, LONG_AGO())
+    await start(ACCOUNT, [HOSPITAL])
+    await later(2 * ENDED_SURE_MS, async () => noteAccessAnswer(ACCOUNT, [HOSPITAL, FACILITY]))
+    await later(3 * ENDED_SURE_MS, async () => { noteAccessAnswer(ACCOUNT, [HOSPITAL]); await signedOut() })
+    expect(await left()).toEqual([1, 1, 1])
+    await start(ACCOUNT, [HOSPITAL])
+    await later(4 * ENDED_SURE_MS, async () => { noteAccessAnswer(OTHER, [HOSPITAL]); await signedOut() })
+    expect(await left()).toEqual([1, 1, 1])
+    await later(5 * ENDED_SURE_MS, async () => { noteAccessAnswer(ACCOUNT, [HOSPITAL]); await signedOut() })
+    expect(await left()).toEqual([0, 0, 0])
+  })
+
+  it('let in again between them: they are not two', async () => {
+    await fill(1, LONG_AGO())
+    goneSince()
+    forgetAccessEnded(ACCOUNT, [FACILITY])
+    await start(ACCOUNT, [HOSPITAL])
+    await later(2 * ENDED_SURE_MS, signedOut)
+    expect(await left()).toEqual([1, 1, 1])
+  })
+})
+
+describe('the page that was sending as the access ended', () => {
+  it('leaves the mark, once it has gone: what it kept still goes after its 14 days', async () => {
+    await fill(1, ago(DAY))
+    let answer: (error: unknown) => void = () => undefined
+    api.createOutreachCase.mockImplementation(() => new Promise((_resolve, reject) => { answer = reject }))
+    const page = renderHook(() => useOutreachQueue(ACCOUNT, FACILITY, () => undefined))
+    await vi.waitFor(() => expect(api.createOutreachCase).toHaveBeenCalled())
+    page.unmount()
+    await start(ACCOUNT, [HOSPITAL])
+    for (const call of EVERY) call.mockRejectedValue(ENDED)
+    await act(async () => { answer(ENDED); await new Promise(resolve => { setTimeout(resolve, 50) }) })
+    expect(accessEndedFor(ACCOUNT, FACILITY)).toBe(true)
+  })
+
+  it('so does one that shows another group by then', async () => {
+    await fill(1, ago(DAY))
+    let answer: (error: unknown) => void = () => undefined
+    api.createOutreachCase.mockImplementation(() => new Promise((_resolve, reject) => { answer = reject }))
+    const page = renderHook(({ at }) => useOutreachQueue(ACCOUNT, at, () => undefined), { initialProps: { at: FACILITY } })
+    await vi.waitFor(() => expect(api.createOutreachCase).toHaveBeenCalled())
+    page.rerender({ at: 'f-2' })
+    await start(ACCOUNT, [HOSPITAL, 'f-2'])
+    for (const call of EVERY) call.mockRejectedValue(ENDED)
+    await act(async () => { answer(ENDED); await new Promise(resolve => { setTimeout(resolve, 50) }) })
+    page.unmount()
+    expect(accessEndedFor(ACCOUNT, FACILITY)).toBe(true)
+  })
+})
+
+describe('a registration the phone would not delete', () => {
+  it('is counted once, when it has gone', async () => {
+    await queue.put(registration(1, { savedAt: LONG_AGO() }))
+    goneSince()
+    vi.spyOn(queue, 'remove').mockRejectedValueOnce(new Error('storage'))
+    await signedOut()
+    expect([(await left())[0], clearedFor(ACCOUNT)]).toEqual([1, null])
+    goneSince()
+    await signedOut()
+    expect([(await left())[0], clearedFor(ACCOUNT)?.registrations]).toEqual([0, 1])
   })
 })
 
