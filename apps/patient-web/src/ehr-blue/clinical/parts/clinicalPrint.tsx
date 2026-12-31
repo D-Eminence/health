@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from '
 import { createPortal } from 'react-dom'
 import type { ClinicalRecord, LabAbnormalFlag, LabResult, LabResultRevision } from '../../../staff/api'
 import { NOT_PRINTED, correctionOf } from '../../../staff/labRevisions'
+import { WITHDRAWN_NOT_PRINTED, isWithdrawn } from '../../../staff/labWithdrawal'
 import { routeLabel } from '../../../plainLabels'
 import { ageInYears, decimalText, formatDate, formatWhen } from './format'
 import type { PatientFacts } from './PatientHeader'
@@ -434,13 +435,13 @@ const FLAG_WORDS: Readonly<Partial<Record<LabAbnormalFlag, string>>> = {
 }
 
 /**
- * The latest released revision of each result that is not entered in error. Of one that the lab is correcting, only that it
- * isn't printed, and why.
+ * The latest released revision of each result. Of one that the lab is correcting or has withdrawn, only that it isn't
+ * printed, and why: a paper that left it out without a word would say that nothing is missing.
  */
-export function labPaperLines(results: ReadonlyArray<Pick<LabResult, 'id' | 'status' | 'correctionPending'> & { readonly revisions: readonly LabResultRevision[] }>): LabPaperLine[] {
+export function labPaperLines(results: ReadonlyArray<Pick<LabResult, 'id' | 'status' | 'correctionPending' | 'withdrawal'> & { readonly revisions: readonly LabResultRevision[] }>): LabPaperLine[] {
   return results.flatMap(result => {
-    if (result.status === 'entered_in_error') return []
-    if (correctionOf(result).pending) return [{ key: result.id, value: NOT_PRINTED, text: false, range: '', flag: '', released: '', withheld: true }]
+    const left = isWithdrawn(result) ? WITHDRAWN_NOT_PRINTED : correctionOf(result).pending ? NOT_PRINTED : null
+    if (left) return [{ key: result.id, value: left, text: false, range: '', flag: '', released: '', withheld: true }]
     const revision = [...result.revisions].reverse().find(item => item.releaseStatus === 'released' && item.verificationStatus !== 'entered_in_error')
     if (!revision) return []
     const value = revision.resultType === 'numeric'

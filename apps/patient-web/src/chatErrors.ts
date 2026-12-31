@@ -156,10 +156,18 @@ export function novuAskFailure(reason: unknown): { message: string; askAgain?: b
   return { message: 'Asking about your records is not working right now. Please try again in a few minutes.' }
 }
 
+/** Whether the record behind a source is gone: the answers that used it are then no longer shown. */
+export const sourceGone = (reason: unknown) => isHidApiError(reason) && (reason.code === 'CHAT_SOURCE_UNAVAILABLE' || reason.status === 404)
+export const ANSWER_GONE = 'A record behind this answer is no longer available, so the answer is no longer shown. Ask your question again.'
+/** Of an answer after it, where the saved conversation couldn't be read again to see whether it still stands. */
+export const ANSWER_UNCHECKED = 'This answer could not be checked again, so it is no longer shown. Ask your question again.'
+export const CHECKING_ANSWER = 'Checking this answer again…'
+export const usesSource = (sources: readonly object[], kind: string, id: string) => sources.some(source => 'kind' in source && 'id' in source && source.kind === kind && source.id === id)
+
 /** What a source that could not be opened says. `retry` offers to try opening it again. */
 export function novuSourceFailure(reason: unknown): { message: string; retry?: boolean } {
   if (isHidApiError(reason)) {
-    if (reason.code === 'CHAT_SOURCE_UNAVAILABLE' || reason.status === 404) {
+    if (sourceGone(reason)) {
       return { message: 'This source is no longer available. Ask your question again to see its sources.' }
     }
     if (reason.status === 401) return { message: 'Your session ended. Please sign in again.' }

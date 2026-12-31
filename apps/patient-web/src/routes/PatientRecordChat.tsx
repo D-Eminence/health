@@ -13,7 +13,8 @@ import './chat.css'
 import { RecordAnswer } from '../RecordAnswer'
 import { originText } from '../ChatSource'
 import { ChatSourceDrawer, chatSourceDate } from '../ChatSourceDrawer'
-import { novuAskFailure } from '../chatErrors'
+import { CHECKING_ANSWER, novuAskFailure } from '../chatErrors'
+import { useGoneSource, type ChatExchange } from '../goneSource'
 
 export interface PatientRecordChatApi {
   chat(question: string, signal?: AbortSignal): Promise<NovuPatientChatReply>
@@ -28,7 +29,7 @@ const suggestions = [
   { title: 'Find my prescriptions', detail: 'Previous and latest medicines', question: 'What medicines have I previously been prescribed, and which are the latest recorded?' },
   { title: 'Compare my lab results', detail: 'Changes across previous visits', question: 'Compare my laboratory results across visits and show the records supporting the changes.' },
 ]
-interface Exchange { id: number; question: string; reply?: NovuPatientChatReply; error?: string; askAgain?: boolean }
+type Exchange = ChatExchange<NovuPatientChatReply>
 type FocusRequest = { to: 'composer' } | { to: 'opener'; key: string }
 
 function NoteIcon() {
@@ -144,12 +145,19 @@ export function PatientRecordChat({ api }: { api: PatientRecordChatApi }) {
     else openers.current.get(focusRequest.key)?.focus()
   }, [focusRequest])
 
-  // Closing returns focus to the "View source" button that opened it.
+  // Closing returns focus to the "View source" button that opened it, or to the question where its answer has gone.
   const closeSource = () => {
-    if (viewing) setFocusRequest({ to: 'opener', key: viewing.key })
+    if (viewing) setFocusRequest(openers.current.has(viewing.key) ? { to: 'opener', key: viewing.key } : { to: 'composer' })
     setViewing(null)
   }
-  const loadSource = useCallback((kind: string, id: string, signal?: AbortSignal) => api.chatSource(kind, id, signal), [api])
+  const answersWithout = useGoneSource(exchanges, setExchanges, api)
+  const loadSource = useCallback(async (kind: string, id: string, signal?: AbortSignal) => {
+    try { return await api.chatSource(kind, id, signal) }
+    catch (reason) {
+      if (!signal?.aborted) answersWithout(reason, kind, id)
+      throw reason
+    }
+  }, [api, answersWithout])
 
   const reset = async () => {
     flight.current?.abort()
@@ -237,6 +245,7 @@ export function PatientRecordChat({ api }: { api: PatientRecordChatApi }) {
                     <p role="alert" className="record-chat-error">{exchange.error}</p>
                     {exchange.askAgain && <button type="button" className="record-chat-again" disabled={busy || historyStatus !== 'ready'} onClick={() => { void send(exchange.question) }}>Ask again</button>}
                   </div>
+                  : exchange.checking ? <p role="status" className="record-chat-preparing">{CHECKING_ANSWER}</p>
                   : <p role="status" className="record-chat-thinking"><span className="record-chat-thinking-dots" aria-hidden="true"><i /><i /><i /></span>Reading your records…</p>}
             </div></div>
           </article>)}

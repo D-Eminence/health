@@ -3,7 +3,7 @@ import type { ClinicalRecord, Encounter } from '../../../staff/api'
 import { encounterTitle, recordStatus } from '../consult/encounters'
 import { orderPath } from '../consult/orders'
 import { KINDS, orderStatusLabel, orderTitle, ownDepartment, type OrderKind } from '../consult/orders/orders'
-import { labHasNoCopy, progressDetail } from '../consult/orders/progress'
+import { labNeedsAttention, progressDetail } from '../consult/orders/progress'
 import { ListPaging } from '../consult/Notes'
 import { pagerProps, useRecordList, type RecordList } from '../consult/records'
 import { TITLE as NURSING_TITLE, isObservation, noteStatus } from '../nursing/observations'
@@ -68,7 +68,7 @@ export function ConnectedHistory({ chart, encounter, owner }: { chart: Chart; en
       statusLabel: orderStatusLabel(kind, recordStatus(record)),
       // Its own pharmacy or laboratory progress (ORD-3), as the consultation's order rows say it.
       detail: progressDetail(kind, record, laboratory),
-      caution: kind === 'laboratory' && labHasNoCopy(record),
+      caution: kind === 'laboratory' && labNeedsAttention(record),
     }))),
     ...mine(notes).filter(isObservation).map(record => ({
       key: `observation-${record.id}`,

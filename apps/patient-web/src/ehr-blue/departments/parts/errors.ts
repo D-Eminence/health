@@ -20,6 +20,8 @@ export const MODULE_NOT_IN_SERVICE = 'This part of Health ID isn’t turned on f
 /** Refusals whose meaning a step must keep, in plain words (never the service's own text or code). */
 export const STEP_REFUSALS: Readonly<Record<string, string>> = {
   LAB_RESULT_SELF_VERIFICATION: 'The person who entered a result can’t check it. Ask a colleague to check it.',
+  LAB_RESULT_VERIFIER_NOT_INDEPENDENT: 'You entered this result, so someone else at your lab must check it. If you work alone, ask your administrator to add another laboratory person.',
+  LAB_RESULT_WITHDRAWN: 'This result was withdrawn, so this was not saved.',
   OCR_DOCUMENT_NOT_READY: 'This document hasn’t finished its virus check yet. Try again once it has.',
 }
 

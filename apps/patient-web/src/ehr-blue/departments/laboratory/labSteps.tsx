@@ -1,3 +1,4 @@
+import { formatDateTime, formatTime, lagosDay } from '@hid/ui/display'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { HidApiError, isHidApiError } from '@hid/http'
 import { CheckCheck, Droplet, FlaskConical, History, PackageCheck, Play, RotateCcw, Save, Square, X } from 'lucide-react'
@@ -11,6 +12,7 @@ import {
 import { useFocusById } from '../../../staff/focus'
 import { sampleCheckText } from '../../../staff/orderRoutes'
 import { sameScientistCheck } from '../../../staff/labRevisions'
+import { isWithdrawn, WITHDRAWN, withdrawnVersion } from '../../../staff/labWithdrawal'
 import { hasComma, typedNumber } from '../../../typedNumber'
 import { errorText } from '../parts/errors'
 import { dateText } from '../parts/format'
@@ -211,11 +213,51 @@ const CUSTODY_STEP = {
   },
 } as const
 
+/** Older than this, a sample isn't used again: the year was mistyped (a date field keeps "26" as the year 26). */
+const TAKEN_DAYS_MAX = 365
+const oldestTaken = () => Date.now() - TAKEN_DAYS_MAX * 24 * 60 * 60 * 1000
+
+/** The moment of a time typed into TakenField, which is Nigeria's; '' where none was. */
+export const takenMoment = (taken: string) => taken && `${taken}:00+01:00`
+
+/** What is wrong with the time typed into the TakenField `id`, or ''. */
+export function takenProblem(id: string, taken: string): string {
+  const at = Date.parse(takenMoment(taken))
+  // A field filled in by half reads as empty, which would send the time of this press.
+  if ((document.getElementById(id) as HTMLInputElement | null)?.validity.badInput) return 'Enter the date and the time, or clear both.'
+  if (!taken) return ''
+  if (!(at <= Date.now())) return 'This time is still to come. Enter when the sample was taken.'
+  return at < oldestTaken() ? 'This is more than a year ago. Check the year.' : ''
+}
+
+/** From this many days back the date is asked about, and nobody is stopped: a late entry from paper is true. */
+const TAKEN_DAYS_ASKED = 7
+function takenDaysAgo(taken: string): number | null {
+  const at = Date.parse(takenMoment(taken))
+  const days = Math.floor((Date.now() - at) / (24 * 60 * 60 * 1000))
+  return days >= TAKEN_DAYS_ASKED && at >= oldestTaken() ? days : null
+}
+
+/** When a sample taken before now was taken: one used again for a new request. */
+export function TakenField({ id, label = 'When it was taken', value, error, onChange }: {
+  readonly id: string; readonly label?: string; readonly value: string; readonly error?: string; readonly onChange: (taken: string) => void
+}) {
+  const days = takenDaysAgo(value)
+  return <Field label={label} htmlFor={id} optional error={error} errorId={`${id}-note`} hint={days ? <strong className="font-medium text-ink">That is {days} days ago. Is the date right?</strong>
+    : 'Only for a sample taken earlier. Leave it empty if you take it now.'} hintId={`${id}-note`}>
+    <Input id={id} type="datetime-local" value={value} min={`${lagosDay(oldestTaken())}T00:00`} max={`${lagosDay()}T${formatTime(Date.now())}`} className="h-11"
+      aria-invalid={error ? true : undefined} aria-describedby={`${id}-note`} onChange={event => onChange(event.target.value)} />
+  </Field>
+}
+
 function SpecimenForm({ facilityId, permissions, subject, routed, onDone, onRefused, specimen, accessionId, test = 'Lab test' }: StepBase & {
   readonly specimen: LabSpecimen; readonly accessionId: string; readonly test?: string
 }) {
   const next = specimen.status === 'required' ? CUSTODY_STEP.required : CUSTODY_STEP.collected
   const [detail, setDetail] = useState('')
+  const [taken, setTaken] = useState('')
+  const [takenError, setTakenError] = useState('')
+  const takenAt = takenMoment(taken)
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState('')
@@ -231,7 +273,8 @@ function SpecimenForm({ facilityId, permissions, subject, routed, onDone, onRefu
     if (action === 'reject' && !reason.trim()) { setReasonError(SPECIMEN_WORDS.rejectMissing); document.getElementById(`lab-reject-${id}`)?.focus(); return }
     setBusy(true); setProblem('')
     try {
-      await staffApi.transitionSpecimen(facilityId, accessionId, specimen, action, action === 'reject' ? reason.trim() : detail.trim())
+      await staffApi.transitionSpecimen(facilityId, accessionId, specimen, action, action === 'reject' ? reason.trim() : detail.trim(),
+        ...(action === 'collect' && takenAt ? [new Date(takenAt).toISOString()] : []))
       setAsking(false)
       onDone(action === 'reject' ? SPECIMEN_WORDS.rejected : next.done)
     } catch (caught) {
@@ -246,7 +289,11 @@ function SpecimenForm({ facilityId, permissions, subject, routed, onDone, onRefu
     if (busy) return
     setProblem('')
     if (rejecting) void step('reject')
-    else if (canStep && next.action === 'collect') setAsking(true)
+    else if (canStep && next.action === 'collect') {
+      const wrong = takenProblem(`lab-taken-${id}`, taken)
+      if (wrong) { setTakenError(wrong); document.getElementById(`lab-taken-${id}`)?.focus(); return }
+      setAsking(true)
+    }
     else if (canStep) void step(next.action)
   }
   // The button pressed goes as the form changes, so focus is put where the work goes on: the reason, or Reject sample again.
@@ -264,6 +311,7 @@ function SpecimenForm({ facilityId, permissions, subject, routed, onDone, onRefu
         <Input id={`${next.fieldId}-${id}`} value={detail} maxLength={next.maxLength} autoComplete="off" className="h-11" placeholder={next.placeholder}
           onChange={event => setDetail(event.target.value)} />
       </Field> : null}
+      {canStep && next.action === 'collect' ? <TakenField id={`lab-taken-${id}`} value={taken} error={takenError} onChange={value => { setTaken(value); setTakenError('') }} /> : null}
       {rejecting ? <Field label={SPECIMEN_WORDS.rejectReason} htmlFor={`lab-reject-${id}`} error={reasonError} errorId={`lab-reject-${id}-error`}>
         <Input id={`lab-reject-${id}`} value={reason} maxLength={500} autoComplete="off" className="h-11" aria-invalid={reasonError ? true : undefined}
           aria-describedby={reasonError ? `lab-reject-${id}-error` : undefined} onChange={event => { setReason(event.target.value); setReasonError('') }} />
@@ -277,9 +325,10 @@ function SpecimenForm({ facilityId, permissions, subject, routed, onDone, onRefu
       </FormActions>
     </form> : null}
     {next.action === 'collect' ? <ConfirmSheet open={asking} onClose={() => setAsking(false)} title="Collect the sample" subject={subject.banner} busy={busy}
-      effect={<>Collect the <strong>{test}</strong> sample ({specimen.specimenType}) from <strong>{subject.name}</strong>?</>}
-      undo={subject.named ? 'Check the name with the person before you take it.'
-        : 'Health ID didn’t send this person’s name. Before you take the sample, confirm who they are with the doctor or nurse who asked for the test.'}
+      effect={takenAt ? <>Use the <strong>{test}</strong> sample ({specimen.specimenType}) taken {formatDateTime(takenAt)} for <strong>{subject.name}</strong>?</>
+        : <>Collect the <strong>{test}</strong> sample ({specimen.specimenType}) from <strong>{subject.name}</strong>?</>}
+      undo={[!subject.named && `Health ID didn’t send this person’s name. Before you ${takenAt ? 'use' : 'take'} the sample, confirm who they are with the doctor or nurse who asked for the test.`,
+        takenAt ? 'Use it only if you are sure that it is this person’s.' : subject.named && 'Check the name with the person before you take it.'].filter(Boolean).join(' ')}
       confirmLabel={SPECIMEN_WORDS.collect} onConfirm={() => void step('collect')} /> : null}
   </div>
 }
@@ -521,13 +570,13 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
   </form>
 }
 
-/** A result's current value with its unit and flag, and the range under it. */
-export function ResultValue({ result }: { readonly result: LabResult }) {
-  const current = result.revisions.find(revision => revision.version === result.currentVersion) ?? result.revisions.at(-1)
+/** A result's current value with its unit and flag, and the range under it; or that of another of its versions. */
+export function ResultValue({ result, version, range = true }: { readonly result: LabResult; readonly version?: number; readonly range?: boolean }) {
+  const current = result.revisions.find(revision => revision.version === (version ?? result.currentVersion)) ?? (version === undefined ? result.revisions.at(-1) : undefined)
   if (!current) return <span className="text-ink-3">Not recorded</span>
   return <span className="flex flex-col gap-0.5">
     <span className="text-[17px]"><Value value={revisionText(current)} unit={current.unit} flag={flagLevel(current.abnormalFlag)} lines={current.resultType === 'text'} /></span>
-    {current.referenceRange ? <span className="text-caption text-ink-3">Reference range {current.referenceRange}</span> : null}
+    {range && current.referenceRange ? <span className="text-caption text-ink-3">Reference range {current.referenceRange}</span> : null}
   </span>
 }
 
@@ -667,16 +716,18 @@ const RELEASE_WORDS: Readonly<Record<LabResultRevision['releaseStatus'], string>
   not_released: 'not released', verified_not_released: 'verified, not released', released: 'released',
 }
 const CHECK_WORDS: Readonly<Record<LabResultRevision['verificationStatus'], string>> = {
-  unverified: 'Not verified', verified: 'Verified', entered_in_error: 'Entered in error',
+  unverified: 'Not verified', verified: 'Verified', entered_in_error: WITHDRAWN,
 }
 
 /**
  * "Preserved versions & amendments": every version of a result, kept by Lab, read only when asked (today's Laboratory
- * page's history). A refusal of the read says something about access, so the record is read again (`onRefused`); a
+ * page's history). A version that was withdrawn, and every version once the result is, is marked so. Its value shows here
+ * alone and to the laboratory's own staff (`showWithdrawn`), so that they can tell the doctor what it was; anyone else sees
+ * only its times. A refusal of the read says something about access, so the record is read again (`onRefused`); a
  * result never released answers 404 to someone who reads only released results, which is not a refusal.
  */
-export function ResultHistory({ facilityId, execution, onRefused }: {
-  readonly facilityId: string; readonly execution: LabExecution; readonly onRefused: (caught: unknown) => void
+export function ResultHistory({ facilityId, execution, showWithdrawn = false, onRefused }: {
+  readonly facilityId: string; readonly execution: LabExecution; readonly showWithdrawn?: boolean; readonly onRefused: (caught: unknown) => void
 }) {
   const result = execution.result!
   const [open, setOpen] = useState(false)
@@ -687,6 +738,8 @@ export function ResultHistory({ facilityId, execution, onRefused }: {
   const reading = useRef(0)
   const unreleased = result.currentReleasedVersion == null
   const panel = `lab-history-${execution.id}`
+  // Withdrawn while this was open too: what was read before says nothing of its values any more.
+  const gone = isWithdrawn(result) || (history !== null && isWithdrawn(history))
   async function load() {
     const mine = ++reading.current
     setLoading(true); setError('')
@@ -712,22 +765,33 @@ export function ResultHistory({ facilityId, execution, onRefused }: {
         <Button size="sm" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={toggle}>{open ? 'Hide result history' : 'View result history'}</Button>
       </>} />
     <div id={panel} className="flex flex-col gap-3 p-5">
-      {!open ? <p className="m-0 text-[14px] text-ink-2">Every version of this result is kept. View the history to read them.</p> : null}
+      {!open ? <p className="m-0 text-[14px] text-ink-2">{!gone ? 'Every version of this result is kept. View the history to read them.'
+        : showWithdrawn ? 'Only the lab can still read what this result was. View the history if the doctor asks for the number.'
+          : 'Every version of this result is kept. The lab can still read them.'}</p> : null}
       {open && loading ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading result history…</p> : null}
       {open && error ? <Alert intent="error" size="sm">{error}</Alert> : null}
       {open && !loading && !error && history ? <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {history.revisions.map(entry => <li key={entry.version}><details className="rounded-lg ring-1 ring-inset ring-line">
-          <summary className="cursor-pointer px-4 py-3 text-[14px] font-medium text-ink">Version {entry.version} · {RELEASE_WORDS[entry.releaseStatus]}
-            {entry.verificationStatus === 'entered_in_error' ? ' · entered in error' : ''}{entry.correctionReason ? ` · ${entry.correctionReason}` : ''}</summary>
-          <div className="px-4 pb-3"><DescriptionList items={[
-            ['Value', <span className={entry.resultType === 'text' ? 'whitespace-pre-line' : undefined}>{`${revisionText(entry)}${entry.unit ? ` ${entry.unit}` : ''} · ${FLAG_WORDS[entry.abnormalFlag]}`}</span>],
-            ['Entered', dateText(entry.enteredAt)],
-            ['Verification', CHECK_WORDS[entry.verificationStatus]],
-            entry.releasedAt ? ['Released', dateText(entry.releasedAt)] : null,
-            entry.referenceRange ? ['Reference range', entry.referenceRange] : null,
-            entry.correctionReason ? ['Reason', entry.correctionReason] : null,
-          ]} />{sameScientist(entry)}</div>
-        </details></li>)}
+        {history.revisions.map(entry => {
+          const withdrawn = gone || withdrawnVersion(entry)
+          if (withdrawn && !showWithdrawn) return <li key={entry.version} className="flex flex-col gap-0.5 rounded-lg px-4 py-3 text-[14px] ring-1 ring-inset ring-line">
+            <span className="font-medium text-ink">Version {entry.version} · {WITHDRAWN}</span>
+            <span className="text-ink-2">Entered {dateText(entry.enteredAt)}{entry.releasedAt ? ` · released ${dateText(entry.releasedAt)}` : ''}</span>
+          </li>
+          return <li key={entry.version}><details className="rounded-lg ring-1 ring-inset ring-line">
+            <summary className="cursor-pointer px-4 py-3 text-[14px] font-medium text-ink">Version {entry.version} · {withdrawn ? WITHDRAWN : RELEASE_WORDS[entry.releaseStatus]}
+              {entry.correctionReason ? ` · ${entry.correctionReason}` : ''}</summary>
+            <div className="px-4 pb-3">
+              {withdrawn ? <p className="m-0 pb-2 text-[14px] font-medium text-danger-ink">{WITHDRAWN}: do not use this value.</p> : null}
+              <DescriptionList items={[
+                ['Value', <span className={entry.resultType === 'text' ? 'whitespace-pre-line' : undefined}>{`${revisionText(entry)}${entry.unit ? ` ${entry.unit}` : ''} · ${FLAG_WORDS[entry.abnormalFlag]}`}</span>],
+                ['Entered', dateText(entry.enteredAt)],
+                withdrawn ? null : ['Verification', CHECK_WORDS[entry.verificationStatus]],
+                entry.releasedAt ? ['Released', dateText(entry.releasedAt)] : null,
+                entry.referenceRange ? ['Reference range', entry.referenceRange] : null,
+                entry.correctionReason ? ['Reason', entry.correctionReason] : null,
+              ]} />{sameScientist(entry)}</div>
+          </details></li>
+        })}
       </ul> : null}
     </div>
   </Card>

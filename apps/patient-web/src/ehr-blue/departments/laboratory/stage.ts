@@ -1,5 +1,6 @@
-import { ageInYears } from '@hid/ui/display'
+import { ageInYears, formatDate } from '@hid/ui/display'
 import type { LabAccession, LabExecution, LabResult, LabWorkItem } from '../../../staff/api'
+import { WITHDRAWN } from '../../../staff/labWithdrawal'
 import { patientLabel } from '../parts/routedWork'
 
 /*
@@ -11,7 +12,7 @@ import { patientLabel } from '../parts/routedWork'
  *   Testing             sample taken (collected: receive it), received (start the test) or a test running
  *   Enter results       a test finished and has no result yet
  *   Check & release     a result entered (to verify) or verified (to release)
- *   Done                every result released (or Lab says the work is completed)
+ *   Done                every result released (or Lab says the work is completed), or withdrawn with no other sample waiting
  */
 
 export type LabStage = 'collect' | 'testing' | 'enter' | 'check' | 'done'
@@ -43,12 +44,14 @@ interface LabRequestFields {
   readonly clinicalIndication?: string | null
   readonly walkIn?: WalkInBasics | null
   readonly request?: { readonly id: string; readonly number: string } | null
+  /** The doctor's request that asked for several tests together (hid-system ORD-6), on this facility's own work; null for a test asked for by itself. */
+  readonly requestGroupId?: string | null
   readonly executionStatuses?: readonly LabExecution['status'][]
   readonly resultStatuses?: readonly LabResult['status'][]
   readonly releasedAt?: string | null
   /**
    * Lab's own answer to "is there work left on this request": false once every test it asks for has a released result
-   * that is not marked entered in error. Proposed only; today's Lab neither computes nor sends it (its list is ordered
+   * that was not withdrawn, or nothing is left to do as it was. Proposed only; today's Lab neither computes nor sends it (its list is ordered
    * by when the work was accepted).
    */
   readonly openWork?: boolean
@@ -57,6 +60,27 @@ const fields = (item: object) => item as LabRequestFields
 
 export const walkInOf = (item: LabWorkItem): WalkInBasics | null => fields(item).walkIn ?? null
 export const requestOf = (item: LabWorkItem) => fields(item).request ?? null
+
+/**
+ * The other tests on the list that were asked for together with this one, by a walk-in's request or by a doctor's. Those of a
+ * doctor's request keep a card each on the list, as each has its own bill.
+ */
+export function askedTogether(item: LabWorkItem, items: readonly LabWorkItem[]): LabWorkItem[] {
+  const key = (of: LabWorkItem) => requestOf(of)?.id ?? fields(of).requestGroupId ?? null
+  const own = key(item)
+  return own === null ? [] : items.filter(other => other.id !== item.id && key(other) === own)
+}
+
+/**
+ * The other tests on the list that this patient had sent to the lab on the same day. After a mix-up they are doubted too:
+ * tests asked for one by one, as doctors do until requests are grouped, say nothing of each other.
+ */
+export function sentSameDay(item: LabWorkItem, items: readonly LabWorkItem[]): LabWorkItem[] {
+  const day = (of: LabWorkItem) => formatDate(of.acceptedAt, '')
+  const own = day(item)
+  return own === '' ? [] : items.filter(other => other.id !== item.id && other.patientId === item.patientId && day(other) === own)
+}
+
 export const releasedAtOf = (item: LabWorkItem) => fields(item).releasedAt ?? null
 /** The request's clinical information, or null when Lab sent none. */
 export const clinicalIndicationOf = (item: LabWorkItem): string | null => {
@@ -82,13 +106,17 @@ const FINISHED_WORK: ReadonlySet<string> = new Set(['completed', 'resulted', 're
 
 /** The stage, from the facts. Checked in this order so the most urgent unfinished step wins. */
 export function stageFrom(facts: StageFacts): LabStage {
+  // A withdrawn result closes its test: Lab takes no other result on it, and none of it is left to give.
   const results = facts.results.filter(status => status !== 'entered_in_error')
+  const withdrawn = facts.results.length - results.length
   if (results.some(status => status === 'entered_unverified' || status === 'verified_not_released')) return 'check'
-  if (facts.executions.filter(status => status === 'completed').length > results.length) return 'enter'
+  if (facts.executions.filter(status => status === 'completed').length > facts.results.length) return 'enter'
   if (facts.executions.includes('in_progress')) return 'testing'
   if (results.length > 0 && results.every(status => status === 'released')) return 'done'
   if (facts.status && FINISHED_WORK.has(facts.status.toLowerCase())) return 'done'
   if (facts.open === false) return 'done'
+  if (withdrawn > 0 && !facts.specimens.some(status => status === 'required' || status === 'collected')
+    && facts.specimens.filter(status => status === 'received').length <= facts.executions.length) return 'done'
   if (!facts.accessioned) return 'collect'
   if (facts.specimens.some(status => status === 'collected' || status === 'received')) return 'testing'
   return 'collect'
@@ -104,6 +132,12 @@ export function factsOfItem(item: LabWorkItem): StageFacts {
 }
 
 export const stageOf = (item: LabWorkItem): LabStage => stageFrom(factsOfItem(item))
+
+/** Whether nothing is left to do on the request because the laboratory withdrew its result: there is no result to give. */
+export const withdrawnItem = (item: LabWorkItem): boolean => item.withdrawn === true && stageOf(item) === 'done'
+
+/** The request's stage in the words of the lists. */
+export const stageText = (item: LabWorkItem): string => withdrawnItem(item) ? WITHDRAWN : STAGE_LABEL[stageOf(item)]
 
 /**
  * Whether the work list says this item's stage past the sample: its tests' or results' statuses, or Lab's openWork

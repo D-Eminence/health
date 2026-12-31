@@ -397,6 +397,16 @@ describe('application boundaries', () => {
     expect(findEndpoint('admin.selfServiceApplicationWaiveRefusal')?.note).toContain('404 SELF_SERVICE_REFUSAL_NOT_FOUND')
   })
 
+  it('registers the laboratory\'s withdrawal of its own result for the provider portal only', () => {
+    expect(findEndpoint('lab.withdrawResult')).toMatchObject({ service: 'lab', methods: ['POST'], status: 'proposed', auth: { kind: 'authenticated' },
+      permissions: { POST: ['lab.result.entered-in-error'] } })
+    expect(assertRegisteredBrowserRequest('POST', '/api/v1/lab/results/0f2b6d0e-6a55-4b4c-9a7e-2f4b8c1d3e5a/withdraw').name).toBe('lab.withdrawResult')
+    expect(() => assertEndpointAllowed('staff-web', 'lab.withdrawResult')).not.toThrow()
+    for (const app of ['patient-web', 'admin-web', 'public-web'] as const) {
+      expect(() => assertEndpointAllowed(app, 'lab.withdrawResult'), app).toThrow(BoundaryViolationError)
+    }
+  })
+
   it('registers the facility administrator\'s One-person lab read and switch (hid-system 0111) for the provider portal only', () => {
     const routes = [
       ['identity.facilitySettings', 'GET', '/api/v1/identity/facility-settings'],

@@ -55,10 +55,12 @@ export interface PharmacyProgress {
 }
 
 export interface LabProgress {
-  readonly status: 'not_received' | 'received' | 'sample_collected' | 'some_results_ready' | 'results_ready' | 'unknown'
+  readonly status: 'not_received' | 'received' | 'sample_collected' | 'some_results_ready' | 'results_ready' | 'result_withdrawn' | 'unknown'
   readonly receivedAt: string | null
   readonly collectedAt: string | null
   readonly lastResultAt: string | null
+  /** A result of the request was withdrawn, whatever `status` says of the others. */
+  readonly withdrawn?: true
 }
 
 export interface Problem {
@@ -173,7 +175,8 @@ function list<Item>(value: unknown, item: (row: unknown) => Item): ChartList<Ite
 
 const PHARMACY_STATES: readonly PharmacyProgress['status'][] = ['not_received', 'received', 'accepted', 'dispensed',
   'dispensing_reversed', 'withdrawn', 'sent_elsewhere', 'unknown']
-const LAB_STATES: readonly LabProgress['status'][] = ['not_received', 'received', 'sample_collected', 'some_results_ready', 'results_ready', 'unknown']
+const LAB_STATES: readonly LabProgress['status'][] = ['not_received', 'received', 'sample_collected', 'some_results_ready', 'results_ready',
+  'result_withdrawn', 'unknown']
 
 /** ORD-3's progress; a status not known here is said as not available, never guessed. Absent: null (an EHR before ORD-3). */
 function pharmacyProgress(value: unknown): PharmacyProgress | null {
@@ -188,7 +191,8 @@ function labProgress(value: unknown): LabProgress | null {
   if (value === undefined || value === null) return null
   if (!record(value)) return { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null }
   const status = LAB_STATES.find(state => state === value.status) ?? 'unknown'
-  return { status, receivedAt: time(value.receivedAt), collectedAt: time(value.collectedAt), lastResultAt: time(value.lastResultAt) }
+  return { status, receivedAt: time(value.receivedAt), collectedAt: time(value.collectedAt), lastResultAt: time(value.lastResultAt),
+    ...(value.withdrawn === true ? { withdrawn: true as const } : {}) }
 }
 
 function problem(row: unknown): Problem {

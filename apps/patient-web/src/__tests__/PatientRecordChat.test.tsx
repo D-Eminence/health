@@ -26,6 +26,7 @@ const view: NovuPatientChatSourceView = { kind: 'lab_result', id: labId, kindLab
   provenance: 'Laboratory result', items: [{ label: 'Test', value: 'Haemoglobin' }, { label: 'Value', value: '11.2' }, { label: 'Unit', value: 'g/dL' }],
   notices: ['The lab is correcting this result.', 'Not checked by a clinician.'] }
 const empty = { exchanges: [], retentionDays: 30, limit: 10 }
+const GONE = 'A record behind this answer is no longer available, so the answer is no longer shown. Ask your question again.'
 
 function apiWith(chat: PatientRecordChatApi['chat'], chatSource: PatientRecordChatApi['chatSource'] = vi.fn()) {
   return { chat: vi.fn(chat), chatHistory: vi.fn().mockResolvedValue(empty), clearChatHistory: vi.fn().mockResolvedValue({ cleared: true }),
@@ -167,6 +168,63 @@ describe('the source panel', () => {
     expect((await within(dialog).findByRole('alert')).textContent)
       .toBe('This source is no longer available. Ask your question again to see its sources.')
     expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+  it('takes every answer that used it off the page, and offers to ask again', async () => {
+    const other: NovuPatientChatReply = { status: 'ready', answer: 'You were seen at the clinic [1].', sources: [typed(1, visitId, 'document', 'Discharge letter')] }
+    const api = apiWith(async () => ready, async () => { throw new HidApiError(404, 'Gone', { code: 'CHAT_SOURCE_UNAVAILABLE' }) })
+    api.chatHistory.mockResolvedValue({ ...empty, exchanges: [{ question: 'Any results?', reply: ready }, { question: 'Where was I seen?', reply: other }] })
+    render(<PatientRecordChat api={api} />)
+    await screen.findByText(/haemoglobin was 11.2/)
+    fireEvent.click(screen.getByRole('button', { name: 'View source 1: Full blood count' }))
+    await waitFor(() => expect(document.body.textContent).not.toContain('11.2'))
+    expect(await screen.findByText('You were seen at the clinic [1].')).toBeTruthy()
+    // Also where the service gives it still.
+    expect(document.body.textContent).not.toContain('11.2')
+    expect(screen.getByText(GONE)).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
+    expect(document.activeElement).toBe(box())
+    fireEvent.click(screen.getByRole('button', { name: 'Ask again' }))
+    await waitFor(() => expect(api.chat).toHaveBeenCalledTimes(1))
+    // The question alone is sent, never an earlier answer.
+    expect(api.chat.mock.calls[0]).toEqual(['Any results?', expect.any(AbortSignal)])
+  })
+  it('takes a follow-up that names no source off the page too, once the service no longer gives it', async () => {
+    const api = apiWith(async () => ready, async () => { throw new HidApiError(404, 'Gone', { code: 'CHAT_SOURCE_UNAVAILABLE' }) })
+    // The saved question can differ from the one typed: the service leaves out who the patient is.
+    const [first, followUp] = [{ question: 'Any results?', reply: ready }, { question: 'Is that low?', reply: { status: 'ready', answer: 'A haemoglobin of 11.2 g/dL is a little low.', sources: [] } }]
+    api.chatHistory.mockResolvedValueOnce({ ...empty, exchanges: [first, followUp] })
+    render(<PatientRecordChat api={api} />)
+    await screen.findByText(/is a little low/)
+    fireEvent.click(screen.getByRole('button', { name: 'View source 1: Full blood count' }))
+    await waitFor(() => expect(screen.getAllByText(GONE)).toHaveLength(2))
+    expect(document.body.textContent).not.toContain('11.2')
+    expect(api.chatHistory).toHaveBeenCalledTimes(2)
+    expect(screen.getAllByRole('button', { name: 'Ask again', hidden: true })).toHaveLength(2)
+  })
+  it('keeps it away where the conversation can’t be read again, and brings back what the service still gives', async () => {
+    const api = apiWith(async () => ready, async () => { throw new HidApiError(404, 'Gone', { code: 'CHAT_SOURCE_UNAVAILABLE' }) })
+    const other = { status: 'ready', answer: 'You were seen at the clinic [1].', sources: [typed(1, visitId, 'document', 'Discharge letter')] }
+    api.chatHistory.mockResolvedValueOnce({ ...empty, exchanges: [{ question: 'Any results?', reply: ready }, { question: 'Where was I seen, Patient One?', reply: other }] })
+      .mockRejectedValueOnce(new HidApiError(503, 'Down'))
+    const view = render(<PatientRecordChat api={api} />)
+    await screen.findByText(/haemoglobin was 11.2/)
+    fireEvent.click(screen.getByRole('button', { name: 'View source 1: Full blood count' }))
+    expect(await screen.findByText('This answer could not be checked again, so it is no longer shown. Ask your question again.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/11\.2|seen at the clinic/)
+    view.unmount()
+    api.chatHistory.mockResolvedValueOnce({ ...empty, exchanges: [{ question: 'Any results?', reply: ready }, { question: 'Where was I seen, Patient One?', reply: other }] })
+      .mockResolvedValueOnce({ ...empty, exchanges: [{ question: 'Where was I seen, [name]?', reply: other }] })
+    render(<PatientRecordChat api={api} />)
+    await screen.findByText(/haemoglobin was 11.2/)
+    fireEvent.click(screen.getByRole('button', { name: 'View source 1: Full blood count' }))
+    expect(await screen.findByText('You were seen at the clinic [1].')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('11.2')
+  })
+  it('keeps the answer where a source only could not be opened just now', async () => {
+    await ask(apiWith(async () => ready, async () => { throw new HidApiError(503, 'Down') }))
+    fireEvent.click(await screen.findByRole('button', { name: 'View source 1: Full blood count' }))
+    await screen.findByRole('button', { name: 'Try again' })
+    expect(screen.getByText(/haemoglobin was 11.2/)).toBeTruthy()
   })
   it('offers to try again when a source could not be opened for another reason', async () => {
     const chatSource = vi.fn<PatientRecordChatApi['chatSource']>().mockRejectedValueOnce(new HidApiError(503, 'Down'))

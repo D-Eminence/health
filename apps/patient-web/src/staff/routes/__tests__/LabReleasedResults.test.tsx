@@ -130,14 +130,24 @@ describe('released Lab results of a lab request', () => {
       expect(item.textContent).toMatch(new RegExp(`Released ${formatDateTime('2026-10-10T10:00:00.000Z').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
     })
 
-    it('marks a revision entered in error, and says when versions were never released', async () => {
+    it('shows nothing of a withdrawn version, and says when versions were never released', async () => {
+      api.labReleasedResultsForOrder.mockResolvedValue(released([{ id: 'result-1', executionId: 'execution-1', status: 'released',
+        verificationStatus: 'verified', currentVersion: 3, currentReleasedVersion: 3,
+        revisions: [revision(1, { numericValue: 14.1, verificationStatus: 'entered_in_error' }), revision(3)] }]))
+      await openResults()
+      const wrong = (await screen.findByText('Withdrawn')).closest<HTMLElement>('.staff-list-item')!
+      expect(within(wrong).getByText('The laboratory withdrew this version. Do not use it.')).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(/14\.1/)
+      expect(screen.getByText(/never released/)).toBeTruthy()
+    })
+
+    it('shows no value of any version once the result was withdrawn', async () => {
       api.labReleasedResultsForOrder.mockResolvedValue(released([{ id: 'result-1', executionId: 'execution-1', status: 'entered_in_error',
         verificationStatus: 'entered_in_error', currentVersion: 3, currentReleasedVersion: 3,
         revisions: [revision(1), revision(3, { numericValue: 14.1, verificationStatus: 'entered_in_error' })] }]))
       await openResults()
-      const wrong = (await screen.findByText(/14\.1 g\/dL/)).closest<HTMLElement>('.staff-list-item')!
-      expect(within(wrong).getByText('Entered in error')).toBeTruthy()
-      expect(screen.getByText(/never released/)).toBeTruthy()
+      expect(await screen.findByText('Withdrawn by the laboratory. Do not use it. Look again at anything decided because of it. The laboratory can tell you what it said. If the patient was told this result, tell them it was withdrawn.')).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(/g\/dL/)
     })
 
     it('says when nothing has been released yet', async () => {

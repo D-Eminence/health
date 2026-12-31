@@ -269,6 +269,27 @@ describe('The chart summary on the patient page', () => {
     expect(lab.textContent).not.toContain('Sent to')
   })
 
+  it('says beside the progress of an open lab request that one of its results was withdrawn', async () => {
+    const answer = fullAnswer()
+    answer.sections.openLabRequests.items[0]!.ownProgress = { status: 'some_results_ready', receivedAt: null, collectedAt: null, lastResultAt: null, withdrawn: true } as never
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    const lab = within(section('Open lab requests')).getByRole('link', { name: /^Malaria parasite smear/ })
+    expect(within(lab).getByText('Some results ready. A result was withdrawn.')).toBeTruthy()
+  })
+
+  it('says an open lab request whose result the laboratory withdrew has to be opened, and never that the test is optional', async () => {
+    const answer = fullAnswer()
+    answer.sections.openLabRequests.items[0]!.ownProgress = { status: 'result_withdrawn', receivedAt: null, collectedAt: null, lastResultAt: null }
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    const lab = within(section('Open lab requests')).getByRole('link', { name: /^Malaria parasite smear/ })
+    expect(within(lab).getByText('The lab withdrew this result. Open the request to see what to do.')).toBeTruthy()
+    expect(lab.textContent).not.toContain('not available')
+  })
+
   it('says an open lab request put on hold is On hold, never Ordered, with where it was sent', async () => {
     const answer = fullAnswer()
     const receivedAt = '2026-11-18T08:30:00.000Z'

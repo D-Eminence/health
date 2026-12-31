@@ -1281,6 +1281,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${POINT_OF_CARE} Multipart, one image (field "file"), max 10 MB; answers { fileId }. Needs pharmacy.walk-in.create, `
     + 'lab.walk-in.create or billing.catalogue.manage.')),
 
+  // `?accessionNumber=` finds one request by its sample number, of any age; a backend without it answers its whole list.
   r('lab.workItems','lab','/api/v1/lab/work-items',G,false,one('GET','lab.work-item.read'),WORK_LISTS_P4C),
   r('lab.workItem','lab','/api/v1/lab/work-items/:workItemId',G,false,one('GET','lab.work-item.read')),
   // Point of care (docs/POINT_OF_CARE_SPEC.md): walk-in requests and results sent to outside doctors. Proposed; 404 until served.
@@ -1312,6 +1313,11 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'LAB_RESULT_SECOND_CHECK_REQUIRED, LAB_RESULT_SELF_CHECK_REASON_REQUIRED, LAB_RESULT_SELF_CHECK_NOT_YOURS; 400 '
     + 'LAB_RESULT_SELF_CHECK_REASON_INVALID.'),
   r('lab.releaseResult','lab','/api/v1/lab/results/:resultId/release',P,false,one('POST','lab.result.release')),
+  // A laboratory withdraws its own result, checked or not, released or not. The permission is an old one; the route is new.
+  proposed(r('lab.withdrawResult','lab','/api/v1/lab/results/:resultId/withdraw',P,false,one('POST','lab.result.entered-in-error'),
+    'Not served by hid-system main yet: 404 until it is. Body: expectedResultVersion and reason (other_person, sample_mix_up, '
+    + 'sample_unusable, result_not_reliable or wrong_test_or_double) only; Idempotency-Key required. 409 LAB_RESULT_WITHDRAWN on '
+    + 'entering, correcting, checking or releasing a result after it was withdrawn.')),
   r('lab.resultHistory','lab','/api/v1/lab/results/:resultId/history',G,false,one('GET','lab.result.released.read')),
   // hid-system #51: the released results of the Lab work item accepted from one EHR lab request.
   r('lab.releasedResultsForOrder','lab','/api/v1/lab/ehr-orders/:sourceEhrOrderId/released-results',G,false,one('GET','lab.result.released.read')),

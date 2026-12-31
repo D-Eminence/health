@@ -10,6 +10,7 @@ import { FieldInputError, problemProps, problemText, refusal, refusalText, type 
 import { BUSY, focusIsLost, UNAVAILABLE, useFocusById } from '../focus'
 import { useFieldProblems } from '../useFieldProblems'
 import { RevisionList } from '../labRevisions'
+import { WITHDRAWN, WITHDRAW_PERMISSION, criticalSteps, isWithdrawn, savedOverWithdrawn, withdrawReason, type AskedBy } from '../labWithdrawal'
 import { usesNovuBackend } from '../../backendContract'
 import { learnWrongPatientServed } from '../../wrongPatientServed'
 import { learnLateCorrectionServed, saysLateCorrection, useLateCorrectionServed } from '../../lateCorrectionServed'
@@ -31,6 +32,8 @@ import { useLearnDocumentTypesServed, useWorkItemDocumentsOffered, WorkItemDocum
 import { campaignStatusLabel, createdText, memberRoleLabel, sexText, statusLabel } from '../../ehr-blue/departments/outreach/outreachParts'
 import { notAnOcrId } from '../ocrIdWords'
 import { jobStatusWords } from '../../ehr-blue/departments/migrate/ocrSteps'
+import { walkInOf } from '../../ehr-blue/departments/laboratory/stage'
+import { outsideOf } from '../../ehr-blue/departments/pharmacy/pocFields'
 
 /**
  * OCR's answer when EHR, Lab or Pharmacy refused OCR's own workload identity
@@ -49,6 +52,8 @@ const SERVICE_AUTH_UNAVAILABLE: ReadonlySet<string> = new Set(['EHR_SERVICE_AUTH
 /** Refusals whose meaning a step must keep, in plain words (never the service's own text or code). */
 const STEP_REFUSALS: Readonly<Record<string, string>> = {
   LAB_RESULT_SELF_VERIFICATION: 'The person who entered a result can’t check it. Ask a colleague to check it.',
+  LAB_RESULT_VERIFIER_NOT_INDEPENDENT: 'You entered this result, so someone else at your lab must check it. If you work alone, ask your administrator to add another laboratory person.',
+  LAB_RESULT_WITHDRAWN: 'This result was withdrawn, so this was not saved.',
   OCR_DOCUMENT_NOT_READY: 'This document hasn’t finished its virus check yet. Try again once it has.',
 }
 
@@ -66,6 +71,9 @@ const LAB_NOT_FOUND_FOR_WRITING = /^LAB_[A-Z_]+_NOT_FOUND$/
 
 /** Whether the accession shown is work from an order another facility sent (its writes may be refused as above). */
 const RoutedAccession = createContext(false)
+/** Whom the accession's tests were asked for by: for a walk-in there may be no doctor to phone or to ask. */
+const AskedAccession = createContext<AskedBy>({ walkIn: false, doctor: true })
+const askedBy = (item: LabWorkItem): AskedBy => ({ walkIn: walkInOf(item) !== null, doctor: walkInOf(item) === null || outsideOf(item) !== null })
 
 // A refusal's message, with each field a 400 VALIDATION_FAILED names. `routed`: a Lab write on work from an order another
 // facility sent, whose 404 for writing means the order closed (ROUTED_WRITE_CLOSED).
@@ -411,7 +419,7 @@ function ResultGovernance({ facilityId, result, action, onStarted, onChanged, on
   </form>
 }
 
-function ResultHistory({ facilityId, result, onRefused }: { facilityId: string; result: LabResult; onRefused: (error: unknown) => void }) {
+function ResultHistory({ facilityId, result, showWithdrawn, onRefused }: { facilityId: string; showWithdrawn: boolean; result: LabResult; onRefused: (error: unknown) => void }) {
   const [open, setOpen] = useState(false)
   const [revision, setRevision] = useState(0)
   const [history, setHistory] = useState<LabResult | null>(null)
@@ -437,7 +445,7 @@ function ResultHistory({ facilityId, result, onRefused }: { facilityId: string; 
     {open && <><Button tone="secondary" size="sm" aria-disabled={loading || undefined} className={UNAVAILABLE} onClick={() => { if (!loading) setRevision(value => value + 1) }}>Refresh history</Button>
       {loading && <p role="status">Loading result history…</p>}
       {error && <p className="staff-error" role="alert">{error}</p>}
-      {!loading && !error && history && <RevisionList revisions={history.revisions} />}
+      {!loading && !error && history && <RevisionList revisions={history.revisions} withdrawn={isWithdrawn(result) || isWithdrawn(history)} showWithdrawn={showWithdrawn} />}
     </>}
   </div>
 }
@@ -450,6 +458,7 @@ function ExecutionCard({ facilityId, execution, permissions, onStarted, onExecut
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const routed = useContext(RoutedAccession)
+  const asked = useContext(AskedAccession)
   const result = execution.result
   const current = result?.revisions.find(revision => revision.version === result.currentVersion)
   async function complete(event: FormEvent<HTMLFormElement>) {
@@ -461,7 +470,12 @@ function ExecutionCard({ facilityId, execution, permissions, onStarted, onExecut
     catch (caught) { setError(errorText(caught, 'Execution could not be completed. Refresh before retrying.', routed)); onRefused(caught) }
     finally { setBusy(false) }
   }
-  const canCorrect = Boolean(result && permissions.includes('lab.result.correct') &&
+  // Nothing more is taken on a result once a version of it was withdrawn, and a withdrawn one never shows its value.
+  const withdrawn = Boolean(result && isWithdrawn(result))
+  const reason = withdrawReason(result?.withdrawal?.reason)
+  const critical = withdrawn && result ? criticalSteps(result, reason ? [reason] : [], asked) : { steps: [], again: false }
+  const over = withdrawn || Boolean(result && !routed && savedOverWithdrawn(result))
+  const canCorrect = Boolean(result && !over && permissions.includes('lab.result.correct') &&
     (result.currentReleasedVersion !== result.currentVersion || permissions.includes('lab.result.revise-released')))
   return <div className="staff-list-item staff-stack">
     <div className="staff-row"><strong id={`lab-execution-${execution.id}-title`} tabIndex={-1}>{execution.test.name} · {execution.test.codeSystem} {execution.test.code}</strong><Badge tone={execution.status === 'completed' ? 'success' : 'information'}>{execution.status.replaceAll('_', ' ')}</Badge></div>
@@ -470,12 +484,13 @@ function ExecutionCard({ facilityId, execution, permissions, onStarted, onExecut
     {execution.status === 'in_progress' && permissions.includes('lab.execution.complete') && <form className="staff-form" onSubmit={event => void complete(event)}><Field label="Completion notes" htmlFor={`lab-completion-${execution.id}`}><Textarea id={`lab-completion-${execution.id}`} name="notes" maxLength={1000} /></Field><Button type="submit" size="sm" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Completing…' : 'Complete execution'}</Button></form>}
     {error && <p className="staff-error" role="alert">{error}</p>}
     {execution.status === 'completed' && !result && permissions.includes('lab.result.enter') && <ResultEntry facilityId={facilityId} execution={execution} result={null} onStarted={onStarted} onChanged={onResultChanged} onRefused={onRefused} />}
-    {result && <><div className="staff-row"><strong>Manual result · version {result.currentVersion}</strong><Badge tone={result.status === 'released' ? 'success' : 'warning'}>{result.status.replaceAll('_', ' ')}</Badge></div>
-      {current && <p className={current.resultType === 'text' ? 'staff-multiline' : undefined}>{current.resultType === 'numeric' ? current.numericValue == null ? 'Not recorded' : `${current.numericValue} ${current.unit ?? ''}` : current.textValue ?? 'Not recorded'} · {current.abnormalFlag.replaceAll('_', ' ')}</p>}
+    {result && <><div className="staff-row"><strong>Manual result · version {result.currentVersion}</strong><Badge tone={withdrawn ? 'danger' : result.status === 'released' ? 'success' : 'warning'}>{withdrawn ? WITHDRAWN : result.status.replaceAll('_', ' ')}</Badge></div>
+      {withdrawn && <p>{['The laboratory withdrew this result.', ...critical.steps, critical.again ? '' : `If this patient still needs the test, ${asked.walkIn ? 'make' : 'ask the doctor for'} a new request.`].filter(Boolean).join(' ')}</p>}
+      {current && !withdrawn && <p className={current.resultType === 'text' ? 'staff-multiline' : undefined}>{current.resultType === 'numeric' ? current.numericValue == null ? 'Not recorded' : `${current.numericValue} ${current.unit ?? ''}` : current.textValue ?? 'Not recorded'} · {current.abnormalFlag.replaceAll('_', ' ')}</p>}
       {canCorrect && <ResultEntry key={`${result.id}-${result.currentVersion}`} facilityId={facilityId} execution={execution} result={result} onStarted={onStarted} onChanged={onResultChanged} onRefused={onRefused} />}
-      {result.status === 'entered_unverified' && permissions.includes('lab.result.verify') && <ResultGovernance facilityId={facilityId} result={result} action="verify" onStarted={onStarted} onChanged={onResultChanged} onRefused={onRefused} />}
-      {result.status === 'verified_not_released' && permissions.includes('lab.result.release') && <ResultGovernance facilityId={facilityId} result={result} action="release" onStarted={onStarted} onChanged={onResultChanged} onRefused={onRefused} />}
-      {permissions.includes('lab.result.released.read') && <ResultHistory facilityId={facilityId} result={result} onRefused={onRefused} />}
+      {!over && result.status === 'entered_unverified' && permissions.includes('lab.result.verify') && <ResultGovernance facilityId={facilityId} result={result} action="verify" onStarted={onStarted} onChanged={onResultChanged} onRefused={onRefused} />}
+      {!over && result.status === 'verified_not_released' && permissions.includes('lab.result.release') && <ResultGovernance facilityId={facilityId} result={result} action="release" onStarted={onStarted} onChanged={onResultChanged} onRefused={onRefused} />}
+      {permissions.includes('lab.result.released.read') && <ResultHistory facilityId={facilityId} result={result} showWithdrawn={permissions.includes(WITHDRAW_PERMISSION)} onRefused={onRefused} />}
     </>}
   </div>
 }
@@ -564,7 +579,8 @@ function ExecutionPanel({ facilityId, specimen, permissions, generation, recheck
   // mean read access ended or cannot be confirmed. Reload to find out: a failed reload
   // hides the values. Without lab.execution.read there is no reload, so hide at once.
   const recheckAccess = useCallback((caught: unknown) => {
-    const doubt = labResultsReadDoubt(caught)
+    // Refused as it was withdrawn meanwhile: its value goes with the read that shows it so.
+    const doubt = isHidApiError(caught) && caught.code === 'LAB_RESULT_WITHDRAWN' ? 'unverified' : labResultsReadDoubt(caught)
     if (!doubt) return
     if (canRead) setRevision(current => current + 1)
     else endAccess(doubt)
@@ -975,7 +991,7 @@ export function Laboratory() {
   // what its row offers (B3): the form only for work without an accession whose order may still be worked, never on a
   // closed order nor on work already accessioned that this member cannot open.
   const prepareOffered = !selection?.documents || (!selected?.accessionId && !routeClosedForWork(selectedRoute))
-  const accessionPanel = selected?.accessionId && permissions.includes('lab.accession.read') ? <AccessionView key={`${facilityId}-${selected.accessionId}`} facilityId={facilityId} id={selected.accessionId} permissions={permissions} created={selection?.created} routed={Boolean(selectedRoute)} closed={routeClosedForWork(selectedRoute)} onChanged={() => void list.refresh()} /> : selected && permissions.includes('lab.accession.create') && prepareOffered ? <AccessionForm facilityId={facilityId} item={selected} onCreated={accession => { setSelection({ facilityId, item: { ...selected, accessionId: accession.id, accessionNumber: accession.accessionNumber }, created: `Accession ${accession.accessionNumber} created.` }); focus('lab-accession-title', true); void list.refresh() }} /> : null
+  const accessionPanel = selected?.accessionId && permissions.includes('lab.accession.read') ? <AskedAccession.Provider value={askedBy(selected)}><AccessionView key={`${facilityId}-${selected.accessionId}`} facilityId={facilityId} id={selected.accessionId} permissions={permissions} created={selection?.created} routed={Boolean(selectedRoute)} closed={routeClosedForWork(selectedRoute)} onChanged={() => void list.refresh()} /></AskedAccession.Provider> : selected && permissions.includes('lab.accession.create') && prepareOffered ? <AccessionForm facilityId={facilityId} item={selected} onCreated={accession => { setSelection({ facilityId, item: { ...selected, accessionId: accession.id, accessionNumber: accession.accessionNumber }, created: `Accession ${accession.accessionNumber} created.` }); focus('lab-accession-title', true); void list.refresh() }} /> : null
   // Once offered, the chosen work's result documents below it: never attached to once its order has closed. The work
   // item's own patient is sent, and never shown.
   const resultDocuments = documents && selected ? <WorkItemDocuments kind="lab" facilityId={facilityId} workItemId={selected.id}

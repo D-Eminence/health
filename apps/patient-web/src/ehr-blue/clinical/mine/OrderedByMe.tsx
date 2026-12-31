@@ -13,7 +13,7 @@ import { birthDateText } from '../../departments/parts/format'
 import { bornText, healthIdEnding, lagosToday, sexText } from '../../departments/waiting/waitingRules'
 import { routeStatus } from '../consult/orders/Routing'
 import { ownDepartment } from '../consult/orders/orders'
-import { labHasNoCopy } from '../consult/orders/progress'
+import { labNeedsAttention } from '../consult/orders/progress'
 import { readOrderRoute } from '../consult/orders/words'
 import { Announced } from '../parts/Notices'
 import {
@@ -262,7 +262,7 @@ function OrderCard({ order, index, laboratory }: { readonly order: MyOrder; read
         </div>
         <dl className="hid-ehr-mine-facts">
           {ordered ? <div><dt>Ordered</dt><dd>{ordered}</dd></div> : null}
-          {progress ? <div><dt>Progress</dt><dd className={order.kind === 'lab_request' && labHasNoCopy(order) ? 'hid-ehr-mine-caution' : undefined}>{progress}</dd></div> : null}
+          {progress ? <div><dt>Progress</dt><dd className={order.kind === 'lab_request' && labNeedsAttention(order) ? 'hid-ehr-mine-caution' : undefined}>{progress}</dd></div> : null}
         </dl>
         {sent ? <p className="hid-ehr-mine-muted">{sent}</p> : null}
       </div>
