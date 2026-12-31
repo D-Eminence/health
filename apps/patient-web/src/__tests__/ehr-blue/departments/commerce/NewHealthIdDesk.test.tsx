@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
+import { today } from '../../../../ehr-blue/clinical/patients/searchWords'
 import { formsUsedOn, NewHealthIdForm } from '../../../../ehr-blue/departments/pharmacy/newHealthId'
 
 /*
@@ -740,9 +741,10 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(screen.queryAllByRole('button').map(one => one.textContent)).toEqual(['Back', 'Open'])
     expect(document.body.textContent).not.toMatch(/HID-ZDEMAA|Patient One/)
     // Nothing of it was shown, so it is nobody here: the next person started goes on by themselves.
+    // Their year of birth comes from today in Lagos, as the page counts ages: the machine's own year is behind for the first hour of a new year.
     fireEvent.click(button('Back'))
     api.registrationCase.mockResolvedValue(alone)
-    for (const [label, value] of [[/^First name/, 'Bola'], [/^Last name/, 'Example'], [/^Date of birth/, `${new Date().getFullYear() - 34}-01-01`], [/^NIN/, '00000000000'], [/^Email/, 'bola@example.test'],
+    for (const [label, value] of [[/^First name/, 'Bola'], [/^Last name/, 'Example'], [/^Date of birth/, `${Number(today().slice(0, 4)) - 34}-01-01`], [/^NIN/, '00000000000'], [/^Email/, 'bola@example.test'],
       [/^Phone/, '0803 123 4567'], [/^Address/, '3 Example Street'], [/^City or town/, 'Ikeja'], [/^State/, 'LA'], [/^Local government area/, 'Ikeja'], [/^Does the patient already/, 'no']] as const) type(label, value)
     fireEvent.click(screen.getByRole('checkbox', { name: 'They agree to get a Health ID' }))
     fireEvent.click(button('Create Health ID'))
