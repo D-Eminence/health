@@ -631,7 +631,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'direct-care. Body { firstName?, lastName?, dateOfBirth?, healthId?, phone? } (the strong and weak key rule); 200 '
     + '{ mode, outcome: found | no_match | no_such_patient | too_many, reach: everywhere | here, message, patients: [{ matchRef, '
     + 'matchRefExpiresAt, fullName, sex, dateOfBirth, healthIdLast4, ninStatus }] }. 400 PATIENT_SEARCH_TOO_BROAD, '
-    + 'PATIENT_SEARCH_PHONE_INVALID, PATIENT_SEARCH_DATE_INVALID; 429 PATIENT_SEARCH_LIMITED; 503 PATIENT_SEARCH_UNAVAILABLE.')),
+    + 'PATIENT_SEARCH_PHONE_INVALID, PATIENT_SEARCH_DATE_INVALID; 429 PATIENT_SEARCH_LIMITED, '
+    + 'PATIENT_SEARCH_HEALTH_ID_LIMITED; 503 PATIENT_SEARCH_UNAVAILABLE.')),
   proposed(r('identity.patientEmergencySearch','identity','/api/v1/identity/patient-search/emergency',P,false,
     one('POST','identity.break-glass.write'),
     'Release A (0132, ID-3b) on hid-system staging-novu-ci-20261005; not served by hid-system main. X-Facility-ID, '

@@ -4171,3 +4171,11 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   what is typed stays as it is, and a part of a whole is answered in words. The checks and their words are the same as before
   (`wholeNumber` in `typedNumber.ts`).
 - The dose box said "at least 0.0001, to 4 decimal places" with the browser's own words; the page says it now.
+
+## 2026-12-31: Find a patient says when a Health ID was tried too often
+
+- identity-api (hid-system#505) refuses a search with a Health ID and a last
+  name or date of birth after 5 wrong ones in an hour at one facility, for an
+  hour: 429 `PATIENT_SEARCH_HEALTH_ID_LIMITED`. The page says so in its own
+  words, and that the Health ID alone still finds a patient who has been there.
+- The pin of identity-api moves to its live commit, 2c7bf2ae.
