@@ -195,6 +195,15 @@ describe('Search by name on Find a patient', () => {
     expect(said.textContent).not.toMatch(/few minutes/)
   })
 
+  it('says that a Health ID was tried with wrong details too often, for how long, and what still finds the patient', async () => {
+    api.searchPatients.mockRejectedValue(new HidApiError(429, 'Too Many Requests', { code: 'PATIENT_SEARCH_HEALTH_ID_LIMITED' }))
+    open()
+    fillAndSearch({ last: 'Fictional', hid: 'HID-ZDEMQRS3' })
+    const said = await within(nameSearch()).findByText(/^This Health ID was searched/)
+    expect(said.textContent).toBe('This Health ID was searched with a wrong name or date of birth too many times at this facility. '
+      + 'Try again in an hour. If the patient has been here before, search with the Health ID alone.')
+  })
+
   it('says a search that is too broad in plain words', async () => {
     api.searchPatients.mockRejectedValue(new HidApiError(400, 'Bad Request', { code: 'PATIENT_SEARCH_TOO_BROAD' }))
     open()
