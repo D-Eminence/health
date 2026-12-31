@@ -2721,6 +2721,16 @@ describe('a lab result that was withdrawn, on this page', () => {
     expect(within(panel).getByRole('alert').textContent).toBe('You entered this result, so someone else at your lab must check it. If you work alone, ask your administrator to add another laboratory person.')
   })
 
+  it('a release that must be somebody else’s says why', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: verifiedResult() })] })
+    const panel = await openExecutionPanel(EVERY)
+    const button = await within(panel).findByRole('button', { name: 'Release result version' })
+    api.releaseLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_SECOND_PERSON_RELEASE_REQUIRED', 'x'))
+    fireEvent.change(within(formOf(button)).getByRole('textbox'), { target: { value: 'Looks right' } })
+    await act(async () => { fireEvent.submit(formOf(button)) })
+    expect(within(panel).getByRole('alert').textContent).toBe('One-person lab is switched off here. Someone else must release this result, because you entered and checked it.')
+  })
+
   it('a check refused as a colleague withdrew it reads it again, and its value goes', async () => {
     api.labExecutions.mockResolvedValueOnce({ items: [execution({ result: unverifiedResult() })] })
     const panel = await openExecutionPanel(EVERY)

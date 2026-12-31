@@ -14,7 +14,7 @@ import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
 import { CHANGED_FIRST, MOVED_ON, TYPED_BEFORE } from '../../../../ehr-blue/departments/laboratory/labText'
 import { labPages, laboratoryPage } from '../../../../ehr-blue/departments/laboratory/page'
 import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { SAID_CHANGED, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_UNAVAILABLE } from '../../../said'
+import { SAID_CHANGED, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_TOO_MANY, SAID_UNAVAILABLE } from '../../../said'
 
 /**
  * The Laboratory's work list and requests as the owner rebuilt them (laboratory/work by stage tabs, a request at
@@ -2293,7 +2293,7 @@ describe('testing and results', () => {
       const result = mine(true)
       api.labExecutions.mockResolvedValue({ items: [execution({ result })] })
       const card = await openReceived()
-      fireEvent.click(within(card).getByRole('button', { name: 'Check it yourself' }))
+      press(within(card).getByRole('button', { name: 'Check it yourself' }))
       const sheet = await screen.findByRole('dialog', { name: 'Check it yourself' })
       return { result, card, sheet, reason: within(sheet).getByRole('textbox', { name: 'Why you are checking it yourself' }) as HTMLTextAreaElement }
     }
@@ -2391,6 +2391,287 @@ describe('testing and results', () => {
       const card = await openReceived()
       expect(within(card).getByText('Checked by the same scientist who entered it.')).toBeTruthy()
       expect(within(card).getByRole('button', { name: 'Release result version' })).toBeTruthy()
+    })
+
+    it('does not say the person who entered it cannot verify it at a one-person lab, where they can', async () => {
+      api.labExecutions.mockResolvedValue({ items: [execution({ result: mine(true, false) })] })
+      const card = await openReceived()
+      fireEvent.click(within(card).getByRole('button', { name: 'Verify result version' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Verify result version' })
+      expect(within(sheet).getByText('Verify version 1 after independent review.')).toBeTruthy()
+      expect(within(sheet).queryByText(/cannot verify it/)).toBeNull()
+    })
+
+    it.each([['off', mine(false, false)], ['not sent (an older image)', draftResult()]])('says it as today when the switch is %s', async (_, result) => {
+      api.labExecutions.mockResolvedValue({ items: [execution({ result })] })
+      const card = await openReceived()
+      fireEvent.click(within(card).getByRole('button', { name: 'Verify result version' }))
+      expect(within(await screen.findByRole('dialog', { name: 'Verify result version' })).getByText('The person who entered it cannot verify it.')).toBeTruthy()
+    })
+
+    const TYPED = 'Only scientist on duty tonight'
+    /** A result this person entered and checked, waiting to be released. */
+    const checkedMyself = (onePersonLab: boolean | undefined, overrides: Partial<LabResultRevision> = {}, of: Partial<LabResult> = {}) => draftResult({
+      status: 'verified_not_released', verificationStatus: 'verified', ...(onePersonLab === undefined ? {} : { onePersonLab }),
+      revisions: [revision({ verificationStatus: 'verified', releaseStatus: 'verified_not_released', enteredByYou: true, checkedBySamePerson: true,
+        selfCheckReason: TYPED, ...overrides })], ...of })
+    const SECOND_RELEASE = 'One-person lab is switched off here. Someone else must release this result, because you entered and checked it.'
+    const RELEASE = { name: 'Release result version' }
+    const lost = () => new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' })
+    /** How often a sentence is on the page. */
+    const times = (words: string) => document.body.textContent!.split(words).length - 1
+    const read = (result: LabResult) => ({ items: [execution({ result })] })
+
+    async function checkMyself() {
+      const opened = await openSelfCheck()
+      fireEvent.change(opened.reason, { target: { value: TYPED } })
+      await act(async () => { fireEvent.click(within(opened.sheet).getByRole('button', { name: 'Check it yourself' })) })
+      return opened
+    }
+    async function openRelease(result: LabResult) {
+      api.labExecutions.mockResolvedValueOnce(read(result))
+      const card = await openReceived()
+      return { card, release: async () => {
+        press(within(card).getByRole('button', RELEASE))
+        const sheet = await screen.findByRole('dialog', RELEASE)
+        fireEvent.change(within(sheet).getByRole('textbox', { name: 'Release reason' }), { target: { value: 'Seen and right' } })
+        await act(async () => { fireEvent.click(within(sheet).getByRole('button', RELEASE)) })
+      } }
+    }
+
+    // The switch can change after the read: what may be done now is read again, and is not said as another person's step.
+    it('reads the record again when a second person must check after all, so the self-check goes away', async () => {
+      api.verifyLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_SECOND_CHECK_REQUIRED', 'Service words that are never shown'))
+      const { card, sheet, reason } = await openSelfCheck()
+      api.labExecutions.mockResolvedValue(read(mine(false)))
+      fireEvent.change(reason, { target: { value: TYPED } })
+      await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Check it yourself' })) })
+      expect((await within(card).findByText(/You entered it, so a colleague/)).textContent)
+        .toBe('A second person must check this result. You entered it, so a colleague who can verify results checks it.')
+      expect(within(card).queryByRole('button', { name: /verify|check it yourself/i })).toBeNull()
+      expect(within(card).queryByText(SELF_HINT)).toBeNull()
+      expect(times('A second person must check this result')).toBe(1)
+      expect(times(CHANGED_FIRST)).toBe(0)
+      expect(api.labExecutions).toHaveBeenCalledTimes(2)
+      // The button that opened the sheet is gone: focus is where the work goes on, not lost.
+      await waitFor(() => expect(document.activeElement?.id).toBe('lab-label-print'))
+    })
+
+    it('offers the ordinary check, once read again, when someone else entered the result', async () => {
+      api.verifyLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_SELF_CHECK_NOT_YOURS', 'Service words that are never shown'))
+      const { card, sheet, reason } = await openSelfCheck()
+      api.labExecutions.mockResolvedValue(read(mine(true, false)))
+      fireEvent.change(reason, { target: { value: TYPED } })
+      await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Check it yourself' })) })
+      expect(await within(card).findByRole('button', { name: 'Verify result version' })).toBeTruthy()
+      expect(alertsIn(card)).toEqual(['Error: Someone else entered this result; check it normally.'])
+    })
+
+    it('says that somebody else’s step came first when a refused self-check reads as checked', async () => {
+      api.verifyLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_SECOND_CHECK_REQUIRED', 'x'))
+      const { sheet, reason } = await openSelfCheck()
+      api.labExecutions.mockResolvedValue(read(checkedMyself(false, { checkedBySamePerson: false, selfCheckReason: null })))
+      fireEvent.change(reason, { target: { value: TYPED } })
+      await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Check it yourself' })) })
+      expect(await screen.findByText(CHANGED_FIRST)).toBeTruthy()
+      expect(within(stageCard()).getByRole('button', RELEASE)).toBeTruthy()
+    })
+
+    describe('a self-check whose answer never came', () => {
+      it('says neither that it worked nor that it failed while the result is read again, and offers no second press', async () => {
+        const pending = deferred<{ items: LabExecution[] }>()
+        api.verifyLabResult.mockRejectedValue(lost())
+        const { card, sheet, reason } = await openSelfCheck()
+        api.labExecutions.mockReturnValue(pending.promise)
+        fireEvent.change(reason, { target: { value: TYPED } })
+        await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Check it yourself' })) })
+        expect(within(card).getByText('Health ID did not confirm the check. Reading the result again…')).toBeTruthy()
+        expect(within(card).queryByRole('button', { name: 'Check it yourself' })).toBeNull()
+        expect(alertsIn(card)).toEqual([])
+        expect(document.body.textContent).not.toMatch(/could not be recorded|not saved|You checked this result yourself/)
+        await act(async () => { pending.resolve(read(checkedMyself(true))) })
+        expect(await screen.findByText(MOVED_ON)).toBeTruthy()
+        expect(within(stageCard()).getByText('Checked by the same scientist who entered it.')).toBeTruthy()
+        expect(within(stageCard()).getByRole('button', RELEASE)).toBeTruthy()
+        expect(document.body.textContent).not.toMatch(/did not confirm/)
+      })
+
+      it.each([
+        ['no connection', lost()],
+        ['a server error', problem(500, 'INTERNAL_ERROR', 'x')],
+        ['the service down', problem(503, 'UPSTREAM_UNAVAILABLE', 'x')],
+        ['an answer that can’t be read', new TypeError('x')],
+      ])('says the result is still not checked once it reads so (%s), and keeps the reason typed for the next press', async (_, refusal) => {
+        api.verifyLabResult.mockRejectedValueOnce(refusal).mockResolvedValue(checkedMyself(true))
+        const { card } = await checkMyself()
+        await waitFor(() => expect(alertsIn(card)).toEqual(['Error: Health ID did not confirm the check, and this result is still not checked. Check it again.']))
+        expect(api.labExecutions).toHaveBeenCalledTimes(2)
+        fireEvent.click(within(card).getByRole('button', { name: 'Check it yourself' }))
+        const sheet = await screen.findByRole('dialog', { name: 'Check it yourself' })
+        expect((within(sheet).getByRole('textbox') as HTMLTextAreaElement).value).toBe(TYPED)
+        await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Check it yourself' })) })
+        expect(api.verifyLabResult).toHaveBeenCalledTimes(2)
+        expect(await screen.findByText(/^You checked this result yourself\./)).toBeTruthy()
+        expect(document.body.textContent).not.toMatch(/did not confirm/)
+      })
+
+      it('says that it isn’t known when the result can’t be read again, until it is', async () => {
+        const UNKNOWN = 'Health ID did not confirm the check of Hemoglobin, so it isn’t known whether it was recorded.'
+        api.verifyLabResult.mockRejectedValue(lost())
+        const { sheet, reason } = await openSelfCheck()
+        api.labExecutions.mockRejectedValue(problem(503, 'UPSTREAM_UNAVAILABLE', 'x'))
+        fireEvent.change(reason, { target: { value: TYPED } })
+        await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Check it yourself' })) })
+        expect(await screen.findByText(UNKNOWN)).toBeTruthy()
+        expect(document.body.textContent).not.toMatch(/not checked|could not be recorded/)
+        api.labExecutions.mockResolvedValue(read(mine(true)))
+        fireEvent.click(within(stageCard()).getByRole('button', { name: 'Refresh' }))
+        expect(await within(stageCard()).findByRole('button', { name: 'Check it yourself' })).toBeTruthy()
+        expect(screen.queryByText(UNKNOWN)).toBeNull()
+      })
+    })
+
+    describe('the release of a result the same person entered and checked', () => {
+      it('is somebody else’s while the switch is off: said, with no release button', async () => {
+        const { card } = await openRelease(checkedMyself(false))
+        expect(within(card).getByText(SECOND_RELEASE)).toBeTruthy()
+        expect(within(card).getByText('Checked by the same scientist who entered it.')).toBeTruthy()
+        expect(within(card).queryByRole('button', RELEASE)).toBeNull()
+        // It can still be corrected, which makes a version for someone else to check.
+        expect(within(card).getByRole('button', { name: 'Correct: Hemoglobin' })).toBeTruthy()
+      })
+
+      it.each([
+        ['the switch is on', checkedMyself(true)],
+        ['Lab sends no switch', checkedMyself(undefined)],
+        ['a second person checked it', checkedMyself(false, { checkedBySamePerson: false, selfCheckReason: null })],
+        ['someone else entered and checked it', checkedMyself(false, { enteredByYou: false })],
+        ['Lab says nothing of who (an older image)', verifiedResult()],
+      ])('is offered as before when %s', async (_, result) => {
+        const { card } = await openRelease(result)
+        expect(within(card).getByRole('button', RELEASE)).toBeTruthy()
+        expect(card.textContent).not.toContain('switched off')
+      })
+
+      it('says beside a correction that waits what the clinician still sees', async () => {
+        const { card } = await openRelease(checkedMyself(false, { version: 2 }, { currentVersion: 2, currentReleasedVersion: 1 }))
+        expect(within(card).getByText(SECOND_RELEASE)).toBeTruthy()
+        expect(within(card).getByText('This corrects a result that was already released. Until this one is released, the clinician still sees the earlier result.')).toBeTruthy()
+      })
+
+      it('says it once, and offers no release, when the switch went off after the read', async () => {
+        const { card, release } = await openRelease(checkedMyself(true))
+        const pending = deferred<{ items: LabExecution[] }>()
+        api.labExecutions.mockReturnValue(pending.promise)
+        api.releaseLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_SECOND_PERSON_RELEASE_REQUIRED', 'Service words that are never shown'))
+        await release()
+        expect(times(SECOND_RELEASE)).toBe(1)
+        expect(within(card).queryByRole('button', RELEASE)).toBeNull()
+        await act(async () => { pending.resolve(read(checkedMyself(false))) })
+        await waitFor(() => expect(within(card).queryByText('Reading the result again…')).toBeNull())
+        expect(times(SECOND_RELEASE)).toBe(1)
+        expect(within(card).queryByRole('button', RELEASE)).toBeNull()
+        expect(alertsIn(card).join()).not.toContain('Error')
+        expect(document.body.textContent).not.toMatch(/Service words|SECOND_PERSON|not saved/)
+        expect(api.releaseLabResult).toHaveBeenCalledTimes(1)
+      })
+
+      // Lab: after any release that was refused or failed, the result is read again before the button is offered.
+      it.each([
+        ['refused as changed (412)', problem(412, 'VERSION_CONFLICT', 'x'), SAID_CHANGED],
+        ['refused as it was sent (400)', problem(400, 'VALIDATION_FAILED', 'x'), 'Decision could not be recorded. Refresh before retrying.'],
+        ['refused as too many (429)', problem(429, 'RATE_LIMITED', 'x'), SAID_TOO_MANY],
+      ])('is offered again only once the result has been read again, when it was %s', async (_, refusal, said) => {
+        const { card, release } = await openRelease(checkedMyself(true))
+        const pending = deferred<{ items: LabExecution[] }>()
+        api.labExecutions.mockReturnValue(pending.promise)
+        api.releaseLabResult.mockRejectedValue(refusal)
+        await release()
+        expect(alertsIn(card)).toEqual([`Error: ${said}`])
+        expect(within(card).getByText('Reading the result again…')).toBeTruthy()
+        expect(within(card).queryByRole('button', RELEASE)).toBeNull()
+        await act(async () => { pending.resolve(read(checkedMyself(true))) })
+        expect(await within(card).findByRole('button', RELEASE)).toBeTruthy()
+        expect(within(card).queryByText('Reading the result again…')).toBeNull()
+        expect(api.labExecutions).toHaveBeenCalledTimes(2)
+      })
+
+      it('is as today where Lab sends no switch: a refusal about what was sent reads nothing again', async () => {
+        const { card, release } = await openRelease(verifiedResult())
+        api.releaseLabResult.mockRejectedValue(problem(429, 'RATE_LIMITED', 'x'))
+        await release()
+        expect(alertsIn(card)).toEqual([`Error: ${SAID_TOO_MANY}`])
+        expect(within(card).getByRole('button', RELEASE)).toBeTruthy()
+        expect(api.labExecutions).toHaveBeenCalledTimes(1)
+      })
+
+      describe('whose answer never came', () => {
+        it('says neither that it was released nor that it wasn’t until the result is read again', async () => {
+          const { card, release } = await openRelease(checkedMyself(true))
+          const pending = deferred<{ items: LabExecution[] }>()
+          api.labExecutions.mockReturnValue(pending.promise)
+          api.releaseLabResult.mockRejectedValue(problem(500, 'INTERNAL_ERROR', 'x'))
+          await release()
+          expect(within(card).getByText('Health ID did not confirm the release. Reading the result again…')).toBeTruthy()
+          expect(within(card).queryByRole('button', RELEASE)).toBeNull()
+          expect(alertsIn(card)).toEqual([])
+          await act(async () => { pending.resolve(read({ ...publishedResult(), onePersonLab: true })) })
+          expect(await screen.findByText(MOVED_ON)).toBeTruthy()
+          expect(within(stageCard()).queryByRole('button', RELEASE)).toBeNull()
+          expect(within(stageCard()).getByRole('link', { name: 'Give result' })).toBeTruthy()
+        })
+
+        it('says it is still not released once it reads so, and offers the release again', async () => {
+          const { card, release } = await openRelease(checkedMyself(true))
+          api.labExecutions.mockResolvedValue(read(checkedMyself(true)))
+          api.releaseLabResult.mockRejectedValue(lost())
+          await release()
+          await waitFor(() => expect(alertsIn(card)).toEqual(['Error: Health ID did not confirm the release, and this result is still not released. Release it again.']))
+          expect(within(card).getByRole('button', RELEASE)).toBeTruthy()
+        })
+
+        it('says that it isn’t known when the result can’t be read again', async () => {
+          const { release } = await openRelease(checkedMyself(true))
+          api.labExecutions.mockRejectedValue(lost())
+          api.releaseLabResult.mockRejectedValue(lost())
+          await release()
+          expect(await screen.findByText('Health ID did not confirm the release of Hemoglobin, so it isn’t known whether it was released.')).toBeTruthy()
+          expect(document.body.textContent).not.toMatch(/still not released|could not be recorded/)
+          expect(screen.queryByRole('button', RELEASE)).toBeNull()
+        })
+      })
+    })
+
+    // A withdrawn result, and a sample that was rejected: neither has a check of its own, whoever entered it.
+    it('offers no check and no release of a version saved over a withdrawn one, whoever entered it', async () => {
+      const result = draftResult({ onePersonLab: true, currentVersion: 2, revisions: [revision({ verificationStatus: 'entered_in_error', enteredByYou: true }),
+        revision({ version: 2, enteredByYou: true })] })
+      api.labExecutions.mockResolvedValue(read(result))
+      const card = await openReceived()
+      expect(within(card).getByText('An earlier version of this result was withdrawn, so this one can’t be checked or released. Withdraw it too.')).toBeTruthy()
+      expect(within(card).queryByText(SELF_HINT)).toBeNull()
+      expect(within(card).queryByRole('button', { name: /check it yourself|verify|release/i })).toBeNull()
+    })
+
+    it('says only that it was withdrawn when the result was withdrawn before the self-check', async () => {
+      api.verifyLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_WITHDRAWN', 'x'))
+      const { sheet, reason } = await openSelfCheck()
+      api.labExecutions.mockResolvedValue(read(draftResult({ onePersonLab: true, status: 'entered_in_error', verificationStatus: 'entered_in_error',
+        revisions: [revision({ verificationStatus: 'entered_in_error', enteredByYou: true })] })))
+      fireEvent.change(reason, { target: { value: TYPED } })
+      await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Check it yourself' })) })
+      expect(await screen.findByText('This result was withdrawn, so this was not saved.')).toBeTruthy()
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Check it yourself' })).toBeNull())
+      expect(document.body.textContent).not.toMatch(/did not confirm|check it yourself\. Say why/)
+    })
+
+    it('offers the self-check of the sample that was tested beside one that was rejected', async () => {
+      api.labExecutions.mockResolvedValue({ items: [execution({ specimenId: 'specimen-2', result: mine(true) })] })
+      await openAccession(PROCESSING, accession([specimen('rejected'), specimen('received', { id: 'specimen-2', specimenIdentifier: 'SPC-000124' })]),
+        workItem({ accessionId: 'accession-1', accessionNumber: 'ACC-2026-000123', specimenStatuses: ['rejected', 'received'] }))
+      expect(await within(stageCard()).findByRole('button', { name: 'Check it yourself' })).toBeTruthy()
+      expect(api.labExecutions.mock.calls.map(call => call[1])).toEqual(['specimen-2'])
+      expect(times(SELF_HINT)).toBe(1)
     })
 
     /** A sibling test in the same request, already released: Lab carries the switch on its result, as it really sends it. */

@@ -160,8 +160,12 @@ export function reasonLength(reason: string): number {
 export const reasonProblem = (reason: string, missing: string): string =>
   !reason.trim() ? missing : reasonLength(reason) < REASON_MIN ? REASON_SHORT : ''
 
-/** A 409 that is about who may check a result: nothing changed, so there is nothing to read again. */
-const WHO_CHECKS = /^LAB_RESULT_(VERIFIER|SECOND_CHECK|SELF_CHECK)_/
+/**
+ * A 409 that says only that the person who entered a result can't check it: nothing changed, so there is nothing to read
+ * again. The others about who may check or release (hid-system 0181) come where the facility's One-person lab switch, or
+ * who entered the result, isn't as it was read: those are read again.
+ */
+const WHO_CHECKS = 'LAB_RESULT_VERIFIER_NOT_INDEPENDENT'
 
 /**
  * Whether a refused step may mean that the request moved on since it was read (412, or a 409 that isn't about who may do
@@ -170,7 +174,7 @@ const WHO_CHECKS = /^LAB_RESULT_(VERIFIER|SECOND_CHECK|SELF_CHECK)_/
  * is closed): the request then reads unchanged, and only the step says why.
  */
 export const changedMeanwhile = (error: unknown): boolean => isHidApiError(error)
-  && (error.status === 412 || (error.status === 409 && !WHO_CHECKS.test(error.code)))
+  && (error.status === 412 || (error.status === 409 && error.code !== WHO_CHECKS))
 
 /** A sample, or a test with its result, as it is shown: every step recorded on it changes this. */
 export const asShown = (on: LabSpecimen | LabExecution): string => JSON.stringify([on.id, on.status, on.version,
