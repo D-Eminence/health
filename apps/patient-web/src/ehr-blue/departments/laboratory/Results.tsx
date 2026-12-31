@@ -7,6 +7,7 @@ import { Alert, Button, Card, CardHeader, EmptyState, Input, PageHeader } from '
 import { staffApi, type LabExecution, type LabResultRevision, type LabWorkItem } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { SAME_SCIENTIST, sameScientistCheck } from '../../../staff/labRevisions'
+import { isWithdrawn, withdrawnVersion } from '../../../staff/labWithdrawal'
 import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
 import { labCounterOpen } from '../commerce/served'
 import { useDeptAccess } from '../parts/access'
@@ -19,7 +20,7 @@ import { useLabRecord } from './labRecord'
 import { ResultSlip, usePrint, type SlipLine } from './labPrint'
 import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
 import { ShareResult } from './ShareResult'
-import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf } from './stage'
+import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, withdrawnItem } from './stage'
 
 const RESULTS_HREF = '/provider/laboratory/results'
 
@@ -28,11 +29,11 @@ function openId(pathname: string): string | null {
   return match ? decodeURIComponent(match[1]!) : null
 }
 
-/** The version of a result that was released: what the patient and the doctor see. */
+/** The version of a result that was released: what the patient and the doctor see. None of one that was withdrawn. */
 function releasedOf(execution: LabExecution): LabResultRevision | null {
   const result = execution.result
-  if (!result || result.currentReleasedVersion == null) return null
-  return result.revisions.find(revision => revision.version === result.currentReleasedVersion) ?? null
+  if (!result || result.currentReleasedVersion == null || isWithdrawn(result)) return null
+  return result.revisions.find(revision => revision.version === result.currentReleasedVersion && !withdrawnVersion(revision)) ?? null
 }
 
 /**
@@ -48,7 +49,7 @@ export function Results() {
   const focus = useFocusById()
   const [search, setSearch] = useState('')
   const id = openId(location.pathname)
-  const items = (read.value?.items ?? []).filter(item => stageOf(item) === 'done')
+  const items = (read.value?.items ?? []).filter(item => stageOf(item) === 'done' && !withdrawnItem(item))
   // Today's work list sends no stage past the sample, so it can't say which results are released: then this list says so, not "none".
   const listsResults = (read.value?.items ?? []).some(listSaysStage)
   const chosen = id ? read.value?.items.find(item => item.id === id) ?? null : null
@@ -118,8 +119,8 @@ const READ_AGAIN_MS = 15_000
 
 /**
  * One released result: its values, and the ways to give it to the patient or send it to the doctor. Print reads it again
- * first, as a paper lasts longer than a page left open, and prints only what the page shows: a result corrected or being
- * corrected since is shown as it is now instead.
+ * first, as a paper lasts longer than a page left open, and prints only what the page shows: a result withdrawn, corrected
+ * or being corrected since is shown as it is now instead.
  */
 function ResultView({ facilityId, item, permissions }: { readonly facilityId: string; readonly item: LabWorkItem; readonly permissions: readonly string[] }) {
   const { facility } = useDeptAccess()
@@ -129,6 +130,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   const record = useLabRecord(facilityId, item.accessionId, permissions.includes('lab.accession.read'), permissions.includes('lab.execution.read'))
   const shown = givenOut(record.executions)
   const { released, correcting, givable } = shown
+  const withdrawn = record.executions.filter(execution => execution.result && isWithdrawn(execution.result))
   const { print, start, area } = usePrint()
   const focus = useFocusById()
   const [checking, setChecking] = useState(false)
@@ -179,7 +181,9 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         {record.error ? <Alert intent="error" title="Couldn’t load the result" action={<Button size="sm" icon={RotateCcw} onClick={record.reload}>Try again</Button>}>{record.error}</Alert> : null}
         {record.hidden ? <Alert intent="warning" action={<Button size="sm" icon={RotateCcw} onClick={record.reload}>Refresh</Button>}>{LAB_RESULTS_HIDDEN[record.hidden]}</Alert> : null}
         {record.loading && released.length === 0 ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
-        {!record.loading && !record.error && !record.hidden && released.length === 0 ? <p className="m-0 text-[15px] text-ink-2">No released result to show.</p> : null}
+        {!record.loading && !record.error && !record.hidden && released.length === 0 ? <p className="m-0 text-[15px] text-ink-2">{withdrawn.length > 0
+          ? 'The lab withdrew this result. There is no released result to show.' : 'No released result to show.'}</p> : null}
+        {released.length > 0 ? withdrawn.map(execution => <p key={execution.id} className="m-0 text-[15px] text-ink-2">{execution.test.name}: the lab withdrew this result.</p>) : null}
         {released.length > 0 ? <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
           {released.map(({ execution, revision }) => <li key={execution.id} className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0">
             <span className="text-[15px] font-medium text-ink">{execution.test.name}</span>

@@ -1,0 +1,230 @@
+import { useId, useState } from 'react'
+import { formatTimeOrDateTime } from '@hid/ui/display'
+import { isHidApiError } from '@hid/http'
+import { Ban } from 'lucide-react'
+import { Modal } from '../../../kasuwa/interactive'
+import { Alert, Button, Card, CardHeader } from '../../../kasuwa/ui'
+import type { LabExecution, LabResult, LabResultWithdrawal } from '../../../staff/api'
+import { criticalSteps, REASON_WORDS, wasCriticalWords, WITHDRAW_REASONS, WITHDRAWN, withdrawReason, type AskedBy, type LabWithdrawal, type WithdrawReason } from '../../../staff/labWithdrawal'
+import { errorText } from '../parts/errors'
+import { correctionWaiting, LAB_RESULTS_HIDDEN, type LabResultsHiddenReason } from './labText'
+import { ResultValue, type LabSubject } from './labSteps'
+
+/*
+ * A laboratory withdraws its own result, at any step (INTERFACE_CONTRACT.md, "Withdrawing a result"): the window that asks
+ * why, what a press that didn't do it says, and the result once it is withdrawn, with what to do now. A result on an order
+ * from another facility isn't withdrawn here: its own way is on that order.
+ */
+
+/** What a press that didn't withdraw it said. It stands beside the button until the next press, also once the window is closed. */
+export interface WithdrawProblem {
+  readonly text: string
+  /** Whether it may have been withdrawn after all: the same request is sent again. */
+  readonly unknown?: true
+  /** The result changed meanwhile: it is read again, and shown as it is now before it can be pressed again. */
+  readonly changed?: true
+}
+
+const DONT_KNOW = 'We don’t know if it was withdrawn. Press again: it can’t be done twice.'
+/** Whom a withdrawal that was refused leaves to be told by phone: of a walk-in that no doctor asked for, whoever has a released result is the patient. */
+const phoneNow = ({ doctor }: AskedBy, released: boolean) => doctor ? 'Phone the doctor and the clinical lead now.'
+  : released ? 'Phone the patient, and tell them not to use the result. Then phone the clinical lead now.' : 'Phone the clinical lead now.'
+
+/** Whether an error leaves open what became of the request: nothing came back, or the service failed. */
+const noAnswer = (caught: unknown) => !isHidApiError(caught) || caught.status === 0 || caught.status === 408 || caught.status >= 500
+
+/** A refused withdrawal, or one with no answer, in plain words. */
+export function withdrawProblem(caught: unknown, asked: AskedBy, released: boolean): WithdrawProblem {
+  if (!isHidApiError(caught) || noAnswer(caught)) return { text: DONT_KNOW, unknown: true }
+  // A backend without this route answers 404 too, but not with this code: then nobody can do it yet.
+  if (caught.status === 404) return { text: caught.code === 'LAB_RESULT_NOT_FOUND' ? `You can’t withdraw this result here. ${phoneNow(asked, released)}`
+    : `This can’t be done yet. The result was not withdrawn. ${phoneNow(asked, released)}` }
+  if (caught.status === 412) return { changed: true,
+    text: 'This result changed after you opened it. It was not withdrawn. Check it as it is now, then press again if it is still wrong.' }
+  if (caught.status === 403) return { text: `You can’t withdraw this result. ${phoneNow(asked, released)}` }
+  if (caught.code === 'ORDER_FROM_ANOTHER_FACILITY') return { text: 'This order came from another facility, so its result can’t be withdrawn here. Phone that facility now.' }
+  if (caught.code === 'IDEMPOTENCY_CONFLICT') return { text: 'The result was not withdrawn. Press again.' }
+  return { text: `The result was not withdrawn. ${errorText(caught, 'Try again.')}` }
+}
+
+/** The clinical lead's words (30 Dec 2026). The notices to clinicians are off, so the page has to say it. */
+const PHONE_WHO_ASKED = 'Phone the clinician who asked for the test.'
+const PHONE_WHO_ASKED_NOW = 'Phone the clinician who asked for the test now.'
+/** Of a walk-in that no doctor asked for, whoever has the result is the patient. */
+const PHONE_PATIENT = 'No doctor asked for this test here. Phone the patient, and tell them not to use the result.'
+/** The same of a critical value, which may still be true: nobody else will see this patient. */
+const PHONE_PATIENT_NOW = 'No doctor asked for this test here. Phone the patient now. Tell them not to use the result, and to go to a hospital now if they feel unwell.'
+
+const whomToPhone = ({ doctor }: AskedBy, released: boolean) => doctor ? PHONE_WHO_ASKED : released ? PHONE_PATIENT : ''
+
+/**
+ * What a critical value asks for before it is withdrawn, or null: whom to phone now, and nothing of whose sample it was while the reason isn't
+ * known. It gives no value away, so it stays also while the results are hidden.
+ */
+export function criticalWarning(result: LabResult, asked: AskedBy): string | null {
+  const critical = wasCriticalWords(result)
+  return critical && [critical, asked.doctor ? PHONE_WHO_ASKED_NOW : result.currentReleasedVersion != null ? PHONE_PATIENT_NOW : ''].filter(Boolean).join(' ')
+}
+
+/** A page left open keeps what it showed, so whoever may have one is phoned. Before the press it is still there for everyone. */
+const ONCE_WITHDRAWN = 'Once you withdraw it, nobody who opens it will see it any more. A page that is already open may still show it, so phone.'
+/** One never released may have been phoned all the same: laboratories phone urgent values first. */
+const NOT_RELEASED = 'It was not released. If you phoned it to anyone, phone them again.'
+const NO_LONGER_SHOWN = 'It is no longer shown to anyone who opens it. A page that is already open may still show it, so phone.'
+
+/**
+ * "Withdraw this result?": the test, its sample and the patient, why (nothing chosen for them), what happens, and Correct it instead
+ * where only the number is wrong. Mounted while it is open, so it opens afresh each time. What a press that failed says is beside the buttons, so it is in view on a phone too.
+ */
+export function WithdrawWindow({ execution, sample, hidden, subject, asked, problem, busy, checking, canCorrect, onCorrect, onClose, onWithdraw }: {
+  readonly execution: LabExecution
+  readonly sample: string
+  /** The results can't be shown just now (their read failed): neither can this one's value. */
+  readonly hidden: LabResultsHiddenReason | null
+  readonly subject: LabSubject
+  readonly asked: AskedBy
+  readonly problem: WithdrawProblem | null
+  readonly busy: boolean
+  /** The result is being read again after it changed: nothing is withdrawn before it shows. */
+  readonly checking: boolean
+  readonly canCorrect: boolean
+  readonly onCorrect: () => void
+  readonly onClose: () => void
+  readonly onWithdraw: (reason: WithdrawReason) => void
+}) {
+  const id = useId()
+  const [reason, setReason] = useState<WithdrawReason | null>(null)
+  const [missing, setMissing] = useState(false)
+  const result = execution.result!
+  const released = result.currentReleasedVersion != null
+  const correction = correctionWaiting(result)
+  const critical = criticalWarning(result, asked)
+  const phone = whomToPhone(asked, released)
+  const waiting = busy || checking
+  const close = () => { if (!busy) onClose() }
+  function press() {
+    if (waiting) return
+    if (reason) return onWithdraw(reason)
+    setMissing(true)
+    document.getElementById(`${id}-${WITHDRAW_REASONS[0]}`)?.focus()
+  }
+  return <Modal open onClose={close} title="Withdraw this result?" footer={<>
+    {problem ? <Alert intent="error" size="sm" className="sm:basis-full">{problem.text}</Alert> : null}
+    <div className="flex gap-2">
+      <Button size="lg" className="flex-1 sm:flex-none" aria-disabled={busy || undefined} onClick={close}>{problem?.unknown ? 'Close' : 'Keep it'}</Button>
+      <Button size="lg" className="flex-1 sm:flex-none" variant="destructive" icon={Ban} aria-busy={waiting || undefined} aria-disabled={waiting || undefined} onClick={press}>Withdraw result</Button>
+    </div>
+  </>}>
+    {/* Close together, with the buttons side by side: on a phone every reason has to be in view, or at least begin there. */}
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <p className="m-0 text-title-3 text-ink break-words">{execution.test.name}</p>
+        {sample ? <p className="m-0 text-[14px] text-ink-2 tabular break-words">Sample number {sample}</p> : null}
+        {hidden ? <p className="m-0 text-[14px] text-ink-2">{LAB_RESULTS_HIDDEN[hidden]}</p> : <div className="flex flex-wrap items-baseline gap-x-3">
+          {correction ? <p className="m-0 text-[14px] text-ink-2">Released value</p> : null}
+          <ResultValue result={result} version={correction ? result.currentReleasedVersion! : undefined} range={false} />
+        </div>}
+      </div>
+      {subject.banner}
+      {critical || phone ? <Alert intent={critical ? 'error' : 'warning'} size="sm" live={false} title={critical}>{critical ? null : phone}</Alert> : null}
+      {/* Both above the question: on a phone what stands below it is out of view. */}
+      <p className="m-0 text-[14px] text-ink-2">{correction ? <><strong className="font-medium text-ink">The released result and the waiting correction both go.</strong> </> : null}
+        <strong className="font-medium text-ink">This can’t be undone.</strong> If the result was right after all, the test has to be requested again.</p>
+      <p className="m-0 text-[14px] text-ink-2"><span>{correction ? 'Only the correction is wrong?' : 'Only the number is wrong, and the right one is this patient’s?'}</span>{' '}
+        {canCorrect ? <Button variant="link" aria-disabled={waiting || undefined} onClick={() => { if (!waiting) onCorrect() }}>Correct it instead</Button> : 'Ask a colleague to correct it instead.'}</p>
+      <div role="radiogroup" aria-labelledby={`${id}-why`} aria-invalid={missing || undefined} aria-describedby={missing ? `${id}-error` : undefined} className="flex flex-col">
+        <p id={`${id}-why`} className="m-0 text-[15px] font-medium text-ink">Why?</p>
+        {missing ? <p id={`${id}-error`} className="m-0 text-[13px] font-medium text-danger-ink">Choose why.</p> : null}
+        {WITHDRAW_REASONS.map(value => <label key={value} htmlFor={`${id}-${value}`} className="flex min-h-10 cursor-pointer items-center gap-3 text-[15px] text-ink">
+          <input id={`${id}-${value}`} type="radio" name={`${id}-reason`} value={value} checked={reason === value} disabled={busy} className="size-5 shrink-0 accent-brand-fill"
+            onChange={() => { setReason(value); setMissing(false) }} />{REASON_WORDS[value]}
+        </label>)}
+      </div>
+      <p className="m-0 text-[14px] text-ink-2">{released ? ONCE_WITHDRAWN
+        : `${NOT_RELEASED}${asked.doctor ? ' The doctor will see that the lab can’t give this result.' : ''}`} The lab keeps a record.</p>
+    </div>
+  </Modal>
+}
+
+/** A result withdrawn on this page: the answer, and the reason chosen here, which another person's earlier press may not have had. */
+export interface WithdrawnHere {
+  readonly execution: LabExecution
+  readonly answer: LabResultWithdrawal
+  readonly asked: WithdrawReason
+}
+
+/** The result as the answer has it: withdrawn, whatever a read made before, or one that fails after, says. */
+export function executionWithdrawn({ execution, answer }: WithdrawnHere): LabExecution {
+  return { ...execution, result: { ...execution.result!, ...answer.result, status: 'entered_in_error', withdrawal: answer.withdrawal } }
+}
+
+/** The withdrawals that another person's result, or another person's sample, may be behind. */
+const MIXED_UP: ReadonlySet<WithdrawReason | null> = new Set<WithdrawReason | null>(['other_person', 'sample_mix_up'])
+export const isMixUp = (withdrawal: Pick<LabWithdrawal, 'reason'> | undefined, asked?: WithdrawReason) => MIXED_UP.has(withdrawReason(withdrawal?.reason)) || MIXED_UP.has(asked ?? null)
+
+/** What to do now, one line each. The software tells the doctor nothing, so the first is always to phone. */
+function stepsFor(result: LabResult, reasons: ReadonlySet<WithdrawReason>, released: boolean, asked: AskedBy): string[] {
+  const critical = criticalSteps(result, [...reasons], asked)
+  const mixed = [...reasons].some(reason => MIXED_UP.has(reason))
+  // The sample of another person's result is most likely that person's too.
+  const again = reasons.has('sample_unusable') || reasons.has('sample_mix_up') ? ', and take a new sample.'
+    : `${reasons.has('other_person') ? ', and take a new sample. Use the same sample only if you are sure that just the typing was mixed up, and that it is this patient’s and still good.'
+      : '. The same sample may be used, but only if you are sure that it is this patient’s and still good.'} Then enter when it was really taken, not today’s time.`
+  return [
+    ...critical.steps,
+    whomToPhone(asked, released),
+    released ? '' : NOT_RELEASED,
+    released && asked.doctor ? 'Phone the ward or clinic too. Ask the doctor looking after this patient today to check what was done because of it.' : '',
+    mixed && released ? 'Phone the clinical lead and the data protection officer now. Do not write any patient’s name in a message.' : '',
+    mixed ? 'Make sure the right person gets their result: withdrawing this one does not give it to them. Check the tests ordered or handled with it.' : '',
+    reasons.has('result_not_reliable') ? 'Check the other results from the same run.' : '',
+    reasons.has('wrong_test_or_double') && critical.steps.length === 0 ? 'Check that the right result is there.' : '',
+    critical.again ? '' : `If this patient still needs the test, ${asked.walkIn ? 'make' : 'ask the doctor for'} a new request${again}`,
+    released ? 'Tell anyone who has a printed copy not to use it.' : '',
+    released ? 'Tell the cash desk: the repeat should not be charged again.' : '',
+  ].filter(Boolean)
+}
+
+/** "at 10:14" today, "on 29 Dec 2026, 10:14" later. */
+function whenText(at: string): string {
+  const time = formatTimeOrDateTime(at)
+  return !time ? '' : time.includes(',') ? ` on ${time}` : ` at ${time}`
+}
+
+const wasReleased = (result: LabResult) => result.revisions.some(revision => revision.releaseStatus === 'released')
+
+export const withdrawnTitleId = (resultId: string) => `lab-withdrawn-${resultId}`
+
+/** A withdrawn result: when, by whom and why, and what to do now. Never its value. */
+export function WithdrawnCard({ execution, here, routed, asked: by }: {
+  readonly execution: LabExecution
+  /** Where this page withdrew it, or asked to. */
+  readonly here?: WithdrawnHere
+  /** On an order from another facility, which has its own steps. */
+  readonly routed: boolean
+  readonly asked: AskedBy
+}) {
+  const id = useId()
+  const result = execution.result!
+  const { withdrawal } = result
+  const reason = withdrawReason(withdrawal?.reason)
+  const released = here?.answer.withdrawal.wasReleased ?? wasReleased(result)
+  const again = here?.answer.alreadyWithdrawn === true
+  const asked = again && here.asked !== reason ? here.asked : null
+  const who = withdrawal && withdrawal.byYou !== undefined ? withdrawal.byYou ? ' by you' : ' by a colleague' : ''
+  return <Card>
+    <CardHeader as="h2" title={<span id={withdrawnTitleId(result.id)} tabIndex={-1} className="outline-none">{WITHDRAWN}: {execution.test.name}</span>} />
+    <div className="flex flex-col gap-3 p-5 text-[15px] text-ink">
+      <p className="m-0"><strong className="font-medium">{again ? 'Already withdrawn' : WITHDRAWN}{who}{withdrawal ? whenText(withdrawal.at) : ''}.</strong>
+        {routed ? null : released ? ` ${NO_LONGER_SHOWN}` : by.doctor ? ' The doctor will see that the lab can’t give this result.' : null}</p>
+      {reason ? <p className="m-0">Reason: {REASON_WORDS[reason]}.</p> : null}
+      {asked ? <p className="m-0">You chose: {REASON_WORDS[asked]}.</p> : null}
+      {routed ? null : <>
+        <h3 id={`${id}-steps`} className="m-0 text-[15px] font-semibold text-ink">What to do now</h3>
+        <ol aria-labelledby={`${id}-steps`} className="m-0 flex list-decimal flex-col gap-2 pl-5">
+          {stepsFor(result, new Set([reason, asked].filter(value => value !== null)), released, by).map(step => <li key={step}>{step}</li>)}
+        </ol>
+      </>}
+    </div>
+  </Card>
+}

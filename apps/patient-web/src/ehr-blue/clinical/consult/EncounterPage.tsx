@@ -39,7 +39,7 @@ import { useShareConsultations } from './chartConsultations'
 import { NotesCard } from './Notes'
 import { EncounterOrders, orderPath } from './orders'
 import { KINDS, learnFrom, orderStatusLabel, ownDepartment } from './orders/orders'
-import { labHasNoCopy, progressDetail } from './orders/progress'
+import { labNeedsAttention, progressDetail } from './orders/progress'
 import { useDocumentList, useRecordList, useRevisions, type RecordList } from './records'
 import { VitalsCard } from './Vitals'
 
@@ -1012,7 +1012,7 @@ function historyItems(href: ReturnType<typeof useWorkspaceHref>, encounterId: st
     ...rows(lists.prescriptions.items ?? [], 'Pharmacy', record => field(record, 'medicationDisplay') || 'Prescription', record => recordStatus(record), record => href(orderPath(encounterId, 'pharmacy', record.id)),
       record => progressDetail('pharmacy', record), status => orderStatusLabel('pharmacy', status)),
     ...rows(lists.labs.items ?? [], 'Laboratory', record => field(record, 'testDisplay') || 'Lab request', record => recordStatus(record), record => href(orderPath(encounterId, 'laboratory', record.id)),
-      record => progressDetail('laboratory', record, laboratory), status => orderStatusLabel('laboratory', status), labHasNoCopy),
+      record => progressDetail('laboratory', record, laboratory), status => orderStatusLabel('laboratory', status), labNeedsAttention),
   ]
 }
 

@@ -5,9 +5,10 @@ import {
   orderRoutesApi, type OrderDestination, type OrderRouteKind, type OrderRouteSummary, type OrderRouteView, type OrderRouteWithdrawReason,
 } from '../../../../staff/api'
 import { destinationLine } from '../../../../staff/components/OrderDestinationPicker'
+import { DO_NOT_USE } from '../../../../staff/labWithdrawal'
 import {
   attestedText, controlledMedicineNote, destinationWord, dispensingsRead, fillAttestation, lateReportNotice, needsDispensings, notCompletedText, routeGuidance,
-  routeStatusText, routeWaiting, searchRefusal, sendRefusal, sensitiveTestNote, unavailableText, urgentNote, WITHDRAW_REASONS,
+  routeStatusText, routeToSay, routeWaiting, searchRefusal, sendRefusal, sensitiveTestNote, unavailableText, urgentNote, WITHDRAW_REASONS,
   withdrawRefusal, wrongPatientNotice, type DispensingsRead,
 } from '../../../../staff/orderRoutes'
 import { choiceProblem, NO_DESTINATION, sendLabel, type DestinationChoice, type RouteContext } from '../../../../staff/routes/OrderRoutes'
@@ -321,7 +322,7 @@ function WithdrawnResults({ lines }: { lines: readonly WithdrawnLine[] }) {
                     else next.add(line.key)
                     return next
                   })}>{open ? 'Hide the withdrawn value' : 'Show the withdrawn value'}</EhrButton>
-                {open ? <span id={valueId} className="whitespace-pre-line"> {line.value}</span> : null}
+                {open ? <span id={valueId} className="whitespace-pre-line"> <strong>{DO_NOT_USE}</strong> {line.value}</span> : null}
               </>
             ) : null}
           </li>
@@ -391,10 +392,11 @@ const CHECKED_FOR_MS = 60_000
  * Withdraw while it waits, and, when asked (each read is audited), who confirmed and what came back. For a prescription
  * dispensed there, the details are read at once: only they say whether the pharmacy took it back.
  */
-export function RouteCard({ titleId, kind, route, context, canWithdraw, onWithdraw, loadViews }: {
+export function RouteCard({ titleId, kind, route, orderStatus, context, canWithdraw, onWithdraw, loadViews }: {
   titleId: string
   kind: OrderRouteKind
   route: OrderRouteSummary
+  orderStatus: unknown
   context: RouteContext
   canWithdraw: boolean
   onWithdraw: (route: OrderRouteSummary, reason: OrderRouteWithdrawReason) => Promise<void>
@@ -412,7 +414,7 @@ export function RouteCard({ titleId, kind, route, context, canWithdraw, onWithdr
   const reader = useRef(loadViews)
   reader.current = loadViews
   const checks = needsDispensings(route)
-  const status = routeStatus(route, context.patient, dispensingsRead(route, views, loadError ? 'unreadable' : 'reading'))
+  const status = routeStatus(routeToSay(route, orderStatus), context.patient, dispensingsRead(route, views, loadError ? 'unreadable' : 'reading'))
   // When the dispensing was last checked: opening the details soon after shows that read, later they are read again.
   const checkedAt = useRef(0)
 
@@ -467,7 +469,7 @@ export function RouteCard({ titleId, kind, route, context, canWithdraw, onWithdr
             const returns = withdrawn ? [] : lab ? resultLines(view.results ?? [], viewFacility) : dispensingLines(view.dispensings ?? [], viewFacility)
             return (
               <div key={view.id} className="hid-ehr-clinical-orders-view">
-                {index > 0 ? <strong>Earlier: {routeStatus(view, context.patient, view.dispensings ?? 'unreadable').text}</strong> : null}
+                {index > 0 ? <strong>Earlier: {routeStatus(routeToSay(view, orderStatus), context.patient, view.dispensings ?? 'unreadable').text}</strong> : null}
                 <p>{attestedText(view.attestation.attestedByName, view.attestation.attestedAt, context.patient,
                   view.attestation.receivingFacilityName ?? viewFacility)}</p>
                 {withdrawn && withdrawn.length > 0 ? <WithdrawnResults lines={withdrawn} />

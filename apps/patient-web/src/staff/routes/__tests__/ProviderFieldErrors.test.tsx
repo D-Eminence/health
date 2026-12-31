@@ -232,13 +232,19 @@ describe('laboratory and pharmacy', () => {
     api.labWorkItems.mockResolvedValue({ items: [{ id: 'work-item-1', patientId: PATIENT, version: 1, status: 'accepted', testName: 'Haemoglobin',
       accessionId: 'accession-1', accessionNumber: 'ACC-1', acceptedAt: '2026-10-09T08:00:00.000Z' }] })
     api.labAccession.mockResolvedValue({ id: 'accession-1', accessionNumber: 'ACC-1', workItemId: 'work-item-1', status: 'open',
-      specimens: [{ id: 'specimen-1', accessionId: 'accession-1', specimenIdentifier: 'SPC-1', specimenType: 'Venous blood', status: 'required', version: 2 }] })
+      specimens: [{ id: 'specimen-1', accessionId: 'accession-1', specimenIdentifier: 'SPC-1', specimenType: 'Venous blood', status: 'collected', version: 2 }] })
     render(<Laboratory />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open accession' }))
     const step = await screen.findByLabelText('Next step')
     fireEvent.change(step, { target: { value: 'reject' } })
     fireEvent.submit(step.closest('form')!)
-    await expectRefusedAt(screen.getByLabelText(labelled('Rejection reason')), 'Enter a rejection reason.')
+    const reason = screen.getByLabelText(labelled('Rejection reason'))
+    await expectRefusedAt(reason, 'Enter a rejection reason.')
+    // Lab keeps 3 characters or more; a shorter reason came back as a fault.
+    fireEvent.change(reason, { target: { value: ' Hb ' } })
+    fireEvent.submit(step.closest('form')!)
+    await waitFor(() => expect(described(reason)).toBe('Write at least 3 characters.'))
+    expect(reason.getAttribute('aria-invalid')).toBe('true')
     expect(api.transitionSpecimen).not.toHaveBeenCalled()
   })
 
@@ -264,6 +270,18 @@ describe('laboratory and pharmacy', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), { target: { value: 'Full course dispensed' } })
     fireEvent.submit(quantity.closest('form')!)
     await expectRefusedAt(quantity, 'Enter a positive quantity and unit.')
+    expect(api.dispense).not.toHaveBeenCalled()
+  })
+
+  it('a barcode scanned into the quantity is refused at the quantity field', async () => {
+    api.pharmacyWorkItems.mockResolvedValue({ items: [{ id: 'work-item-9', patientId: PATIENT, version: 3, acceptedAt: '2026-10-08T09:30:00.000Z',
+      medication: { display: 'Amoxicillin' }, doseQuantity: 1, doseUnit: 'capsule', frequency: 'Three times daily', dispensing: null }] })
+    render(<Pharmacy />)
+    const quantity = await screen.findByRole('spinbutton', { name: 'Quantity dispensed' })
+    fireEvent.change(quantity, { target: { value: '5012345678900' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), { target: { value: 'Full course dispensed' } })
+    fireEvent.submit(quantity.closest('form')!)
+    await expectRefusedAt(quantity, 'This quantity is too large. Check that a barcode wasn’t scanned into this field.')
     expect(api.dispense).not.toHaveBeenCalled()
   })
 })

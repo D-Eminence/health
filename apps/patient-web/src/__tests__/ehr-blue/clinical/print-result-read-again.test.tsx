@@ -91,7 +91,7 @@ describe('Print result', () => {
 
   it.each([
     ['is being corrected', answer(result('r1', { correctionPending: true })), 'Not printed: the lab is correcting this result.'],
-    ['was entered in error', answer(result('r1', { status: 'entered_in_error', verificationStatus: 'entered_in_error', revisions: [revision({ verificationStatus: 'entered_in_error' })] })), /do not use it/],
+    ['was entered in error', answer(result('r1', { status: 'entered_in_error', verificationStatus: 'entered_in_error', revisions: [revision({ verificationStatus: 'entered_in_error' })] })), /[Dd]o not use it/],
   ] as const)('prints nothing where the one result, since it was opened, %s', async (_what, now, words) => {
     const { answer: answered } = await press(answer(result('r1')))
     await answered(now)

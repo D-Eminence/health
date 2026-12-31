@@ -1,6 +1,6 @@
 import { formatDateTime } from '@hid/ui/display'
 import { isHidApiError } from '@hid/http'
-import type { LabAbnormalFlag, LabResult, LabResultRevision } from '../../../staff/api'
+import type { LabAbnormalFlag, LabExecution, LabResult, LabResultRevision, LabSpecimen } from '../../../staff/api'
 import type { FlagLevel } from '../../../kasuwa/parts'
 import { typedNumber } from '../../../typedNumber'
 
@@ -91,11 +91,56 @@ export function revisionText(revision: LabResultRevision): string {
 }
 
 /**
- * Lab keeps a check, release or correction reason only of 3 to 500 characters (hid-system 0020:84, 0021:32 and 43); a
- * shorter one fails there as a fault (a 500), so it is refused here first, at its field.
+ * Lab keeps a reason only of 3 to 500 characters: why a sample is registered or rejected, a test started, and a result
+ * checked, released or corrected (hid-system 0019, 0020 and 0021). A shorter one is refused there, so it is refused here
+ * first, at its field.
  */
 export const REASON_MIN = 3
 export const REASON_SHORT = 'Write at least 3 characters.'
+
+/** A reason's length as Lab counts it: characters, not UTF-16 units, after trimming. */
+export function reasonLength(reason: string): number {
+  return [...reason.trim()].length
+}
+
+/** What a reason typed for the laboratory says at its field, or '' where Lab takes it: `missing` when nothing was typed. */
+export const reasonProblem = (reason: string, missing: string): string =>
+  !reason.trim() ? missing : reasonLength(reason) < REASON_MIN ? REASON_SHORT : ''
+
+/** A 409 that is about who may check a result: nothing changed, so there is nothing to read again. */
+const WHO_CHECKS = /^LAB_RESULT_(VERIFIER|SECOND_CHECK|SELF_CHECK)_/
+
+/**
+ * Whether a refused step may mean that the request moved on since it was read (412, or a 409 that isn't about who may do
+ * it): a colleague did the step first, or an earlier press did it and its answer was lost. The page reads it again then,
+ * as pressing again fails the same way. A few 409s have another cause (the bill isn't paid, the order from another facility
+ * is closed): the request then reads unchanged, and only the step says why.
+ */
+export const changedMeanwhile = (error: unknown): boolean => isHidApiError(error)
+  && (error.status === 412 || (error.status === 409 && !WHO_CHECKS.test(error.code)))
+
+/** A sample, or a test with its result, as it is shown: every step recorded on it changes this. */
+export const asShown = (on: LabSpecimen | LabExecution): string => JSON.stringify([on.id, on.status, on.version,
+  ...('test' in on ? [on.result?.currentVersion, on.result?.status] : [])])
+
+/** Said where the request, read again after such a refusal, is no longer as it was: this step was not recorded. */
+export const CHANGED_FIRST = 'This request was changed somewhere else first, so your step was not saved. Check below what is recorded before you go on.'
+/** The same where an earlier press on the same sample or test may be the one recorded, so it says neither. */
+export const MOVED_ON = 'This request changed a moment ago. Check below what is recorded before you go on.'
+/** Over the words of a result typed before (typedResult), where the request didn't change: nothing else says that they may not be saved. */
+export const TYPED_BEFORE = 'What was typed here may not be saved. Check below what is recorded.'
+
+/**
+ * What was typed for a result that wasn't saved, once its form is gone, a line each: "You typed: 13.2 g/dL", then the
+ * range where it isn't the saved one, the flag where it was chosen by hand, and the reason. '' where nothing was typed.
+ */
+export function typedResult({ value, unit, range, flag, reason }: {
+  readonly value: string; readonly unit: string; readonly range: string; readonly flag: LabAbnormalFlag | null; readonly reason: string
+}): string {
+  const lines = [range.trim() && `Reference range: ${range.trim()}`, flag && `Flag: ${FLAG_WORDS[flag]}`, reason.trim() && `Reason: ${reason.trim()}`].filter(Boolean)
+  const first = value.trim() && ` ${[value.trim(), unit.trim()].filter(Boolean).join(' ')}`
+  return first || lines.length > 0 ? [`You typed:${first}`, ...lines].join('\n') : ''
+}
 
 /** A correction waiting to be checked: until it is released, everyone outside the lab still sees the earlier result. */
 export const correctionWaiting = (result: LabResult | null | undefined) => Boolean(result

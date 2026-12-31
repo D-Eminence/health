@@ -29,7 +29,7 @@ import { ACK_REFUSED_ERROR, ALLERGY_CHECK_FAILED_ERROR, checkAllergies, MEDICINE
 import { DestinationFields, type RouteErrors } from './Routing'
 import { foundOnSave, MedicineNotes, SameMedicineQuestion, useSameMedicine, type UnclearSave } from './SameMedicine'
 import {
-  DOSE_NUMBER_TEXT, DOSE_PAIR, handoffNames, LAB_ACTIVE_NOTE, labDraftWarning, labHandoffOutcome, labHasIt, NO_CHANGES, PRESCRIPTION_HINT, PRESCRIPTION_ROUTING_HINT,
+  DOSE_MAX, DOSE_NUMBER_TEXT, DOSE_PAIR, DOSE_TOO_LARGE, handoffNames, LAB_ACTIVE_NOTE, labDraftWarning, labHandoffOutcome, labHasIt, NO_CHANGES, PRESCRIPTION_HINT, PRESCRIPTION_ROUTING_HINT,
   reloadSentence, rowVersion, SAVED, sendItFrom, type LabOutcome, type Reload,
 } from './words'
 
@@ -256,7 +256,8 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
 
   const validate = (values: FormValues): FieldErrors => {
     const quantity = value(values, 'doseQuantity')
-    if (quantity && (!DOSE_NUMBER.test(quantity) || Number(quantity) <= 0)) return { doseQuantity: DOSE_NUMBER_TEXT, ...checkDetails(values, details) }
+    const wrongDose = !quantity ? '' : !DOSE_NUMBER.test(quantity) || Number(quantity) <= 0 ? DOSE_NUMBER_TEXT : Number(quantity) > DOSE_MAX ? DOSE_TOO_LARGE : ''
+    if (wrongDose) return { doseQuantity: wrongDose, ...checkDetails(values, details) }
     if (!quantity === !doseUnitOf(values)) return checkDetails(values, details)
     // The missing half is marked: the dose, the unit, or the unit typed for "Other…".
     const missing = quantity ? value(values, 'doseUnitChoice') === OTHER_UNIT ? 'doseUnit' : 'doseUnitChoice' : 'doseQuantity'

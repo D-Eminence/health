@@ -10,7 +10,7 @@
  * LEGACY_ACTIVITY, and its request-log row (any action starting 'api.') is never shown.
  */
 
-/** The spec's main table: 396 action codes and their labels (333 from #75, 63 added on #265 for hid-system afec3f75). */
+/** The spec's main table: 398 action codes and their labels (333 from #75, 63 added on #265 for hid-system afec3f75, 2 for a withdrawn lab result). */
 export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'admin.account.active': 'Support re-enabled an account',
   'admin.account.disabled': 'Support disabled an account',
@@ -342,6 +342,8 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'lab.result.release': 'Released a lab result',
   'lab.result.released.read': 'Viewed released lab results',
   'lab.result.verify': 'Verified a lab result',
+  'lab.result.withdraw': 'Withdrew a lab result',
+  'lab.result.withdraw.repeat': 'Asked again to withdraw a lab result',
   'lab.specimen.collect': 'Recorded a specimen collected',
   'lab.specimen.receive': 'Recorded a specimen received',
   'lab.specimen.reject': 'Rejected a specimen',

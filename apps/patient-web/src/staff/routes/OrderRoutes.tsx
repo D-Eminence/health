@@ -8,10 +8,11 @@ import {
 import { OrderDestinationPicker } from '../components/OrderDestinationPicker'
 import {
   attestedText, controlledMedicineNote, destinationWord, dispensingsRead, fillAttestation, lateReportNotice, notCompletedText, ORDERS_NOT_AVAILABLE,
-  ORDERS_PAUSED, orderWord, paused, routeDay, routeGuidance, routeMissing, routeStatusText, routeWaiting, sendRefusal, sensitiveTestNote,
+  ORDERS_PAUSED, orderWord, paused, routeDay, routeGuidance, routeMissing, routeStatusText, routeToSay, routeWaiting, sendRefusal, sensitiveTestNote,
   unavailableText, urgentNote, WITHDRAW_REASONS, withdrawRefusal, wrongPatientNotice,
 } from '../orderRoutes'
 import { UNAVAILABLE } from '../focus'
+import { DO_NOT_USE } from '../labWithdrawal'
 import { learnLateCorrectionFrom, useLateCorrectionServed, wrongPatientReportOf } from '../../lateCorrectionServed'
 
 /**
@@ -305,7 +306,7 @@ function WithdrawnResults({ id, lines }: { id: string; lines: readonly Withdrawn
           else next.add(line.key)
           return next
         })}>{open ? 'Hide the withdrawn value' : 'Show the withdrawn value'}</Button>
-        {open && <span id={valueId} className="staff-withdrawn-value staff-multiline"> {line.value}</span>}</>}
+        {open && <span id={valueId} className="staff-withdrawn-value staff-multiline"> <strong>{DO_NOT_USE}</strong> {line.value}</span>}</>}
     </li>
   })}</ul>
 }
@@ -329,8 +330,8 @@ function viewProblem(error: unknown): string {
  * Under an order's row: where its latest route went and what became of it, Withdraw while it waits, and, when asked
  * (each read is audited), who confirmed that the patient agreed, earlier routes and what came back.
  */
-export function OrderRoutePanel({ id, kind, route, context, canWithdraw, onWithdraw, loadViews }: {
-  id: string; kind: OrderRouteKind; route: OrderRouteSummary; context: RouteContext; canWithdraw: boolean
+export function OrderRoutePanel({ id, kind, route, orderStatus, context, canWithdraw, onWithdraw, loadViews }: {
+  id: string; kind: OrderRouteKind; route: OrderRouteSummary; orderStatus: unknown; context: RouteContext; canWithdraw: boolean
   onWithdraw: (route: OrderRouteSummary, reason: OrderRouteWithdrawReason) => Promise<void>
   loadViews: () => Promise<OrderRouteView[]>
 }) {
@@ -356,7 +357,7 @@ export function OrderRoutePanel({ id, kind, route, context, canWithdraw, onWithd
   const reader = useRef(loadViews)
   reader.current = loadViews
   // The details say whether a pharmacy took a dispensing back; until they are opened the line says where to look.
-  const status = routeStatusText(route, context.patient, dispensingsRead(route, views, loadError ? 'unreadable' : loading ? 'reading' : 'not-read'), 'the details')
+  const status = routeStatusText(routeToSay(route, orderStatus), context.patient, dispensingsRead(route, views, loadError ? 'unreadable' : loading ? 'reading' : 'not-read'), 'the details')
 
   useEffect(() => {
     if (!open) return
@@ -407,7 +408,7 @@ export function OrderRoutePanel({ id, kind, route, context, canWithdraw, onWithd
           ? withdrawnResultLines(view.results ?? [], viewFacility, reported?.reportedAt ?? view.endedAt) : null
         const returns = withdrawn ? [] : lab ? resultLines(view.results ?? [], viewFacility) : dispensingLines(view.dispensings ?? [], viewFacility)
         return <div key={view.id} className="staff-list-item staff-stack">
-          {index > 0 && <strong>Earlier: {routeStatusText(view, context.patient, view.dispensings ?? 'unreadable').text}</strong>}
+          {index > 0 && <strong>Earlier: {routeStatusText(routeToSay(view, orderStatus), context.patient, view.dispensings ?? 'unreadable').text}</strong>}
           <p>{attestedText(view.attestation.attestedByName, view.attestation.attestedAt, context.patient,
             view.attestation.receivingFacilityName ?? viewFacility)}</p>
           {withdrawn && withdrawn.length > 0 ? <WithdrawnResults id={`${id}-${view.id}`} lines={withdrawn} />

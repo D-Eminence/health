@@ -8,7 +8,7 @@ import { staffApi } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
 import { orderPath } from '../consult/orders'
 import { orderStatusLabel, ownDepartment } from '../consult/orders/orders'
-import { labHasNoCopy, ownProgressWords } from '../consult/orders/progress'
+import { labNeedsAttention, ownProgressWords } from '../consult/orders/progress'
 import { fromPatient } from '../parts/cameFrom'
 import type { Chart } from '../parts/chart'
 import { ageInYears, courseWords, decimalText, formatDate, formatWhen, statusWords } from '../parts/format'
@@ -169,7 +169,7 @@ function SummarySections({ summary, canStart, child, laboratory, consultOpen, vi
         <ListRow {...consult(orderPath(item.encounterId, 'laboratory', item.id))} title={item.testDisplay}
           subtitle={item.priority && item.priority !== 'routine' ? priorityLabel(item.priority) ?? undefined : undefined}
           trailing={<Trailing status={item.status} label={orderStatusLabel('laboratory', item.status)}
-            progress={ownProgressWords('laboratory', item, undefined, laboratory)} caution={labHasNoCopy(item)} />} />
+            progress={ownProgressWords('laboratory', item, undefined, laboratory)} caution={labNeedsAttention(item)} />} />
       </li>)}
     </Section>
     <Section title="Recent lab results" section={summary.recentResults} empty="No results released by this facility’s laboratory yet. A result from another laboratory is on its lab request."

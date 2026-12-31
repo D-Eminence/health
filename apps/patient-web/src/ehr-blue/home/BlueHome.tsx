@@ -16,7 +16,7 @@ import { ActiveFacilityCard, IncomingOrdersCard, loadLab, loadPharmacy, MigrateC
 import { useAccessRequests } from '../frame/attention'
 import { basePath } from '../frame/pageHref'
 import type { LabWorkItem, PharmacyWorkItem, ReceivingService } from '../../staff/api'
-import { STAGE_LABEL, stageOf } from '../departments/laboratory/stage'
+import { stageText, withdrawnItem } from '../departments/laboratory/stage'
 import { withdrawnReasonOf } from '../departments/pharmacy/pharmacyText'
 import { Activity, ChevronRight, ClipboardList, FlaskConical, Pill, Search, ShieldAlert, ShieldCheck, Stethoscope, Users } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, IconChip, ListRow, PageHeader, SectionHeader, Select, StatCard, StatGroup } from '../../kasuwa/ui'
@@ -135,7 +135,7 @@ export function BlueHome() {
   const labItems = labRead.state === 'ready' ? labRead.items : []
   // To dispense: not dispensed (or reversed), and not withdrawn by the prescribing team (0133), which can never be dispensed.
   const rxItems = rxRead.state === 'ready' ? rxRead.items.filter(item => (!item.dispensing || item.dispensing.reversed) && !withdrawnReasonOf(item)) : []
-  const urgentLab = labItems.filter(item => (item as { priority?: string }).priority === 'urgent' || (item as { priority?: string }).priority === 'stat').length
+  const urgentLab = labItems.filter(item => !withdrawnItem(item) && ((item as { priority?: string }).priority === 'urgent' || (item as { priority?: string }).priority === 'stat')).length
   const canFind = candidates.some(page => basePath(page.path) === 'patients')
   // A link from Home leads only to a page this site opens: the frame sends any other back here (product.ts). So
   // Incoming orders offers only this product's own work. In a hospital's EHR every page opens.
@@ -149,7 +149,7 @@ export function BlueHome() {
   const incomingHere = { services: incoming.services.filter(receivedHere), unsure: incoming.unsure.filter(receivedHere),
     sure: incoming.sure.filter(receivedHere) }
   const work = [
-    ...labItems.slice(0, 5).map(item => ({ key: `lab-${item.id}`, title: item.testName ?? 'Lab test', meta: `Laboratory · ${STAGE_LABEL[stageOf(item)]}`,
+    ...labItems.slice(0, 5).map(item => ({ key: `lab-${item.id}`, title: item.testName ?? 'Lab test', meta: `Laboratory · ${stageText(item)}`,
       // Each row opens its own test, not the whole list, and its Back comes Home (flow review, 18 Nov 2026).
       to: `/provider/laboratory/work/${encodeURIComponent(item.id)}`, icon: FlaskConical, urgent: (item as { priority?: string }).priority === 'urgent' })),
     ...rxItems.slice(0, 5).map(item => ({ key: `rx-${item.id}`, title: item.medication?.display ?? 'Medicine', meta: 'Pharmacy · to dispense',

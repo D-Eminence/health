@@ -135,7 +135,7 @@ describe('clinical paper words', () => {
     expect(paperPatient({ name: 'Ada Example', hid: 'HID-AB12CD' }, today).ageSex).toBeNull()
   })
 
-  it('prints the latest released version of each lab result, never one entered in error', () => {
+  it('prints the latest released version of each lab result, and of one that was withdrawn only that', () => {
     const lines = labPaperLines([
       { id: 'r1', status: 'released', revisions: [revision({ version: 1, numericValue: 8.1 }), revision({ version: 2 }), revision({ version: 3, releaseStatus: 'not_released', numericValue: 1 })] },
       { id: 'r2', status: 'entered_in_error', revisions: [revision()] },
@@ -143,6 +143,7 @@ describe('clinical paper words', () => {
     ])
     expect(lines).toEqual([
       expect.objectContaining({ key: 'r1', value: '9.8 g/dL', range: '12.0-15.5', flag: 'Low' }),
+      { key: 'r2', value: 'Not printed: the lab withdrew this result.', text: false, range: '', flag: '', released: '', withheld: true },
       expect.objectContaining({ key: 'r3', value: 'Negative', range: '', flag: '' }),
     ])
   })

@@ -12,7 +12,7 @@ import {
   acceptedCheckText, acceptRefusal, correctableFindRefusal, correctableRoutes, fillAttestation, forgetReceiving, handOverCheckText,
   holdsReceivePermission, lagosDay, lateCorrectionLines, lateEndedText, lateReportNotice, lateWrongPatientRefusal, RECEIVING_MEMORY_MS,
   receivingAnswer, receivingHere, rememberedReceiving, rememberReceiving, returnedDays, routeClosedForWork, routedChangeWarning,
-  type DispensingsRead, routedElsewhere, routedWorkEndedText, routeGuidance, routeStatusText, sampleCheckText, sendRefusal, unavailableText,
+  type DispensingsRead, routedElsewhere, routedWorkEndedText, routeGuidance, routeStatusText, routeToSay, sampleCheckText, sendRefusal, unavailableText,
   withdrawRefusal, WRONG_PATIENT_REASONS, wrongPatientEndedLines, wrongPatientNotice, wrongPatientOffered, wrongPatientRefusal,
 } from './orderRoutes'
 
@@ -32,15 +32,19 @@ describe('the line under an order sent to another facility', () => {
     [{ effectiveState: 'accepted', acceptedAt: '2026-10-21T10:00:00.000Z' }, /^Accepted by Yaba Diagnostics on 21 Oct 2026\.$/],
     [{ effectiveState: 'completed', completedAt: '2026-10-22T10:00:00.000Z' }, /^Results released by Yaba Diagnostics on 22 Oct 2026\.$/],
     [{ kind: 'prescription', effectiveState: 'completed', completedAt: '2026-10-22T10:00:00.000Z' }, /^Dispensed by Yaba Diagnostics on 22 Oct 2026\. Open the order to see if it was taken back\.$/],
-    [{ effectiveState: 'declined', declineReason: 'cannot_meet_priority' }, /^Declined by Yaba Diagnostics: It can’t be done at this priority\. Send it elsewhere\.$/],
+    [{ effectiveState: 'declined', declineReason: 'cannot_meet_priority', resendAllowed: true }, /^Declined by Yaba Diagnostics: It can’t be done at this priority\. Send it elsewhere\.$/],
+    // The EHR would refuse another send, as this hospital's own laboratory has the order since: nobody is told to try.
+    [{ effectiveState: 'declined', declineReason: 'cannot_meet_priority' }, /^Declined by Yaba Diagnostics: It can’t be done at this priority\.$/],
     [{ effectiveState: 'declined', declineReason: 'patient_not_seen' }, /The patient didn’t come/],
     [{ effectiveState: 'withdrawn', endedKind: 'orderer' }, /^Withdrawn\.$/],
     [{ effectiveState: 'withdrawn', endedKind: 'patient' }, /^Ada Patient stopped it in the Health ID app\.$/],
-    [{ effectiveState: 'withdrawn', endedKind: 'order_changed' }, /^Withdrawn because the order changed\. Send it again\.$/],
+    [{ effectiveState: 'withdrawn', endedKind: 'order_changed', resendAllowed: true }, /^Withdrawn because the order changed\. Send it again\.$/],
+    [{ effectiveState: 'withdrawn', endedKind: 'order_changed' }, /^Withdrawn because the order changed\.$/],
     [{ effectiveState: 'withdrawn', endedKind: 'receiving_released' }, /^Withdrawn: Yaba Diagnostics is no longer on Health ID\.$/],
     [{ effectiveState: 'withdrawn', endedKind: 'support' }, /^Withdrawn by Health ID support\.$/],
     [{ effectiveState: 'withdrawn', endedKind: 'order_in_work' }, /^Withdrawn: this order is already being worked on here\.$/],
-    [{ effectiveState: 'expired' }, /^Not accepted by Yaba Diagnostics within 7 days\. Send it elsewhere\.$/],
+    [{ effectiveState: 'expired', resendAllowed: true }, /^Not accepted by Yaba Diagnostics within 7 days\. Send it elsewhere\.$/],
+    [{ effectiveState: 'expired' }, /^Not accepted by Yaba Diagnostics within 7 days\.$/],
     [{ effectiveState: 'expired', acceptedAt: '2026-09-01T10:00:00.000Z' }, /^Accepted by Yaba Diagnostics on 1 Sep 2026; nothing came back within 30 days\.$/],
     [{ effectiveState: 'cancelled', endedKind: 'order_changed' }, /^Cancelled at Yaba Diagnostics because the order changed\.$/],
     [{ effectiveState: 'cancelled', endedKind: 'entered_in_error' }, /^Cancelled at Yaba Diagnostics because the order was marked entered in error\.$/],
@@ -48,6 +52,17 @@ describe('the line under an order sent to another facility', () => {
     [{ effectiveState: 'cancelled', endedKind: 'support' }, /^Cancelled at Yaba Diagnostics by Health ID support\.$/],
   ] as Array<[Partial<OrderRouteSummary>, RegExp]>)('says %o', (overrides, says) => {
     expect(routeStatusText(route(overrides), 'Ada Patient').text).toMatch(says)
+  })
+
+  // The EHR's `resendAllowed` is about the order's routes only: it would send an order in none of these states.
+  it.each([
+    [{ effectiveState: 'withdrawn', endedKind: 'order_changed' }, 'Withdrawn because the order changed.', 'Send it again.'],
+    [{ effectiveState: 'declined', declineReason: 'cannot_meet_priority' }, 'Declined by Yaba Diagnostics: It can’t be done at this priority.', 'Send it elsewhere.'],
+    [{ effectiveState: 'expired' }, 'Not accepted by Yaba Diagnostics within 7 days.', 'Send it elsewhere.'],
+  ] as Array<[Partial<OrderRouteSummary>, string, string]>)('asks for another send of %o only where the order is a draft or active', (state, said, send) => {
+    const sent = route({ ...state, resendAllowed: true })
+    for (const status of ['draft', 'active']) expect(routeStatusText(routeToSay(sent, status), 'Ada Patient').text).toBe(`${said} ${send}`)
+    for (const status of ['cancelled', 'completed', 'on_hold', 'entered_in_error']) expect(routeStatusText(routeToSay(sent, status), 'Ada Patient').text).toBe(said)
   })
 
   describe('a prescription dispensed there, by what its details say', () => {

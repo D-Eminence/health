@@ -26,6 +26,7 @@ import { NIN_CHECK_TIMEOUT_MS } from '../ninCheck'
 import {
   DOCUMENT_TYPES_NOT_SERVED, DOCUMENT_TYPES_NOT_SERVED_MESSAGE, documentTypesServed, isDocumentType, type DocumentType,
 } from '../documentTypes'
+import type { LabWithdrawal, WithdrawReason } from './labWithdrawal'
 import { SOURCE_DELETED, isSourceDeletedRefusal, type DocumentDownload, type DocumentLink } from '../documentSource'
 import {
   emergencySearchBody, parsePatientSearchAnswer, patientSearchBody,
@@ -895,6 +896,8 @@ export interface LabWorkItem {
    * facility's own work (proposed, hid-system 0106) on own work too, while the member may read it. Absent otherwise.
    */
   patient?: OrderRoutePatient
+  /** Sent only where nothing is left to do because the laboratory withdrew the result. An earlier backend sends none. */
+  withdrawn?: true
 }
 
 /**
@@ -970,6 +973,8 @@ export interface LabSpecimen {
   specimenType: string
   status: string
   version: number
+  /** When it was taken, as recorded; null until then. */
+  collectedAt?: string | null
 }
 
 export interface LabAccession {
@@ -1025,6 +1030,18 @@ export interface LabResult {
    * older image, which is read as off with today's screen.
    */
   onePersonLab?: boolean
+  /**
+   * Sent once the laboratory has withdrawn the newest version: when, and why where that was recorded, and on Lab staff
+   * reads whether the reader did it. The released view then sends no revisions. An earlier backend sends none.
+   */
+  withdrawal?: LabWithdrawal
+}
+
+/** What withdrawing a result answers. `withdrawal` is the first one's where it was withdrawn before (`alreadyWithdrawn`). */
+export interface LabResultWithdrawal {
+  result: LabResult
+  withdrawal: LabWithdrawal & { readonly wasReleased?: boolean }
+  alreadyWithdrawn: boolean
 }
 
 /**
@@ -3306,6 +3323,15 @@ export const staffApi = {
 
   labWorkItems: (facilityId: string) =>
     client.get<WorkList<LabWorkItem>>('/api/v1/lab/work-items', { headers: facilityHeaders(facilityId) }).then(keptSince),
+  /**
+   * One request by its sample number, of any age. A backend without this answers its whole list, so what came back is
+   * checked: only the request with that number is taken, and `searched` is false where the answer holds any other.
+   */
+  labWorkItemBySampleNumber: async (facilityId: string, sampleNumber: string): Promise<{ item: LabWorkItem | null; searched: boolean }> => {
+    const accessionNumber = sampleNumber.trim().toUpperCase()
+    const { items } = await client.get<WorkList<LabWorkItem>>('/api/v1/lab/work-items', { query: { accessionNumber }, headers: facilityHeaders(facilityId) })
+    return { item: items.find(item => item.accessionNumber === accessionNumber) ?? null, searched: items.every(item => item.accessionNumber === accessionNumber) }
+  },
   createLabAccession: (facilityId: string, workItemId: string, specimenType: string, reason: string) =>
     client.post<LabAccession>(`/api/v1/lab/work-items/${encodeURIComponent(workItemId)}/accession`,
       { requirements: [{ specimenType }], reason },
@@ -3314,9 +3340,9 @@ export const staffApi = {
   labAccession: (facilityId: string, accessionId: string) =>
     client.get<LabAccession>(`/api/v1/lab/accessions/${encodeURIComponent(accessionId)}`,
       { headers: facilityHeaders(facilityId), dedupe: false }),
-  transitionSpecimen: (facilityId: string, accessionId: string, specimen: LabSpecimen, action: 'collect' | 'receive' | 'reject', detail: string) =>
+  transitionSpecimen: (facilityId: string, accessionId: string, specimen: LabSpecimen, action: 'collect' | 'receive' | 'reject', detail: string, takenAt?: string) =>
     client.post<LabSpecimen>(`/api/v1/lab/accessions/${encodeURIComponent(accessionId)}/specimens/${encodeURIComponent(specimen.id)}/${action}`,
-      action === 'collect' ? { expectedVersion: specimen.version, collectedAt: new Date().toISOString(), notes: detail } :
+      action === 'collect' ? { expectedVersion: specimen.version, collectedAt: takenAt ?? new Date().toISOString(), notes: detail } :
         action === 'receive' ? { expectedVersion: specimen.version, receivedAt: new Date().toISOString(), condition: detail } :
           { expectedVersion: specimen.version, reason: detail },
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders() } }),
@@ -3356,6 +3382,12 @@ export const staffApi = {
     client.post<LabResult>(`/api/v1/lab/results/${encodeURIComponent(result.id)}/release`,
       { expectedResultVersion: result.currentVersion, occurredAt: new Date().toISOString(), reason },
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders() } }),
+  // The body is exactly the version read and the reason. The key is the caller's, so a press repeated after no answer sends
+  // the same one and withdraws nothing twice.
+  withdrawLabResult: (facilityId: string, result: Pick<LabResult, 'id' | 'currentVersion'>, reason: WithdrawReason, idempotencyKey: string) =>
+    client.post<LabResultWithdrawal>(`/api/v1/lab/results/${encodeURIComponent(result.id)}/withdraw`,
+      { expectedResultVersion: result.currentVersion, reason },
+      { headers: { ...facilityHeaders(facilityId), ...keyHeaders(idempotencyKey) } }),
   labResultHistory: (facilityId: string, resultId: string) =>
     client.get<LabResult>(`/api/v1/lab/results/${encodeURIComponent(resultId)}/history`,
       { headers: facilityHeaders(facilityId), dedupe: false }),

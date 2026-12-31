@@ -1,5 +1,5 @@
-import { ageInYears, formatPhone } from '@hid/ui/display'
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ageInYears, formatDateTime, formatPhone } from '@hid/ui/display'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Camera, Check, CircleCheck, Droplet, FlaskConical, IdCard, Plus, Printer, Search, Trash2, UserPlus, X } from 'lucide-react'
 import { Segmented } from '../../../kasuwa/interactive'
@@ -27,7 +27,8 @@ import { onOneAlready, OnOneAlready } from '../pharmacy/saleAfter'
 // One Idempotency-Key per request as typed (a resend reuses it); `next()` gives the next request its own.
 import { useAttemptKey, type MadeHealthId } from '../pharmacy/walkIn'
 import { Labels, usePrint, type SampleLabel } from './labPrint'
-import { normalizeHealthId, normalizePhone, stampText } from './labText'
+import { TakenField, takenMoment, takenProblem } from './labSteps'
+import { normalizeHealthId, normalizePhone, reasonProblem, stampText } from './labText'
 
 const WORK = '/provider/laboratory/work'
 /** Taking a lab request at the counter, as the refusal names it: the lab's work, in plain words (staff/refusedWork.ts). */
@@ -498,7 +499,10 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
   }
   const rows = created.workItemIds.map((workItemId, index) => ({ workItemId, test: testOf(workItemId, index) }))
   const [types, setTypes] = useState<Record<string, string>>(() => Object.fromEntries(rows.map(row => [row.workItemId, row.test?.packSize ?? ''])))
-  const [reason, setReason] = useState(clinicalNote ?? (doctor ? `Asked for by ${doctor}` : 'Walk-in request'))
+  const [taken, setTaken] = useState<Record<string, string>>({})
+  const earlier = rows.filter(row => taken[row.workItemId])
+  // Lab keeps 500 characters of it; the note can be longer.
+  const [reason, setReason] = useState(() => [...(clinicalNote ?? (doctor ? `Asked for by ${doctor}` : 'Walk-in request'))].slice(0, 500).join(''))
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -511,11 +515,16 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
   function check(event: FormEvent) {
     event.preventDefault()
     const found: Record<string, string> = {}
-    for (const row of rows) if (!types[row.workItemId]?.trim()) found[row.workItemId] = 'Type the sample, like Blood.'
-    if (!reason.trim()) found.reason = 'Say why the test is done.'
+    for (const { workItemId } of rows) {
+      if (!types[workItemId]?.trim()) found[`type-${workItemId}`] = 'Type the sample, like Blood.'
+      const wrong = takenProblem(`lab-new-taken-${workItemId}`, taken[workItemId] ?? '')
+      if (wrong) found[`taken-${workItemId}`] = wrong
+    }
+    const why = reasonProblem(reason, 'Say why the test is done.')
+    if (why) found.reason = why
     setErrors(found); setProblem('')
     const first = Object.keys(found)[0]
-    if (first) { document.getElementById(first === 'reason' ? 'lab-new-reason' : `lab-new-type-${first}`)?.focus(); return }
+    if (first) { document.getElementById(`lab-new-${first}`)?.focus(); return }
     setAsking(true)
   }
   async function collect() {
@@ -526,7 +535,8 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
         let accession = made.current.get(row.workItemId)
         if (!accession) { accession = await staffApi.createLabAccession(facilityId, row.workItemId, types[row.workItemId]!.trim(), reason.trim()); made.current.set(row.workItemId, accession) }
         for (const specimen of accession.specimens.filter(entry => entry.status === 'required')) {
-          const next = await staffApi.transitionSpecimen(facilityId, accession.id, specimen, 'collect', '')
+          const at = takenMoment(taken[row.workItemId] ?? '')
+          const next = await staffApi.transitionSpecimen(facilityId, accession.id, specimen, 'collect', '', ...(at ? [new Date(at).toISOString()] : []))
           accession = { ...accession, specimens: accession.specimens.map(entry => entry.id === next.id ? next : entry) }
           made.current.set(row.workItemId, accession)
         }
@@ -541,7 +551,7 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
   const labels: SampleLabel[] = (done ?? []).flatMap((accession, index) => accession.specimens.map(specimen => ({
     key: specimen.id, name: patient.name, ageSex: `${patient.ageYears} y · ${patient.sex === 'male' ? 'Male' : 'Female'}`,
     test: `${rows.find(row => row.workItemId === accession.workItemId)?.test?.name ?? rows[index]?.test?.name ?? 'Lab test'} · ${specimen.specimenType}`,
-    requestNumber: accession.accessionNumber, date: stampText(null),
+    requestNumber: accession.accessionNumber, date: stampText(specimen.collectedAt),
   })))
 
   return <Card>
@@ -563,11 +573,15 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
           <Button variant="primary" size="lg" iconRight={ArrowRight} onClick={() => onCollected(done)}>Done</Button>
         </FormActions>
       </> : <form className="flex flex-col gap-4" noValidate onSubmit={check}>
-        {rows.map(row => <Field key={row.workItemId} label={`Sample for ${row.test?.name ?? 'the test'}`} htmlFor={`lab-new-type-${row.workItemId}`}
-          error={errors[row.workItemId]} errorId={`lab-new-type-${row.workItemId}-error`}>
-          <Input {...fieldProps(`lab-new-type-${row.workItemId}`, errors[row.workItemId])} value={types[row.workItemId] ?? ''} maxLength={240} autoComplete="off" className="h-11"
-            placeholder="Blood, urine, swab…" onChange={event => { setTypes(current => ({ ...current, [row.workItemId]: event.target.value })); setErrors({}) }} />
-        </Field>)}
+        {rows.map(row => <Fragment key={row.workItemId}>
+          <Field label={`Sample for ${row.test?.name ?? 'the test'}`} htmlFor={`lab-new-type-${row.workItemId}`}
+            error={errors[`type-${row.workItemId}`]} errorId={`lab-new-type-${row.workItemId}-error`}>
+            <Input {...fieldProps(`lab-new-type-${row.workItemId}`, errors[`type-${row.workItemId}`])} value={types[row.workItemId] ?? ''} maxLength={240} autoComplete="off" className="h-11"
+              placeholder="Blood, urine, swab…" onChange={event => { setTypes(current => ({ ...current, [row.workItemId]: event.target.value })); setErrors({}) }} />
+          </Field>
+          <TakenField id={`lab-new-taken-${row.workItemId}`} label={rows.length > 1 ? `When it was taken: ${row.test?.name ?? 'the test'}` : undefined} value={taken[row.workItemId] ?? ''}
+            error={errors[`taken-${row.workItemId}`]} onChange={value => { setTaken(current => ({ ...current, [row.workItemId]: value })); setErrors({}) }} />
+        </Fragment>)}
         <Field label="Why the test" htmlFor="lab-new-reason" error={errors.reason} errorId="lab-new-reason-error">
           <Input {...fieldProps('lab-new-reason', errors.reason)} value={reason} maxLength={500} autoComplete="off" className="h-11" onChange={event => { setReason(event.target.value); setErrors({}) }} />
         </Field>
@@ -577,8 +591,10 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
           <Button type="submit" variant="primary" size="lg" icon={Droplet}>{rows.length > 1 ? 'Collect samples' : 'Collect sample'}</Button>
         </FormActions>
         <ConfirmSheet open={asking} onClose={() => setAsking(false)} title="Collect the sample" subject={banner} busy={busy}
-          effect={<>Collect {rows.length > 1 ? `${rows.length} samples` : 'the sample'} from <strong>{patient.name}</strong>?</>}
-          undo="Check the name with the person before you take it." confirmLabel={rows.length > 1 ? 'Collect samples' : 'Collect sample'} onConfirm={() => void collect()} />
+          effect={<>{earlier.length === rows.length ? 'Use' : 'Collect'} {rows.length > 1 ? `${rows.length} samples` : 'the sample'} {earlier.length === rows.length ? 'for' : 'from'} <strong>{patient.name}</strong>?
+            {earlier.map(row => <span key={row.workItemId} className="block">{row.test?.name ?? 'Lab test'} ({types[row.workItemId]}): taken {formatDateTime(takenMoment(taken[row.workItemId]!))}</span>)}</>}
+          undo={[earlier.length < rows.length && 'Check the name with the person before you take it.',
+            earlier.length > 0 && 'Use a sample taken earlier only if you are sure that it is this person’s.'].filter(Boolean).join(' ')} confirmLabel={rows.length > 1 ? 'Collect samples' : 'Collect sample'} onConfirm={() => void collect()} />
       </form>}
     </div>
     {area}

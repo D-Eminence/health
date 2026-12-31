@@ -3664,6 +3664,117 @@ Branch `fix/pay-and-send`, on health#455. No backend change. From a look at the 
 - **Send to Lab goes** where this hospital's laboratory holds the request as it is now (`labHoldsThisVersion` in `orders/progress.ts`): it received it after the request last changed. It stays where the request changed since, where the laboratory couldn't be asked, and where a time is missing.
 - **Tests:** `commerce/WaitingForCheck.test.tsx`, `commerce/EndOfDayAgain.test.tsx`, `pharmacy/CounterLateAnswers.test.tsx`, `clinical/consult-orders.test.tsx` and `clinical/order-progress.test.ts`. Fictional data only.
 
+## 2026-12-29: a laboratory withdraws its own result
+
+Branch `feature/lab-result-withdraw-web`. Goes with hid-system's `POST /lab/results/:resultId/withdraw` (`docs/INTERFACE_CONTRACT.md`,
+"Withdrawing a result").
+
+- On a request, beside **Correct**: **Withdraw result**, for `lab.result.entered-in-error`. The window asks why (five reasons,
+  none chosen) and says that it can't be undone. A press that didn't do it is said beside the buttons
+  (`departments/laboratory/WithdrawResult.tsx`). One without an answer keeps its key, so pressing again can't do it twice.
+- Then the page says **Withdrawn**, when, why, and what to do now. It offers no Correct, Check, Release or Print for that result.
+- A withdrawn result shows no value on any screen or paper (`staff/labWithdrawal.ts`). Only the laboratory's own staff can still read it,
+  in the result's history, marked Withdrawn, so that they can tell a doctor what the number was. Anyone else who reads the
+  laboratory's work (an administrator) sees only that it was withdrawn, and when.
+- A doctor's print of the request's other results says in its place "Not printed: the lab withdrew this result."
+- After another person's result or a sample mix-up, the page lists the tests asked for with it (`requestGroupId`, hid-system ORD-6)
+  and those this patient had sent to the lab the same day: "These may be wrong too. Check each one."
+- The patient page's chart summary says it too, once that card is switched on; it stays off here (29 December, "why it stays off for now").
+- Checking a result that you entered yourself says why it is refused, and what to do if you work alone.
+- The doctor's request says that the laboratory withdrew its result, with **New lab request** and **Cancel request**.
+- The work list says Withdrawn, and Results leaves it out. Searching for a whole sample number that isn't on the list offers
+  **Find by sample number**. An older backend ignores that number and answers its whole list, so only a request with that very
+  number is opened.
+- A backend without the route: the press says "This can’t be done yet. The result was not withdrawn."
+- **Release order.** The backend first: lab-api and ehr-api with this route are out, every lab-api copy is replaced (one deployment, rollout
+  completed, no earlier task running or draining), and `config/production-release-dependencies.json` names that release for both. Then these pages.
+- **If lab-api goes back,** these pages stay: they read an earlier backend’s answers too, and a press then says that it can’t be done yet.
+
+### 2026-12-30: what the window and the pages say
+
+- The window names the sample number (with the tube where there are several) and the released value. While a correction waits, that is the
+  released one, and both go. A withdrawal can’t be undone: the test has to be requested again.
+- Where the patient’s name isn’t shown there is no withdrawal, only "Phone the clinician now." (the clinical lead, where no doctor asked for
+  the test).
+- Neither the window nor the page after it says that the result disappears at once. Before the press the window says "Once you withdraw it,
+  nobody who opens it will see it any more. A page that is already open may still show it, so phone." Only the page after it says "It is no
+  longer shown to anyone who opens it."
+- "Only the number is wrong … Correct it instead" stands above "Why?". On a phone (390 by 844) all five reasons are in view, or at least begin
+  there, also for a critical value and while a correction waits: the two buttons share a row and the reference range is left out.
+- The window and the page after it say to phone the clinician who asked for the test. What they say of a critical value stands under "The
+  clinical lead’s words" below.
+- A sample used again for a new request can carry the time it was really taken: **When it was taken**, beside **Mark collected**
+  (Nigeria’s time; empty sends the time of the press, as before).
+- For every reason the clinician reads since when the result could be seen, to look again at anything decided because of it, and that the
+  laboratory can say what it was. Only another person’s result says that it was not this patient’s.
+- The request’s page says it above everything else: whose or why, whether it was critical, to look again, then to ask for the test again, and
+  that the rest is below. These words are on the first screen of a phone.
+- A withdrawn result that was never released is said to be just that: "The result the lab withdrew was never released here. If the lab phoned
+  it to you, do not use it.", with "The results below stand." where there are any. "No result released yet." isn’t said then. The page only says it once
+  the released results were read after the withdrawal.
+  A critical one says that it was withdrawn, with nothing to close it. hid-system sends both (`withdrawal.releasedAt` and
+  `withdrawal.wasCritical`). A backend from before that sends neither: then the time is left out, and the released versions say whether it
+  was critical.
+- Critical is one rule in the laboratory’s window and on the clinician’s page: any released version flagged so. Where the value shown isn’t
+  the critical one, the window says "An earlier version of this result was critical."
+- The request’s page opens the released results by itself where the laboratory withdrew its result, whatever the request’s status, and keeps
+  them open after "Cancel request". Results that were open before are read again, and the old value goes at once, also when that read fails.
+- The critical line stays where the answer to a withdrawal didn’t come and the results can’t be read, also after the window is closed.
+- **When it was taken** is asked for a walk-in too. A time in the future, or more than a year ago ("Check the year."), is not taken.
+  The label prints when the sample was collected; the time of printing only stands there before that. The warning that Health ID didn’t send
+  the person’s name stays with a time entered too.
+- Where no doctor asked for the test, the window and the page say to phone the patient, and leave the lines about the doctor out. A refused
+  withdrawal then says to phone the patient first where the result was released, and then the clinical lead; else the clinical lead only.
+- For another person’s result a new sample is asked for, unless only the typing was mixed up.
+- In both record chats, opening a source that is gone takes the answers that named it off the page, and reads the saved conversation again:
+  a later answer can hold the same value and name no source. Only what the service still returns is shown. Where that can’t be read, the later
+  answers are not shown either ("This answer could not be checked again …"). An open chat in which no source is opened keeps its answers until
+  it is loaded again.
+- Not here: marking a withdrawal as seen, and the notices themselves (they need hid-system’s database change).
+- Where one result of a request was withdrawn and another is released, or still to come, hid-system sends `withdrawn: true` beside the
+  progress. The request’s page then opens the released results by itself and, once they are read, says "The lab withdrew a result on this
+  request. Ask for that test again if it is still needed." The progress says "A result was withdrawn." too, there and wherever a request is listed with it.
+  A backend from before that leaves the mark out, and only the released results say it, once they are opened.
+- Where "Refresh released results" shows a withdrawal, the request is read again, and until then its progress, such as "Results ready", isn’t shown.
+- "An earlier version was withdrawn … withdraw it" stays on the Laboratory pages for the rollout only: hid-system now reads such a result as
+  withdrawn altogether, but a lab-api from before that, while it is being replaced or after going back to it, still answers one. Remove it
+  once no such copy can come back.
+
+### 2026-12-30: the clinical lead’s words
+
+The clinical lead for the laboratory read it and said yes with these words (`staff/labWithdrawal.ts`).
+
+- **A critical value from a bad sample may still be true**, such as a high potassium from a haemolysed one. So the line at the top of the
+  request’s page goes by the reason. Sample not certain or not good enough, test or machine wrong, or no reason known: "It may still be true.
+  See the patient, and repeat the test now." Wrong test, or entered twice: "Look at the results that stand, and phone the lab if you are
+  unsure." Another person’s: as before. Where every withdrawn result shown says to repeat the test now, the page leaves out "Ask for the test
+  again if it is still needed."
+- **The emergency summary says the same lines first**, above the released results it shows.
+- **In the laboratory’s window** a critical value says only whom to phone now, and nothing yet of whose sample it was. **"What to do now"**
+  then goes by the reason: find out whose sample it was; ask for a new request now and take a new sample at once, whether or not the test is
+  still needed; or check now that the right result is there. The classic Laboratory page says it too.
+- For every reason the clinician also reads "If the patient was told this result, tell them it was withdrawn."
+- **Never released doesn’t mean that nobody knows it:** laboratories phone urgent values first. The window and the page after it say "It was
+  not released. If you phoned it to anyone, phone them again."
+- A value opened with "Show the withdrawn value" (an order sent to another facility) has "Withdrawn. Do not use it." beside it.
+- **When it was taken**, seven days ago or more: "That is 12 days ago. Is the date right?" It stops nobody. A year stays the limit.
+- A correction that was waiting is still called that on the page after the withdrawal.
+
+### 2026-12-30: the way to repeat the test, and no "if it is still needed" before that is known
+
+- **New lab request** is also there where only one result of the request was withdrawn, and on a closed request. **Send to Lab** isn’t, once
+  the laboratory has withdrawn a result of it: the laboratory keeps one work item per request, so a send would be accepted and repeat nothing.
+  Nor is anyone told to ask a colleague for it.
+- **A list doesn’t know whether the withdrawn result was critical**: the progress doesn’t say. So the visit’s orders, "Ordered by me", the
+  chart summary and the histories say "The lab withdrew this result. Open the request to see what to do."
+- **The request’s page** says "Ask for the test again if it is still needed." only once it has read the released results. Where that fails it
+  says "We couldn’t read why. It may have been critical: phone the lab.", and doesn’t point to the error below. Where it can’t show them (no
+  access to results, or a request that is with another facility since) it says "This page can’t show why. It may have been critical: phone the lab."
+- The clinical lead said yes to these words, with one line more for a walk-in no doctor asked for: the laboratory phones the patient, who
+  goes to a hospital now if they feel unwell. Fuller, later: hid-system could send whether it was critical beside the progress.
+- Also: the laboratory is told that an earlier version was critical when nobody released it either, a refused save no longer names
+  a doctor there may not be, and the emergency summary says "No released results" with what to do if the lab phoned one.
+
 ## 2026-12-29: a release can leave the portal pages exactly as they are live (`page_build`)
 
 Branch `fix/held-page-number`. Release tools only: no page and no backend changes. First used for the public website's first-visit chooser (#463).
@@ -3997,6 +4108,39 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 - The confirmation shows the number that will be saved. Limits and decimal places of the vital signs are the same as
   before, now checked by the page. None of them reaches 1000, so a newborn's "3,255" is 3.255 kg. A unit or a sign typed
   in the box is refused in words.
+
+## 2026-12-30: a rejected sample shown on the doctor's order, and the laboratory's steps after a colleague's
+
+- **Sample rejected.** When this hospital's own laboratory rejects a sample, the lab request says "Sample rejected" with the
+  time: in the orders list, on the order's page, in the chart summary, the visit's and the triage history, and in Ordered by
+  me. Its page says that no result will come from this request, and that a test still needed takes a new one. It offers no
+  other laboratory (the EHR refuses that) and no released results. Read from `ownProgress.sampleRejected` and
+  `sampleRejectedAt`; an EHR that doesn't send them changes nothing on the screen.
+- **Cancel request and New lab request** stand on such a request. The laboratory is no longer working on it, so cancelling it
+  here is enough. Before it cancels, the page reads the request again, and it says why where it can't be cancelled any more.
+  New lab request stays once it is cancelled.
+- **Beside a withdrawn result.** What was withdrawn is said first, and no other laboratory is offered: the EHR sends no
+  request elsewhere that this hospital's own laboratory has. A correction refused because the result was withdrawn
+  meanwhile says only that: the value typed for it is not shown again. A correction of another test stays open.
+- **A step a colleague did first.** After a refusal for a change (412, or a 409 that isn't about who may check), or an
+  answer that never came, the laboratory's page reads the request again. After a refusal it says "This request was
+  changed somewhere else first, so your step was not saved. Check below what is recorded before you go on." Where an
+  earlier press on the same sample or test was recorded just before, or its answer never came, it says only that the
+  request changed a moment ago: that press may be the one recorded. Registering a sample is the exception: after an
+  answer that never came nothing is read again, and pressing again opens the sample that was saved. A result that was
+  typed and neither saved nor given up is shown in words once its form is gone, whatever took it away, until a step on
+  that test's result is recorded, with a line that it may not be saved where the request itself didn't change. While the
+  request or its results can't be read, it is hidden with them and comes back once they are read again. A correction
+  closes when the result under it is another one.
+- **"Send it elsewhere" and "Send it again"** beside an order sent to another facility are said only where the EHR's
+  answer, read with the order, still allows it: not where this hospital's own laboratory has it, nor where the order was
+  cancelled, completed or put on hold.
+- **Limits said at their field**, before anything is sent: reasons of at least 3 characters in the laboratory, and a
+  quantity to dispense or a dose above what the record keeps (most barcodes scanned into the quantity; one of 8 digits is
+  still taken as a number). The earlier staff pages do the same, and no longer offer Reject on a sample that wasn't taken
+  yet. "Book a demo" and the referral form take a phone number of at most 32 characters, its "+" counted, as hid-system does.
+- **Tests:** `consult-orders.test.tsx`, `order-progress.test.ts`, `Laboratory.test.tsx`, `PharmacyDispensing.test.tsx`,
+  `LabWithdraw.test.tsx`, `ProviderFieldErrors.test.tsx`, `orderRoutes.test.ts`, `contactPhone.test.ts`. Made-up people only.
 
 ## 2026-12-30: a printed prescription and discharge summary name the patient's allergies
 
