@@ -4119,7 +4119,8 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 - **Cancel request and New lab request** stand on such a request. The laboratory is no longer working on it, so cancelling it
   here is enough. Before it cancels, the page reads the request again, and it says why where it can't be cancelled any more.
   New lab request stays once it is cancelled.
-- **Beside a withdrawn result.** What was withdrawn is said first. A correction refused because the result was withdrawn
+- **Beside a withdrawn result.** What was withdrawn is said first, and no other laboratory is offered: the EHR sends no
+  request elsewhere that this hospital's own laboratory has. A correction refused because the result was withdrawn
   meanwhile says only that: the value typed for it is not shown again. A correction of another test stays open.
 - **A step a colleague did first.** After a refusal for a change (412, or a 409 that isn't about who may check), or an
   answer that never came, the laboratory's page reads the request again. After a refusal it says "This request was

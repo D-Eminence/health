@@ -5296,6 +5296,18 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       expect(document.body.textContent).not.toMatch(/doctor (was|has been) told/)
     })
 
+    it.each([
+      ['its only result', withdrawn()],
+      ['one of its results', withdrawn({ ownProgress: labProgress('some_results_ready', { lastResultAt: AT_1105, withdrawn: true }) })],
+    ])('offers no other laboratory where %s was withdrawn, as the EHR sends none that this one has', async (_which, order) => {
+      vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'ehr.order-route.send']
+      setLists([], [order], { crossFacilityOrders: true })
+      await openOrder('laboratory', LAB)
+      expect(screen.getByRole('button', { name: 'New lab request' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Send to another laboratory' })).toBeNull()
+    })
+
     it('shows by itself what the laboratory withdrew, and can still hide it', async () => {
       staff.permissions = [...READ_WRITE, 'lab.result.released.read']
       api.labReleasedResultsForOrder.mockResolvedValue({ workItemId: 'work-item-1', sourceEhrOrderId: LAB, sourceEhrOrderVersion: 3, patientId: PATIENT_ID,

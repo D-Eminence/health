@@ -467,9 +467,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const labCanBeSent = (read: ClinicalRecord | undefined) => read !== undefined && lab && canGoToLab(read) && !labWithdrewAny(read) && !labNeedsNewRequest(read)
     && canWrite && rights.canSendToLab && !now.current.visitOver && (now.current.held || !labHoldsThisVersion(read))
   const rejected = lab && labNeedsNewRequest(record)
-  // No result comes from a request whose sample was rejected, unless one was withdrawn before; and the EHR sends it to no other laboratory: Lab still holds it.
+  // No result comes from a request whose sample was rejected, unless one was withdrawn before.
   const results = lab && status !== 'draft' && chart.can('lab.result.released.read') && !routed && (!labSampleRejected(record) || labWithdrewAny(record))
-  const sendElsewhere = rights.canRoute(kind) && mayBeSent(record) && !visitOver && !rejected
   // The reasons given on this prescription to go ahead over an allergy warning (7fbb04aa), whatever its status: null
   // from an EHR before 7fbb04aa, which does not say (the page says plainly it can't show them, never that there are none).
   const overrides = lab ? null : parsePrescriptionAllergyAcknowledgements(record.allergyAcknowledgements)
@@ -482,6 +481,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // It withdrew one of its results, by the request as read or by the released results read since, which then know better than its progress.
   const oneWithdrawn = lab && !labResultWithdrawn(record) && (labWithdrewAny(record) || Boolean(inCard?.withdrawn))
   const sendLab = labCanBeSent(record) && !taken && !oneWithdrawn
+  // The EHR sends no request elsewhere that this hospital's own laboratory has: not offered where that laboratory rejected the sample or withdrew a result.
+  const sendElsewhere = rights.canRoute(kind) && mayBeSent(record) && !visitOver && !rejected && !oneWithdrawn && !(lab && labResultWithdrawn(record))
   const resultsAhead = inCard?.ahead === record
   const noneLeft = lab && labResultWithdrawn(record) && !routed
   // Whether the card has been read since the request said so: only then is one that it doesn't show known to have never been released.
