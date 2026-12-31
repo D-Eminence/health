@@ -203,7 +203,8 @@ const NONE_OR_TURNED = [
   // Ending in n't, and without its apostrophe: "dont", "don t", "do nt", "dnt", "donot", "havnt".
   "\\p{L}*n't", '(?:do|doe?se?|did|d|ha?ve?|ha[sd]|is|are|was|were|would|could|should|must|need|might|ca|wo|ai)(?: ?n ?t|not)',
 ].join('|')
-const SAYS_NONE_OR_TURNS = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${NONE_OR_TURNED})(?![\\p{L}\\p{M}\\p{N}])`, 'u')
+// No lookbehind: Safari before 16.4 can't read one, and this file is loaded with every page.
+const SAYS_NONE_OR_TURNS = new RegExp(`(?:^|[^\\p{L}\\p{M}\\p{N}])(?:${NONE_OR_TURNED})(?![\\p{L}\\p{M}\\p{N}])`, 'u')
 /**
  * Whether the start of a text about allergies, cut after a few letters, could read as no allergy: it holds one of those
  * words, and isn't only an answer that there is none. The words are looked for as written, and without the quote marks.
@@ -211,7 +212,7 @@ const SAYS_NONE_OR_TURNS = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${NONE_OR_TUR
 export function mayReadAsNone(text: string): boolean {
   if (!saysSomething(text)) return false
   const plain = text.replace(/["`´‘’‚‛“”„ʹʻʼʽˈ′＇＂]/g, "'").normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\s+/g, ' ').toLowerCase()
-    .replace(/(?<![\p{L}\p{N}])\p{L}(?:\.\p{L})+(?!\p{L})/gu, letters => letters.replaceAll('.', ''))
+    .replace(/(^|[^\p{L}\p{N}])(\p{L}(?:\.\p{L})+)(?!\p{L})/gu, (_, before: string, letters: string) => before + letters.replaceAll('.', ''))
   return [plain, plain.replaceAll("'", ''), plain.replaceAll("'", ' ')].some(words => SAYS_NONE_OR_TURNS.test(words))
 }
 
