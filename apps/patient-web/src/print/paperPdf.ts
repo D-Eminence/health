@@ -138,6 +138,21 @@ export function paperText(value: string): string {
   return pdfText(plainWords(value).replace(/\t/g, ' '))
 }
 
+/** Whether the PDF's font lacks a letter of these words, so that they print with a "?" that isn't theirs. */
+export function losesLetters(value: string): boolean {
+  const words = unseenLeftOut(value)
+  return paperText(words) !== plainWords(words).replace(/\t/g, ' ').normalize('NFC')
+}
+
+/** Without the characters that print as nothing anywhere: a carriage return, a form feed, a mark of the text's own coding. */
+const unseenLeftOut = (value: string) => value.replace(/\r\n?/g, '\n').replace(/[\f\v\uFEFF\0]/g, '')
+
+/**
+ * The words as the PDF will draw them, letters it hasn't as "?" already: laid out as they were written, Arabic letters run
+ * from right to left, and the "?" drawn in their place would stand on the words beside them.
+ */
+export const wordsToLayOut = (value: string) => unseenLeftOut(value).split('\t').map(paperText).join('\t')
+
 /** CSS colours as the PDF takes them, read back from a canvas so any colour the browser knows (oklch too) works. */
 function colourReader(doc: Document) {
   const canvas = doc.createElement('canvas')
@@ -370,6 +385,12 @@ async function readPaper(doc: Document, root: HTMLElement, size: PaperSize, page
       return
     }
     const markedFrom = marks.length
+    // With its first and last line: a line's box can reach a little past the part's own, and is never left on the page before.
+    const keepWithLines = () => {
+      const inside = marks.slice(markedFrom)
+      keepWhole({ top: Math.min(box.top, ...inside.map(mark => mark.top)), bottom: Math.max(box.bottom, ...inside.map(mark => mark.bottom)) })
+    }
+    let kept = false
     if (box.height > 0 && box.width > 0) {
       const edge = (side: 'Top' | 'Right' | 'Bottom' | 'Left'): Edge | null => {
         const width = px(style.getPropertyValue(`border-${side.toLowerCase()}-width`))
@@ -388,8 +409,14 @@ async function readPaper(doc: Document, root: HTMLElement, size: PaperSize, page
           marks.push({ kind: 'box', left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, fill, radius: px(style.borderTopLeftRadius), edges })
         }
       }
+      // A heading kept with what follows (break-after: avoid): with the list's first item, or the next part where it fits.
+      if (/avoid/.test(style.breakAfter) || /avoid/.test(style.getPropertyValue('page-break-after'))) {
+        const next = element.nextElementSibling
+        const first = next?.matches('ol, ul') ? next.firstElementChild ?? next : next
+        if (first) keepWhole({ top: box.top, bottom: first.getBoundingClientRect().bottom })
+      }
       const avoid = /avoid/.test(style.breakInside) || /avoid/.test(style.getPropertyValue('page-break-inside'))
-      if (avoid || element.tagName === 'TR' || (painted && box.height <= SMALL_PART_MM * PX_PER_MM)) keepWhole({ top: box.top, bottom: box.bottom })
+      if (avoid || element.tagName === 'TR' || (painted && box.height <= SMALL_PART_MM * PX_PER_MM)) kept = true
       if (shown && style.display === 'list-item' && style.listStylePosition !== 'inside') {
         const marker = markerOf(element, style)
         if (marker) {
@@ -400,11 +427,13 @@ async function readPaper(doc: Document, root: HTMLElement, size: PaperSize, page
             marks.push({ ...first, text: marker, left: box.left - first.size * 0.3, width: 0, letterSpacing: 0, underline: false, bold: false,
               colour: colour(style.color) ?? [0, 0, 0] })
           }
+          if (kept) keepWithLines()
           return
         }
       }
     }
     await readChildren(element, style)
+    if (kept) keepWithLines()
     if (style.display === 'table-header-group' && box.height > 0) {
       // A table's heading row, drawn again at the top of each later page its rows run on to; kept on the page of the
       // table's first row.
@@ -482,7 +511,7 @@ export function drawText(pdf: jsPDF, run: TextRun, y: number) {
   pdf.setTextColor(run.colour[0], run.colour[1], run.colour[2])
   const characterSpace = run.letterSpacing * PT_PER_PX
   if (run.width === 0) {
-    pdf.text(run.text, run.left * PT_PER_PX, y * PT_PER_PX, { baseline: 'alphabetic', align: 'right' })
+    pdf.text(run.text, run.left * PT_PER_PX, y * PT_PER_PX, { baseline: 'alphabetic', align: 'right', horizontalScale: 1 })
     return
   }
   const { text, marks } = raisedMarks(run.text)
@@ -491,15 +520,16 @@ export function drawText(pdf: jsPDF, run: TextRun, y: number) {
   // As long as the line was laid out: the same font measures the same, so this only evens out rounding.
   const fitted = natural > 0 ? Math.min(1.25, Math.max(0.8, wanted / natural)) : 1
   const scale = Math.abs(fitted - 1) > 0.002 ? fitted : 1
+  // The scale is always said: in a PDF it holds for all the text after it, so one stretched line would stretch the rest.
   pdf.text(text, run.left * PT_PER_PX, y * PT_PER_PX, {
     baseline: 'alphabetic',
     ...(characterSpace ? { charSpace: characterSpace } : {}),
-    ...(scale !== 1 ? { horizontalScale: scale } : {}),
+    horizontalScale: scale,
   })
   for (const { mark, before, base } of marks) {
     const start = run.left * PT_PER_PX + (pdf.getTextWidth(before) + characterSpace * [...before].length) * scale
     const centre = start + pdf.getTextWidth(base) * scale / 2
-    pdf.text(mark, centre - MARK_CENTRE[weight][mark]! * fontSize / 1000, y * PT_PER_PX - CAPITAL_RISE[weight] * fontSize / 1000, { baseline: 'alphabetic' })
+    pdf.text(mark, centre - MARK_CENTRE[weight][mark]! * fontSize / 1000, y * PT_PER_PX - CAPITAL_RISE[weight] * fontSize / 1000, { baseline: 'alphabetic', horizontalScale: 1 })
   }
   if (run.underline) {
     pdf.setDrawColor(run.colour[0], run.colour[1], run.colour[2])
@@ -666,11 +696,17 @@ export async function paperPdf(root: Element, { size, title }: PaperPdfOptions):
       new Face(FRAME_FONT, bytesOf(bold.default), { weight: `${BOLD_FROM} 1000` })]
     for (const face of faces) doc.fonts.add(await face.load())
     const paper = doc.importNode(copy, true) as HTMLElement
-    // The words as the PDF draws them (plainWords), so the frame lays out each line as long as it will be.
+    // A part of the paper that says so when a letter of it is lost: its empty line, hidden until here, holds the words.
+    for (const line of paper.querySelectorAll<HTMLElement>('[data-pdf-lost]')) {
+      if (!losesLetters(line.parentElement?.textContent ?? '')) continue
+      line.textContent = line.dataset.pdfLost ?? ''
+      line.removeAttribute('data-pdf-lost')
+    }
+    // The words as the PDF draws them, so the frame lays out each line as long as it will be.
     const words = doc.createTreeWalker(paper, NodeFilter.SHOW_TEXT)
     for (let node = words.nextNode(); node; node = words.nextNode()) {
       const text = node as Text
-      const plain = plainWords(text.data)
+      const plain = wordsToLayOut(text.data)
       if (plain !== text.data) text.data = plain
     }
     doc.body.appendChild(paper)

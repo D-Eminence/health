@@ -56,3 +56,15 @@ describe('a tone mark over a capital', () => {
     expect(written[0]!.text).toBe('Ọmọ́ Á'.normalize('NFC'))
   })
 })
+
+describe('the width a line was laid out at', () => {
+  it('stretches that line alone: in a PDF the scale holds for everything after it until another is said', () => {
+    const scales: unknown[] = []
+    const { pdf } = recordingPdf()
+    Object.assign(pdf, { text: (_text: string, _x: number, _y: number, options: { horizontalScale?: number }) => { scales.push(options.horizontalScale) } })
+    drawText(pdf, { ...run('Peanuts ?'), width: 1.2 * run('Peanuts ?').width }, 15)
+    drawText(pdf, run('Ọ́kà'.normalize('NFC')), 15)
+    drawText(pdf, { ...run('1.'), width: 0 }, 15)
+    expect(scales.map(scale => typeof scale === 'number' ? Math.round(scale * 100) / 100 : scale)).toEqual([1.2, 1, 1, 1])
+  })
+})

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { paperText, plainWords } from '../../print/paperPdf'
+import { losesLetters, paperText, plainWords, wordsToLayOut } from '../../print/paperPdf'
 import { pdfText } from '../../ehr-blue/departments/outreach/outreachExportFiles'
 
 /*
@@ -109,5 +109,26 @@ describe('a paper’s words in the PDF (paperText)', () => {
 
   it('lays out the same plain words the PDF draws, keeping tabs and line breaks for the layout', () => {
     expect(plainWords('≤ 5\n↑ 14.2\tμmol/L')).toBe('<= 5\n(high) 14.2\tµmol/L')
+  })
+})
+
+describe('the words as they are laid out (wordsToLayOut)', () => {
+  it('has "?" for each letter the font lacks already: Arabic laid out as Arabic runs from the right, over its neighbours', () => {
+    expect(wordsToLayOut('Penicillin بنسلين (rash)')).toBe('Penicillin ?????? (rash)')
+  })
+  it('keeps the tabs and line breaks', () => {
+    expect(wordsToLayOut('≤ 5\r\n↑ 14.2\tμmol/L')).toBe('<= 5\n(high) 14.2\tµmol/L')
+  })
+})
+
+describe('whether a letter is lost (losesLetters)', () => {
+  it.each(['Penicillin (severe: rash)', 'Ẹ̀gúsí, ọ̀pọ̀tọ́, gyaɗa, Ụ́kwà', 'Sulfa ≤ 5 mg, T₄, ×10⁹/L, 5 μg → itching', 'Peanuts?\tNuts\nEggs', ''])('none of “%s”', words => {
+    expect(losesLetters(words)).toBe(false)
+  })
+  it.each(['بنسلين', '青霉素 (rash)', 'Penicillin 🥜'])('some of “%s”', words => { expect(losesLetters(words)).toBe(true) })
+  // Pasted from a file or typed on Windows: nobody misses these, and saying that letters are lost would be untrue.
+  it.each(['Penicillin\r\nLatex', '\uFEFFPenicillin', 'Penicillin\f\v', 'Penicillin\0'])('none of %j, whose unseen characters print as nothing', words => {
+    expect(losesLetters(words)).toBe(false)
+    expect(wordsToLayOut(words)).not.toMatch(/[\r\f\v\0\uFEFF?]/)
   })
 })
