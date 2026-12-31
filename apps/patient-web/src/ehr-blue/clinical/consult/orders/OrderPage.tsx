@@ -1168,7 +1168,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       </DetailGrid>
       {results && resultsOpen ? (
         <ReleasedResults key={`results-${withdrawals}`} facilityId={chart.facilityId} requestId={record.id} revision={resultsRevision} withdrew={labWithdrewAny(record)} onRefresh={() => setResultsRevision(count => count + 1)}
-          onShown={resultsShown} onFailed={() => setFailedCard(withdrawals)} onPrint={printResult} />
+          onShown={resultsShown} onFailed={() => setFailedCard(withdrawals)} onPrint={printResult} chart={chart} />
       ) : null}
       {rights.novu && route ? (
         <RouteCard

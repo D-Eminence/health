@@ -1319,6 +1319,11 @@
   gap: 8px;
 }
 
+/* "Discussed with the patient" under one released result (Discussed.tsx). */
+.hid-ehr .hid-ehr-clinical-orders-discussed {
+  margin-top: 12px;
+}
+
 .hid-ehr .hid-ehr-clinical-orders-revisions {
   margin: 8px 0 0;
   padding: 0;
