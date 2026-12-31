@@ -228,6 +228,22 @@ describe('The chart summary on the patient page', () => {
     expect(lab.textContent).not.toContain('Received')
   })
 
+  it('says that an open lab request’s sample was rejected, in the caution tone, only when the answer says so', async () => {
+    const progress = { status: 'received', receivedAt: '2026-10-30T09:40:00.000Z', collectedAt: null, lastResultAt: null }
+    const answer = fullAnswer()
+    Object.assign(answer.sections.openLabRequests.items[0]!, { ownProgress: { ...progress, sampleRejected: true, sampleRejectedAt: '2026-10-30T10:05:00.000Z' } })
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    expect(within(section('Open lab requests')).getByText('Sample rejected 30 Oct 2026, 11:05').className).toContain('text-warn-ink')
+    cleanup()
+
+    Object.assign(answer.sections.openLabRequests.items[0]!, { ownProgress: { ...progress, sampleRejected: 'no' } })
+    openPatient()
+    await summaryShown()
+    expect(section('Open lab requests').textContent).not.toMatch(/reject/i)
+  })
+
   it('says an open lab request is not received by the laboratory only when the answer says it went nowhere else', async () => {
     const notReceived = { status: 'not_received', receivedAt: null, collectedAt: null, lastResultAt: null }
     // The summary sends no route today, so a request sent to another laboratory reads the same as one that reached no one.

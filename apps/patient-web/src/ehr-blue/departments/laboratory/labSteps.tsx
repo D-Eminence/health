@@ -1,5 +1,5 @@
 import { formatDateTime, formatTime, lagosDay } from '@hid/ui/display'
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { HidApiError, isHidApiError } from '@hid/http'
 import { CheckCheck, Droplet, FlaskConical, History, PackageCheck, Play, RotateCcw, Save, Square, X } from 'lucide-react'
 import { Segmented } from '../../../kasuwa/interactive'
@@ -14,23 +14,27 @@ import { sampleCheckText } from '../../../staff/orderRoutes'
 import { sameScientistCheck } from '../../../staff/labRevisions'
 import { isWithdrawn, WITHDRAWN, withdrawnVersion } from '../../../staff/labWithdrawal'
 import { hasComma, typedNumber } from '../../../typedNumber'
+import { BILLING_WORDS } from '../commerce/api'
 import { errorText } from '../parts/errors'
 import { dateText } from '../parts/format'
 import {
-  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, parseRange, REASON_MIN, REASON_SHORT,
-  RESULT_WORDS, revisionText, SPECIMEN_WORDS,
+  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, parseRange, reasonLength, reasonProblem,
+  RESULT_WORDS, revisionText, SPECIMEN_WORDS, typedResult,
 } from './labText'
 
 /*
  * The lab's steps on one request, each the one thing to do at its stage, in the shared parts: register the sample (the
  * accession), collect it, receive it, start and finish the test, enter the result, then check and release it. Every
  * request and permission is the Laboratory page's (staffApi); a save that names the patient is confirmed against them
- * first (wrong-patient prevention). A refusal is said where the step is, and one that leaves access in doubt reads the
- * record again (`onRefused`).
+ * first (wrong-patient prevention). A refusal is said where the step is, and one that leaves access in doubt, or says that
+ * the request moved on, reads the record again (`onRefused`).
  */
 
 /** Who the request is for: their name, their banner for the confirm before a save, and whether Lab sent who they are. */
 export interface LabSubject { readonly name: string; readonly banner: ReactNode; readonly named: boolean }
+
+/** What a step was pressed on, as it was shown then: a sample, a test, or nothing yet (registering). */
+export type LabStepOn = LabSpecimen | LabExecution | null
 
 interface StepBase {
   readonly facilityId: string
@@ -39,8 +43,9 @@ interface StepBase {
   /** Work from an order another facility sent: a write it refuses as not found means the order closed. */
   readonly routed: boolean
   /** A step was saved: what to say, and the record is read again. */
-  readonly onDone: (message: string) => void
-  readonly onRefused: (caught: unknown) => void
+  readonly onDone: (message: string, on: LabStepOn) => void
+  /** A step was refused or got no answer. */
+  readonly onRefused: (caught: unknown, on: LabStepOn) => void
 }
 
 function Problem({ text }: { readonly text: string }) {
@@ -59,6 +64,8 @@ const busyMark = (busy: boolean) => ({ 'aria-busy': busy || undefined, 'aria-dis
  * `fallback`.
  */
 function sampleProblem(caught: unknown, fallback: string, routed: boolean) {
+  // Payment first, asked by Lab itself: said as everywhere else, not as "changed somewhere else".
+  if (isHidApiError(caught) && (caught.code === 'PAYMENT_REQUIRED' || caught.code === 'PAYMENT_PENDING_CHECK')) return BILLING_WORDS[caught.code]!
   return isHidApiError(caught) ? errorText(new HidApiError(caught.status, fallback, { code: caught.code }), fallback, routed) : fallback
 }
 
@@ -127,7 +134,8 @@ function RegisterForm({ facilityId, permissions, routed, onDone, onRefused, item
     event.preventDefault()
     if (busy) return
     // Classic's one message, said at the first field left empty.
-    const found: typeof errors = !type.trim() ? { type: ACCESSION_WORDS.missing } : !reason.trim() ? { reason: ACCESSION_WORDS.missing } : {}
+    const unexplained = reasonProblem(reason, ACCESSION_WORDS.missing)
+    const found: typeof errors = !type.trim() ? { type: ACCESSION_WORDS.missing } : unexplained ? { reason: unexplained } : {}
     setErrors(found); setProblem('')
     const first = found.type ? 'lab-collect-type' : found.reason ? 'lab-collect-reason' : null
     if (first) { document.getElementById(first)?.focus(); return }
@@ -136,10 +144,10 @@ function RegisterForm({ facilityId, permissions, routed, onDone, onRefused, item
     try {
       const accession = await staffApi.createLabAccession(facilityId, item.id, type.trim(), reason.trim())
       onRegistered(accession)
-      onDone(accessionCreatedText(accession.accessionNumber))
+      onDone(accessionCreatedText(accession.accessionNumber), null)
     } catch (caught) {
       setProblem(sampleProblem(caught, ACCESSION_WORDS.failed, routed))
-      onRefused(caught)
+      onRefused(caught, null)
       // A conflict: a colleague registered it, an earlier press's answer was lost, or the order closed. Trying again
       // fails the same way, so the list is read again: a sample registered elsewhere then opens here.
       if (isHidApiError(caught) && caught.status === 409) onListChanged()
@@ -270,17 +278,18 @@ function SpecimenForm({ facilityId, permissions, subject, routed, onDone, onRefu
   const id = specimen.id
   async function step(action: typeof next.action | 'reject') {
     if (busy) return
-    if (action === 'reject' && !reason.trim()) { setReasonError(SPECIMEN_WORDS.rejectMissing); document.getElementById(`lab-reject-${id}`)?.focus(); return }
+    const unexplained = action === 'reject' ? reasonProblem(reason, SPECIMEN_WORDS.rejectMissing) : ''
+    if (unexplained) { setReasonError(unexplained); document.getElementById(`lab-reject-${id}`)?.focus(); return }
     setBusy(true); setProblem('')
     try {
       await staffApi.transitionSpecimen(facilityId, accessionId, specimen, action, action === 'reject' ? reason.trim() : detail.trim(),
         ...(action === 'collect' && takenAt ? [new Date(takenAt).toISOString()] : []))
       setAsking(false)
-      onDone(action === 'reject' ? SPECIMEN_WORDS.rejected : next.done)
+      onDone(action === 'reject' ? SPECIMEN_WORDS.rejected : next.done, specimen)
     } catch (caught) {
       setAsking(false)
       setProblem(sampleProblem(caught, SPECIMEN_WORDS.failed, routed))
-      onRefused(caught)
+      onRefused(caught, specimen)
     } finally { setBusy(false) }
   }
   // A form, as on today's page, so Enter in its note or reason does what its main button does.
@@ -344,10 +353,11 @@ function StartForm({ facilityId, permissions, routed, onDone, onRefused, specime
   async function start(event: FormEvent) {
     event.preventDefault()
     if (busy) return
-    if (!details.trim()) { setError('Enter a reason to begin execution.'); document.getElementById(`lab-start-${id}`)?.focus(); return }
+    const unexplained = reasonProblem(details, 'Enter a reason to begin execution.')
+    if (unexplained) { setError(unexplained); document.getElementById(`lab-start-${id}`)?.focus(); return }
     setBusy(true); setProblem('')
-    try { await staffApi.startLabExecution(facilityId, specimen, details.trim(), method); onDone(EXECUTION_WORDS.started) }
-    catch (caught) { setProblem(errorText(caught, EXECUTION_WORDS.startFailed, routed)); onRefused(caught) }
+    try { await staffApi.startLabExecution(facilityId, specimen, details.trim(), method); onDone(EXECUTION_WORDS.started, specimen) }
+    catch (caught) { setProblem(errorText(caught, EXECUTION_WORDS.startFailed, routed)); onRefused(caught, specimen) }
     finally { setBusy(false) }
   }
   return <form className="@container flex flex-col gap-4" noValidate onSubmit={event => void start(event)}>
@@ -362,7 +372,7 @@ function StartForm({ facilityId, permissions, routed, onDone, onRefused, specime
       </Field>
     </div>
     <Problem text={problem} />
-    <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" icon={Play} loading={busy}>{busy ? 'Starting…' : 'Start execution'}</Button></FormActions>
+    <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" icon={Play} {...busyMark(busy)}>{busy ? 'Starting…' : 'Start execution'}</Button></FormActions>
   </form>
 }
 
@@ -375,8 +385,8 @@ function FinishForm({ facilityId, permissions, routed, onDone, onRefused, execut
     event.preventDefault()
     if (busy) return
     setBusy(true); setProblem('')
-    try { await staffApi.completeLabExecution(facilityId, execution, notes); onDone(EXECUTION_WORDS.completed) }
-    catch (caught) { setProblem(errorText(caught, EXECUTION_WORDS.completeFailed, routed)); onRefused(caught) }
+    try { await staffApi.completeLabExecution(facilityId, execution, notes); onDone(EXECUTION_WORDS.completed, execution) }
+    catch (caught) { setProblem(errorText(caught, EXECUTION_WORDS.completeFailed, routed)); onRefused(caught, execution) }
     finally { setBusy(false) }
   }
   return <form className="flex flex-col gap-4" noValidate onSubmit={event => void finish(event)}>
@@ -385,7 +395,7 @@ function FinishForm({ facilityId, permissions, routed, onDone, onRefused, execut
       <Input id={`lab-finish-${execution.id}`} value={notes} maxLength={1000} autoComplete="off" className="h-11" onChange={event => setNotes(event.target.value)} />
     </Field>
     <Problem text={problem} />
-    <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" icon={Square} loading={busy}>{busy ? 'Completing…' : 'Complete execution'}</Button></FormActions>
+    <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" icon={Square} {...busyMark(busy)}>{busy ? 'Completing…' : 'Complete execution'}</Button></FormActions>
   </form>
 }
 
@@ -401,11 +411,6 @@ const SECOND_PERSON_AFTER_SAVE = 'A second person must check this result after i
 const SELF_CHECK_HINT = 'You entered this result. Your lab works as a one-person lab, so you can check it yourself. Say why.'
 const SELF_CHECK_MIN = 10
 const SELF_CHECK_MAX = 500
-
-/** A reason's length as Lab counts it: characters, not UTF-16 units, after trimming. */
-function reasonLength(reason: string): number {
-  return [...reason.trim()].length
-}
 
 const RESULT_COMMA = 'Use a point for decimals, like 4.1, and no comma for thousands, like 150000.'
 const RESULT_ONLY_NUMBER = 'Type only the number, without spaces or the unit, like 4.1 or 150000.'
@@ -438,8 +443,10 @@ type ResultErrors = Partial<Record<'value' | 'unit' | 'reason', string>>
  * Enter a result, or correct one (a new, unverified version; earlier and released versions are kept). A number needs
  * its unit; the flag follows the reference range until it is chosen by hand. Confirmed against the patient.
  */
-export function ResultForm({ facilityId, subject, routed, onDone, onRefused, execution, result, onCancel, facilityOnePerson }: Omit<StepBase, 'permissions'> & {
+export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onLeft, execution, result, onCancel, facilityOnePerson }: Omit<StepBase, 'permissions'> & {
   readonly execution: LabExecution; readonly result: LabResult | null; readonly onCancel?: () => void
+  /** Called as the form goes with something typed in it that was neither saved nor given up: what was typed, in words. */
+  readonly onLeft: (typed: string) => void
   /** The facility's switch as another result in the same record carries it (Lab sends it on results, not executions). */
   readonly facilityOnePerson?: boolean
 }) {
@@ -479,6 +486,17 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
   // A first entry has no result of its own yet, so the switch comes from a sibling result in the same record.
   const twoPerson = (result?.onePersonLab ?? execution.onePersonLab ?? facilityOnePerson) === false
 
+  // Whatever takes the form away (a colleague's step, an order that ended, a read that failed, another test's correction),
+  // it hands over what was typed. A correction starts with the saved result, so only what differs from it is said.
+  const saved = current && value === revisionText(current) && unit === (current.unit ?? '')
+  const typed = !current && !value.trim() ? ''
+    : typedResult({ value: saved ? '' : value, unit, reason, range: range.trim() === (current?.referenceRange ?? '') ? '' : range,
+      flag: chosen === current?.abnormalFlag ? null : chosen })
+  const settled = useRef('')
+  const leaving = useRef({ typed, onLeft })
+  useLayoutEffect(() => { leaving.current = { typed, onLeft } })
+  useLayoutEffect(() => () => { if (leaving.current.typed !== settled.current) leaving.current.onLeft(leaving.current.typed) }, [])
+
   function check(event: FormEvent) {
     event.preventDefault()
     const found: ResultErrors = {}
@@ -486,8 +504,8 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
     if (kind === 'text' && !value.trim()) found.value = 'Enter the text result.'
     // A number without its unit can't be read safely (mg/dL or mmol/L?): the unit is required.
     if (kind === 'numeric' && !unit.trim()) found.unit = 'Enter the unit, like g/dL or mmol/L.'
-    if (result && !reason.trim()) found.reason = 'Explain the correction or amendment.'
-    else if (result && reasonLength(reason) < REASON_MIN) found.reason = REASON_SHORT
+    const unexplained = result ? reasonProblem(reason, 'Explain the correction or amendment.') : ''
+    if (unexplained) found.reason = unexplained
     setErrors(found); setProblem('')
     const first = (['value', 'unit', 'reason'] as const).find(field => found[field])
     if (first) { document.getElementById(`lab-${first}-${id}`)?.focus(); return }
@@ -501,11 +519,13 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
     try {
       if (result) await staffApi.correctLabResult(facilityId, execution, result, entry, reason.trim(), revisionKind)
       else await staffApi.enterLabResult(facilityId, execution, entry)
+      settled.current = typed
       setAsking(false)
-      onDone(result ? RESULT_WORDS.corrected : RESULT_WORDS.entered)
+      onDone(result ? RESULT_WORDS.corrected : RESULT_WORDS.entered, execution)
     } catch (caught) {
       setAsking(false)
-      setProblem(errorText(caught, RESULT_WORDS.failed, routed)); onRefused(caught)
+      setProblem(errorText(caught, RESULT_WORDS.failed, routed))
+      onRefused(caught, execution)
     } finally { setBusy(false) }
   }
   // Classic's button (Operations.tsx ResultEntry), saying "not yet verified" where classic says "unverified" (parity 3.3-68).
@@ -561,7 +581,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
     {twoPerson ? <p className="m-0 text-[14px] text-ink-2">{SECOND_PERSON_AFTER_SAVE}</p> : null}
     <Problem text={problem} />
     <FormActions sticky={false}>
-      {onCancel ? <Button onClick={onCancel}>Cancel</Button> : null}
+      {onCancel ? <Button onClick={() => { settled.current = typed; onCancel() }}>Cancel</Button> : null}
       <Button type="submit" variant="primary" size="lg" icon={Save}>{saveLabel}</Button>
     </FormActions>
     <ConfirmSheet open={asking} onClose={() => setAsking(false)} title={saveLabel} subject={subject.banner} busy={busy}
@@ -648,7 +668,9 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
   const typed = reasonLength(reason)
   async function run() {
     if (busy) return
-    if (!reason.trim()) { setReasonError('Enter a reason for this decision.'); document.getElementById(reasonId)?.focus(); return }
+    // A self-check needs a longer one, said below.
+    const unexplained = selfCheck && reason.trim() ? '' : reasonProblem(reason, 'Enter a reason for this decision.')
+    if (unexplained) { setReasonError(unexplained); document.getElementById(reasonId)?.focus(); return }
     if (selfCheck && (typed < SELF_CHECK_MIN || typed > SELF_CHECK_MAX)) {
       setReasonError('Enter a reason of 10 to 500 characters.'); document.getElementById(reasonId)?.focus(); return
     }
@@ -658,13 +680,13 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
       if (decision === 'selfCheck') await staffApi.verifyLabResult(facilityId, result, reason, { selfCheck: true })
       else if (decision === 'verify') await staffApi.verifyLabResult(facilityId, result, reason.trim())
       else await staffApi.releaseLabResult(facilityId, result, reason.trim())
-      setAsking(false); onDone(words.done)
+      setAsking(false); onDone(words.done, execution)
     } catch (caught) {
       const said = decisionProblem(caught, routed)
       if (selfCheck && isHidApiError(caught) && REASON_REFUSED.has(caught.code)) {
         setReasonError(said); document.getElementById(reasonId)?.focus()
       } else { setAsking(false); setProblem(said) }
-      onRefused(caught)
+      onRefused(caught, execution)
     } finally { setBusy(false) }
   }
   return <div className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-inset ring-line">

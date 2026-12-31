@@ -125,11 +125,21 @@ export function needsDispensings(route: OrderRouteSummary): boolean {
 }
 
 /**
+ * A route as its line says it (routeStatusText). `resendAllowed` doesn't look at the order's own status: one that is
+ * cancelled, completed or on hold is sent nowhere, so nobody is told to send it.
+ */
+export function routeToSay<T extends OrderRouteSummary>(route: T, orderStatus: unknown): T {
+  return orderStatus === 'draft' || orderStatus === 'active' ? route : { ...route, resendAllowed: false }
+}
+
+/**
  * The line under an order's row about its latest route (SPEC-FINAL §13.1), by its effective state and how it ended.
  * `patient` is the patient's name as the record shows it. `read`: what the page read of its dispensings, if it did.
  */
 export function routeStatusText(route: OrderRouteSummary, patient: string, read: DispensingsRead = 'not-read', where = 'the order'): RouteStatus {
   const facility = named(route.receivingFacility.name)
+  // Not where the EHR would refuse it: this hospital's own laboratory took the order since, or a later route has it.
+  const again = (words: string) => route.resendAllowed === false ? '' : ` ${words}`
   switch (route.effectiveState) {
     case 'sent':
       return route.acceptLocked
@@ -150,13 +160,13 @@ export function routeStatusText(route: OrderRouteSummary, patient: string, read:
       if (route.kind !== 'lab_request') return dispensedStatus(route, facility, read, where)
       return { tone: 'success', text: `Results released by ${facility}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.` }
     case 'declined':
-      return { tone: 'warning', text: `Declined by ${facility}: ${declineReasonLabel(route.declineReason)}. Send it elsewhere.` }
+      return { tone: 'warning', text: `Declined by ${facility}: ${declineReasonLabel(route.declineReason)}.${again('Send it elsewhere.')}` }
     case 'withdrawn':
       return { tone: 'neutral', text: withdrawnText(route, facility, patient) }
     case 'expired':
       return { tone: 'warning', text: route.acceptedAt
         ? `Accepted by ${facility} on ${routeDay(route.acceptedAt)}; nothing came back within 30 days.`
-        : `Not accepted by ${facility} within 7 days. Send it elsewhere.` }
+        : `Not accepted by ${facility} within 7 days.${again('Send it elsewhere.')}` }
     case 'cancelled':
       return { tone: 'warning', text: cancelledText(route, facility, patient)
         + (route.endedKind !== 'wrong_patient' && wrongPatientReportOf(route)
@@ -169,7 +179,7 @@ export function routeStatusText(route: OrderRouteSummary, patient: string, read:
 function withdrawnText(route: OrderRouteSummary, facility: string, patient: string): string {
   switch (route.endedKind) {
     case 'patient': return `${patient} stopped it in the Health ID app.`
-    case 'order_changed': return 'Withdrawn because the order changed. Send it again.'
+    case 'order_changed': return `Withdrawn because the order changed.${route.resendAllowed === false ? '' : ' Send it again.'}`
     case 'entered_in_error': return 'Withdrawn because the order was marked entered in error.'
     case 'receiving_released': return `Withdrawn: ${facility} is no longer on Health ID.`
     case 'ordering_released': return 'Withdrawn: this facility is no longer on Health ID.'

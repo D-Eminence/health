@@ -44,15 +44,15 @@ import {
   readPharmacyHandoff,
 } from './ownPharmacySend'
 import {
-  askedBeside, askPatientFirst, asksAgain, besideProgress, canBeCancelled, cancelEndText, cancelsHere, canGoToLab, cancelNotTold, labHasCopy, labHasNoCopy, labHoldsThisVersion, labResultsReady,
-  labProgressRead, labResultWithdrawn, labSomeReady, labWithdrewAny, notCancelledText, notReceivedText, onceReceived, ownProgressText, type CancelEnd,
+  askedBeside, askPatientFirst, asksAgain, besideProgress, canBeCancelled, cancelEndText, cancelsHere, canGoToLab, cancelNotTold, labHasCopy, labHasNoCopy, labHoldsThisVersion, labNeedsNewRequest,
+  labProgressRead, labResultsReady, labResultWithdrawn, labSampleRejected, labSomeReady, labWithdrewAny, notCancelledText, notReceivedText, onceReceived, ownProgressText, type CancelEnd,
 } from './progress'
 import { ReleasedResults, type ResultPrint } from './Results'
 import { RouteCard, SendElsewhere } from './Routing'
 import {
   CANCEL_NOT_CHECKED, CANCEL_NOT_THROUGH, CANCEL_REQUEST, CANCEL_WHEN_TOLD, IS_CANCELLED, LAB_ACCEPTED_AS_SENT, LAB_ACCEPTED_EARLIER, LAB_HAS_NO_COPY, LAB_NOT_TOLD, LAB_SEND_CHANGED,
-  LAB_SEND_CHANGED_OVER, LAB_SEND_HINT, LAB_SENT_BY_OTHERS, labHandoffOutcome, labHasIt, labRequestChoices, labSendRefusal, mayHaveGone, PHARMACY_ALREADY_HOLDS,
-  PHARMACY_NOT_TOLD, prescriptionChanged, PRESCRIPTION_TRANSITIONS, reloadSentence, ROUTED_LAB_CHOICES, rowVersion, STILL_STANDS, type Reload, type StatusOption,
+  LAB_SEND_CHANGED_OVER, LAB_SEND_CHANGED_REJECTED, LAB_SEND_HINT, LAB_SENT_BY_OTHERS, LAB_STOPPED, labHandoffOutcome, labHasIt, labRequestChoices, labSendRefusal, mayHaveGone, PHARMACY_ALREADY_HOLDS,
+  PHARMACY_NOT_TOLD, prescriptionChanged, PRESCRIPTION_TRANSITIONS, reloadSentence, ROUTED_LAB_CHOICES, rowVersion, SAMPLE_REJECTED, STILL_STANDS, type Reload, type StatusOption,
 } from './words'
 import { detailLines } from '../../../prescriptionDetails'
 
@@ -459,14 +459,16 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const sendPharmacy = !lab && status === 'active' && chart.canWrite && chart.can('pharmacy.work-item.accept') && !routed && !taken && !visitOver
   /**
    * Whether a lab request, as read, can be sent to Lab from this page. Never one with a withdrawn result, which the
-   * laboratory has already and wouldn't repeat. Not one this hospital's laboratory holds as it is now: sending it again
-   * would change nothing. One that changed since, or where that isn't known, still can be, and Lab then says what it
-   * holds; so does one that Lab has answered it holds an earlier version of.
+   * laboratory has already and wouldn't repeat, nor one whose sample it rejected: it takes no other on this request. Not one
+   * this hospital's laboratory holds as it is now: sending it again would change nothing. One that changed since, or where
+   * that isn't known, still can be, and Lab then says what it holds; so does one that Lab has answered it holds an earlier
+   * version of.
    */
-  const labCanBeSent = (read: ClinicalRecord | undefined) => read !== undefined && lab && canGoToLab(read) && !labWithdrewAny(read) && canWrite && rights.canSendToLab
-    && !now.current.visitOver && (now.current.held || !labHoldsThisVersion(read))
-  const results = lab && status !== 'draft' && chart.can('lab.result.released.read') && !routed
-  const sendElsewhere = rights.canRoute(kind) && mayBeSent(record) && !visitOver
+  const labCanBeSent = (read: ClinicalRecord | undefined) => read !== undefined && lab && canGoToLab(read) && !labWithdrewAny(read) && !labNeedsNewRequest(read)
+    && canWrite && rights.canSendToLab && !now.current.visitOver && (now.current.held || !labHoldsThisVersion(read))
+  const rejected = lab && labNeedsNewRequest(record)
+  // No result comes from a request whose sample was rejected, unless one was withdrawn before.
+  const results = lab && status !== 'draft' && chart.can('lab.result.released.read') && !routed && (!labSampleRejected(record) || labWithdrewAny(record))
   // The reasons given on this prescription to go ahead over an allergy warning (7fbb04aa), whatever its status: null
   // from an EHR before 7fbb04aa, which does not say (the page says plainly it can't show them, never that there are none).
   const overrides = lab ? null : parsePrescriptionAllergyAcknowledgements(record.allergyAcknowledgements)
@@ -479,6 +481,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // It withdrew one of its results, by the request as read or by the released results read since, which then know better than its progress.
   const oneWithdrawn = lab && !labResultWithdrawn(record) && (labWithdrewAny(record) || Boolean(inCard?.withdrawn))
   const sendLab = labCanBeSent(record) && !taken && !oneWithdrawn
+  // The EHR sends no request elsewhere that this hospital's own laboratory has: not offered where that laboratory rejected the sample or withdrew a result.
+  const sendElsewhere = rights.canRoute(kind) && mayBeSent(record) && !visitOver && !rejected && !oneWithdrawn && !(lab && labResultWithdrawn(record))
   const resultsAhead = inCard?.ahead === record
   const noneLeft = lab && labResultWithdrawn(record) && !routed
   // Whether the card has been read since the request said so: only then is one that it doesn't show known to have never been released.
@@ -492,8 +496,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     : [oneWithdrawn ? LAB_WITHDREW_ONE : LAB_WITHDREW, !results ? WHY_NOT_SHOWN : readFailed ? WHY_NOT_READ : resultsOpen ? '' : VIEW_WHY].filter(Boolean).join(' ')
   const withdrawn = oneWithdrawn || noneLeft ? [...toLookAgain, askToRepeat, neverSeen ? THAT_NEVER_RELEASED : results && resultsOpen && !readFailed ? READ_BELOW : null]
     .filter((words): words is string => words !== null) : []
-  // The test is asked for again on a request of its own, also where this one is closed or its other results stand.
-  const newRequest = (oneWithdrawn || noneLeft) && !routed && canWrite && !visitOver
+  // The test is asked for again on a request of its own, also where this one is closed or its other results stand, or its sample was rejected.
+  const newRequest = (oneWithdrawn || noneLeft || (lab && labSampleRejected(record))) && !routed && canWrite && !visitOver
   // Where the patient stopped it going to another laboratory, whether they want the test here is theirs to say.
   const askPatient = !visitOver && route?.effectiveState === 'withdrawn' && route.endedKind === 'patient'
   // While the page says that it may have gone to another facility, and to open it again first, nothing here asks for a send.
@@ -508,16 +512,18 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // From the request as read, so it stands each time a cancelled request is opened, not only just after the cancellation.
   const notTold = lab && status === 'cancelled' && !resultsAhead ? cancelNotTold(record, laboratory) : null
   // What stands above the actions, once: not beside a warning in the same words.
-  const standing = [visitOver ? VISIT_IN_ERROR : null, askAgain ? null : notReceived ?? notTold ?? leftOpen]
+  // What was withdrawn speaks first (`withdrawn`), and asks for the test again itself.
+  const standing = [visitOver ? VISIT_IN_ERROR : null, askAgain ? null : notReceived ?? notTold ?? (rejected ? oneWithdrawn ? null : SAMPLE_REJECTED : leftOpen)]
     .filter((words): words is string => words !== null && words !== shown.words)
   const changes: readonly StatusOption[] = !canWrite ? []
-    : lab ? routed ? ROUTED_LAB_CHOICES[status] ?? [] : notReceived || askAgain ? [CANCEL_REQUEST] : labRequestChoices(status, rights.canSendToLab)
+    : lab ? routed ? ROUTED_LAB_CHOICES[status] ?? [] : notReceived || askAgain || rejected ? [CANCEL_REQUEST] : labRequestChoices(status, rights.canSendToLab)
       : PRESCRIPTION_TRANSITIONS[status] ?? []
   // Activate and Resume send it too, and the EHR completes none there either.
   const choices = changes.filter(option => !visitOver || (option.value !== 'active' && option.value !== 'completed'))
   // Whoever reads that the laboratory has no copy and can't send it from here is told whom to ask, also when they can't
   // change the request; not where the patient is to be asked first, which says it too, nor where it may have gone elsewhere.
-  const labNotes = askAgain ? canWrite ? [CANCEL_WHEN_TOLD] : [] : lab && !routed
+  // Nor where the sample was rejected: the laboratory isn't working on it, and no one is to send it again.
+  const labNotes = askAgain ? canWrite ? [CANCEL_WHEN_TOLD] : [] : rejected ? canWrite ? [LAB_STOPPED] : [] : lab && !routed
     ? [canWrite ? notReceived ? LAB_HAS_NO_COPY : LAB_NOT_TOLD[status] : undefined,
       !visitOver && !(maybeSent && status === 'active') && (notReceived ? !sendLab && !askPatient : canWrite && !rights.canSendToLab && !(oneWithdrawn && status === 'active')) ? LAB_SENT_BY_OTHERS[status]
         : undefined].filter((note): note is string => Boolean(note)) : []
@@ -586,7 +592,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     const expectedRowVersion = rowVersion(record.rowVersion)
     if (!expectedRowVersion) throw new PlainError('Reload the record before changing its status.')
     const toLab = lab && next === 'active'
-    // "Cancel request" (CANCEL_REQUEST), offered only while the laboratory has no copy, or has withdrawn its result.
+    // "Cancel request" (CANCEL_REQUEST), offered only while the laboratory has no copy, rejected the sample, or has withdrawn its result.
     const cancelsRequest = lab && cancelsHere(record) && next === 'cancelled'
     setSuccess('')
     // How an earlier cancellation ended is over: this one says its own end.
@@ -835,7 +841,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     if (!read || rowVersion(read.rowVersion) !== sentVersion || routedElsewhere(routeOf(read))) {
       labAttempt.current = null
       setLabSaid(null)
-      labWarning({ text: LAB_SEND_CHANGED, listChanged: true, reworded: current => labCanBeSent(current) ? null : LAB_SEND_CHANGED_OVER }, rows,
+      labWarning({ text: LAB_SEND_CHANGED, listChanged: true, reworded: current => labCanBeSent(current) ? null
+        : current && labNeedsNewRequest(current) ? LAB_SEND_CHANGED_REJECTED : LAB_SEND_CHANGED_OVER }, rows,
         { formOpen: closeLabForm(), sendable: labCanBeSent(read) })
       return
     }
@@ -981,7 +988,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const statusForm = (option: StatusOption) => (
     <StatusChange key={`status-${option.value}-${version}`} option={option} lab={lab} notice={warning} disabled={reloading}
       // "Cancel order?" says the form's warning (Pharmacy not told, or the other facility's change), when it has one.
-      confirmCancel={() => confirm(statusLabel(option), option === CANCEL_REQUEST ? askAgain ? CANCEL_WHEN_TOLD : LAB_HAS_NO_COPY : warning)} onChange={option === CANCEL_REQUEST ? cancelRequest : changeStatus}
+      confirmCancel={() => confirm(statusLabel(option), option === CANCEL_REQUEST ? askAgain ? CANCEL_WHEN_TOLD : rejected ? LAB_STOPPED : LAB_HAS_NO_COPY : warning)}
+      onChange={option === CANCEL_REQUEST ? cancelRequest : changeStatus}
       // A prescription's Activate and Resume are checked against the patient's allergies by the EHR (0117).
       warnAboutAllergies={!lab && option.value === 'active' ? warnAboutAllergies : undefined} />
   )
@@ -1123,7 +1131,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
                 })}
               </ActionList>
             </div>
-          ) : askAgain || notReceived || notTold ? null : <NoActions />}
+          ) : askAgain || notReceived || notTold || rejected ? null : <NoActions />}
           {taken ? <p className="hid-ehr-clinical-orders-route-status hid-ehr-clinical-orders-tone-positive">{sentText(taken, rowVersion(record.rowVersion), chart.facilityName)}</p> : null}
           {form}
           {labNotes.map(note => <p key={note} className="hid-ehr-clinical-orders-muted hid-ehr-clinical-orders-gap">{note}</p>)}
@@ -1139,6 +1147,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
           titleId={ROUTE_TITLE_ID}
           kind={info.route}
           route={route}
+          orderStatus={record.status}
           context={context}
           canWithdraw={rights.canWithdraw}
           onWithdraw={withdrawRoute}

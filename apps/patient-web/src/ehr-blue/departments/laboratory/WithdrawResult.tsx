@@ -131,7 +131,7 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
       <p className="m-0 text-[14px] text-ink-2">{correction ? <><strong className="font-medium text-ink">The released result and the waiting correction both go.</strong> </> : null}
         <strong className="font-medium text-ink">This can’t be undone.</strong> If the result was right after all, the test has to be requested again.</p>
       <p className="m-0 text-[14px] text-ink-2"><span>{correction ? 'Only the correction is wrong?' : 'Only the number is wrong, and the right one is this patient’s?'}</span>{' '}
-        {canCorrect ? <Button variant="link" aria-disabled={busy || undefined} onClick={() => { if (!busy) onCorrect() }}>Correct it instead</Button> : 'Ask a colleague to correct it instead.'}</p>
+        {canCorrect ? <Button variant="link" aria-disabled={waiting || undefined} onClick={() => { if (!waiting) onCorrect() }}>Correct it instead</Button> : 'Ask a colleague to correct it instead.'}</p>
       <div role="radiogroup" aria-labelledby={`${id}-why`} aria-invalid={missing || undefined} aria-describedby={missing ? `${id}-error` : undefined} className="flex flex-col">
         <p id={`${id}-why`} className="m-0 text-[15px] font-medium text-ink">Why?</p>
         {missing ? <p id={`${id}-error`} className="m-0 text-[13px] font-medium text-danger-ink">Choose why.</p> : null}

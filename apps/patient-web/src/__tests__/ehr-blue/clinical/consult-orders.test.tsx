@@ -580,6 +580,11 @@ describe('New pharmacy (prescription)', () => {
     fireEvent.submit(field('Frequency').closest('form')!)
     expect(await screen.findByText('Enter the dose as a number, like 0.5 or 250 (up to 4 decimal places).')).toBeTruthy()
     expect(field('Dose quantity').getAttribute('aria-invalid')).toBe('true')
+    // Nor more than the record keeps (99,999,999.9999).
+    change('Dose quantity', '100000000')
+    fireEvent.submit(field('Frequency').closest('form')!)
+    expect(await screen.findByText('This dose is too large. Check the number and its unit.')).toBeTruthy()
+    expect(field('Dose quantity').getAttribute('aria-invalid')).toBe('true')
     // "Other…" asks for the unit, up to today's 80 characters (needed only with a dose).
     change('Dose unit', 'other')
     expect(field('Other unit').maxLength).toBe(80)
@@ -1758,7 +1763,7 @@ describe('Where each order stands, under its row in the orders list', () => {
 
   it.each([
     ['accepted', { effectiveState: 'accepted', acceptedAt: ACCEPTED_AT }, /^Accepted by Demo Laboratory on .+\.$/, 'positive'],
-    ['refused', { effectiveState: 'declined', declineReason: 'test_not_offered' }, /^Declined by Demo Laboratory: This test isn’t offered\. Send it elsewhere\.$/, 'caution'],
+    ['refused', { effectiveState: 'declined', declineReason: 'test_not_offered', resendAllowed: true }, /^Declined by Demo Laboratory: This test isn’t offered\. Send it elsewhere\.$/, 'caution'],
     ['can’t complete', { effectiveState: 'cancelled', acceptedAt: ACCEPTED_AT, endedAt: ENDED_AT, endedKind: 'receiving_unable',
       notCompleted: { reason: 'sample_unusable', sampleTaken: true, resultRecorded: false } },
     /^Accepted by Demo Laboratory on .+; ended on .+: Demo Laboratory couldn’t complete it\.$/, 'caution'],
@@ -1766,7 +1771,7 @@ describe('Where each order stands, under its row in the orders list', () => {
     ['the wrong patient', { effectiveState: 'completed', acceptedAt: ACCEPTED_AT, completedAt: ENDED_AT, endedAt: ENDED_AT, endedKind: 'wrong_patient' },
       /^Demo Laboratory reports that the results it released belong to someone else, and has ended it\. Do not use them\.$/, 'caution'],
     ['withdrawn by the patient', { effectiveState: 'withdrawn', endedAt: ENDED_AT, endedKind: 'patient' }, /^Patient One stopped it in the Health ID app\.$/, 'neutral'],
-    ['not accepted in time', { effectiveState: 'expired' }, /^Not accepted by Demo Laboratory within 7 days\. Send it elsewhere\.$/, 'caution'],
+    ['not accepted in time', { effectiveState: 'expired', resendAllowed: true }, /^Not accepted by Demo Laboratory within 7 days\. Send it elsewhere\.$/, 'caution'],
     ['accepted with nothing back in time', { effectiveState: 'expired', acceptedAt: ACCEPTED_AT },
       /^Accepted by Demo Laboratory on .+; nothing came back within 30 days\.$/, 'caution'],
   ])('says a lab request %s, in today’s words and tone', async (_name, state, words, tone) => {
@@ -1922,8 +1927,19 @@ describe('Where each order stands, under its row in the orders list', () => {
     })
   })
 
+  it('asks nobody to send an order again that was cancelled, on its page and in its row', async () => {
+    const cancelled = () => prescription({ status: 'cancelled', rowVersion: 5, orderRoute: route({ kind: 'prescription', effectiveState: 'withdrawn',
+      endedKind: 'order_changed', endedAt: ENDED_AT, resendAllowed: true, receivingFacility: { id: PHARMACY_ID, name: 'Demo Pharmacy', available: true } }) })
+    setLists([cancelled()], [], { crossFacilityOrders: true })
+    const { row } = await rowOf('Pharmacy · Amoxicillin')
+    expect(within(row).getByText('Withdrawn because the order changed.')).toBeTruthy()
+    cleanup()
+    await openOrder('pharmacy', RX)
+    expect(await screen.findByText('Withdrawn because the order changed.')).toBeTruthy()
+  })
+
   it('draws the order page’s status line in the same tone as the row’s', async () => {
-    setLists([], [labRequest({ status: 'active', rowVersion: 3, orderRoute: route({ effectiveState: 'declined', declineReason: 'test_not_offered' }) })], { crossFacilityOrders: true })
+    setLists([], [labRequest({ status: 'active', rowVersion: 3, orderRoute: route({ effectiveState: 'declined', declineReason: 'test_not_offered', resendAllowed: true }) })], { crossFacilityOrders: true })
     await openOrder('laboratory', LAB)
     expect(screen.getByText('Declined by Demo Laboratory: This test isn’t offered. Send it elsewhere.').className)
       .toBe('hid-ehr-clinical-orders-route-status hid-ehr-clinical-orders-tone-caution')
@@ -5133,6 +5149,130 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
     expect(screen.queryByText('Pharmacy progress')).toBeNull()
   })
 
+  describe('an active lab request whose sample this hospital’s laboratory rejected', () => {
+    const NEW_REQUEST = 'The laboratory rejected the sample, so no result will come from this request. If the test is still needed, it takes a new lab request.'
+    const WORKING = /^Lab may already be working on this request/
+    const rejected = (fields: Record<string, unknown> = {}) => labRequest({ status: 'active', rowVersion: 3, orderRoute: null,
+      ownProgress: labProgress('received', { receivedAt: AT_1040, sampleRejected: true, sampleRejectedAt: AT_1105 }), ...fields })
+
+    it('says so in the list, in the caution tone, and on its page what to do, with nothing to send again', async () => {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+      setLists([], [rejected()])
+      const { row } = (await rows())('Laboratory · Haemoglobin')
+      expect(within(row).getByText('Sample rejected 30 Oct 2026, 11:05').className).toContain('hid-ehr-clinical-caution-line')
+      cleanup()
+      await openOrder('laboratory', LAB)
+      expect(savedValue('Laboratory progress').lead).toBe('Sample rejected 30 Oct 2026, 11:05')
+      expect(screen.getByText(NEW_REQUEST).closest('.hid-ehr-clinical-orders-tone-caution')).not.toBeNull()
+      expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+      expect(screen.queryByText(WORKING)).toBeNull()
+      expect(screen.queryByText(/ask someone who may send requests to Lab/)).toBeNull()
+    })
+
+    it('offers a new lab request', async () => {
+      setLists([], [rejected()])
+      await openOrder('laboratory', LAB)
+      expect(screen.getByRole('button', { name: 'New lab request' })).toBeTruthy()
+    })
+
+    it('says first that a result was withdrawn, where one was before, and can still be cancelled', async () => {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+      setLists([], [rejected({ ownProgress: labProgress('received', { receivedAt: AT_1040, sampleRejected: true, sampleRejectedAt: AT_1105, withdrawn: true }) })])
+      await openOrder('laboratory', LAB)
+      expect(document.body.textContent).toContain('The lab withdrew a result on this request.')
+      expect(screen.queryByText(NEW_REQUEST)).toBeNull()
+      expect(savedValue('Laboratory progress').lead).toMatch(/^Sample rejected 30 Oct 2026, 11:05\. /)
+      expect(screen.getByRole('button', { name: 'Cancel request' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+    })
+
+    it('offers no other laboratory, which the EHR refuses, and no results, which never come', async () => {
+      vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'ehr.order-route.send', 'lab.result.released.read']
+      const offered = () => ['Send to another laboratory', 'View released results'].map(name => screen.queryByRole('button', { name }) !== null)
+      setLists([], [rejected()], { crossFacilityOrders: true })
+      await openOrder('laboratory', LAB)
+      expect(screen.getByText(NEW_REQUEST)).toBeTruthy()
+      expect(offered()).toEqual([false, false])
+      cleanup()
+      setLists([], [rejected({ ownProgress: labProgress('received', { receivedAt: AT_1040, sampleRejected: false }) })], { crossFacilityOrders: true })
+      await openOrder('laboratory', LAB)
+      expect(offered()).toEqual([true, true])
+    })
+
+    describe('Cancel request', () => {
+      const ENOUGH = 'The laboratory is no longer working on this request, so cancelling it here is enough.'
+      const gone = () => rejected({ status: 'cancelled', rowVersion: 4 })
+      /** Opens the request and asks to cancel it; `since` is what has changed since it was opened. */
+      const cancel = async (since: () => void = () => {}) => {
+        setLists([], [rejected()])
+        await openOrder('laboratory', LAB)
+        expect(screen.getByText(ENOUGH)).toBeTruthy()
+        since()
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }))
+        change('Reason for change', 'Sample clotted (fictional)')
+        await act(async () => { fireEvent.submit(field('Reason for change').closest('form')!) })
+        const dialog = await screen.findByRole('alertdialog', { name: 'Cancel request?' })
+        expect(within(dialog).getByText(ENOUGH)).toBeTruthy()
+        await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel request' })) })
+      }
+
+      it('cancels it at the version shown, and tells nobody to contact the laboratory afterwards', async () => {
+        api.updateRecord.mockImplementationOnce(async () => { setLists([], [gone()]); return gone() })
+        await cancel()
+        expect(api.updateRecord).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'lab-requests', LAB,
+          { expectedRowVersion: 3, changeReason: 'Sample clotted (fictional)', status: 'cancelled' })
+        expect(await screen.findByText('Lab request status updated.')).toBeTruthy()
+        expect(screen.getByText('Cancelled')).toBeTruthy()
+        expect(screen.queryByRole('button', { name: 'Cancel request' })).toBeNull()
+        expect(document.body.textContent).not.toMatch(/contact the laboratory|takes a new lab request|is enough/i)
+        // The test may still be needed: it is asked for again from here.
+        expect(screen.getByRole('button', { name: 'New lab request' })).toBeTruthy()
+      })
+
+      it.each([
+        ['the laboratory is working on it after all', () => rejected({ ownProgress: labProgress('received', { receivedAt: AT_1040, sampleRejected: false }) }),
+          `${FACILITY_NAME} laboratory has this request now, so it was not cancelled here. Contact the laboratory if the test should not be done.`],
+        ['a colleague changed it', () => rejected({ rowVersion: 4 }), 'This lab request changed since it was loaded, so it was not cancelled. Check the request.'],
+        ['a colleague cancelled it', gone, 'This lab request is already cancelled.'],
+      ])('reads the request again first, and says why it is not cancelled where %s', async (_when, now, words) => {
+        await cancel(() => setLists([], [now()]))
+        expect(api.updateRecord).not.toHaveBeenCalled()
+        expect((await screen.findByRole('alert')).textContent).toBe(words)
+      })
+
+      it.each([
+        ['the check', () => api.records, 'This page couldn’t check whether the laboratory has this request now, so it was not cancelled. Try again.'],
+        ['the cancellation', () => api.updateRecord, 'Health ID didn’t confirm the cancellation. This request still stands. Cancel it again if the test should not be done.'],
+      ])('keeps the reason where %s has no answer, and says that it can be cancelled again', async (_what, call, words) => {
+        await cancel(() => call().mockRejectedValueOnce(new HidApiError(0, 'No answer')))
+        expect((await screen.findByRole('alert')).textContent).toBe(words)
+        expect(field('Reason for change').value).toBe('Sample clotted (fictional)')
+      })
+
+      it('is not offered to someone who can’t change the request, nor is a new one', async () => {
+        api.consentStatus.mockResolvedValue({ writeAllowed: false })
+        setLists([], [rejected()])
+        await openOrder('laboratory', LAB)
+        expect(await screen.findByText(NEW_REQUEST)).toBeTruthy()
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel request' })).toBeNull())
+        expect(screen.queryByRole('button', { name: 'New lab request' })).toBeNull()
+        expect(document.body.textContent).not.toContain(ENOUGH)
+      })
+    })
+
+    it.each([
+      ['the answer says no sample was rejected', { sampleRejected: false, sampleRejectedAt: null }],
+      ['the answer doesn’t say (an EHR before the mark)', {}],
+    ])('stays as it was where %s', async (_what, marks) => {
+      setLists([], [rejected({ ownProgress: labProgress('received', { receivedAt: AT_1040, ...marks }) })])
+      await openOrder('laboratory', LAB)
+      expect(screen.getByText(WORKING)).toBeTruthy()
+      expect(screen.queryByText(NEW_REQUEST)).toBeNull()
+      expect(document.body.textContent).not.toMatch(/reject/i)
+    })
+  })
+
   describe('an active lab request whose result the laboratory withdrew', () => {
     /** Once the released results have been read: until then the page doesn't say that the test is optional, as it may have been critical. */
     const WORDS = 'The lab withdrew this result. Ask for the test again if it is still needed.'
@@ -5154,6 +5294,18 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
       expect(document.body.textContent).not.toMatch(/Lab may already be working|Progress not available|Not received by|contact the laboratory/i)
       expect(document.body.textContent).not.toMatch(/doctor (was|has been) told/)
+    })
+
+    it.each([
+      ['its only result', withdrawn()],
+      ['one of its results', withdrawn({ ownProgress: labProgress('some_results_ready', { lastResultAt: AT_1105, withdrawn: true }) })],
+    ])('offers no other laboratory where %s was withdrawn, as the EHR sends none that this one has', async (_which, order) => {
+      vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'ehr.order-route.send']
+      setLists([], [order], { crossFacilityOrders: true })
+      await openOrder('laboratory', LAB)
+      expect(screen.getByRole('button', { name: 'New lab request' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Send to another laboratory' })).toBeNull()
     })
 
     it('shows by itself what the laboratory withdrew, and can still hide it', async () => {
@@ -5921,6 +6073,14 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       expect((await screen.findByRole('alert')).textContent).toBe(`Lab request ${what.split(',')[0]} in the EHR: its status is saved, but Lab did not confirm it: to send it again, use Send to Lab on the request.`)
       expect(savedValue('Laboratory progress').lead).toMatch(/^Sent to .* at /)
       expect(document.body.textContent).not.toContain('has this request')
+    })
+
+    it('asks for no send after a resume where the laboratory has rejected the sample', async () => {
+      await startAndRead(labRequest({ status: 'on_hold', rowVersion: 3 }), 'Resume and send to Lab', () => setLists([], [received({ rowVersion: 4,
+        ownProgress: labProgress('received', { receivedAt: AT_1040, sampleRejected: true, sampleRejectedAt: AT_1105 }) })]))
+      expect((await screen.findByRole('alert')).textContent).toBe('Lab request resumed in the EHR: its status is saved, but Lab did not confirm it.')
+      expect(screen.getByText(/^The laboratory rejected the sample, so no result will come from this request/)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
     })
 
     it('keeps every word of the warning after an activation where the request, read since, does not show a copy', async () => {

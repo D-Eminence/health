@@ -12,6 +12,7 @@ import { DeptPage, DeptSection, DeptUnavailable } from '../../departments/parts/
 import { birthDateText } from '../../departments/parts/format'
 import { bornText, healthIdEnding, lagosToday, sexText } from '../../departments/waiting/waitingRules'
 import { routeStatus } from '../consult/orders/Routing'
+import { routeToSay } from '../../../staff/orderRoutes'
 import { ownDepartment } from '../consult/orders/orders'
 import { labNeedsAttention } from '../consult/orders/progress'
 import { readOrderRoute } from '../consult/orders/words'
@@ -248,7 +249,7 @@ function OrderCard({ order, index, laboratory }: { readonly order: MyOrder; read
   const priority = priorityWords(order)
   const ordered = orderedWhen(order.createdAt)
   const route = readOrderRoute(order.orderRoute)
-  const sent = route ? routeStatus(route, name).text : ''
+  const sent = route ? routeStatus(routeToSay(route, order.status), name).text : ''
   const identity = [sexText(order.patient.sex), bornText(birthDateText(order.patient.dateOfBirth), undefined)].filter(Boolean)
   const link = { patientId: order.patient.patientId, encounterId: order.encounterId, kind: order.kind, orderId: order.orderId }
   return (

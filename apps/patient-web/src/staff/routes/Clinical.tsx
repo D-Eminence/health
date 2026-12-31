@@ -19,6 +19,7 @@ import { staffSessionGeneration, untilStaffSessionReady } from '../session'
 import { BEING_CORRECTED, LAB_CORRECTING, RevisionList, correctionOf, skipsVersions } from '../labRevisions'
 import { WITHDRAWN, criticalWithdrawn, isWithdrawn, withdrawnByLab } from '../labWithdrawal'
 import { routedChangeWarning, routedElsewhere, sendRefusal, withdrawRefusal } from '../orderRoutes'
+import { DOSE_MAX, DOSE_TOO_LARGE } from '../../ehr-blue/clinical/consult/orders/words'
 import { learnWrongPatientServed, useWrongPatientServed } from '../../wrongPatientServed'
 import { learnLateCorrectionFrom, useLateCorrectionServed } from '../../lateCorrectionServed'
 import { SOURCE_DELETED_WORDS, isSourceDeleted, sourceDeleted } from '../../documentSource'
@@ -506,6 +507,7 @@ function RecordForm({ tab, onCreated, disabled, canSendToLab, routing, onCreateA
         if ((doseQuantity === undefined) !== (doseUnit === undefined)) {
           throw new FieldRefusal(doseQuantity === undefined ? 'dose-quantity' : 'dose-unit', 'Enter both dose quantity and dose unit, or leave both blank.')
         }
+        if (doseQuantity !== undefined && doseQuantity > DOSE_MAX) throw new FieldRefusal('dose-quantity', DOSE_TOO_LARGE)
         body = { medicationDisplay: text(form, 'medicationDisplay'), doseQuantity, doseUnit,
           routeCode: text(form, 'routeCode') || undefined, frequency: text(form, 'frequency'),
           instructions: text(form, 'instructions'), status: 'draft' }
@@ -1890,7 +1892,7 @@ export function Clinical() {
           <ReleasedResults key={`results-${record.id}`} facilityId={facility.id} requestId={record.id} />}
         {(activeTab === 'lab-requests' || activeTab === 'prescriptions') && novu && orderRouteOf(record) &&
           <OrderRoutePanel key={`route-${record.id}-${orderRouteOf(record)!.id}-${orderRouteOf(record)!.version}`} id={`order-route-${record.id}`}
-            kind={routeKindOf(activeTab)} route={orderRouteOf(record)!} context={routeContext} canWithdraw={canWithdrawRoutes}
+            kind={routeKindOf(activeTab)} route={orderRouteOf(record)!} orderStatus={record.status} context={routeContext} canWithdraw={canWithdrawRoutes}
             onWithdraw={(route, reason) => withdrawRoute(activeTab, record, route, reason)}
             loadViews={() => orderRoutesApi.routes(facility.id, patientId!, selected.id, routeKindOf(activeTab), record.id).then(answer => answer.items)} />}
         {(activeTab === 'lab-requests' || activeTab === 'prescriptions') && canRoute(activeTab) && mayBeSent(record) &&

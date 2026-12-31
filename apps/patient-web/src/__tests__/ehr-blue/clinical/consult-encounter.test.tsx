@@ -499,12 +499,15 @@ describe('Consultation record', () => {
         ownProgress: { status: 'not_received', ...none } },
       { id: 'lab-2', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, testDisplay: 'Haemoglobin (fictional)', status: 'active', orderRoute: null,
         ownProgress: { status: 'unknown', ...none } },
+      { id: 'lab-3', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, testDisplay: 'Urea (fictional)', status: 'active', orderRoute: null,
+        ownProgress: { status: 'received', ...none, sampleRejected: true, sampleRejectedAt: '2026-10-30T10:05:00.000Z' } },
     ]
     await openEncounter()
     const row = (name: string) => within(history().getByRole('link', { name }).closest('li') as HTMLElement)
     expect(row('Laboratory · Malaria smear (fictional)').getByText(/^Not received by .* laboratory yet$/).className).toContain('hid-ehr-clinical-caution-line')
     const asked = row('Laboratory · Haemoglobin (fictional)').getByText('Progress not available right now')
     expect(asked.className).not.toContain('hid-ehr-clinical-caution-line')
+    expect(row('Laboratory · Urea (fictional)').getByText('Sample rejected 30 Oct 2026, 11:05').className).toContain('hid-ehr-clinical-caution-line')
   })
 
   it('gap: vitals past the encounter’s first page are reached with the Vitals card’s record pages, as today’s Vitals tab, History following', async () => {

@@ -68,10 +68,14 @@ export const LAB_NOT_TOLD: Readonly<Record<string, string>> = {
  * words (28 Dec 2026) beside "Cancel request", which is offered then.
  */
 export const LAB_HAS_NO_COPY = 'The laboratory doesn’t have this request, so cancelling it here is enough.'
+/** The same, where the laboratory rejected the request's sample: it does nothing more on it. */
+export const LAB_STOPPED = 'The laboratory is no longer working on this request, so cancelling it here is enough.'
 /** Beside "Cancel request" where the laboratory withdrew the result (progress.ts labResultWithdrawn). */
 export const CANCEL_WHEN_TOLD = 'Cancel this request only after the doctor looking after this patient knows.'
 export const CANCEL_REQUEST: StatusOption = { value: 'cancelled', label: 'Cancel request' }
 export const CONTACT_TO_STOP = 'Contact the laboratory if the test should not be done.'
+/** Above the actions of an active request whose sample this hospital's own laboratory rejected (progress.ts labNeedsNewRequest). */
+export const SAMPLE_REJECTED = 'The laboratory rejected the sample, so no result will come from this request. If the test is still needed, it takes a new lab request.'
 /** Cancel request, where the page can't tell just before it whether the laboratory has the request. */
 export const CANCEL_NOT_CHECKED = 'This page couldn’t check whether the laboratory has this request now, so it was not cancelled.'
 /** Cancel request, where its answer never came, and where it was refused or never sent (Lane D, 28 Dec 2026). */
@@ -91,6 +95,9 @@ export const PRESCRIPTION_HINT = 'This saves a draft. The pharmacy accepts and d
 /** Classic's both-or-neither rule for a dose (Clinical.tsx RecordForm :505-510), word for word. */
 export const DOSE_PAIR = 'Enter both dose quantity and dose unit, or leave both blank.'
 export const DOSE_NUMBER_TEXT = 'Enter the dose as a number, like 0.5 or 250 (up to 4 decimal places).'
+/** The largest dose the record keeps (hid-system 0004, numeric(12,4)). */
+export const DOSE_MAX = 99_999_999.9999
+export const DOSE_TOO_LARGE = 'This dose is too large. Check the number and its unit.'
 export const LAB_ACTIVE_NOTE = 'Active creation saves the request, then asks Lab to accept it. If Lab does not, the request stays saved and active, even when an error is shown: check the list before creating it again, then open the request and use Send to Lab.'
 export const LAB_SEND_HINT = 'Sends this active request to Lab if Lab does not have it yet. Lab keeps one work item per request, so sending again changes nothing Lab already holds.'
 /** Classic's refusal of a create without write access (staff/routes/Clinical.tsx:1492, :1676) and its result (:1502). */
@@ -198,6 +205,8 @@ export interface LabSendRefusal { readonly text: string; readonly otherwise?: st
 export const LAB_SEND_CHANGED = 'This lab request changed while it was being sent, and Lab did not confirm that it accepted it: check the request, and send it again if it is still needed.'
 /** The same where it can't be sent from the page any more, in Lane D's words (28 Dec 2026). */
 export const LAB_SEND_CHANGED_OVER = 'This lab request changed while it was being sent, and Lab did not confirm that it accepted it. Check the request, and contact the laboratory if the test should not be done.'
+/** The same where the laboratory rejected its sample: it does nothing more on it, so there is no one to contact. */
+export const LAB_SEND_CHANGED_REJECTED = 'This lab request changed while it was being sent, and Lab did not confirm that it accepted it. Check the request.'
 
 /**
  * Lane D's words (28 Dec 2026) where Lab accepted a send, and the request read since is at a later version: a warning, as

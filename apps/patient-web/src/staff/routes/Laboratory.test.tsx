@@ -475,11 +475,11 @@ describe('Laboratory accession view', () => {
 describe('Laboratory specimen custody', () => {
   const custody = [...ACCESSION_READ, 'lab.specimen.collect', 'lab.specimen.receive', 'lab.specimen.reject']
 
-  it('offers collect and reject for a required specimen', async () => {
+  it('offers only collecting for a required specimen: Lab rejects a sample that was taken', async () => {
     const card = await openAccession(custody, accession([specimen('required')]))
 
     const step = within(card).getByRole('combobox', { name: 'Next step' })
-    expect(optionLabels(step)).toEqual(['Mark collected', 'Reject specimen'])
+    expect(optionLabels(step)).toEqual(['Mark collected'])
     expect(valueOf(step)).toBe('collect')
     expect(within(card).getByText('required')).toBeTruthy()
   })
@@ -524,8 +524,8 @@ describe('Laboratory specimen custody', () => {
   })
 
   it('requires a rejection reason before rejecting a specimen', async () => {
-    const required = specimen('required')
-    const card = await openAccession(custody, accession([required]))
+    const collected = specimen('collected')
+    const card = await openAccession(custody, accession([collected]))
     api.transitionSpecimen.mockResolvedValue(specimen('rejected', { version: 3 }))
 
     fireEvent.change(within(card).getByRole('combobox', { name: 'Next step' }), { target: { value: 'reject' } })
@@ -539,11 +539,11 @@ describe('Laboratory specimen custody', () => {
     fireEvent.change(reason, { target: { value: 'Sample haemolysed' } })
     fireEvent.click(within(card).getByRole('button', { name: 'Record step' }))
 
-    await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(FACILITY, 'accession-1', required, 'reject', 'Sample haemolysed'))
+    await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(FACILITY, 'accession-1', collected, 'reject', 'Sample haemolysed'))
   })
 
   it('treats a whitespace-only rejection reason as missing', async () => {
-    const card = await openAccession(custody, accession([specimen('required')]))
+    const card = await openAccession(custody, accession([specimen('collected')]))
 
     fireEvent.change(within(card).getByRole('combobox', { name: 'Next step' }), { target: { value: 'reject' } })
     const reason = within(card).getByRole('textbox', { name: 'Rejection reason' })

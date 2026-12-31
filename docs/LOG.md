@@ -4108,3 +4108,36 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 - The confirmation shows the number that will be saved. Limits and decimal places of the vital signs are the same as
   before, now checked by the page. None of them reaches 1000, so a newborn's "3,255" is 3.255 kg. A unit or a sign typed
   in the box is refused in words.
+
+## 2026-12-30: a rejected sample shown on the doctor's order, and the laboratory's steps after a colleague's
+
+- **Sample rejected.** When this hospital's own laboratory rejects a sample, the lab request says "Sample rejected" with the
+  time: in the orders list, on the order's page, in the chart summary, the visit's and the triage history, and in Ordered by
+  me. Its page says that no result will come from this request, and that a test still needed takes a new one. It offers no
+  other laboratory (the EHR refuses that) and no released results. Read from `ownProgress.sampleRejected` and
+  `sampleRejectedAt`; an EHR that doesn't send them changes nothing on the screen.
+- **Cancel request and New lab request** stand on such a request. The laboratory is no longer working on it, so cancelling it
+  here is enough. Before it cancels, the page reads the request again, and it says why where it can't be cancelled any more.
+  New lab request stays once it is cancelled.
+- **Beside a withdrawn result.** What was withdrawn is said first, and no other laboratory is offered: the EHR sends no
+  request elsewhere that this hospital's own laboratory has. A correction refused because the result was withdrawn
+  meanwhile says only that: the value typed for it is not shown again. A correction of another test stays open.
+- **A step a colleague did first.** After a refusal for a change (412, or a 409 that isn't about who may check), or an
+  answer that never came, the laboratory's page reads the request again. After a refusal it says "This request was
+  changed somewhere else first, so your step was not saved. Check below what is recorded before you go on." Where an
+  earlier press on the same sample or test was recorded just before, or its answer never came, it says only that the
+  request changed a moment ago: that press may be the one recorded. Registering a sample is the exception: after an
+  answer that never came nothing is read again, and pressing again opens the sample that was saved. A result that was
+  typed and neither saved nor given up is shown in words once its form is gone, whatever took it away, until a step on
+  that test's result is recorded, with a line that it may not be saved where the request itself didn't change. While the
+  request or its results can't be read, it is hidden with them and comes back once they are read again. A correction
+  closes when the result under it is another one.
+- **"Send it elsewhere" and "Send it again"** beside an order sent to another facility are said only where the EHR's
+  answer, read with the order, still allows it: not where this hospital's own laboratory has it, nor where the order was
+  cancelled, completed or put on hold.
+- **Limits said at their field**, before anything is sent: reasons of at least 3 characters in the laboratory, and a
+  quantity to dispense or a dose above what the record keeps (most barcodes scanned into the quantity; one of 8 digits is
+  still taken as a number). The earlier staff pages do the same, and no longer offer Reject on a sample that wasn't taken
+  yet. "Book a demo" and the referral form take a phone number of at most 32 characters, its "+" counted, as hid-system does.
+- **Tests:** `consult-orders.test.tsx`, `order-progress.test.ts`, `Laboratory.test.tsx`, `PharmacyDispensing.test.tsx`,
+  `LabWithdraw.test.tsx`, `ProviderFieldErrors.test.tsx`, `orderRoutes.test.ts`, `contactPhone.test.ts`. Made-up people only.

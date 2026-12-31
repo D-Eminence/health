@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { staffApi, type LabAccession, type LabExecution } from '../../../staff/api'
 import { errorText } from '../parts/errors'
-import { labResultsReadDoubt, type LabResultsHiddenReason } from './labText'
+import { changedMeanwhile, labResultsReadDoubt, type LabResultsHiddenReason } from './labText'
 
 /*
  * One lab request's record as the lab works it: its accession (samples) and, for each received sample, its tests and
  * results. The rules are the Laboratory page's: reads are made afresh (never merged with one in flight), an answer for
  * an earlier read is dropped, and only a successful read confirms access, so a failed read of the results hides them
- * (LAB_RESULTS_HIDDEN) until a read succeeds again. A write that fails in a way that leaves access in doubt reads again.
+ * (LAB_RESULTS_HIDDEN) until a read succeeds again. A write that fails in a way that leaves access in doubt, or because the
+ * request moved on meanwhile, reads again.
  */
 
 export interface LabRecordState {
@@ -44,8 +45,9 @@ async function readRecord(facilityId: string, accessionId: string, canReadExecut
 }
 
 /**
- * Reads the record; `reload` reads it again; `recheck` reads again after a refusal that leaves access in doubt; `readNow`
- * reads it again, puts what it read on the page and answers it (null when a later read, or leaving the page, dropped it).
+ * Reads the record; `reload` reads it again; `recheck` reads again after a refusal that leaves access in doubt, or says
+ * that the request moved on; `readNow` reads it again, puts what it read on the page and answers it (null when a later
+ * read, or leaving the page, dropped it).
  */
 export function useLabRecord(facilityId: string, accessionId: string | null | undefined, canReadAccession: boolean, canReadExecutions: boolean) {
   const key = `${facilityId}:${accessionId ?? ''}`
@@ -70,7 +72,7 @@ export function useLabRecord(facilityId: string, accessionId: string | null | un
     put(next)
     return next
   }, [facilityId, accessionId, canReadAccession, canReadExecutions, put])
-  const recheck = useCallback((caught: unknown) => { if (labResultsReadDoubt(caught)) setRound(value => value + 1) }, [])
+  const recheck = useCallback((caught: unknown) => { if (labResultsReadDoubt(caught) || changedMeanwhile(caught)) setRound(value => value + 1) }, [])
   const value = !accessionId || !canReadAccession ? { ...EMPTY, loading: false } : state.key === key ? state.value : EMPTY
   return { ...value, reload, readNow, recheck }
 }

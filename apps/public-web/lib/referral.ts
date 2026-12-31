@@ -73,7 +73,7 @@ export function validateReferral(request: ReferralRequest): ReferralErrors {
   if (name.length < 2 || name.length > 160) errors.referrerName = PROBLEMS.referrerName
   const email = request.referrerEmail.trim()
   if (!isContactEmail(email)) errors.referrerEmail = PROBLEMS.referrerEmail
-  if (request.referrerPhone.trim() && !/^\+?[0-9 ()-]{7,32}$/.test(request.referrerPhone.trim())) {
+  if (request.referrerPhone.trim() && !/^(?=.{7,32}$)\+?[0-9 ()-]{7,32}$/.test(request.referrerPhone.trim())) {
     errors.referrerPhone = PROBLEMS.referrerPhone
   }
   const facility = request.facilityName.trim()

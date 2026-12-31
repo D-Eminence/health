@@ -345,6 +345,17 @@ describe('Dispense', () => {
     expect(api.dispense).not.toHaveBeenCalled()
   })
 
+  // A scanner types into the field that has the focus; the record keeps at most 99,999,999.9999.
+  it.each(['5012345678900', '100000000'])('refuses a quantity of %s, too large to be one, at its field', async quantity => {
+    await openRecord(AMOXICILLIN)
+    const form = dispenseWith({ quantity, reason: REASON })
+    const control = within(form).getByRole('spinbutton', { name: 'Quantity to hand over' })
+    expect(refusal(control)).toBe('This quantity is too large. Check that a barcode wasn’t scanned into this field.')
+    await waitFor(() => expect(document.activeElement).toBe(control))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.dispense).not.toHaveBeenCalled()
+  })
+
   it('refuses a blank unit at its field and sends nothing', async () => {
     await openRecord(AMOXICILLIN)
     const form = dispenseWith({ quantity: '21', unit: '   ', reason: REASON })

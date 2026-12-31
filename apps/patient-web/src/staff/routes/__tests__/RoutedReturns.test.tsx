@@ -168,7 +168,7 @@ describe('results that came back from another laboratory', () => {
       attestation: attestation('Dr Bola Ade', 'Ikeja Labs'), events: [], results: [] },
     ] })
     await openDetails()
-    expect(await screen.findByText('Earlier: Declined by Ikeja Labs: This test isn’t offered. Send it elsewhere.')).toBeTruthy()
+    expect(await screen.findByText('Earlier: Declined by Ikeja Labs: This test isn’t offered.')).toBeTruthy()
     expect(screen.getByText(/^Dr Bola Ade confirmed on .* that Ada Patient agreed to send it to Ikeja Labs\.$/)).toBeTruthy()
     expect(screen.getByText(/^Dr Ade Okon confirmed on .* that Ada Patient agreed to send it to Yaba Diagnostics\.$/)).toBeTruthy()
   })

@@ -1112,6 +1112,15 @@ describe('Triage & Vitals record', () => {
     expect(within(history()).getAllByText(/Not received/)).toHaveLength(1)
   })
 
+  it('says in the history that the laboratory rejected an active lab request’s sample, in the caution tone', async () => {
+    staff.permissions = [...ALL, 'ehr.lab-request.read']
+    others = { 'clinical-notes': [], prescriptions: [], 'lab-requests': [{ ...LAB, status: 'active', orderRoute: null,
+      ownProgress: { status: 'received', receivedAt: null, collectedAt: null, lastResultAt: null, sampleRejected: true, sampleRejectedAt: '2026-10-30T10:05:00.000Z' } }] }
+    await openRecord()
+    await waitFor(() => expect(within(history()).queryByText('Loading records…')).toBeNull())
+    expect(within(history()).getByText('Sample rejected 30 Oct 2026, 11:05').className).toContain('hid-ehr-clinical-caution-line')
+  })
+
   it('audit 15: each kind is read only by a role that may read it; a read in progress or refused says so in the history', async () => {
     others = { 'clinical-notes': [OBSERVATION], 'lab-requests': [LAB], prescriptions: [PRESCRIPTION] }
     staff.permissions = ['ehr.vital.read', 'ehr.vital.write']
