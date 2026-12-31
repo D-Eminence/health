@@ -39,8 +39,8 @@ export function drugFormOf(item: Pick<PharmacyWorkItem, 'medication' | 'doseUnit
 
 const NUMBER = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`
 const UNIT = String.raw`(?:mg|mcg|µg|micrograms?|g|ml|iu|units?|%)`
-/** "500 mg", "80/480 mg", "100 mcg/dose", "0.5%": the strength written in the medicine's name. */
-const STRENGTH = new RegExp(String.raw`(?<![\w.])${NUMBER}(?:\s*\/\s*${NUMBER})?\s*${UNIT}(?:\s*\/\s*${NUMBER}?\s*(?:ml|g|dose|actuation|puff))?(?![\w])`, 'i')
+/** "500 mg", "80/480 mg", "100 mcg/dose", "0.5%": the strength written in the medicine's name, after the character before it. */
+const STRENGTH = new RegExp(String.raw`(^|[^\w.])(${NUMBER}(?:\s*\/\s*${NUMBER})?\s*${UNIT}(?:\s*\/\s*${NUMBER}?\s*(?:ml|g|dose|actuation|puff))?)(?![\w])`, 'i')
 
 /**
  * The medicine's name and its strength, split so the name can lead large and the strength sit with the form. Nothing
@@ -51,9 +51,10 @@ const STRENGTH = new RegExp(String.raw`(?<![\w.])${NUMBER}(?:\s*\/\s*${NUMBER})?
 export function nameAndStrength(display: string): { name: string; strength: string | null } {
   const match = STRENGTH.exec(display)
   if (!match) return { name: display, strength: null }
-  const name = (display.slice(0, match.index) + display.slice(match.index + match[0].length)).replace(/\s{2,}/g, ' ').trim()
+  const [whole, before = '', written = ''] = match
+  const name = (display.slice(0, match.index) + before + display.slice(match.index + whole.length)).replace(/\s{2,}/g, ' ').trim()
   if (!name || STRENGTH.test(name)) return { name: display, strength: null }
-  const strength = match[0].trim().replace(/(^|\/\s*)\./g, '$10.')
+  const strength = written.trim().replace(/(^|\/\s*)\./g, '$10.')
   return { name, strength }
 }
 

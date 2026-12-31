@@ -39,6 +39,10 @@
  * worker anywhere but the root), a manifest naming one, any other manifest,
  * file or link.
  *
+ * One rule of this repository's own: no regular expression in the built code
+ * has a lookbehind, so that older Safari can read it (eslint.config.js keeps it
+ * out of the source; this reads the libraries too).
+ *
  * Not checked here: the public environment record, which depends on the
  * environment and host being staged.
  *
@@ -105,6 +109,7 @@ const SHELL_REFUSALS = Object.freeze([
 ])
 const SHELL_EVENTS = new Set(['install', 'activate', 'fetch', 'message'])
 const TEXT_FILE = /\.(?:html|js|css|svg)$/
+const LOOKBEHIND = /\(\?<[=!]/
 const GOOGLE_SIGN_IN = /accounts\.google\.com|\.apps\.googleusercontent\.com|\bgoogle\.accounts\.id\b|\/gsi\/client\b/
 
 // hid-system's index.html allow-list, copied from health-id-artifact.mjs at
@@ -368,6 +373,9 @@ for (const path of paths) {
   if (path === 'sw-outreach.js') inspectOutreachShell(source, failures)
   if (GOOGLE_SIGN_IN.test(source)) {
     failures.push(`${path} carries Google sign-in (Google Identity Services or a Google OAuth client id)`)
+  }
+  if (path.endsWith('.js') && LOOKBEHIND.test(source)) {
+    failures.push(`${path} has a lookbehind, (?<= or (?<!, in a regular expression; without one, older Safari can read it`)
   }
   if (path === 'index.html') inspectIndexHtml(source, paths, failures)
 }

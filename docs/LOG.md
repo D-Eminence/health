@@ -4179,3 +4179,12 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   hour: 429 `PATIENT_SEARCH_HEALTH_ID_LIMITED`. The page says so in its own
   words, and that the Health ID alone still finds a patient who has been there.
 - The pin of identity-api moves to its live commit, 2c7bf2ae.
+
+## 2026-12-31: older Safari can read the patterns
+
+- The website's regular expressions are written without a lookbehind (`(?<=`, `(?<!`), so that older Safari can read it. What
+  each one finds is the same as before. `replaceWhere.ts` is a replace that looks at what stands before a match.
+- ESLint refuses one in a pattern, a string or a template, and `npm run audit:launch-build` refuses a build that has one, the
+  libraries' code included.
+- **Tests:** `replaceWhere.test.ts`, `RecordAnswer.test.tsx`, `outreachExport.test.ts`, `PharmacyLaunch.test.tsx`,
+  `EhrBlueSupportChat.test.tsx`, `launchBuildShell.test.ts`.
