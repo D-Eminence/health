@@ -4152,8 +4152,9 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 - A blood count typed in full with its range in thousands (250000 against "150-400", with "x10^3/uL" in the range or in the
   unit), or the other way round (7.5 against "4000-11000"), gets no flag by itself where counting it the other way would give
   another flag: the page says that the two look counted differently, and the laboratory chooses. The confirm sheet says so
-  too, as the line in the form is out of sight while the range or the unit is typed. A count that can truly be that high keeps
-  its flag: cells in spinal fluid, a pregnancy test, ferritin.
+  too, as the line in the form is out of sight while the range or the unit is typed. A count that can truly be that high or
+  low keeps its flag: 180 x10^9/L against "4-11" is High, 20000 x10^3/uL against "150000-400000" is Low; so do cells in
+  spinal fluid, a pregnancy test, ferritin.
 - Whole numbers that are typed for stock (received, adjusted, reorder level) and for a line on a bill are text boxes as well:
-  "2,5" was read as 25. The checks and their words are the same as before.
+  "2,5" was read as 25. The checks and their words are the same as before (`wholeNumber` in `typedNumber.ts`).
 - The dose box said "at least 0.0001, to 4 decimal places" with the browser's own words; the page says it now.

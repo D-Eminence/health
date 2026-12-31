@@ -988,9 +988,11 @@ describe('an action on a bill, with the answer lost', () => {
     expect(await screen.findByText('Type how many, a whole number from 1 to 10,000.')).toBeTruthy()
     expect(screen.getByLabelText('How many')).toHaveProperty('value', '2,5')
     expect(add).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByLabelText('How many'), { target: { value: '1' } })
+    // Pasted from a message, with marks that can't be seen.
+    fireEvent.change(screen.getByLabelText('How many'), { target: { value: '\u200e1\u200e' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
     expect(await screen.findByText('We don’t know yet if this was saved')).toBeTruthy()
+    expect(add.mock.calls[0]).toContainEqual(expect.objectContaining({ quantity: 1 }))
     expect(document.body.textContent).toContain('Press Add to bill again: it won’t be done twice.')
     expect(screen.queryByText('Not saved')).toBeNull()
     // Saved after all: the second press looks again.

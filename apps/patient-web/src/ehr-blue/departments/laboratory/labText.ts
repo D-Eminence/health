@@ -75,8 +75,9 @@ const against = (number: number, { low, high }: { readonly low?: number; readonl
  * Why a number and its range give no flag, both given: the range can't be read, or the two look counted differently, one in
  * full and one in thousands, and it matters. 250000 was "High" against "150-400 x10^3/uL", and 7.5 "Low" against "4000-11000 /uL".
  * Only for cells counted in a volume: 200 U/L against "5320-12920" is Low. And only where the other way of counting gives
- * another flag: 85000 /mm3 is High against "4-11" either way. Where both can be true (1200 for platelets, 250 for white
- * cells), the laboratory chooses: one is far too high, the other far too low.
+ * another flag: 85000 /mm3 is High against "4-11" either way. A unit in thousands is believed up to what patients have, 500 for
+ * white cells and 2000 for platelets: 180 x10^9/L against "4-11" is High. Where both can be true (250 x10^3/uL against
+ * "4000-11000"), the laboratory chooses: one is far too high, the other far too low.
  */
 export function noFlagBecause(number: number, range: string, unit = ''): 'unread' | 'counted' | null {
   const bounds = parseRange(range)
@@ -92,7 +93,8 @@ export function noFlagBecause(number: number, range: string, unit = ''): 'unread
     const meant = number * (low >= 1_000_000 ? 1_000_000 : 1000), other = against(meant, bounds)
     if (written !== 'low' || other === 'low') return null
     // "60 cells/uL" against "1500-5500" is as it says, unless it would be normal the other way: 7.5 against "4000-11000".
-    return (named ? meant <= 100 * limit : other === 'normal' && number < low / 20 && meant <= 10 * limit) ? 'counted' : null
+    const most = low >= 1_000_000 ? 100 * limit : low >= 100_000 ? 2_000_000 : 500_000
+    return (named ? meant <= most : other === 'normal' && number < low / 20 && meant <= 10 * limit) ? 'counted' : null
   }
   // The range in thousands, by its words or its numbers: white cells and red cells, platelets, or part of a cell ("1.0-4.8").
   const looksIt = low !== undefined && ((low >= 2 && limit <= 20) || (low >= 120 && low <= 200 && limit >= 350 && limit <= 500))
@@ -100,10 +102,12 @@ export function noFlagBecause(number: number, range: string, unit = ''): 'unread
   if (!named && !looksIt) return null
   const meant = number / (IN_MILLIONS.test(`${rest} ${unit}`) || (number >= 1_000_000 && limit <= 20) ? 1_000_000 : 1000)
   if (against(meant, bounds) === written) return null
-  const inFull = number >= 1000 && number >= 2 * limit
-  const farAbove = high !== undefined && number >= 100 && number >= 15 * limit
+  // The number's own unit says thousands, or it has none and its range does.
+  const believed = unitInThousands || (rangeInThousands && !unit.trim())
+  const inFull = number >= 1000 && number >= (believed ? 5 : 2) * limit
+  const farAbove = high !== undefined && number >= (believed ? 500 : 100) && number >= 15 * limit
   // "90 /uL" against "4-11 x10^9/L": the unit itself says that it is counted the other way.
-  const unitSaysSo = written === 'high' && !unitInThousands && PER_VOLUME.test(unit) && number >= 50 && number >= 2 * limit
+  const unitSaysSo = written !== 'low' && !unitInThousands && PER_VOLUME.test(unit) && number >= 50 && number >= 2 * limit
   return inFull || farAbove || unitSaysSo ? 'counted' : null
 }
 

@@ -16,6 +16,12 @@ export function typedNumber(typed: string, noThousands = false): number | null {
   return Number.isFinite(number) ? number : null
 }
 
+/** A whole number typed in a text box, without a sign, a point or a comma; NaN when it isn't one. */
+export function wholeNumber(typed: string): number {
+  const text = typed.replace(UNSEEN, '').trim()
+  return /^\d+$/.test(text) ? Number(text) : NaN
+}
+
 export const hasComma = (typed: string): boolean => typed.includes(',')
 
 /** Whether a number has more than `places` decimal places. */

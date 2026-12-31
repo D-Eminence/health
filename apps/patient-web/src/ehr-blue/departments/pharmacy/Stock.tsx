@@ -4,6 +4,7 @@ import { CalendarClock, ChevronRight, ListPlus, PackagePlus, PackageX, Search, S
 import { Drawer, Segmented } from '../../../kasuwa/interactive'
 import { ConfirmSheet, PageState } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Field, FilterTabs, Input, PageHeader, Select, Textarea, cx } from '../../../kasuwa/ui'
+import { wholeNumber } from '../../../typedNumber'
 import { useBluePage } from '../../frame/pageContext'
 import { commerce, ITEM_SEARCH_REFUSED, searchForName, searchTextRefused, type CatalogueItem, type ListPage, type StockAdjustment, type StockBatch, type StockLine, type StockMovement } from '../commerce/api'
 import { LIMITS, namesField } from '../commerce/limits'
@@ -283,7 +284,7 @@ function AdjustSheet({ facilityId, line, batch, onClose, onDone }: {
     setDirection('remove'); setAmount(''); setReason(''); setNote(''); setError(''); setBox(null); setOff(false)
   }, [batchId])
   if (!batch) return null
-  const quantity = /^\d+$/.test(amount.trim()) ? Number(amount) : NaN
+  const quantity = wholeNumber(amount)
   async function save() {
     if (busy || !batch) return
     const stop = (at: 'amount' | 'reason' | 'note', words: string) => { setBox(at); setError(words) }
@@ -363,10 +364,10 @@ function StockSettingsSheet({ facilityId, line, onClose, onSaved, onStale }: {
   async function save() {
     if (busy) return
     const target = line?.catalogueItemId ?? itemId
-    const level = Number(reorder)
+    const level = wholeNumber(reorder)
     if (!target) { setError('Choose the drug.'); return }
     if (unit.trim().length < 1 || unit.trim().length > 40) { setBox('unit'); setError('Type the unit it is counted in, like tablet or bottle (up to 40 characters).'); return }
-    if (!/^\d+$/.test(reorder.trim()) || level > 1_000_000) { setBox('reorder'); setError('Type the reorder level as a whole number, 0 to 1,000,000.'); return }
+    if (!(level <= 1_000_000)) { setBox('reorder'); setError('Type the reorder level as a whole number, 0 to 1,000,000.'); return }
     setBusy(true); setError(''); setBox(null)
     const result = await commerce.stockSettings(facilityId, target, { unit: unit.trim(), reorderLevel: level, expectedVersion: line?.version ?? 0 }, key)
     setBusy(false)
