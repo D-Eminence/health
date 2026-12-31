@@ -336,8 +336,13 @@ function ShareFlow() {
   if (step === 'done' && created) return frame('done', <div className="flex flex-col items-center gap-3 py-4 text-center">
     <span className="inline-flex size-14 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>
     {heading('Your records are shared')}
-    <p className="m-0 max-w-md text-sm text-ink-2">We’re emailing {created.clinicianName ? `${created.clinicianName} at ${created.facilityName}` : `a provider at ${created.facilityName}`} that a patient shared
-      their record. They sign in to Health ID to see it. They can open your records {shareUntil(created.duration, created.expiresAt)}.</p>
+    <p className="m-0 max-w-md text-sm text-ink-2">{created.emailsClinician === true
+      ? <>We’re emailing {created.clinicianName ?? 'a provider'} at {created.facilityName} that a patient shared their record. They sign in to
+        Health ID to see it.</>
+      : <>{created.clinicianName ?? 'A provider'} at {created.facilityName} signs in to Health ID to see your record.</>} They
+      can open your records {shareUntil(created.duration, created.expiresAt)}.</p>
+    {/* The step before said that they would be emailed. */}
+    {created.emailsClinician === false && <p className="m-0 max-w-md text-sm text-ink-2">We couldn’t email them, so let them know yourself.</p>}
     <p className="m-0 max-w-md text-sm font-medium text-ink">{TELL_THEM}</p>
     {created.replacedConsentGrantId && <p className="m-0 text-[13px] text-ink-3">This replaces the share you had with them before.</p>}
     {/* Only once a card's link opens the card (CARD_LINK_OPENS), with the share just made (HCS-03). */}

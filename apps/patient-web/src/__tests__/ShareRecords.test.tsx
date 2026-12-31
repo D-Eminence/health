@@ -35,7 +35,7 @@ const invitation = (overrides: Partial<ShareInvitation> = {}): ShareInvitation =
 const shared = (overrides: Record<string, unknown> = {}) => ({
   consentGrantId: 'grant-9', membershipId: providers[0]!.membershipId, scope: 'write_records', level: 'clinical_collaboration',
   duration: 'until_revoked', startsAt: '2026-10-28T10:00:00Z', expiresAt: '2027-10-28T10:00:00Z', clinicianName: 'Dr Ada Obi',
-  facilityName: 'Lagos General', replacedConsentGrantId: null, replayed: false, ...overrides,
+  facilityName: 'Lagos General', replacedConsentGrantId: null, replayed: false, emailsClinician: true, ...overrides,
 })
 
 /** /access/share against `handler`, with Access and consent as a plain page to land on. */
@@ -117,6 +117,35 @@ describe('the share flow', () => {
     expect(screen.getByRole('link', { name: 'See who has access' }).getAttribute('href')).toBe('/access?tab=granted')
     // No preview of a provider page that no link opens yet (HCS-03: the card link is off, CARD_LINK_OPENS).
     expect(screen.queryByRole('link', { name: /Preview what they see/ })).toBeNull()
+  })
+
+  // Health ID says whether an email goes out: not where the provider's address isn't verified, and a repeated request sends
+  // none itself (null). An identity-api from before it says nothing.
+  it.each([
+    ['no email goes out', { emailsClinician: false }, true],
+    ['the request was a repeat', { emailsClinician: null, replayed: true }, false],
+    ['the answer doesn’t say', { emailsClinician: undefined }, false],
+    ['the provider’s name is missing too', { emailsClinician: false, clinicianName: null }, true],
+  ])('doesn’t say that an email is on its way when %s', async (_when, answer, tellThem) => {
+    sharePage((path, method) => {
+      if (path === '/identity/me/share-providers/search') return json({ items: providers })
+      if (path === '/identity/me/shares' && method === 'POST') return json(shared(answer), 201)
+      return problem(404, 'NOT_FOUND', path)
+    })
+    await screen.findByLabelText('Name of the clinician or facility')
+    type('Name of the clinician or facility', 'ada')
+    await press(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(await screen.findByLabelText(/Dr Ada Obi/))
+    await press(screen.getByRole('button', { name: 'Continue' }))
+    await press(screen.getByRole('button', { name: 'Continue' }))
+    await press(screen.getByRole('button', { name: 'Share my records' }))
+    const done = await screen.findByRole('heading', { name: 'Your records are shared' })
+    const who = 'clinicianName' in answer ? 'A provider' : 'Dr Ada Obi'
+    expect(done.parentElement?.nextElementSibling?.textContent?.replace(/\s+/g, ' '))
+      .toBe(`${who} at Lagos General signs in to Health ID to see your record. They can open your records until you end it, up to 1 year.`)
+    expect(screen.queryByText(/We’re emailing/)).toBeNull()
+    expect(screen.queryByText('We couldn’t email them, so let them know yourself.') !== null).toBe(tellThem)
+    expect(screen.getByText('If you have an allergy, tell them yourself too.')).toBeTruthy()
   })
 
   it('asks for a recent sign-in in its own words, moves focus to the error, and sends the same key again', async () => {
