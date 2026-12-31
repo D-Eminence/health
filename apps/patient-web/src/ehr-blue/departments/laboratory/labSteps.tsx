@@ -401,7 +401,7 @@ function FinishForm({ facilityId, permissions, routed, onDone, onRefused, execut
 
 // --------------------------------------------------------------- results --
 /**
- * One-person lab (owner decision 33.3, hid-system 0111). Lab's result reads say whether the facility works as a
+ * One-person lab (owner decision 33.3, hid-system 0181). Lab's result reads say whether the facility works as a
  * one-person lab (onePersonLab) and, per version, whether the reader entered it (enteredByYou). At a two-person lab the
  * one who entered a result is told before they try that someone else checks it; at a one-person lab they may check it
  * themselves with a typed reason of 10 to 500 characters. Lab decides every check; with neither key, today's screen.
@@ -605,7 +605,7 @@ export function ResultValue({ result, version, range = true }: { readonly result
 }
 
 /**
- * The one-person lab's refusals of a verify (owner decision 33.3, hid-system 0111), which classic has no screen for: said
+ * The one-person lab's refusals of a verify (owner decision 33.3, hid-system 0181), which classic has no screen for: said
  * in plain words by their code, which is never shown.
  */
 const SELF_CHECK_REFUSED: Readonly<Record<string, string>> = {

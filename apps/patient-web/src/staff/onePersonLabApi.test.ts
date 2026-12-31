@@ -31,7 +31,7 @@ const FACILITY = '0f8c6d2e-4b1a-4c3d-9e5f-1a2b3c4d5e6f'
 const result = (overrides: Partial<LabResult> = {}): LabResult => ({ id: 'result-1', executionId: 'execution-1',
   status: 'entered_unverified', verificationStatus: 'unverified', currentVersion: 3, currentReleasedVersion: null, revisions: [], ...overrides })
 
-/** One-person lab (owner decision 33.3, hid-system 0111): the facility switch, and the self-check on verify. */
+/** One-person lab (owner decision 33.3, hid-system 0181): the facility switch, and the self-check on verify. */
 describe('the facility’s One-person lab switch', () => {
   it('reads the facility settings with the facility and healthcare-operations purpose', async () => {
     document.cookie = 'hid_access_csrf=csrf-1'
@@ -74,7 +74,7 @@ describe('verifying a lab result', () => {
     expect(requests[0]!.body).toMatchObject({ expectedResultVersion: 3, reason: '  Only scientist on duty  ', selfCheck: true })
   })
 
-  it.each([['off', false], ['absent (an image before 0111)', undefined]])('never sends selfCheck when the read says onePersonLab is %s', async (_, onePersonLab) => {
+  it.each([['off', false], ['absent (an image before 0181)', undefined]])('never sends selfCheck when the read says onePersonLab is %s', async (_, onePersonLab) => {
     const requests = recordFetch(result())
     const { staffApi } = await signedInStaffApi()
     await staffApi.verifyLabResult(FACILITY, result(onePersonLab === undefined ? {} : { onePersonLab }), 'Only scientist on duty', { selfCheck: true })

@@ -9,10 +9,10 @@ import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 
 /*
- * One-person lab (owner decision 33.3, hid-system 0111), for the facility administrator: whether the scientist who
+ * One-person lab (owner decision 33.3, hid-system 0181), for the facility administrator: whether the scientist who
  * entered a lab result may check it themselves, with a typed reason. Off everywhere until the administrator turns it on;
  * every switch is recorded with who, when and why, and Identity decides who may change it. Offered to holders of
- * organization.manage, wherever Identity answers the read: a 404 is an image before 0111, and nothing is shown.
+ * organization.manage, wherever Identity answers the read: a 404 is an image before 0181, and nothing is shown.
  */
 
 export const ONE_PERSON_EXPLAINED = 'When it’s on, the scientist who entered a result can check it themselves, with a reason. '
@@ -52,7 +52,7 @@ export function OnePersonLab({ facilityId, permissions }: { readonly facilityId:
   // Read again after a refused read: the section stays, so Try again keeps its place.
   const [retrying, setRetrying] = useState(false)
   if (!allowed) return null
-  // An image before 0111 has no such read: nothing is shown, as today.
+  // An image before 0181 has no such read: nothing is shown, as today.
   if (isHidApiError(read.caught) && read.caught.status === 404) return null
   if (!read.value) {
     if (!read.caught && !(retrying && read.loading)) return null
