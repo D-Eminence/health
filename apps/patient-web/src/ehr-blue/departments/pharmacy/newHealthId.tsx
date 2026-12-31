@@ -223,21 +223,23 @@ const LEAVE = 'Leave this page'
 /**
  * Before the next sale or request takes this one's form away, or staff leave the page (a link, the menu, the browser's Back):
  * asked first while something in it is unfinished, with the Registration IDs. `ask` goes on at once where nothing is.
+ * `onlyHere`: what else is on this page alone and would be lost with it (a sale's directions), in words; '' for nothing.
  */
-export function useAskBeforeNext(next = LEAVE) {
+export function useAskBeforeNext(next = LEAVE, onlyHere = '') {
   const [unfinished, setUnfinished] = useState<Unfinished>(FINISHED)
   const onUnfinished = useCallback((left: Partial<Unfinished>) => setUnfinished(all => ({ ...all, ...left })), [])
   const [going, setGoing] = useState<{ readonly to: string; readonly go: () => void } | null>(null)
   const { question, registrations } = unfinished
-  const left = Boolean(question || registrations.length)
+  const left = Boolean(question || onlyHere || registrations.length)
   useAskBeforeLeaving(left, go => setGoing({ to: LEAVE, go }))
   const sheet = <ConfirmSheet open={going !== null} onClose={() => setGoing(null)} title={`${going?.to ?? next}?`} confirmLabel={going?.to ?? next}
-    effect={<span role="status" className="[overflow-wrap:anywhere]">{question || (registrations.length ? 'Not everything here is finished.' : 'Everything here is finished.')}</span>}
+    effect={<span role="status" className="[overflow-wrap:anywhere]">{question || onlyHere || (registrations.length ? 'Not everything here is finished.' : 'Everything here is finished.')}</span>}
     // The next one starts with nothing of this one; a page that is left takes this with it.
     onConfirm={() => { setGoing(null); if (going?.to !== LEAVE) setUnfinished(FINISHED); going?.go() }}>
     {/* Health ID can answer while this is open: what is left then is said here. */}
     <p role="status" className="m-0 text-[14px] text-ink-2">{!registrations.length ? null : registrations.length > 1 ? 'These registrations aren’t finished. Copy their Registration IDs or write them down, to open them again.'
       : 'This registration isn’t finished. Copy its Registration ID or write it down, to open it again.'}</p>
+    {question && onlyHere ? <p className="m-0 text-body text-ink">{onlyHere}</p> : null}
     {registrations.map(one => <div key={one.caseId} className="text-[14px] text-ink-2">
       <span className="block [overflow-wrap:anywhere]">{one.whose}</span>
       <RegistrationId caseId={one.caseId} of={one.whose} />
@@ -249,7 +251,8 @@ export function useAskBeforeNext(next = LEAVE) {
 }
 
 /** What is asked before the next one while a Health ID that was made isn't on this sale or request yet. */
-export const notOnItYet = (work: 'sale' | 'request') => `This ${work} isn’t on their Health ID yet. If you go on now, it may stay without one.`
+export const notOnItYet = (work: 'sale' | 'request') => work === 'sale' ? 'This sale isn’t under their name yet. If you go on now, it may stay without a name.'
+  : 'This request isn’t on their Health ID yet. If you go on now, it may stay without one.'
 /** Moves the focus as Health ID answers, but not out of a question that is open over the form meanwhile. */
 export function useFocusAsAnswered() {
   const focus = useFocusById()

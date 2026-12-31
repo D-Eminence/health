@@ -20,6 +20,9 @@
   body:has([data-receipt-print][data-print-chosen]) [data-receipt-print]:not([data-print-chosen]) { display: none !important; }
   /* Printed with the browser's own Print, no paper chosen: the receipt alone, never the slip over it. */
   body:has([data-receipt-print='']):not(:has([data-print-chosen])) [data-receipt-print='health-id'] { display: none !important; }
+  /* The same with a Medicine list: the receipt alone where both are there, and the list alone, never a slip over it. */
+  body:has([data-receipt-print='']):not(:has([data-print-chosen])) [data-receipt-print='medicine-list'],
+  body:has([data-receipt-print='medicine-list']):not(:has([data-print-chosen])) [data-receipt-print='health-id'] { display: none !important; }
   /* Whatever holds the receipt (a drawer's scrolling body) does not cut it short. */
   *:has([data-receipt-print]) { overflow: visible !important; max-height: none !important; height: auto !important; }
 }
