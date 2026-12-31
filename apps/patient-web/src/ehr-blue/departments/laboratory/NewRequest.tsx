@@ -28,7 +28,7 @@ import { onOneAlready, OnOneAlready } from '../pharmacy/saleAfter'
 import { useAttemptKey, type MadeHealthId } from '../pharmacy/walkIn'
 import { Labels, usePrint, type SampleLabel } from './labPrint'
 import { TakenField, takenMoment, takenProblem } from './labSteps'
-import { normalizeHealthId, normalizePhone, stampText } from './labText'
+import { normalizeHealthId, normalizePhone, reasonProblem, stampText } from './labText'
 
 const WORK = '/provider/laboratory/work'
 /** Taking a lab request at the counter, as the refusal names it: the lab's work, in plain words (staff/refusedWork.ts). */
@@ -501,7 +501,8 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
   const [types, setTypes] = useState<Record<string, string>>(() => Object.fromEntries(rows.map(row => [row.workItemId, row.test?.packSize ?? ''])))
   const [taken, setTaken] = useState<Record<string, string>>({})
   const earlier = rows.filter(row => taken[row.workItemId])
-  const [reason, setReason] = useState(clinicalNote ?? (doctor ? `Asked for by ${doctor}` : 'Walk-in request'))
+  // Lab keeps 500 characters of it; the note can be longer.
+  const [reason, setReason] = useState(() => [...(clinicalNote ?? (doctor ? `Asked for by ${doctor}` : 'Walk-in request'))].slice(0, 500).join(''))
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -519,7 +520,8 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
       const wrong = takenProblem(`lab-new-taken-${workItemId}`, taken[workItemId] ?? '')
       if (wrong) found[`taken-${workItemId}`] = wrong
     }
-    if (!reason.trim()) found.reason = 'Say why the test is done.'
+    const why = reasonProblem(reason, 'Say why the test is done.')
+    if (why) found.reason = why
     setErrors(found); setProblem('')
     const first = Object.keys(found)[0]
     if (first) { document.getElementById(`lab-new-${first}`)?.focus(); return }

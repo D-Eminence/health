@@ -59,6 +59,9 @@ export interface LabProgress {
   readonly receivedAt: string | null
   readonly collectedAt: string | null
   readonly lastResultAt: string | null
+  /** The laboratory rejected its sample and waits for no other; undefined from an EHR that doesn't say (never "no"). */
+  readonly sampleRejected?: boolean
+  readonly sampleRejectedAt?: string | null
   /** A result of the request was withdrawn, whatever `status` says of the others. */
   readonly withdrawn?: true
 }
@@ -192,7 +195,8 @@ function labProgress(value: unknown): LabProgress | null {
   if (!record(value)) return { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null }
   const status = LAB_STATES.find(state => state === value.status) ?? 'unknown'
   return { status, receivedAt: time(value.receivedAt), collectedAt: time(value.collectedAt), lastResultAt: time(value.lastResultAt),
-    ...(value.withdrawn === true ? { withdrawn: true as const } : {}) }
+    ...(value.withdrawn === true ? { withdrawn: true as const } : {}),
+    ...(typeof value.sampleRejected === 'boolean' ? { sampleRejected: value.sampleRejected, sampleRejectedAt: time(value.sampleRejectedAt) } : {}) }
 }
 
 function problem(row: unknown): Problem {

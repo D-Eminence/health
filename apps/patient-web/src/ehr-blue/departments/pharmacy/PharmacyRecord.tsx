@@ -29,7 +29,7 @@ import { drugOf, FORM_WORD } from './drugForm'
 import { Breakable } from './PharmacyQueue'
 import {
   ACCEPT_PERMISSION, acceptable, acceptedText, changedAfterOf, CONTACT_PATIENT, DOSE_MISSING, doseMissing, doseText, durationText, labelText,
-  notDispensableText, pharmacyRefusalText, prescribedQuantity, queueTone, statusOf, statusWord, stepText,
+  notDispensableText, pharmacyRefusalText, prescribedQuantity, QUANTITY_AND_UNIT, quantityProblem, queueTone, statusOf, statusWord, stepText,
   withdrawnReasonFrom, withdrawnReasonOf, withdrawnText,
 } from './pharmacyText'
 import { useAcceptorName, type StaffNameLookup } from './staffNames'
@@ -269,9 +269,9 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
     if (reason.length < 8) return problems.refuse(reverse ? `pharmacy-reversal-${item.id}` : `pharmacy-reason-${item.id}`, 'Enter a reason of at least 8 characters.')
     const quantity = Number(data.get('quantity'))
     const unit = String(data.get('unit') ?? '').trim()
-    if (!reverse && (!Number.isFinite(quantity) || quantity <= 0 || !unit)) {
-      return problems.refuse(!Number.isFinite(quantity) || quantity <= 0 ? `pharmacy-quantity-${item.id}` : `pharmacy-unit-${item.id}`, 'Enter a positive quantity and unit.')
-    }
+    const wrongQuantity = reverse ? '' : quantityProblem(quantity)
+    if (wrongQuantity) return problems.refuse(`pharmacy-quantity-${item.id}`, wrongQuantity)
+    if (!reverse && !unit) return problems.refuse(`pharmacy-unit-${item.id}`, QUANTITY_AND_UNIT)
     asking.current = true
     let confirmed = false
     try {

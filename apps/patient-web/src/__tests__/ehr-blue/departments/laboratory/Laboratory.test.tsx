@@ -11,6 +11,7 @@ import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laborato
 import { flagFromRange, parseRange } from '../../../../ehr-blue/departments/laboratory/labText'
 import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewRequest'
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
+import { CHANGED_FIRST, MOVED_ON, TYPED_BEFORE } from '../../../../ehr-blue/departments/laboratory/labText'
 import { labPages, laboratoryPage } from '../../../../ehr-blue/departments/laboratory/page'
 import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { SAID_CHANGED, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_UNAVAILABLE } from '../../../said'
@@ -903,15 +904,253 @@ describe('sample custody', () => {
     expect(stageCard().textContent).not.toMatch(PERMISSION_NAMES)
   })
 
-  it('says a refused step in plain words, never the service’s, and does not read again for a version conflict', async () => {
+  // Pressing again would fail the same way, so the request is read again at once; read unchanged, only the step says it.
+  it('says a refused step in plain words, never the service’s, and reads the request again for a version conflict', async () => {
     await openAccession(CUSTODY, accession([specimen('required')]))
     api.transitionSpecimen.mockRejectedValue(problem(412, 'VERSION_CONFLICT', 'Specimen changed since it was loaded'))
     fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
     await answerSheet('Collect the sample', 'Mark collected')
+    await waitFor(() => expect(api.labAccession).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(alertsIn(stageCard())).toEqual([`Error: ${SAID_CHANGED}`]))
     expect(stageCard().textContent).not.toMatch(/Specimen changed|VERSION_CONFLICT/)
     expect(document.body.textContent).not.toContain('Specimen changed since it was loaded')
-    expect(api.labAccession).toHaveBeenCalledTimes(1)
+    for (const words of [CHANGED_FIRST, MOVED_ON]) expect(document.body.textContent).not.toContain(words)
+    expect(api.transitionSpecimen).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['its version (412)', problem(412, 'VERSION_CONFLICT', 'Specimen version changed')],
+    ['its step (409)', problem(409, 'SPECIMEN_STEP_NOT_ALLOWED', 'This sample has already been collected')],
+  ])('shows the step a colleague did first, and says that the request changed, when Lab refuses it for %s', async (_, refusal) => {
+    await openAccession(CUSTODY, accession([specimen('required')]))
+    api.transitionSpecimen.mockRejectedValueOnce(refusal)
+    api.labAccession.mockResolvedValue(accession([specimen('collected', { version: 3 })]))
+    const lists = api.labWorkItems.mock.calls.length
+    press(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
+    const said = await screen.findByText(CHANGED_FIRST)
+    expect(said.closest('[role="alert"]')).toBeTruthy()
+    expect(within(stageCard()).getByRole('button', { name: 'Mark received' })).toBeTruthy()
+    expect(within(stageCard()).queryByRole('button', { name: 'Mark collected' })).toBeNull()
+    // The pressed button is gone: focus is where the work goes on, not lost.
+    await waitFor(() => expect(document.activeElement?.id).toBe('lab-label-print'))
+    expect(document.body.textContent).not.toContain(refusal.message)
+    // Its row on the work list moved on as well.
+    expect(api.labWorkItems.mock.calls.length).toBe(lists + 1)
+    // The words go once the next step is recorded.
+    api.transitionSpecimen.mockResolvedValue(specimen('received', { version: 4 }))
+    api.labAccession.mockResolvedValue(accession([specimen('received', { version: 4 })]))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark received' }))
+    expect(await screen.findByText('Specimen marked received.')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByText(CHANGED_FIRST)).toBeNull())
+  })
+
+  it('says that the request changed after a step whose answer never came, and never that it was not recorded', async () => {
+    await openAccession(CUSTODY, accession([specimen('required')]))
+    // A colleague collected it first; then this person's "Mark received" is recorded, but its answer is lost.
+    api.transitionSpecimen.mockRejectedValueOnce(problem(412, 'VERSION_CONFLICT', 'Specimen version changed'))
+    api.labAccession.mockResolvedValue(accession([specimen('collected', { version: 3 })]))
+    press(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
+    expect(await screen.findByText(CHANGED_FIRST)).toBeTruthy()
+    const received = accession([specimen('received', { version: 4 })])
+    const read = deferred<LabAccession>()
+    api.labAccession.mockReturnValue(read.promise)
+    api.transitionSpecimen.mockRejectedValueOnce(new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' }))
+    press(within(stageCard()).getByRole('button', { name: 'Mark received' }))
+    await waitFor(() => expect(api.labAccession).toHaveBeenCalledTimes(3))
+    // Not said again before the request is read again.
+    expect(screen.queryByText(/^This request/)).toBeNull()
+    await act(async () => { read.resolve(received) })
+    expect(await screen.findByText(MOVED_ON)).toBeTruthy()
+    expect(within(stageCard()).queryByRole('button', { name: 'Mark received' })).toBeNull()
+    expect(document.body.textContent).not.toMatch(/not recorded|not saved/)
+  })
+
+  // The first press may be the step that is recorded: Lab then refuses the second, and nobody is told that it wasn't saved.
+  it('never says that a step was not saved after an earlier press of it whose answer never came', async () => {
+    await openAccession(CUSTODY, accession([specimen('required')]))
+    const lists = api.labAccession.mock.calls.length
+    api.transitionSpecimen.mockRejectedValueOnce(new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' }))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
+    await waitFor(() => expect(api.labAccession).toHaveBeenCalledTimes(lists + 1))
+    api.transitionSpecimen.mockRejectedValueOnce(problem(412, 'VERSION_CONFLICT', 'Specimen version changed'))
+    api.labAccession.mockResolvedValue(accession([specimen('collected', { version: 3 })]))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
+    expect(await screen.findByText(MOVED_ON)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/not saved/)
+  })
+
+  // Its button stays until the request has been read again: the second press is refused because of the first.
+  it('never says that a step was not saved when it was recorded and pressed again before the request was read', async () => {
+    api.labExecutions.mockResolvedValue({ items: [] })
+    await openAccession([...CUSTODY, ...PROCESSING], accession([specimen('collected', { version: 3 })]))
+    const read = deferred<LabAccession>()
+    api.labAccession.mockReturnValue(read.promise)
+    api.transitionSpecimen.mockResolvedValueOnce(specimen('received', { version: 4 }))
+      .mockRejectedValueOnce(problem(412, 'VERSION_CONFLICT', 'Specimen version changed'))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark received' }))
+    expect(await screen.findByText('Specimen marked received.')).toBeTruthy()
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark received' }))
+    await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledTimes(2))
+    await act(async () => { read.resolve(accession([specimen('received', { version: 4 })])) })
+    expect(await screen.findByText(MOVED_ON)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/not saved/)
+    // The next step, which a colleague did first, is one that was not saved.
+    api.startLabExecution.mockRejectedValueOnce(problem(409, 'EXECUTION_ALREADY_STARTED', 'This test has already been started'))
+    api.labExecutions.mockResolvedValue({ items: [execution({ status: 'in_progress', completedAt: null })] })
+    fireEvent.change(within(stageCard()).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Routine' } })
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Start execution' }))
+    expect(await screen.findByText(CHANGED_FIRST)).toBeTruthy()
+    expect(screen.queryByText(MOVED_ON)).toBeNull()
+  })
+
+  it('still says that a step was not saved after an earlier one was refused for want of access', async () => {
+    await openAccession(CUSTODY, accession([specimen('required')]))
+    api.transitionSpecimen.mockRejectedValueOnce(problem(403, 'FORBIDDEN', 'No access')).mockRejectedValueOnce(problem(412, 'VERSION_CONFLICT', 'Specimen version changed'))
+    const reads = api.labAccession.mock.calls.length
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
+    await waitFor(() => expect(api.labAccession).toHaveBeenCalledTimes(reads + 1))
+    api.labAccession.mockResolvedValue(accession([specimen('collected', { version: 3 })]))
+    fireEvent.click(await within(stageCard()).findByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
+    expect(await screen.findByText(CHANGED_FIRST)).toBeTruthy()
+  })
+
+  describe('knows its own steps', () => {
+    const a = (status: string) => specimen(status, { id: 'specimen-1', specimenIdentifier: 'SPC-A', version: status === 'collected' ? 3 : 4 })
+    const b = (status: string) => specimen(status, { id: 'specimen-2', specimenIdentifier: 'SPC-B', version: status === 'collected' ? 3 : 4 })
+    const stale = () => problem(412, 'VERSION_CONFLICT', 'Specimen version changed')
+    const receive = (sample: string) => {
+      fireEvent.click(within(within(stageCard()).getByRole('group', { name: `Venous blood, ${sample}` })).getByRole('button', { name: 'Mark received' }))
+    }
+    const settle = () => act(async () => { await new Promise(resolve => { setTimeout(resolve) }) })
+    const received = () => screen.findByText('Specimen marked received.')
+    /** A colleague has just started the test: this person's own press is refused. */
+    async function startToo() {
+      api.startLabExecution.mockRejectedValueOnce(problem(409, 'EXECUTION_ALREADY_STARTED', 'This test has already been started'))
+      api.labExecutions.mockImplementation(async (_: string, sample: string) => ({ items: sample === 'specimen-1' ? [execution({ status: 'in_progress', completedAt: null })] : [] }))
+      fireEvent.change(within(stageCard()).getAllByRole('textbox', { name: 'Reason' })[0]!, { target: { value: 'Routine' } })
+      fireEvent.click(within(stageCard()).getAllByRole('button', { name: 'Start execution' })[0]!)
+      expect(await screen.findByRole('button', { name: 'Complete execution' })).toBeTruthy()
+    }
+
+    it('on two samples, each pressed again while the other was being read', async () => {
+      await openAccession(CUSTODY, accession([a('collected'), b('collected')]))
+      const reads = [deferred<LabAccession>(), deferred<LabAccession>()]
+      for (const read of reads) api.labAccession.mockReturnValueOnce(read.promise)
+      const second = deferred<LabSpecimen>()
+      api.transitionSpecimen.mockResolvedValueOnce(a('received')).mockReturnValueOnce(second.promise).mockRejectedValueOnce(stale())
+      receive('SPC-A')
+      expect(await received()).toBeTruthy()
+      receive('SPC-B')
+      await act(async () => { reads[0]!.resolve(accession([a('received'), b('collected')])) })
+      await act(async () => { second.resolve(b('received')) })
+      api.labAccession.mockResolvedValue(accession([a('received'), b('received')]))
+      receive('SPC-B')
+      await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledTimes(3))
+      await act(async () => { reads[1]!.resolve(accession([a('received'), b('received')])) })
+      expect(await screen.findByText(MOVED_ON)).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(/not saved/)
+    })
+
+    it('where one recorded late is pressed again after another sample’s', async () => {
+      await openAccession(CUSTODY, accession([a('collected'), b('collected')]))
+      api.transitionSpecimen.mockRejectedValueOnce(problem(504, 'GATEWAY_TIMEOUT', 'Timeout')).mockResolvedValueOnce(b('received')).mockRejectedValueOnce(stale())
+      receive('SPC-A')
+      await settle()
+      api.labAccession.mockResolvedValue(accession([a('collected'), b('received')]))
+      receive('SPC-B')
+      expect(await received()).toBeTruthy()
+      await settle()
+      api.labAccession.mockResolvedValue(accession([a('received'), b('received')]))
+      receive('SPC-A')
+      expect(await screen.findByText(MOVED_ON)).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(/not saved/)
+    })
+
+    it('from a colleague’s, after a step whose answer never came was seen recorded', async () => {
+      await openAccession([...CUSTODY, ...PROCESSING], accession([a('collected')]))
+      api.transitionSpecimen.mockRejectedValueOnce(new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' }))
+      api.labAccession.mockResolvedValue(accession([a('received')]))
+      receive('SPC-A')
+      expect(await screen.findByText(MOVED_ON)).toBeTruthy()
+      await startToo()
+      expect(await screen.findByText(CHANGED_FIRST)).toBeTruthy()
+    })
+
+    it('from a colleague’s, after a read that came before its own answer', async () => {
+      await openAccession([...CUSTODY, ...PROCESSING], accession([a('collected'), b('collected')]))
+      const read = deferred<LabAccession>()
+      const answer = deferred<LabSpecimen>()
+      api.transitionSpecimen.mockResolvedValueOnce(a('received')).mockReturnValueOnce(answer.promise)
+      api.labAccession.mockReturnValueOnce(read.promise).mockResolvedValue(accession([a('received'), b('received')]))
+      receive('SPC-A')
+      expect(await received()).toBeTruthy()
+      receive('SPC-B')
+      await act(async () => { read.resolve(accession([a('received'), b('received')])) })
+      await act(async () => { answer.resolve(b('received')) })
+      await settle()
+      await startToo()
+      expect(await screen.findByText(CHANGED_FIRST)).toBeTruthy()
+    })
+
+    it('from a colleague’s on the other sample, pressed before its own was read', async () => {
+      await openAccession(CUSTODY, accession([a('collected'), b('collected')]))
+      const read = deferred<LabAccession>()
+      api.transitionSpecimen.mockResolvedValueOnce(a('received')).mockRejectedValueOnce(stale())
+      api.labAccession.mockReturnValueOnce(read.promise).mockResolvedValue(accession([a('received'), b('received')]))
+      receive('SPC-A')
+      expect(await received()).toBeTruthy()
+      receive('SPC-B')
+      expect(await screen.findByText(CHANGED_FIRST)).toBeTruthy()
+    })
+  })
+
+  it.each([
+    ['a refusal of what was typed (400)', problem(400, 'VALIDATION_FAILED', 'reason must be longer')],
+    ['a busy moment (429)', problem(429, 'RATE_LIMITED', 'Too many requests')],
+  ])('stops saying that the request changed once the next step gets %s', async (_, refusal) => {
+    await openAccession(CUSTODY, accession([specimen('required')]))
+    api.transitionSpecimen.mockRejectedValueOnce(problem(412, 'VERSION_CONFLICT', 'Specimen version changed')).mockRejectedValueOnce(refusal)
+    api.labAccession.mockResolvedValue(accession([specimen('collected', { version: 3 })]))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
+    expect(await screen.findByText(CHANGED_FIRST)).toBeTruthy()
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark received' }))
+    await waitFor(() => expect(alertsIn(stageCard())).toHaveLength(1))
+    expect(screen.queryByText(/^This request/)).toBeNull()
+    expect(api.labAccession).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['PAYMENT_REQUIRED', 'Error: This bill must be paid first.'],
+    ['PAYMENT_PENDING_CHECK', 'Error: A transfer on this bill is waiting to be checked.'],
+  ])('says a sample step refused for its bill (%s) as every page says it, not as a change', async (code, said) => {
+    await openAccession(CUSTODY, accession([specimen('required')]))
+    api.transitionSpecimen.mockRejectedValue(problem(409, code, 'The bill of this work item is open'))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
+    await waitFor(() => expect(alertsIn(stageCard())).toEqual([said]))
+    expect(screen.queryByText(/^This request/)).toBeNull()
+  })
+
+  it('keeps the condition of a sample received, however short, and asks for 3 characters where Lab needs them', async () => {
+    await openAccession(CUSTODY, accession([specimen('collected')]))
+    api.transitionSpecimen.mockResolvedValue(specimen('received', { version: 3 }))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Reject specimen' }))
+    const reason = await within(stageCard()).findByRole('textbox', { name: 'Rejection reason' })
+    fireEvent.change(reason, { target: { value: ' Hb ' } })
+    fireEvent.submit(reason.closest('form')!)
+    expect(await refusalOf(reason)).toBe('Write at least 3 characters.')
+    expect(api.transitionSpecimen).not.toHaveBeenCalled()
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Cancel' }))
+    fireEvent.change(screen.getByRole('textbox', { name: /^Notes or condition/ }), { target: { value: 'OK' } })
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark received' }))
+    await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', specimen('collected'), 'receive', 'OK'))
   })
 
   it('receives a collected sample with its condition, and offers rejecting it, as granted', async () => {
@@ -1496,6 +1735,222 @@ describe('testing and results', () => {
       { resultType: 'numeric', numericValue: 7.4, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'low' }, 'Transcription error', 'amendment')
   })
 
+  /** Opens Correct on the result shown, types 7.4 and a reason, and records it. */
+  async function correctTo74(card: HTMLElement) {
+    press(within(card).getByRole('button', { name: 'Correct: Hemoglobin' }))
+    const form = screen.getByRole('form', { name: 'Correct result: Hemoglobin' })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '7.4' } })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Reason' }), { target: { value: ' Wrong tube read ' } })
+    press(within(form).getByRole('button', { name: 'Record new revision' }))
+    await answerSheet('Record new revision', 'Record new revision')
+  }
+  const TYPED = 'You typed: 7.4 g/dL\nReason: Wrong tube read'
+  /** The same result once somebody else corrected it to 9.9. */
+  const theirs = (result: LabResult): LabResult => ({ ...result, currentVersion: 2,
+    revisions: [...result.revisions, revision({ version: 2, numericValue: 9.9, correctionReason: 'Recalibrated analyser' })] })
+
+  it.each([
+    ['at Check & release', draftResult(), theirs(draftResult())],
+    ['at Done', publishedResult(), theirs({ ...publishedResult(), status: 'entered_unverified', verificationStatus: 'unverified' })],
+  ])('closes a correction refused because a colleague corrected first, and keeps what was typed on the screen (%s)', async (_, before, after) => {
+    api.labExecutions.mockResolvedValueOnce({ items: [execution({ result: before })] }).mockResolvedValue({ items: [execution({ result: after })] })
+    api.correctLabResult.mockRejectedValue(problem(412, 'VERSION_CONFLICT', 'Lab result version 1 is stale'))
+    await correctTo74(await openReceived([...PROCESSING, 'lab.result.revise-released']))
+    const said = await screen.findByText(CHANGED_FIRST)
+    expect(said.closest('[role="alert"]')?.textContent).toContain(TYPED)
+    // No form is left to record 7.4, or the first value, over the colleague's correction.
+    expect(screen.queryByRole('form', { name: 'Correct result: Hemoglobin' })).toBeNull()
+    expect(within(stageCard()).getByText('9.9')).toBeTruthy()
+    // Correct opens it on what is recorded now.
+    press(within(stageCard()).getByRole('button', { name: 'Correct: Hemoglobin' }))
+    expect((screen.getByRole('textbox', { name: 'Numeric value' }) as HTMLInputElement).value).toBe('9.9')
+    expect(api.correctLabResult).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the correction open, with its words, when it is refused and nothing changed', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: draftResult() })] })
+    api.correctLabResult.mockRejectedValue(problem(412, 'VERSION_CONFLICT', 'Lab result version 1 is stale'))
+    await correctTo74(await openReceived([...PROCESSING, 'lab.result.revise-released']))
+    await waitFor(() => expect(api.labExecutions).toHaveBeenCalledTimes(2))
+    const form = screen.getByRole('form', { name: 'Correct result: Hemoglobin' })
+    expect((within(form).getByRole('textbox', { name: 'Numeric value' }) as HTMLInputElement).value).toBe('7.4')
+    expect(alertsIn(form)).toEqual([`Error: ${SAID_CHANGED}`])
+    expect(screen.queryByText(/^This request/)).toBeNull()
+  })
+
+  it('keeps on the screen a first result that a colleague entered before', async () => {
+    api.labExecutions.mockResolvedValueOnce({ items: [execution()] }).mockResolvedValue({ items: [execution({ result: draftResult() })] })
+    api.enterLabResult.mockRejectedValue(problem(412, 'VERSION_CONFLICT', 'This test already has a result'))
+    const card = await openReceived()
+    const form = within(card).getByRole('form', { name: /Hemoglobin/ })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '7.4' } })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Unit' }), { target: { value: 'g/dL' } })
+    fireEvent.change(within(form).getByRole('textbox', { name: /^Reference range/ }), { target: { value: '12-16' } })
+    fireEvent.change(within(form).getByRole('combobox', { name: 'Abnormal flag' }), { target: { value: 'critical_candidate' } })
+    fireEvent.submit(form)
+    const sheet = await screen.findByRole('dialog')
+    await act(async () => { fireEvent.click(within(sheet).getAllByRole('button').at(-1)!) })
+    const said = await screen.findByText(CHANGED_FIRST)
+    const words = () => screen.queryByText(/^You typed: /)?.textContent
+    const ALL = 'You typed: 7.4 g/dL\nReference range: 12-16\nFlag: Possibly critical'
+    expect(said.closest('[role="alert"]')?.textContent).toContain(ALL)
+    expect(within(stageCard()).getByText('7.1')).toBeTruthy()
+    // It stays while other steps are refused, for whatever reason, and goes once one is recorded.
+    for (const refusal of [problem(429, 'RATE_LIMITED', 'Too many requests'), problem(412, 'VERSION_CONFLICT', 'Stale'), null]) {
+      if (refusal) api.verifyLabResult.mockRejectedValueOnce(refusal)
+      else api.verifyLabResult.mockResolvedValue(verifiedResult())
+      fireEvent.click(within(stageCard()).getByRole('button', { name: 'Verify result version' }))
+      const check = await screen.findByRole('dialog', { name: 'Verify result version' })
+      expect(words()).toBe(ALL)
+      fireEvent.change(within(check).getByRole('textbox', { name: 'Verification reason' }), { target: { value: 'Review' } })
+      await act(async () => { fireEvent.click(within(check).getByRole('button', { name: 'Verify result version' })) })
+    }
+    await waitFor(() => expect(words()).toBeUndefined())
+  })
+
+  it.each([
+    ['the request', () => { api.labAccession.mockRejectedValueOnce(new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' })) }, 'Try again'],
+    ['its results', () => { api.labExecutions.mockRejectedValueOnce(new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' })) }, 'Refresh'],
+  ])('keeps on the screen a correction whose answer never came, when %s couldn’t be read just after either', async (_, down, button) => {
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: draftResult() })] })
+    api.correctLabResult.mockImplementation(async () => { down(); throw new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' }) })
+    await correctTo74(await openReceived([...PROCESSING, 'lab.result.revise-released']))
+    const again = await screen.findByRole('button', { name: button })
+    // Nothing of a result is shown while access to it can't be checked.
+    expect(document.body.textContent).not.toMatch(/You typed|7\.4|7\.1/)
+    await act(async () => { fireEvent.click(again) })
+    expect((await screen.findByText(/^You typed: /)).textContent).toBe(TYPED)
+    // The request reads as it was, so nothing says that it changed; only that this may not be saved.
+    expect(screen.getByRole('alert').textContent).toContain(TYPED_BEFORE)
+    expect(screen.queryByText(/^This request/)).toBeNull()
+    expect(within(stageCard()).getAllByText('7.1').length).toBeGreaterThan(0)
+  })
+
+  it('says of a correction only what was typed, and nothing where the saved value was only emptied', async () => {
+    api.labExecutions.mockResolvedValueOnce({ items: [execution({ result: draftResult() })] })
+      .mockResolvedValue({ items: [execution({ result: theirs(draftResult()) })] })
+    const card = await openReceived([...PROCESSING, 'lab.result.revise-released'])
+    const verify = async () => {
+      press(within(stageCard()).getByRole('button', { name: 'Verify result version' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Verify result version' })
+      fireEvent.change(within(sheet).getByRole('textbox', { name: 'Verification reason' }), { target: { value: 'Review' } })
+      await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Verify result version' })) })
+    }
+    // Only a reason was typed: the saved 7.1 isn't said to have been.
+    press(within(card).getByRole('button', { name: 'Correct: Hemoglobin' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), { target: { value: 'Wrong tube' } })
+    api.verifyLabResult.mockRejectedValueOnce(problem(412, 'VERSION_CONFLICT', 'Stale'))
+    await verify()
+    expect((await screen.findByText(/^You typed: /)).textContent).toBe('You typed:\nReason: Wrong tube')
+    // Nothing was typed: the value only emptied, another result type opened and left, the saved flag chosen again.
+    press(within(stageCard()).getByRole('button', { name: 'Correct: Hemoglobin' }))
+    const flag = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Abnormal flag' })
+    const savedFlag = flag.value
+    for (const value of ['critical_candidate', savedFlag]) fireEvent.change(flag, { target: { value } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Numeric value' }), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Text' }))
+    api.verifyLabResult.mockResolvedValue(verifiedResult())
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: verifiedResult() })] })
+    await verify()
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Correct result: Hemoglobin' })).toBeNull())
+    expect(screen.queryByText(/You typed/)).toBeNull()
+  })
+
+  it('keeps an earlier correction in words beside what was typed after it', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: draftResult() })] })
+    const down = () => new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' })
+    api.correctLabResult.mockImplementation(async () => { api.labExecutions.mockRejectedValueOnce(down()); throw down() })
+    await correctTo74(await openReceived([...PROCESSING, 'lab.result.revise-released']))
+    const refresh = async () => { await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Refresh' })) }) }
+    await refresh()
+    expect((await screen.findByText(/^You typed: /)).textContent).toBe(TYPED)
+    // The form opens again on the saved result. The same words are said once, others below them.
+    for (const [value, said] of [['7.4', TYPED], ['7.5', `${TYPED}\nYou typed: 7.5 g/dL\nReason: Wrong tube read`]] as const) {
+      const form = screen.queryByRole('form', { name: 'Correct result: Hemoglobin' })
+        ?? (press(within(stageCard()).getByRole('button', { name: 'Correct: Hemoglobin' })), screen.getByRole('form', { name: 'Correct result: Hemoglobin' }))
+      fireEvent.change(within(form).getByRole('textbox', { name: 'Numeric value' }), { target: { value } })
+      fireEvent.change(within(form).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Wrong tube read' } })
+      press(within(form).getByRole('button', { name: 'Record new revision' }))
+      await answerSheet('Record new revision', 'Record new revision')
+      await refresh()
+      expect((await screen.findByText(/^You typed: /)).textContent).toBe(said)
+    }
+  })
+
+  it('keeps a first result whose second save was under way as the first one’s read failed', async () => {
+    api.labExecutions.mockResolvedValueOnce({ items: [execution()] })
+    const second = deferred<never>()
+    const lost = () => new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' })
+    const read = deferred<never>()
+    api.enterLabResult.mockImplementationOnce(async () => { api.labExecutions.mockReturnValueOnce(read.promise); throw lost() }).mockReturnValueOnce(second.promise)
+    const card = await openReceived()
+    const form = within(card).getByRole('form', { name: 'Enter result: Hemoglobin' })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '7.4' } })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Unit' }), { target: { value: 'g/dL' } })
+    for (let press = 0; press < 2; press += 1) {
+      fireEvent.submit(form)
+      const sheet = await screen.findByRole('dialog')
+      await act(async () => { fireEvent.click(within(sheet).getAllByRole('button').at(-1)!) })
+    }
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    await act(async () => { read.reject(lost()) })
+    await act(async () => { second.reject(lost()) })
+    const refresh = screen.queryByRole('button', { name: 'Refresh' })
+    if (refresh) await act(async () => { fireEvent.click(refresh) })
+    expect((await screen.findByText(/^You typed: /)).textContent).toBe('You typed: 7.4 g/dL')
+    expect(within(stageCard()).getByRole('form', { name: 'Enter result: Hemoglobin' })).toBeTruthy()
+  })
+
+  it('keeps what was typed for one test when another test of the request takes its form away, and names the test', async () => {
+    const glucose = (fields: Record<string, unknown> = {}) => execution({ id: 'execution-2', test: { ...execution().test, name: 'Glucose' }, ...fields })
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: draftResult() }), glucose({ result: { ...draftResult(), id: 'result-2' } })] })
+    api.correctLabResult.mockRejectedValueOnce(problem(429, 'RATE_LIMITED', 'Too many requests'))
+    const card = await openReceived([...PROCESSING, 'lab.result.revise-released'])
+    await correctTo74(card)
+    expect(screen.queryByText(/You typed: /)).toBeNull()
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Correct: Glucose' }))
+    expect(screen.getByText(/You typed: /).textContent).toBe(`Hemoglobin\n${TYPED}`)
+    // A step on the other test leaves it; a correction given up says nothing of its own.
+    fireEvent.click(within(screen.getByRole('form', { name: 'Correct result: Glucose' })).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByText(/You typed: /).textContent).toBe(`Hemoglobin\n${TYPED}`)
+  })
+
+  it('says nothing more of a correction that was refused and then given up', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: draftResult() })] })
+    api.correctLabResult.mockRejectedValue(problem(429, 'RATE_LIMITED', 'Too many requests'))
+    const card = await openReceived([...PROCESSING, 'lab.result.revise-released'])
+    await correctTo74(card)
+    fireEvent.click(within(screen.getByRole('form', { name: 'Correct result: Hemoglobin' })).getByRole('button', { name: 'Cancel' }))
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: theirs(draftResult()) })] })
+    api.verifyLabResult.mockRejectedValue(problem(412, 'VERSION_CONFLICT', 'Stale'))
+    fireEvent.click(within(card).getByRole('button', { name: 'Verify result version' }))
+    const check = await screen.findByRole('dialog', { name: 'Verify result version' })
+    fireEvent.change(within(check).getByRole('textbox', { name: 'Verification reason' }), { target: { value: 'Review' } })
+    await act(async () => { fireEvent.click(within(check).getByRole('button', { name: 'Verify result version' })) })
+    expect(await screen.findByText(CHANGED_FIRST)).toBeTruthy()
+    expect(screen.queryByText(/^You typed: /)).toBeNull()
+  })
+
+  it.each([
+    ['Start execution', [], 'startLabExecution'],
+    ['Complete execution', [execution({ status: 'in_progress', completedAt: null, version: 1 })], 'completeLabExecution'],
+  ] as const)('keeps focus on “%s” when it is refused and nothing changed, so that pressing again doesn’t print a label', async (name, items, call) => {
+    api.labExecutions.mockResolvedValue({ items: [...items] })
+    const answered = deferred<never>()
+    api[call].mockReturnValue(answered.promise)
+    const card = await openReceived()
+    if (name === 'Start execution') fireEvent.change(within(card).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Routine' } })
+    const button = within(card).getByRole('button', { name }) as HTMLButtonElement
+    press(button)
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('true'))
+    // Disabled, a browser would take focus away from it.
+    expect(button.disabled).toBe(false)
+    await act(async () => { answered.reject(problem(412, 'VERSION_CONFLICT', 'Stale')) })
+    await waitFor(() => expect(api.labExecutions).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(alertsIn(stageCard())).toEqual([`Error: ${SAID_CHANGED}`]))
+    expect(document.activeElement).toBe(button)
+  })
+
   it('a correction works the flag out again where the number and its range gave it, and keeps one chosen by hand', async () => {
     const corrected = async (stored: Partial<LabResultRevision>, number: string, range?: string) => {
       const result = publishedResult()
@@ -1676,6 +2131,34 @@ describe('testing and results', () => {
     expect(api.labExecutions).toHaveBeenCalledTimes(1)
     expect(api.releaseLabResult).not.toHaveBeenCalled()
     expect(within(card).getByText('7.1')).toBeTruthy()
+  })
+
+  it('shows the check a colleague did first instead of the values as they were, and says so', async () => {
+    api.labExecutions.mockResolvedValueOnce({ items: [execution({ result: draftResult() })] })
+      .mockResolvedValue({ items: [execution({ result: verifiedResult() })] })
+    api.verifyLabResult.mockRejectedValue(problem(412, 'VERSION_CONFLICT', 'This result is already checked'))
+    const card = await openReceived()
+    fireEvent.click(within(card).getByRole('button', { name: 'Verify result version' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Verify result version' })
+    fireEvent.change(within(sheet).getByRole('textbox', { name: 'Verification reason' }), { target: { value: 'Review' } })
+    await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Verify result version' })) })
+    expect(await screen.findByText(CHANGED_FIRST)).toBeTruthy()
+    expect(within(stageCard()).queryByRole('button', { name: 'Verify result version' })).toBeNull()
+    expect(document.body.textContent).not.toContain('This result is already checked')
+    expect(api.labExecutions).toHaveBeenCalledTimes(2)
+    expect(api.releaseLabResult).not.toHaveBeenCalled()
+  })
+
+  it('asks for a check’s reason of 3 characters or more, which Lab keeps, before sending it', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: draftResult() })] })
+    const card = await openReceived()
+    fireEvent.click(within(card).getByRole('button', { name: 'Verify result version' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Verify result version' })
+    const reason = within(sheet).getByRole('textbox', { name: 'Verification reason' })
+    fireEvent.change(reason, { target: { value: ' OK ' } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Verify result version' }))
+    expect(await refusalOf(reason)).toBe('Write at least 3 characters.')
+    expect(api.verifyLabResult).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -1998,6 +2481,32 @@ describe('work from another facility', () => {
     expect(api.releaseLabResult).toHaveBeenCalledWith(DEMO_LABORATORY_ID, verifiedResult(), 'Reviewed')
     expect(document.body.textContent).not.toContain('Lab result result-1 was not found')
     expect(document.body.textContent).not.toContain('LAB_RESULT_NOT_FOUND')
+  })
+
+  it('closes a correction, and keeps focus on the request, once the list says that its order has ended', async () => {
+    as([...PROCESSING, 'lab.result.revise-released'])
+    const shown = (fields = {}) => answer([routed({ accessionId: 'accession-1', accessionNumber: 'ACC-2026-000123', specimenStatuses: ['received'], ...fields })])
+    const ended = deferred<ReturnType<typeof answer>>()
+    api.labWorkItems.mockResolvedValueOnce(shown())
+    api.labAccession.mockResolvedValue(accession([specimen('received')]))
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: draftResult() })] })
+    api.correctLabResult.mockRejectedValue(problem(409, 'ORDER_ROUTE_CLOSED', 'Closed'))
+    renderPage()
+    await openRecord()
+    api.labWorkItems.mockReturnValue(ended.promise)
+    press(await within(stageCard()).findByRole('button', { name: 'Correct: Hemoglobin' }))
+    const form = screen.getByRole('form', { name: 'Correct result: Hemoglobin' })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Wrong tube read' } })
+    press(within(form).getByRole('button', { name: 'Record new revision' }))
+    await answerSheet('Record new revision', 'Record new revision')
+    await waitFor(() => expect(api.labExecutions).toHaveBeenCalledTimes(2))
+    within(form).getByRole('button', { name: 'Record new revision' }).focus()
+    await act(async () => { ended.resolve(shown({ orderRoute: routeCard({ effectiveState: 'cancelled', access: 'read', endedKind: 'order_changed' }) })) })
+    expect(await screen.findByText('This order from another facility has ended, so nothing more can be recorded on it. You can still read what was recorded.')).toBeTruthy()
+    expect(screen.queryByRole('form', { name: 'Correct result: Hemoglobin' })).toBeNull()
+    // What was typed may still have to be told to the other facility.
+    expect(screen.getByText(/^You typed: /).textContent).toBe('You typed:\nReason: Wrong tube read')
+    await waitFor(() => expect(document.activeElement?.id).toBe('lab-stage-title'))
   })
 
   it('shows an accession on an ended order to be read only', async () => {

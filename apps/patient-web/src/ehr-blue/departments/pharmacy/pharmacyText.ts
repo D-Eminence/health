@@ -207,6 +207,22 @@ export function doseMissing(item: PharmacyWorkItem): boolean {
 
 export const DOSE_MISSING = 'Can’t dispense: dose missing'
 
+/** What Pharmacy asks for beside a dispensing's quantity, in classic's words. */
+export const QUANTITY_AND_UNIT = 'Enter a positive quantity and unit.'
+/** The largest quantity the record keeps (hid-system 0023, numeric(12,4)). */
+export const QUANTITY_MAX = 99_999_999.9999
+/**
+ * A scanner types into whichever field has the focus: a barcode's digits then stand as the quantity. Most have 12 to 14 and
+ * are refused; a short one of 8 digits is still a number that the record takes.
+ */
+export const QUANTITY_TOO_LARGE = 'This quantity is too large. Check that a barcode wasn’t scanned into this field.'
+
+/** What a quantity to dispense says at its field, or '' where it can be recorded. */
+export function quantityProblem(quantity: number): string {
+  if (!Number.isFinite(quantity) || quantity <= 0) return QUANTITY_AND_UNIT
+  return quantity > QUANTITY_MAX ? QUANTITY_TOO_LARGE : ''
+}
+
 /** The dose and frequency under the medicine in the list. */
 export function doseLine(item: PharmacyWorkItem): string {
   return `${doseText(item) ?? 'Dose not recorded'} · ${item.frequency || 'How often not recorded'}`

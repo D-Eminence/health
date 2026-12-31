@@ -17,6 +17,7 @@ import {
 } from './orders'
 import { labNeedsAttention, ownProgressText } from './progress'
 import { RouteNotices, routeStatus, routeStatusClass } from './Routing'
+import { routeToSay } from '../../../../staff/orderRoutes'
 import { isDemoFacility } from '../../../blueFacilities'
 import { useSampleCan } from '../../../frame/sampleAccess'
 
@@ -97,7 +98,7 @@ function OrderRow({ kind, record, to, patient, laboratory }: {
   const progressId = useId()
   // As today's list and the order page (rights.novu): only a novu backend's route, well formed (routeOf), is said.
   const route = usesNovuBackend() ? routeOf(record) : null
-  const status = route ? routeStatus(route, patient) : null
+  const status = route ? routeStatus(routeToSay(route, record.status), patient) : null
   const detail = orderDetail(kind, record)
   const recorded = formatWhen(text(record.createdAt))
   // Where it is in this facility's own pharmacy or laboratory (ORD-3), on a line of its own; nothing when not sent here.

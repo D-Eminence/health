@@ -29,6 +29,8 @@ import {
   CannotCompleteEndings, endingKey, OrderEndingActions, type CannotCompleteEnding, type OrderEndingMode,
 } from './CannotComplete'
 import { useLearnDocumentTypesServed, useWorkItemDocumentsOffered, WorkItemDocuments, workItemDocumentsTitleId } from './WorkItemDocuments'
+import { reasonProblem } from '../../ehr-blue/departments/laboratory/labText'
+import { QUANTITY_AND_UNIT, quantityProblem } from '../../ehr-blue/departments/pharmacy/pharmacyText'
 import { campaignStatusLabel, createdText, memberRoleLabel, sexText, statusLabel } from '../../ehr-blue/departments/outreach/outreachParts'
 import { notAnOcrId } from '../ocrIdWords'
 import { jobStatusWords } from '../../ehr-blue/departments/migrate/ocrSteps'
@@ -262,7 +264,10 @@ function AccessionForm({ facilityId, item, onCreated }: { facilityId: string; it
     const specimenType = String(form.get('specimenType') ?? '').trim()
     const reason = String(form.get('reason') ?? '').trim()
     setError(''); problems.clear()
-    if (!specimenType || !reason) return problems.refuse(!specimenType ? 'lab-specimen-type' : 'lab-accession-reason', 'Enter a specimen type and clinical reason.')
+    const missing = 'Enter a specimen type and clinical reason.'
+    if (!specimenType) return problems.refuse('lab-specimen-type', missing)
+    const unexplained = reasonProblem(reason, missing)
+    if (unexplained) return problems.refuse('lab-accession-reason', unexplained)
     setBusy(true)
     try { onCreated(await staffApi.createLabAccession(facilityId, item.id, specimenType, reason)) }
     catch (caught) { setError(errorText(caught, 'Accession could not be created.')) }
@@ -283,8 +288,9 @@ const SPECIMEN_STEP_DONE: Record<SpecimenActionKind, string> = {
 }
 
 function SpecimenAction({ facilityId, accessionId, specimen, permissions, onStarted, onChanged, onRefused }: { facilityId: string; accessionId: string; specimen: LabSpecimen; permissions: string[]; onStarted: () => void; onChanged: (message: string) => void; onRefused: (error: unknown) => void }) {
+  // Lab rejects only a sample already taken (hid-system 0019:184-185).
   const actions: SpecimenActionKind[] = specimen.status === 'required'
-    ? ['collect', 'reject'] : specimen.status === 'collected' ? ['receive', 'reject'] : []
+    ? ['collect'] : specimen.status === 'collected' ? ['receive', 'reject'] : []
   const allowed = actions.filter(action => permissions.includes(`lab.specimen.${action}`))
   const [action, setAction] = useState<SpecimenActionKind>(allowed[0] ?? 'collect')
   const [busy, setBusy] = useState(false)
@@ -296,7 +302,8 @@ function SpecimenAction({ facilityId, accessionId, specimen, permissions, onStar
     if (busy) return
     const detail = String(new FormData(event.currentTarget).get('detail') ?? '').trim()
     setError(''); problems.clear()
-    if (action === 'reject' && !detail) return problems.refuse(`lab-detail-${specimen.id}`, 'Enter a rejection reason.')
+    const unexplained = action === 'reject' ? reasonProblem(detail, 'Enter a rejection reason.') : ''
+    if (unexplained) return problems.refuse(`lab-detail-${specimen.id}`, unexplained)
     setBusy(true); onStarted()
     try { await staffApi.transitionSpecimen(facilityId, accessionId, specimen, action, detail); onChanged(SPECIMEN_STEP_DONE[action]) }
     catch (caught) { setError(errorText(caught, 'Specimen could not be updated. Refresh and try again.', routed)); onRefused(caught) }
@@ -357,7 +364,8 @@ function ResultEntry({ facilityId, execution, result, onStarted, onChanged, onRe
       return
     }
     const reason = String(form.get('reason') ?? '').trim()
-    if (result && !reason) return problems.refuse(`lab-result-reason-${execution.id}`, 'Explain the correction or amendment.')
+    const unexplained = result ? reasonProblem(reason, 'Explain the correction or amendment.') : ''
+    if (unexplained) return problems.refuse(`lab-result-reason-${execution.id}`, unexplained)
     setBusy(true); onStarted()
     try {
       const updated = result
@@ -401,7 +409,8 @@ function ResultGovernance({ facilityId, result, action, onStarted, onChanged, on
     if (busy) return
     const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim()
     setError(''); problems.clear()
-    if (!reason) return problems.refuse(reasonId, 'Enter a reason for this decision.')
+    const unexplained = reasonProblem(reason, 'Enter a reason for this decision.')
+    if (unexplained) return problems.refuse(reasonId, unexplained)
     setBusy(true); onStarted()
     try {
       const value = action === 'verify'
@@ -614,7 +623,8 @@ function ExecutionPanel({ facilityId, specimen, permissions, generation, recheck
     const reason = String(form.get('reason') ?? '').trim()
     const method = String(form.get('method') ?? '').trim()
     setStartError(''); startProblems.clear()
-    if (!reason) return startProblems.refuse(`lab-start-reason-${specimen.id}`, 'Enter a reason to begin execution.')
+    const unexplained = reasonProblem(reason, 'Enter a reason to begin execution.')
+    if (unexplained) return startProblems.refuse(`lab-start-reason-${specimen.id}`, unexplained)
     setBusy(true); setNotice('')
     try { changedExecution(await staffApi.startLabExecution(facilityId, specimen, reason, method), 'Analytical execution started.') }
     catch (caught) { setStartError(errorText(caught, 'Execution could not be started. Refresh the specimen first.', routed)); recheckAccess(caught) }
@@ -1057,9 +1067,9 @@ function PharmacyAction({ facilityId, item, permissions, said, documents, onChan
     if (reason.length < 8) return problems.refuse(reverse ? `pharmacy-reversal-${item.id}` : `pharmacy-reason-${item.id}`, 'Enter a reason of at least 8 characters.')
     const quantity = Number(form.get('quantity'))
     const unit = String(form.get('unit') ?? '').trim()
-    if (!reverse && (!Number.isFinite(quantity) || quantity <= 0 || !unit)) {
-      return problems.refuse(!Number.isFinite(quantity) || quantity <= 0 ? `pharmacy-quantity-${item.id}` : `pharmacy-unit-${item.id}`, 'Enter a positive quantity and unit.')
-    }
+    const wrongQuantity = reverse ? '' : quantityProblem(quantity)
+    if (wrongQuantity) return problems.refuse(`pharmacy-quantity-${item.id}`, wrongQuantity)
+    if (!reverse && !unit) return problems.refuse(`pharmacy-unit-${item.id}`, QUANTITY_AND_UNIT)
     setBusy(true)
     try {
       if (reverse) {

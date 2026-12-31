@@ -375,6 +375,25 @@ describe('the window', () => {
     expect(api.withdrawLabResult).not.toHaveBeenCalled()
   })
 
+  it('opens no correction while a changed result is being read again', async () => {
+    await open(released())
+    const sheet = await openWindow()
+    choose(sheet, 'other_person')
+    api.withdrawLabResult.mockRejectedValueOnce(problem(412, 'VERSION_CONFLICT'))
+    let answer: (value: unknown) => void = () => {}
+    api.labExecutions.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    await press(sheet)
+    const instead = () => within(sheet).getByRole('button', { name: 'Correct it instead' })
+    expect(instead().getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(instead())
+    expect(screen.queryByRole('form', { name: 'Correct result: Haemoglobin' })).toBeNull()
+    await act(async () => { answer({ items: [execution(released({ currentVersion: 2, currentReleasedVersion: 2,
+      revisions: [revision(RELEASED_REVISION), revision({ ...RELEASED_REVISION, version: 2, numericValue: 11.7 })] }))] }) })
+    await waitFor(() => expect(instead().getAttribute('aria-disabled')).toBeNull())
+    fireEvent.click(instead())
+    expect(screen.getByRole('form', { name: 'Correct result: Haemoglobin' })).toBeTruthy()
+  })
+
   it('opens the correction instead', async () => {
     await open(released())
     fireEvent.click(within(await openWindow()).getByRole('button', { name: 'Correct it instead' }))
@@ -846,6 +865,95 @@ describe('a colleague withdrew it while this page was open', () => {
     expect(screen.getByText('This result was withdrawn, so this was not saved.')).toBeTruthy()
     expect(text()).not.toMatch(VALUES)
     expect(screen.getByRole('heading', { level: 2, name: /Withdrawn/ }).contains(document.activeElement)).toBe(true)
+  })
+
+  /** Types a correction of the result shown and sends it; Lab answers `code`. */
+  const correct = async (code: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Correct: Haemoglobin' }))
+    const form = screen.getByRole('form', { name: 'Correct result: Haemoglobin' })
+    fireEvent.change(form.querySelector('#lab-value-execution-1')!, { target: { value: '9.4' } })
+    fireEvent.change(form.querySelector('#lab-reason-execution-1')!, { target: { value: 'Typed wrongly (fictional)' } })
+    await act(async () => { fireEvent.submit(form) })
+    const sheet = await screen.findByRole('dialog')
+    api.correctLabResult.mockRejectedValueOnce(problem(409, code))
+    await act(async () => { fireEvent.click(within(sheet).getAllByRole('button').at(-1)!) })
+    expect(api.correctLabResult).toHaveBeenCalledTimes(1)
+  }
+  const TYPED = /What was typed here|You typed|9\.4|changed somewhere else|changed a moment ago/
+
+  it('a correction is refused: says only that it was withdrawn, never the value typed for it', async () => {
+    await open(released())
+    let answer: (value: unknown) => void = () => {}
+    api.labExecutions.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    await correct('LAB_RESULT_WITHDRAWN')
+    // Also before the request has been read again.
+    expect(screen.getByText('This result was withdrawn, so this was not saved.')).toBeTruthy()
+    expect(text()).not.toMatch(TYPED)
+    await act(async () => { answer({ items: [execution(gone(released(), { byYou: false }))] }) })
+    const heading = await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
+    await waitFor(() => expect(heading.contains(document.activeElement)).toBe(true))
+    expect(screen.getByText('This result was withdrawn, so this was not saved.')).toBeTruthy()
+    expect(text()).not.toMatch(TYPED)
+    expect(text()).not.toMatch(VALUES)
+  })
+
+  it('a correction refused because the request only moved on reads that it was withdrawn: no value typed stands beside it', async () => {
+    await open(released())
+    reads(gone(released(), { byYou: false }))
+    await correct('RESULT_VERSION_CONFLICT')
+    expect(await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })).toBeTruthy()
+    expect(text()).not.toMatch(/What was typed here|You typed|9\.4/)
+    expect(text()).not.toMatch(VALUES)
+  })
+
+  describe('on a request with two samples', () => {
+    const second = (result: LabResult) => execution(result, { id: 'execution-2', specimenId: 'specimen-2', test: { codeSystem: 'LOINC', code: '6690-2', name: 'White cells' } })
+    const readBoth = (one: LabResult, two: LabResult) => api.labExecutions.mockImplementation(async (_facility: string, id: string) => ({
+      items: id === 'specimen-1' ? [execution(one)] : [second({ ...two, id: 'result-2', executionId: 'execution-2' })] }))
+    const openBoth = async (one: LabResult, two: LabResult) => {
+      api.labWorkItems.mockResolvedValue({ items: [item({ specimenStatuses: ['received', 'received'] })] })
+      api.labAccession.mockResolvedValue(accession([specimen(), specimen({ id: 'specimen-2', specimenIdentifier: 'SPC-2' })]))
+      readBoth(one, two)
+      renderDept(<Laboratory />, { route: '/provider/laboratory/work/work-item-1' })
+      await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })
+    }
+    /** Checks the test at `at`, which a colleague withdrew meanwhile. */
+    const checkRefused = async (at: number) => {
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Verify result version' }))[at]!)
+      const sheet = await screen.findByRole('dialog', { name: 'Verify result version' })
+      fireEvent.change(within(sheet).getByLabelText('Verification reason'), { target: { value: 'Looks right' } })
+      api.verifyLabResult.mockRejectedValueOnce(problem(409, 'LAB_RESULT_WITHDRAWN'))
+      await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Verify result version' })) })
+      await screen.findByText('This result was withdrawn, so this was not saved.')
+    }
+
+    it('the correction of the other test stays open as it was typed', async () => {
+      await openBoth(entered(), entered())
+      fireEvent.click(await screen.findByRole('button', { name: 'Correct: White cells' }))
+      const value = () => document.querySelector<HTMLInputElement>('#lab-value-execution-2')
+      fireEvent.change(value()!, { target: { value: '5.6' } })
+      readBoth(gone(entered(), { byYou: false }), entered())
+      await checkRefused(0)
+      expect(await screen.findByRole('heading', { level: 2, name: /Withdrawn: Haemoglobin/ })).toBeTruthy()
+      expect(value()?.value).toBe('5.6')
+      expect(text()).not.toMatch(TYPED)
+    })
+
+    it('focus goes to the test whose step was refused, not to one withdrawn before', async () => {
+      await openBoth(gone(entered(), { byYou: false }), entered())
+      readBoth(gone(entered(), { byYou: false }), gone(entered(), { byYou: false }))
+      await checkRefused(0)
+      const heading = await screen.findByRole('heading', { level: 2, name: /Withdrawn: White cells/ })
+      await waitFor(() => expect(heading.contains(document.activeElement)).toBe(true))
+    })
+  })
+
+  it('a correction refused because a colleague corrected it first still shows what was typed', async () => {
+    await open(released())
+    reads(beingCorrected())
+    await correct('RESULT_VERSION_CONFLICT')
+    expect(await screen.findByText(/This request was changed somewhere else first, so your step was not saved/)).toBeTruthy()
+    expect(text()).toMatch(/9\.4/)
   })
 })
 

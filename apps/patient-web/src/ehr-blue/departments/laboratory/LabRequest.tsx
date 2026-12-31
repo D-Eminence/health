@@ -27,8 +27,8 @@ import { PaidLine, PaymentStep } from '../pharmacy/pointOfCare'
 import { billHoldsWork, billNow, billOf, billOwing, outsideOf, paysFirst, type TakenBill } from '../pharmacy/pocFields'
 import { useLabRecord } from './labRecord'
 import { Labels, usePrint } from './labPrint'
-import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabSubject } from './labSteps'
-import { correctionWaiting, LAB_RESULTS_HIDDEN, stampText } from './labText'
+import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabStepOn, type LabSubject } from './labSteps'
+import { asShown, CHANGED_FIRST, changedMeanwhile, correctionWaiting, LAB_RESULTS_HIDDEN, labResultsReadDoubt, MOVED_ON, TYPED_BEFORE, stampText } from './labText'
 import {
   ageSex, clinicalIndicationOf, factsOfItem, factsOfRecord, personOf, requestOf, stageFrom, STAGE_LABEL, STAGES, stageText, waitedText, walkInOf, withdrawnItem,
   type LabPerson, type LabStage,
@@ -73,6 +73,13 @@ function StageTrack({ stage }: { readonly stage: LabStage }) {
     </li>)}
   </ol>
 }
+
+/** A result as it is shown: a correction of it is open only while it stays the same. */
+const resultShown = (execution: LabExecution) => `${execution.id}-${execution.result?.currentVersion}-${execution.result?.status}`
+
+/** A request as it is shown, with its samples, tests and results: another person's step changes it. */
+const requestShown = (accession: LabAccession | null, executions: readonly LabExecution[]): string =>
+  JSON.stringify([accession?.id, accession?.specimens.map(asShown), executions.map(asShown)])
 
 /**
  * One lab request, opened from the work list: who it is for, where it is (the stage track), the one thing to do now
@@ -150,6 +157,23 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     signal => commerce.catalogueItems(facilityId, { kind: 'lab_test', q: test }, signal))
   const sampleGuess = catalogue.data?.items.find(entry => entry.name.toLowerCase() === test.toLowerCase())?.packSize ?? null
   const [notice, setNotice] = useState('')
+  // The request as it was when a step on it was refused because it had moved on, or got no clear answer; what was read
+  // since is compared with it.
+  const [movedFrom, setMovedFrom] = useState<string | null>(null)
+  // Whether it may be this person's own step that changed it, as of the last refusal.
+  const [perhapsOwn, setPerhapsOwn] = useState(false)
+  // The samples and tests, as they were shown, on which a step of this person's own was recorded or got no answer. Its
+  // button is there until they have been read again, and a second press is refused because of the first. '' to register.
+  const own = useRef(new Set<string>())
+  // What was typed for a result and not saved, by its test, once its form is gone: kept until a step on that test is recorded.
+  const [lost, setLost] = useState<ReadonlyMap<string, readonly string[]>>(new Map())
+  const asRead = requestShown(accession, executions)
+  const movedOn = movedFrom !== null && movedFrom !== asRead && !record.loading && !record.hidden && !record.error && !closed
+  // The test whose last step was refused because its result was withdrawn meanwhile.
+  const [notKept, setNotKept] = useState('')
+  // Never for a withdrawn result: no value stands beside it.
+  const typedBefore = record.hidden || record.error ? [] : executions
+    .filter(execution => lost.has(execution.id) && execution.id !== notKept && !(execution.result && isWithdrawn(execution.result)))
   const [waitingFor, setWaitingFor] = useState<number | null>(null)
   const [correcting, setCorrecting] = useState<string | null>(null)
   const focus = useFocusById()
@@ -158,7 +182,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const cannotComplete = cannotCompleteOffered(route, permissions, 'lab', cannotServed)
 
   const withdrawn = executions.filter(execution => execution.result && isWithdrawn(execution.result))
-  const firstWithdrawn = withdrawn[0]?.result?.id
+  const firstWithdrawn = (withdrawn.find(execution => execution.id === notKept) ?? withdrawn[0])?.result?.id
   const mixedUp = !route && withdrawn.some(({ result }) => isMixUp(result!.withdrawal, withdrawnHere.get(result!.id)?.asked))
   const alsoDoubted = mixedUp ? sameDay.filter(other => !siblings.some(sibling => sibling.id === other.id)) : []
   const others = alsoDoubted.length > 0 ? [...siblings, ...alsoDoubted] : siblings
@@ -175,6 +199,12 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     setWaitingFor(null)
     focus([...(refused && firstWithdrawn ? [withdrawnTitleId(firstWithdrawn)] : []), 'lab-label-print', 'lab-stage-title', 'lab-record-title'], true)
   }, [waitingFor, record.reads, record.loading, focus, refused, firstWithdrawn])
+  // An order that has ended takes its step away, also when only the list says so later: focus goes to the stage then.
+  const wasClosed = useRef(closed)
+  useLayoutEffect(() => {
+    if (closed && !wasClosed.current && !ended) focus('lab-stage-title', true)
+    wasClosed.current = closed
+  }, [closed, ended, focus])
 
   // Withdrawing a result (WithdrawResult.tsx): the test whose window is open, what the last press that didn't do it said, and
   // the key each request goes with, kept while no answer came, so that pressing again can't do it twice.
@@ -191,11 +221,12 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     const request = `${result.id}:${result.currentVersion}:${reason}`
     const key = keys.current.get(request) ?? crypto.randomUUID()
     keys.current.set(request, key)
-    setSending(true); setProblem(null); setNotice(''); setRefused('')
+    setSending(true); setProblem(null); setNotice(''); setRefused(''); setMovedFrom(null)
     try {
       const answer = await staffApi.withdrawLabResult(facilityId, result, reason, key)
       onWithdrawn()
       if (!open.current) return
+      own.current.add(asShown(execution))
       setWithdrawnHere(current => new Map(current).set(result.id, { execution, answer, asked: reason }))
       setWithdrawing(null)
       focus(withdrawnTitleId(result.id))
@@ -204,6 +235,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       const said = withdrawProblem(caught, asked, result.currentReleasedVersion != null)
       if (!said.unknown) keys.current.delete(request)
       if (!open.current) return
+      if (said.unknown) own.current.add(asShown(execution))
       setProblem({ ...said, executionId: execution.id, critical: said.unknown ? criticalWarning(result, asked) : null })
       // It may be withdrawn, or not what this page shows any more.
       if (said.unknown || said.changed) { record.reload(); onListChanged() }
@@ -223,19 +255,43 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const about = problem && executions.find(execution => execution.id === problem.executionId)
   const stands = problem && !(about?.result && isWithdrawn(about.result)) ? problem : null
 
-  function onRefused(caught: unknown) {
-    if (!isHidApiError(caught) || caught.code !== 'LAB_RESULT_WITHDRAWN') return record.recheck(caught)
-    setRefused(errorText(caught, ''))
-    setNotice('')
-    setCorrecting(null)
-    setWaitingFor(record.reads)
-    record.reload()
-    onListChanged()
+  /**
+   * A step `on` a sample or a test was refused, or its answer never came: the record is read again where that leaves access
+   * in doubt, or where the request moved on. One refused because the result was withdrawn meanwhile says that alone: a
+   * value typed for it is not shown again.
+   */
+  function onRefused(caught: unknown, on: LabStepOn) {
+    setProblem(null)
+    if (isHidApiError(caught) && caught.code === 'LAB_RESULT_WITHDRAWN') {
+      setRefused(errorText(caught, ''))
+      if (on) setNotKept(on.id)
+      setNotice(''); setMovedFrom(null)
+      // Only its own form: a correction of another test stays as it was typed.
+      setCorrecting(current => on && 'test' in on && current === resultShown(on) ? null : current)
+      setWaitingFor(record.reads)
+      record.reload()
+      onListChanged()
+      return
+    }
+    setRefused('')
+    record.recheck(caught)
+    const moved = changedMeanwhile(caught)
+    const doubt = labResultsReadDoubt(caught)
+    if (!moved && !doubt) { setMovedFrom(null); return }
+    // The step's form goes with its words once the request is no longer as it was, so the page says it then.
+    const pressed = on ? asShown(on) : ''
+    if (doubt === 'unverified') own.current.add(pressed)
+    setNotice(''); setMovedFrom(asRead); setWaitingFor(record.reads); setPerhapsOwn(own.current.has(pressed))
+    // Its row on the work list moved on too. Registering, with no accession yet, asks for the list itself.
+    if (moved && accessionId) onListChanged()
   }
 
-  function done(message: string) {
+  /** A step was recorded `on` a sample or a test. */
+  function done(message: string, on: LabStepOn) {
+    own.current.add(on ? asShown(on) : '')
     setProblem(null); setRefused('')
-    setNotice(message)
+    setNotice(message); setMovedFrom(null)
+    if (on) setLost(previous => new Map([...previous].filter(([test]) => test !== on.id)))
     setWaitingFor(record.reads)
     record.reload()
     onListChanged()
@@ -257,6 +313,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const overWithdrawn = (execution: LabExecution) => !route && Boolean(execution.result) && savedOverWithdrawn(execution.result!)
   const canCorrect = (execution: LabExecution) => Boolean(execution.result) && !overWithdrawn(execution) && permissions.includes('lab.result.correct')
     && (execution.result!.currentReleasedVersion !== execution.result!.currentVersion || permissions.includes('lab.result.revise-released'))
+  const isCorrecting = (execution: LabExecution) => canCorrect(execution) && correcting === resultShown(execution)
   const canWithdraw = !route && !closed && permissions.includes(WITHDRAW_PERMISSION)
   // Without the name nobody can tell whose result it is, so a true one could be withdrawn.
   const withdrawButton = (execution: LabExecution) => !canWithdraw ? null : !subject.named
@@ -277,6 +334,9 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const listedWithdrawn = withdrawnItem(item) && !permissions.includes('lab.execution.read')
   const nothingLeft = listedWithdrawn || (stage === 'done' && withdrawn.length > 0 && released.length === 0)
   const step = { facilityId, permissions, subject, routed: Boolean(route), onDone: done, onRefused }
+  /** The form of one test's result. */
+  const formOf = ({ id }: LabExecution) => ({ ...step,
+    onLeft: (typed: string) => setLost(previous => new Map(previous).set(id, [...(previous.get(id) ?? []).filter(words => words !== typed), typed])) })
   // How long it has waited, only while it waits: a finished request, or an ended order, is not waiting.
   const waited = stage === 'done' || closed ? null : waitedText(item.acceptedAt)
 
@@ -296,6 +356,9 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {refused ? <Alert intent="error">{refused}</Alert> : null}
     {/* No answer came and the record can't be read since, so the button it stood beside is gone: still said. */}
     {stands && !about && !withdrawing ? <Alert intent="error" live={false} title={stands.critical}>{stands.text}</Alert> : null}
+    {movedOn || typedBefore.length > 0 ? <Alert intent="warning">{!movedOn ? TYPED_BEFORE : perhapsOwn ? MOVED_ON : CHANGED_FIRST}
+      {typedBefore.map(execution => <span key={execution.id} className="mt-1 block break-words whitespace-pre-line">
+        {record.executions.length > 1 ? `${execution.test.name}\n` : ''}{lost.get(execution.id)?.join('\n')}</span>)}</Alert> : null}
     {listedWithdrawn ? <Alert intent="info" live={false}>The lab withdrew this result. If this patient still needs the test, {asked.walkIn ? 'make' : 'ask the doctor for'} a new request.</Alert> : null}
     {withdrawn.map(execution => <WithdrawnCard key={execution.id} execution={execution} here={withdrawnHere.get(execution.result!.id)} routed={Boolean(route)} asked={asked} />)}
 
@@ -335,13 +398,13 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
           || specimen.status === 'received').map(specimen => <TestingStep key={`${specimen.id}-${specimen.version}`} {...step} specimen={specimen}
             accessionId={accession.id} test={test} executions={bySpecimen(specimen.id)} executionsRead={record.executionsRead} />) : null}
         {stage === 'enter' && !record.hidden && !closed ? (permissions.includes('lab.result.enter')
-          ? toEnter.map(execution => <ResultForm key={execution.id} {...step} execution={execution} result={null} facilityOnePerson={facilityOnePerson} />)
+          ? toEnter.map(execution => <ResultForm key={execution.id} {...formOf(execution)} execution={execution} result={null} facilityOnePerson={facilityOnePerson} />)
           : <p className="m-0 text-[15px] text-ink-2">Waiting for someone who can enter results.</p>) : null}
         {/* A result waiting to be checked can be corrected first (a new version, checked in its turn), as on today's page
             (Operations.tsx ExecutionCard): whoever spots a mistake before release fixes it instead of checking it. A
             correction of a released result says, above its check, that the clinician still sees the earlier one. On an ended
             order the result is only shown, as never released: no one can check or release it. */}
-        {stage === 'check' && !record.hidden ? toCheck.map(execution => <div key={`${execution.id}-${execution.result?.currentVersion}-${execution.result?.status}`} className="flex flex-col gap-3">
+        {stage === 'check' && !record.hidden ? toCheck.map(execution => <div key={resultShown(execution)} className="flex flex-col gap-3">
           {correctionWaiting(execution.result) ? <Alert intent="warning" size="sm">{closed
             ? 'This corrects a result that was already released. The clinician still sees the earlier result.'
             : <>This corrects a result that was already released. Until this one is released, the clinician still sees the earlier result.</>}</Alert> : null}
@@ -353,29 +416,29 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
             <Alert intent="warning" size="sm" live={false}>An earlier version of this result was withdrawn, so this one can’t be checked or released. Withdraw it too.</Alert>
             <div className="flex flex-col gap-1"><p className="m-0 text-title-3 text-ink break-words">{execution.test.name}</p><ResultValue result={execution.result!} /></div>
           </> : <CheckStep {...step} execution={execution} />}
-          {correcting !== execution.id ? <div className="flex flex-wrap gap-2 empty:hidden">
-            {canCorrect(execution) ? <Button variant="ghost" icon={Pencil} onClick={() => setCorrecting(execution.id)}>
+          {!isCorrecting(execution) ? <div className="flex flex-wrap gap-2 empty:hidden">
+            {canCorrect(execution) ? <Button variant="ghost" icon={Pencil} onClick={() => setCorrecting(resultShown(execution))}>
               Correct<span className="sr-only">: {execution.test.name}</span></Button> : null}
             {withdrawButton(execution)}
           </div> : null}
           {withdrawSaid(execution)}
-          {correcting === execution.id ? <ResultForm {...step} execution={execution} result={execution.result} onCancel={() => setCorrecting(null)}
-            onDone={message => { setCorrecting(null); done(message) }} /> : null}
+          {isCorrecting(execution) ? <ResultForm {...formOf(execution)} execution={execution} result={execution.result} onCancel={() => setCorrecting(null)}
+            onDone={(message, on) => { setCorrecting(null); done(message, on) }} /> : null}
         </div>) : null}
         {stage === 'done' && !record.hidden ? <>
           {released.length > 0 ? <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
             {released.map(execution => <li key={execution.id} className="flex flex-col gap-3 py-3 first:pt-0">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-[1_1_12rem]"><p className="m-0 text-title-3 text-ink break-words">{execution.test.name}</p><ResultValue result={execution.result!} /></div>
-                {correcting !== execution.id ? <div className="flex flex-wrap gap-2 empty:hidden">
-                  {canCorrect(execution) ? <Button variant="ghost" icon={Pencil} onClick={() => setCorrecting(execution.id)}>Correct<span className="sr-only">: {execution.test.name}</span></Button> : null}
+                {!isCorrecting(execution) ? <div className="flex flex-wrap gap-2 empty:hidden">
+                  {canCorrect(execution) ? <Button variant="ghost" icon={Pencil} onClick={() => setCorrecting(resultShown(execution))}>Correct<span className="sr-only">: {execution.test.name}</span></Button> : null}
                   {withdrawButton(execution)}
                 </div> : null}
               </div>
               {overWithdrawn(execution) ? <Alert intent="warning" size="sm" live={false}>An earlier version of this result was withdrawn, so this one can’t be corrected. If it is wrong too, withdraw it.</Alert> : null}
               {withdrawSaid(execution)}
-              {correcting === execution.id ? <ResultForm {...step} execution={execution} result={execution.result} onCancel={() => setCorrecting(null)}
-                onDone={message => { setCorrecting(null); done(message) }} /> : null}
+              {isCorrecting(execution) ? <ResultForm {...formOf(execution)} execution={execution} result={execution.result} onCancel={() => setCorrecting(null)}
+                onDone={(message, on) => { setCorrecting(null); done(message, on) }} /> : null}
             </li>)}
           </ul> : null}
           <div className="flex flex-col gap-2 @md:flex-row @md:justify-end">
@@ -449,7 +512,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {target?.result && subject.named ? <WithdrawWindow key={target.result.id} execution={target} sample={sampleOf(target)} hidden={record.hidden ?? (record.error ? 'unverified' : null)} subject={subject} asked={asked}
       problem={stands?.executionId === target.id ? stands : null} busy={sending}
       checking={Boolean(stands?.changed) && record.loading} canCorrect={canCorrect(target) && !besideWork.some(execution => execution.id === target.id)}
-      onCorrect={() => { setWithdrawing(null); setCorrecting(target.id); focus(`lab-value-${target.id}`) }}
+      onCorrect={() => { setWithdrawing(null); setCorrecting(resultShown(target)); focus(`lab-value-${target.id}`) }}
       onClose={() => setWithdrawing(null)} onWithdraw={reason => void withdraw(target, reason)} /> : null}
     {area}
   </FormPage>

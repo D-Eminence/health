@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, askedBeside, cancelNotTold, labHasNoCopy, labHoldsThisVersion, ownProgressText, progressDetail, progressTime,
+  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, askedBeside, cancelNotTold, labHasNoCopy, labHoldsThisVersion, labNeedsAttention, labNeedsNewRequest,
+  ownProgressText, progressDetail, progressTime,
 } from '../../../ehr-blue/clinical/consult/orders/progress'
 import { labHandoffOutcome } from '../../../ehr-blue/clinical/consult/orders/words'
 import { ENCOUNTER_ID, PATIENT_ID } from './harness'
@@ -141,6 +142,45 @@ describe('a lab request’s own laboratory progress (ORD-3)', () => {
   })
 })
 
+describe('a lab request whose sample this hospital’s laboratory rejected', () => {
+  const rejected = (times: Record<string, unknown> = {}) => laboratory('received', { receivedAt: AT_1040, sampleRejected: true, sampleRejectedAt: AT_1105, ...times })
+  const elsewhere = (effectiveState: string) => ({ id: 'route-1', effectiveState, acceptedAt: null, receivingFacility: { id: 'f-1', name: 'Demo Laboratory', available: true } })
+
+  it('says so with its time instead of the receipt, also where the laboratory’s name is given', () => {
+    expect(lab(rejected())).toBe('Sample rejected 11:05')
+    expect(lab(rejected({ sampleRejectedAt: null }))).toBe('Sample rejected')
+    expect(ownProgressText('laboratory', order({ status: 'active', ownProgress: rejected() }), NOW, 'Demo Hospital laboratory')).toBe('Sample rejected 11:05')
+    expect(progressDetail('laboratory', order({ status: 'active', ownProgress: rejected() }), 'Demo Hospital laboratory')).toEqual([expect.stringMatching(/^Sample rejected /)])
+  })
+
+  it('needs the prescriber while it is active and with no other laboratory', () => {
+    const needs = (fields: Record<string, unknown> = {}) => labNeedsNewRequest(order({ status: 'active', ownProgress: rejected(), ...fields }))
+    expect(needs()).toBe(true)
+    expect(needs({ orderRoute: null })).toBe(true)
+    expect(needs({ orderRoute: elsewhere('declined') })).toBe(true)
+    for (const state of ['sent', 'accepted']) expect(needs({ orderRoute: elsewhere(state) })).toBe(false)
+    for (const status of ['cancelled', 'completed', 'draft']) expect(needs({ status })).toBe(false)
+    expect(labNeedsAttention(order({ status: 'active', ownProgress: rejected() }))).toBe(true)
+    expect(labNeedsAttention(order({ status: 'active', ownProgress: laboratory('received') }))).toBe(false)
+    expect(labNeedsAttention(order({ status: 'active', ownProgress: laboratory('not_received'), orderRoute: null }))).toBe(true)
+  })
+
+  it.each([
+    ['says that none was', laboratory('received', { receivedAt: AT_1040, sampleRejected: false, sampleRejectedAt: null }), 'Received 10:40'],
+    ['doesn’t say', laboratory('received', { receivedAt: AT_1040 }), 'Received 10:40'],
+    ['says it in another way than yes or no', laboratory('received', { receivedAt: AT_1040, sampleRejected: 'yes' }), 'Received 10:40'],
+    ['has a result all the same', laboratory('results_ready', { lastResultAt: AT_1052, sampleRejected: true, sampleRejectedAt: AT_1105 }), 'Results ready 10:52'],
+  ])('is not said where the answer %s', (_what, ownProgress, words) => {
+    expect(lab(ownProgress)).toBe(words)
+    expect(labNeedsNewRequest(order({ status: 'active', ownProgress }))).toBe(false)
+  })
+
+  it('leaves nobody to tell once the request is cancelled', () => {
+    expect(cancelNotTold(order({ status: 'cancelled', ownProgress: rejected() }), 'Demo Hospital laboratory')).toBeNull()
+    expect(cancelNotTold(order({ status: 'cancelled', ownProgress: laboratory('received') }), 'Demo Hospital laboratory')).not.toBeNull()
+  })
+})
+
 describe('what a backend without ORD-3, or a malformed value, leaves on the screen', () => {
   it('says nothing when the backend sends no ownProgress (today’s behaviour)', () => {
     expect(ownProgressText('pharmacy', order({ status: 'active' }), NOW)).toBeNull()
@@ -245,7 +285,8 @@ describe('what a warning about a lab request asks for, beside the request as rea
       const { text } = labHandoffOutcome(handoff, 'created', canSend)
       expect(text).toContain('use Send to Lab on')
       expect(askedBeside(text, order({ status: 'active', orderRoute: null }))).toBe(text)
-      for (const over of [{ status: 'cancelled' }, { status: 'on_hold' }, { status: 'active', orderRoute: elsewhere }]) expect(askedBeside(text, order(over))).toBe(rest)
+      for (const over of [{ status: 'cancelled' }, { status: 'on_hold' }, { status: 'active', orderRoute: elsewhere },
+        { status: 'active', orderRoute: null, ownProgress: { status: 'some_results_ready', withdrawn: true } }]) expect(askedBeside(text, order(over))).toBe(rest)
     }
   })
 })
