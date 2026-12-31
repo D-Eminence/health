@@ -1530,6 +1530,24 @@ describe('testing and results', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
     expect((await screen.findByRole('dialog', { name: 'Record result, not yet verified' })).textContent).toContain('? Flag: Low.')
   })
+  // The line in the form is out of sight while the range or the unit is typed, and they are the last boxes.
+  it.each([['7.5', '4000-11000', '/uL', COUNTED], ['7.1', 'see note', 'g/dL', 'This reference range can’t be read as numbers, so no flag was set. Choose one.']])('says there why %s against %s gets no flag', async (number, range, unit, why) => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    keys(within(form).getByRole('textbox', { name: 'Numeric value' }), number)
+    keys(within(form).getByRole('textbox', { name: /^Reference range/ }), range)
+    keys(within(form).getByRole('textbox', { name: 'Unit' }), unit)
+    fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
+    const name = 'Record result, not yet verified'
+    expect((await screen.findByRole('dialog', { name })).textContent).toContain(`? Flag: Not set. ${why}`)
+    fireEvent.click(within(screen.getByRole('dialog', { name })).getByRole('button', { name: 'Cancel' }))
+    fireEvent.change(within(form).getByRole('combobox', { name: 'Abnormal flag' }), { target: { value: 'low' } })
+    fireEvent.click(within(form).getByRole('button', { name }))
+    const text = (await screen.findByRole('dialog', { name })).textContent
+    expect(text).toContain('? Flag: Low.')
+    expect(text).not.toContain(why)
+  })
 
   it('a text of two lines, taken for a number, is shown as it is refused', async () => {
     api.labExecutions.mockResolvedValue({ items: [execution()] })

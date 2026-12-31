@@ -230,7 +230,7 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone, onFound }: 
   const reasonError = needsReason && (reason.trim().length < REASON_MIN || reason.trim().length > reasonMax)
     ? `Say why, in ${REASON_MIN} to ${reasonMax} characters.` : null
   const reasonShown = (tried ? reasonError : null) ?? (refused === 'reason' ? NOT_ACCEPTED : null)
-  const count = Number(quantity)
+  const count = /^\d+$/.test(quantity.trim()) ? Number(quantity) : NaN
   const lineError = sheet.kind === 'add-line' ? !item ? 'Choose an item from the price list.'
     : !Number.isInteger(count) || count < 1 || count > LIMITS.saleQuantity ? 'Type how many, a whole number from 1 to 10,000.' : null : null
   // With a day per till, a cancelled payment (not a waiver) goes in the open day of the till it is given back from.
@@ -372,7 +372,7 @@ function AddLineFields({ item, onItem, quantity, onQuantity, error }: {
         {items.map(entry => <option key={entry.id} value={entry.id}>{entry.name}{entry.strength ? ` ${entry.strength}` : ''} · {KIND_LABEL[entry.kind]} · {naira(entry.prices.cashKobo)}</option>)}
       </Select> : null}
     <Field label="How many" htmlFor={`${ids}-n`}>
-      <Input id={`${ids}-n`} type="number" inputMode="numeric" min={1} max={10000} value={quantity} onChange={event => onQuantity(event.target.value)} />
+      <Input id={`${ids}-n`} type="text" inputMode="numeric" autoComplete="off" value={quantity} onChange={event => onQuantity(event.target.value)} />
     </Field>
     {error ? <p role="alert" className="m-0 text-xs font-medium text-danger-ink">{error}</p> : null}
   </>

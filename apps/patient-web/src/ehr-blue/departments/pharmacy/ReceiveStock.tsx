@@ -183,7 +183,7 @@ function ReceiveLine({ n, facilityId, line, errors, today, onChange, onRemove }:
         <Input id={`${id}-expires`} {...described('expires')} type="date" min={today} value={line.expires} className="h-11" onChange={event => onChange({ expires: event.target.value })} />
       </Field>
       <Field label="Quantity" htmlFor={`${id}-quantity`} error={errors.quantity} errorId={`${id}-quantity-error`} hint="In the unit you count on the shelf." hintId={`${id}-quantity-hint`}>
-        <Input id={`${id}-quantity`} {...described('quantity')} aria-describedby={errors.quantity ? `${id}-quantity-error` : `${id}-quantity-hint`} type="number" inputMode="numeric" min={1}
+        <Input id={`${id}-quantity`} {...described('quantity')} aria-describedby={errors.quantity ? `${id}-quantity-error` : `${id}-quantity-hint`} type="text" inputMode="numeric" autoComplete="off"
           value={line.quantity} className="h-11" onChange={event => onChange({ quantity: event.target.value })} />
       </Field>
       <Field label="Cost each (₦)" htmlFor={`${id}-cost`} optional error={errors.cost} errorId={`${id}-cost-error`}>

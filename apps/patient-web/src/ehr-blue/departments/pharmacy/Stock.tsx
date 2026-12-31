@@ -283,7 +283,7 @@ function AdjustSheet({ facilityId, line, batch, onClose, onDone }: {
     setDirection('remove'); setAmount(''); setReason(''); setNote(''); setError(''); setBox(null); setOff(false)
   }, [batchId])
   if (!batch) return null
-  const quantity = Number(amount)
+  const quantity = /^\d+$/.test(amount.trim()) ? Number(amount) : NaN
   async function save() {
     if (busy || !batch) return
     const stop = (at: 'amount' | 'reason' | 'note', words: string) => { setBox(at); setError(words) }
@@ -309,7 +309,7 @@ function AdjustSheet({ facilityId, line, batch, onClose, onDone }: {
     <div className="flex flex-col gap-4">
       <Segmented ariaLabel="Add or remove" value={direction} onChange={setDirection} options={[{ value: 'remove', label: 'Remove' }, { value: 'add', label: 'Add' }]} className="self-start" />
       <Field label={`How many ${line.unit}`} htmlFor="adjust-amount">
-        <Input id="adjust-amount" aria-invalid={box === 'amount' || undefined} aria-describedby={box === 'amount' ? 'adjust-error' : undefined} type="number" inputMode="numeric" min={1} value={amount} className="h-11" onChange={event => { setAmount(event.target.value); setError(''); setBox(null) }} />
+        <Input id="adjust-amount" aria-invalid={box === 'amount' || undefined} aria-describedby={box === 'amount' ? 'adjust-error' : undefined} type="text" inputMode="numeric" autoComplete="off" value={amount} className="h-11" onChange={event => { setAmount(event.target.value); setError(''); setBox(null) }} />
       </Field>
       <Field label="Why" htmlFor="adjust-reason">
         <Select id="adjust-reason" aria-invalid={box === 'reason' || undefined} aria-describedby={box === 'reason' ? 'adjust-error' : undefined} value={reason} onChange={event => { setReason(event.target.value as StockAdjustment['reason']); setError(''); setBox(null) }}>
@@ -408,7 +408,7 @@ function StockSettingsSheet({ facilityId, line, onClose, onSaved, onStale }: {
           aria-invalid={box === 'unit' || undefined} aria-describedby={box === 'unit' ? 'stock-setup-error' : undefined} />
       </Field>
       <Field label="Reorder level" htmlFor="stock-setup-reorder" hint="It shows as low at or below this.">
-        <Input id="stock-setup-reorder" type="number" inputMode="numeric" min={0} value={reorder} className="h-11" onChange={event => { setReorder(event.target.value); setError(''); setBox(null) }}
+        <Input id="stock-setup-reorder" type="text" inputMode="numeric" autoComplete="off" value={reorder} className="h-11" onChange={event => { setReorder(event.target.value); setError(''); setBox(null) }}
           aria-invalid={box === 'reorder' || undefined} aria-describedby={box === 'reorder' ? 'stock-setup-error' : undefined} />
       </Field>
       {off ? <NotSwitchedOn compact message={NOT_SET_UP_UNSAVED} /> : null}

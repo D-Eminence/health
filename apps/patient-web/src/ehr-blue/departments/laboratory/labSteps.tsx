@@ -589,7 +589,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onL
       <Button type="submit" variant="primary" size="lg" icon={Save}>{saveLabel}</Button>
     </FormActions>
     <ConfirmSheet open={asking} onClose={() => setAsking(false)} title={saveLabel} subject={subject.banner} busy={busy}
-      effect={<>Save <strong className={kind === 'text' ? 'tabular whitespace-pre-line' : 'tabular'}>{kind === 'numeric' ? number : value.trim()}{unit.trim() ? ` ${unit.trim()}` : ''}</strong> as the {execution.test.name} result for <strong>{subject.name}</strong>? Flag: <strong>{FLAG_WORDS[flag]}</strong>.</>}
+      effect={<>Save <strong className={kind === 'text' ? 'tabular whitespace-pre-line' : 'tabular'}>{kind === 'numeric' ? number : value.trim()}{unit.trim() ? ` ${unit.trim()}` : ''}</strong> as the {execution.test.name} result for <strong>{subject.name}</strong>? Flag: <strong>{FLAG_WORDS[flag]}</strong>.{noFlag && flag === 'unknown' ? ` ${noFlag === 'unread' ? RANGE_UNREAD : COUNTED_OTHERWISE}` : ''}</>}
       undo="It is checked and released in the next step; until then only the lab sees it." confirmLabel={saveLabel} onConfirm={() => void save()} />
   </form>
 }
