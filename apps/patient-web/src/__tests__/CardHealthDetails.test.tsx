@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import type { PatientProfile } from '../api'
-import type { HealthProfile } from '../profileParity'
+import { mayReadAsNone, type HealthProfile } from '../profileParity'
 import { createPatientResourceCache, PatientResourcesContext } from '../resourceCache'
 import { createTestSessionValue, SessionContext } from '../session'
 import { Overview } from '../routes/Overview'
@@ -160,7 +160,8 @@ describe('an old answer that says there is nothing', () => {
     await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Allergy', 'Penicillin']]))
     view.unmount()
     await PAGES.Profile({ health: never, old: old('No penicillin please') })
-    await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Allergy', 'No penicillin please']]))
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Allergies', 'See list']]))
+    expect(card().textContent).toContain('all allergies: No penicillin please.')
   })
 
   it.each(['NKDA', 'None', 'Nil', 'N/A', 'No known allergy', 'No known allergies'])('stays as they wrote it when the patient saved it here: %s', async allergies => {
@@ -168,11 +169,69 @@ describe('an old answer that says there is nothing', () => {
     await waitFor(() => expect(facts()).toEqual([['Blood', 'B+'], ['Genotype', 'AA'], ['Allergy', allergies]]))
   })
 
-  it.each([['None, except latex', 'Except latex'], ['NKDA, peanuts', 'Peanuts'], ['No known drug allergies, peanuts', 'Peanuts'], ['none known; latex', 'Latex'],
+  it.each([['NKDA, peanuts', 'Peanuts'], ['No known drug allergies, peanuts', 'Peanuts'], ['none known; latex', 'Latex'],
     ['No, latex', 'Latex'], ['Unknown and latex.', 'Latex']])('beside an allergy the patient saved here, never stands in its place: %s', async (allergies, printed) => {
     await PAGES.Profile({ health: { ...own, allergies }, old: OLD })
     await waitFor(() => expect(facts()).toEqual([['Blood', 'B+'], ['Genotype', 'AA'], ['Allergy', printed]]))
   })
+})
+
+/**
+ * The front has room for about ten letters of the first allergy. Where it holds a word that says none, or turns round what
+ * is said, those letters could read as no allergy: "See list" stands there, and the list has the whole text (Lane D).
+ */
+describe('the first allergy on the front of the card', () => {
+  const LANE_D = ['No known allergies but reacts to latex', 'No known drug allergies. Allergic to peanuts', 'No allergies except penicillin',
+    'Not allergic to penicillin but to septrin', 'Drug: none. Food: fish']
+
+  describe.each(Object.entries(PAGES))('%s', (page, open) => {
+    it.each(LANE_D)('is “See list”, with the whole text in the list: %s', async allergies => {
+      await open({ health: { ...own, allergies }, old: OLD })
+      await waitFor(() => expect(facts()).toEqual([['Blood', 'B+'], ['Genotype', 'AA'], ['Allergies', 'See list']]))
+      expect(card().textContent).toContain(`See list, all allergies: ${allergies}.`)
+      expect(card().querySelector(`[title="${allergies}"]`)).toBeTruthy()
+      if (page.startsWith('the preview')) return
+      await press(within(card()).getByRole('button', { name: /^See list, all allergies: / }))
+      expect(within(screen.getByRole('dialog')).getAllByRole('listitem').map(item => item.textContent)).toEqual([allergies])
+    })
+
+    it('is “See list” for an old answer too', async () => {
+      await open({ health: never, old: { content: { blood_group: 'O+', allergies: LANE_D[0] }, updatedAt: null } })
+      await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Allergies', 'See list']]))
+    })
+  })
+
+  it.each([['None, except latex', ['Except latex']], ['Not penicillin but septrin, peanuts, latex', ['Not penicillin but septrin', 'Peanuts', 'Latex']]] as const,
+  )('has no number beside “See list”: %s', async (allergies, listed) => {
+    await PAGES.Profile({ health: { ...own, allergies }, old: OLD })
+    await waitFor(() => expect(facts()[2]).toEqual(['Allergies', 'See list']))
+    await press(within(card()).getByRole('button', { name: /^See list, all allergies: / }))
+    expect(within(screen.getByRole('dialog')).getAllByRole('listitem').map(item => item.textContent)).toEqual(listed)
+  })
+
+  it.each([['Penicillin, not amoxicillin', 'Allergies', 'Penicillin+1'], ['Penicillin, no others', 'Allergies', 'Penicillin+1'], ['Penicillin and sulfa drugs', 'Allergies', 'Penicillin+1'],
+    ['Severe reaction to penicillin', 'Allergy', 'Severe reaction to penicillin']])('is printed where it says an allergy: %s', async (allergies, label, printed) => {
+    await PAGES.Profile({ health: { ...own, allergies }, old: OLD })
+    await waitFor(() => expect(facts()[2]).toEqual([label, printed]))
+  })
+
+  it.each([
+    // Lane D's words, each by itself.
+    'No allergy to eggs, I think', 'Not eggs', 'None to food', 'Nil to drugs', 'Never had one to eggs', 'Nothing but latex', 'NKA to food', 'NKDA. Latex', 'N/A for drugs',
+    'Without reaction to eggs', 'All nuts except almonds', 'Eggs but only raw', 'Eggs: can eat them baked', 'Cannot take aspirin', 'I don’t tolerate aspirin', 'I didn\'t react to eggs',
+    // The same words as people type them.
+    'dont have any but latex', 'I dont react to eggs', 'I do\'nt react to eggs', 'I have\'nt any to food', 'I don"t react to eggs', 'I don t react to eggs', 'I do nt react to eggs', 'I dnt react to eggs',
+    'I donot react to eggs', 'I havnt any to food', 'I don`t react', 'I don´t react', 'I don‘t react', 'I cant take aspirin', 'I can\'t take aspirin', 'Doesn’t tolerate milk', 'Hasn\'t any to food', 'Ain’t any',
+    'N.K.D.A. Latex', 'N.K.D.A.Latex', 'n.k.a to food', 'N / A for drugs', 'NA for drugs', 'Non allergic to eggs', 'Non-allergic', 'Nonallergic to eggs', 'Noknown allergy to eggs', 'No-known allergies', 'NO\u00a0KNOWN DRUG ALLERGY TO EGGS',
+    'Nill to drugs', 'Free of allergies apart from latex', 'Zero allergies, thank you', 'Negative for eggs', 'Allergies (no drugs)', '“No” to drugs', 'N\u200bo known allergy to eggs', 'Ｎｏ known allergy to eggs',
+  ])('could read as none: %s', text => { expect(mayReadAsNone(text)).toBe(true) })
+
+  it.each(['Penicillin', 'Peanuts', 'Ointment', 'Monday\'s soup', 'Donuts', 'Cow\'s milk', 'Cow’s milk', 'Lemon grass', 'Butter', 'Buttermilk', 'Canned fish', 'Cannabis', 'Cantaloupe', 'Nuts', 'Nutmeg',
+    'Notes of perfume', 'Novalgin', 'Nonoxynol', 'Norfloxacin', 'Novocaine', 'Nickel', 'Nivaquine', 'Naproxen', 'Vitamin A', 'Vitamin A and zinc', 'Ant bites', 'Ants', 'Walnut', 'Coconut', 'Antibiotics', 'Wheat and rye',
+    'Freesia', 'Septrin', 'Sulfa drugs', 'Seafood (prawns)', 'Dust', 'Penicillin 500mg', 'Exceptional heat', 'Contrast dye', 'Paint', 'Mint', 'Current bun', 'Plants', 'Was stung by a bee', 'Ìrẹsì', 'Groundnut'])(
+    'is an allergy as it is written: %s', text => { expect(mayReadAsNone(text)).toBe(false) })
+
+  it.each(['None', 'No known allergies', 'Unknown', 'NKDA.', 'no  known  allergy'])('stays as written where that is all they wrote: %s', text => { expect(mayReadAsNone(text)).toBe(false) })
 })
 
 describe('an old blood group and genotype', () => {

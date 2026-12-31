@@ -194,6 +194,28 @@ const SAYS_NOTHING = new Set(['none', 'nil', 'no', 'nothing', 'nkda', 'nka', 'n/
   'no allergies', 'no known allergy', 'no known allergies', 'no known drug allergy', 'no known drug allergies', 'no allergies known'])
 export const saysSomething = (text: string) => /\p{L}/u.test(text) && !SAYS_NOTHING.has(text.trim().replace(/\s*\.+$/, '').replace(/\s+/g, ' ').toLowerCase())
 
+/** Words that say none, or turn round what is said (Lane D's list), and the same as people type them. */
+const NONE_OR_TURNED = [
+  'no', 'not', 'none', 'nil', 'nill', 'never', 'nothing', 'nope', 'non', 'nor', 'neither', 'nka', 'nkda', 'n ?[/.-]? ?a', 'zero', 'free', 'negative',
+  'without', 'except(?:ing|ion|ions)?', 'excluding', 'unless', 'apart', 'aside', 'but', 'can', 'cannot',
+  // In one word: "noknown", "nonallergic".
+  'no(?:n|ne|t)?(?:known|aller)\\p{L}*',
+  // Ending in n't, and without its apostrophe: "dont", "don t", "do nt", "dnt", "donot", "havnt".
+  "\\p{L}*n't", '(?:do|doe?se?|did|d|ha?ve?|ha[sd]|is|are|was|were|would|could|should|must|need|might|ca|wo|ai)(?: ?n ?t|not)',
+].join('|')
+// No lookbehind: Safari before 16.4 can't read one, and this file is loaded with every page.
+const SAYS_NONE_OR_TURNS = new RegExp(`(?:^|[^\\p{L}\\p{M}\\p{N}])(?:${NONE_OR_TURNED})(?![\\p{L}\\p{M}\\p{N}])`, 'u')
+/**
+ * Whether the start of a text about allergies, cut after a few letters, could read as no allergy: it holds one of those
+ * words, and isn't only an answer that there is none. The words are looked for as written, and without the quote marks.
+ */
+export function mayReadAsNone(text: string): boolean {
+  if (!saysSomething(text)) return false
+  const plain = text.replace(/["`´‘’‚‛“”„ʹʻʼʽˈ′＇＂]/g, "'").normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\s+/g, ' ').toLowerCase()
+    .replace(/(^|[^\p{L}\p{N}])(\p{L}(?:\.\p{L})+)(?!\p{L})/gu, (_, before: string, letters: string) => before + letters.replaceAll('.', ''))
+  return [plain, plain.replaceAll("'", ''), plain.replaceAll("'", ' ')].some(words => SAYS_NONE_OR_TURNS.test(words))
+}
+
 /**
  * A blood group hid-1.0 kept as free text ("O+", "o positive", "AB -ve", "O Rhesus negative", "Group O-positive"), as one of the choices, or null when it is
  * not one: the patient then chooses.
