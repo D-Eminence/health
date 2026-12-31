@@ -90,7 +90,7 @@ describe('a page the browser doesn’t say it has printed', () => {
     does = 'refuses'
     out = []
     browser(CHROME)
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
     vi.spyOn(window, 'print').mockImplementation(() => {
       out.push([...document.querySelectorAll('[data-print-chosen]')].map(element => element.textContent ?? ''))
       if (does === 'opens') window.dispatchEvent(new Event('beforeprint'))
@@ -177,26 +177,24 @@ describe('a page the browser doesn’t say it has printed', () => {
     expect([root.isConnected, tell.mock.calls.length]).toEqual([false, 0])
   })
 
-  it.each([
-    ['the page is out of view', () => { look('hidden') }],
-    ['something else has the focus', () => { vi.mocked(document.hasFocus).mockReturnValue(false) }],
-  ])('is not called refused while %s: a dialog may be in front of it', (_what, arrange) => {
+  it('is not called refused while the page is out of view: a dialog may be in front of it', () => {
     const { root, tell } = printed('Patient One')
-    arrange()
+    look('hidden')
     vi.advanceTimersByTime(PRINT_TAKEN_MS * 20)
     expect([root.isConnected, tell.mock.calls.length]).toEqual([true, 0])
+    // Back in view, with nothing begun: no dialog was open.
     look('visible')
-    vi.mocked(document.hasFocus).mockReturnValue(true)
-    // Back in front, with nothing begun: no dialog was open.
-    window.dispatchEvent(new Event('focus'))
+    document.dispatchEvent(new Event('visibilitychange'))
     expect([root.isConnected, tell.mock.calls]).toEqual([false, [['refused']]])
   })
 
-  it('stays in a phone’s dialog when the page has the focus again: only a press shows that the dialog is gone', () => {
+  it('stays in a phone’s dialog when the page is in view again: only a press shows that the dialog is gone', () => {
     does = 'opens'
     const { root, tell } = printed('Patient One')
+    look('hidden')
     vi.advanceTimersByTime(PRINT_TAKEN_MS)
-    window.dispatchEvent(new Event('focus'))
+    look('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
     expect([root.isConnected, tell.mock.calls.length]).toEqual([true, 0])
   })
 

@@ -98,8 +98,9 @@ let printing: { readonly open: () => boolean; readonly end: () => void } | null 
  * paper's own padding off: for a WebKit browser, whose header and footer no margin can keep off, so that every page,
  * not only the first, keeps its margin.
  *
- * It is over at `afterprint`. A browser that refuses to print sends nothing: with no `beforeprint` either, and nothing in
- * front of the page, it is over after PRINT_TAKEN_MS, as refused; with something in front, once the page is in front again.
+ * It is over at `afterprint`. A browser that refuses to print sends nothing: with no `beforeprint` either, and the page in
+ * view, it is over after PRINT_TAKEN_MS, as refused; out of view, once it is seen again. In view is enough, wherever the
+ * cursor is: from the address bar or the find box, the browser's own Print prints what is on the page.
  * On a phone the page runs on behind the dialog, and the paper is drawn from the page as it is then: once begun, it stays
  * until `afterprint` or the next press on the page. So no paper stays to come out with the next one, or with the browser's
  * own Print.
@@ -126,7 +127,7 @@ function pagePrint(paper: PaperPrint, pageMargins: boolean): PrintJob {
         window.clearTimeout(taken)
         window.removeEventListener('beforeprint', begin)
         window.removeEventListener('afterprint', after)
-        window.removeEventListener('focus', back)
+        document.removeEventListener('visibilitychange', back)
         for (const name of PRESSES) window.removeEventListener(name, end, true)
         if (printing === mine) printing = null
         while (undo.length) undo.pop()!()
@@ -137,7 +138,7 @@ function pagePrint(paper: PaperPrint, pageMargins: boolean): PrintJob {
         done()
       }
       // Never said of a WebKit browser: an iPhone's dialog leaves the page in view, and may be slow to begin.
-      const refused = () => !begun && !pageMargins && document.visibilityState !== 'hidden' && document.hasFocus()
+      const refused = () => !begun && !pageMargins && document.visibilityState !== 'hidden'
       const end = () => {
         if (refused()) tell?.('refused')
         after()
@@ -179,7 +180,7 @@ function pagePrint(paper: PaperPrint, pageMargins: boolean): PrintJob {
       if (!over) taken = window.setTimeout(() => {
         back()
         if (over) return
-        window.addEventListener('focus', back)
+        document.addEventListener('visibilitychange', back)
         for (const name of PRESSES) window.addEventListener(name, end, true)
       }, PRINT_TAKEN_MS)
       return () => { if (!over) stop() }

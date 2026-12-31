@@ -33,6 +33,8 @@ const PAPERS: Readonly<Record<PaperKind, PaperPrint>> = {
 
 /** Starts a paper's print in the click, for one that prints also where its page is left first (leftPapers.ts). */
 export const startPaper = (kind: PaperKind): PrintJob => startPrint(PAPERS[kind])
+/** "Discharge summary". */
+export const paperName = (kind: PaperKind): string => PAPERS[kind].kind
 
 /**
  * Prints a paper: Chrome, Edge and Firefox print the page, Safari a PDF of the paper (printPaper.ts), so no browser

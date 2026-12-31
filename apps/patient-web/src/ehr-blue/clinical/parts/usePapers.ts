@@ -3,12 +3,12 @@ import { onPrintsClosed, type PrintJob } from '../../../print/printPaper'
 import { nextStaffSessionChange, staffSessionActor, staffSessionGeneration, staffSessionReadyFor } from '../../../staff/session'
 import type { Chart } from './chart'
 import { startPaper, usePaperPrint } from './clinicalPrint'
-import { GETTING_READY, NOT_PRINTED_AGAIN, NOT_PRINTED_CHANGED, NOT_PRINTED_CLOSED, NOT_PRINTED_LEFT, leftWaits, onLeft, onMedicineChanged, printOnceLeft, saidOfLeft, sameSession, sayOfLeft, sessionNow, whileMade, type PaperSession } from './leftPapers'
+import { GETTING_READY, NOT_PRINTED_AGAIN, NOT_PRINTED_CHANGED, NOT_PRINTED_CLOSED, NOT_PRINTED_LEFT, askedAgain, leftWaits, onLeft, onMedicineChanged, printOnceLeft, refusedText, saidOfLeft, sameSession, sayOfLeft, sessionNow, whileMade, type PaperSession } from './leftPapers'
 import type { PaperAllergies } from './paperAllergies'
 import { turnTaken } from './paperTurn'
 import { readPaperAllergies } from './readPaperAllergies'
 
-export { GETTING_READY, NOT_PRINTED_AGAIN, NOT_PRINTED_CHANGED, NOT_PRINTED_CLOSED, NOT_PRINTED_LEFT, NOT_PRINTED_VISIT_CHANGED, medicineMayHaveChanged, onMedicineChanged } from './leftPapers'
+export { GETTING_READY, NOT_PRINTED_AGAIN, NOT_PRINTED_CHANGED, NOT_PRINTED_CLOSED, NOT_PRINTED_LEFT, NOT_PRINTED_VISIT_CHANGED, medicineMayHaveChanged, onMedicineChanged, refusedText } from './leftPapers'
 
 /** The papers that name the patient's allergies. */
 export type AllergyPaper = 'prescription' | 'discharge'
@@ -195,7 +195,7 @@ export function usePapers(chart: Chart, subject: string, papers: Readonly<Partia
       print(item.kind, paper.paper(item.allergies), job, what => {
         // It was asked for again since: that one says what becomes of it.
         if (what !== 'page' && latest.current[item.kind] !== item.job) return
-        if (what === 'refused') setSaid(NOT_PRINTED_AGAIN, item.kind)
+        if (what === 'refused') setSaid(refusedText(item.kind), item.kind)
         // The page prints it itself after all, or nobody sees it.
         else setSaid(what === 'closed' ? NOT_PRINTED_CLOSED : null)
       })
@@ -216,6 +216,7 @@ export function usePapers(chart: Chart, subject: string, papers: Readonly<Partia
     sayOfLeft(of, null)
     setSaid(paper?.state === 'not' ? paper.why ?? null : null, kind, true)
     if (paper?.state === 'not') return
+    askedAgain(kind, of)
     const read = readPaperAllergies(chart)
     const job = startPaper(kind)
     latest.current[kind] = job

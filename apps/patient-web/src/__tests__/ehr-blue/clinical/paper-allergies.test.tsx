@@ -6,8 +6,8 @@ import type { Chart } from '../../../ehr-blue/clinical/parts/chart'
 import { PrescriptionPaper } from '../../../ehr-blue/clinical/parts/clinicalPrint'
 import type { PaperAllergies } from '../../../ehr-blue/clinical/parts/paperAllergies'
 import { PAPER_ALLERGIES_AWAY_MS, PAPER_ALLERGIES_MS, olderAllergies, paperAllergies, readPaperAllergies } from '../../../ehr-blue/clinical/parts/readPaperAllergies'
-import { GETTING_READY, NOT_PRINTED_AGAIN, NOT_PRINTED_CHANGED, NOT_PRINTED_CLOSED, NOT_PRINTED_LEFT, NOT_PRINTED_OVER, NOT_PRINTED_SINCE, NOT_PRINTED_UNREAD, NOT_PRINTED_UNSURE, NOT_PRINTED_VISIT_CHANGED, NOT_PRINTED_VISIT_UNSURE, PAPER_IN_TAB,
-  medicineMayHaveChanged, usePapers, type AllergyPaper, type PaperNow } from '../../../ehr-blue/clinical/parts/usePapers'
+import { GETTING_READY, NOT_PRINTED_CHANGED, NOT_PRINTED_CLOSED, NOT_PRINTED_LEFT, NOT_PRINTED_OVER, NOT_PRINTED_SINCE, NOT_PRINTED_UNREAD, NOT_PRINTED_UNSURE, NOT_PRINTED_VISIT_CHANGED, NOT_PRINTED_VISIT_UNSURE, PAPER_IN_TAB,
+  medicineMayHaveChanged, refusedText, usePapers, type AllergyPaper, type PaperNow } from '../../../ehr-blue/clinical/parts/usePapers'
 import { closePrintTabs, type PaperPrint, type PdfLost, type PrintJob } from '../../../print/printPaper'
 import { setStaffSessionActor, setStaffSessionReady, startStaffSessionGeneration } from '../../../staff/session'
 
@@ -428,7 +428,7 @@ describe('the papers that wait for them', () => {
     // The other waits.
     expect([out, says()]).toEqual([[['Amoxicillin, shown']], GETTING_READY])
     await seconds(3)
-    expect([out, says()]).toEqual([[['Amoxicillin, shown'], ['Fever, shown']], NOT_PRINTED_AGAIN])
+    expect([out, says()]).toEqual([[['Amoxicillin, shown'], ['Fever, shown']], refusedText('prescription')])
     act(() => { window.dispatchEvent(new Event('beforeprint')); window.dispatchEvent(new Event('afterprint')) })
     expect(document.querySelector('[data-clinical-print]')).toBeNull()
     press('prescription')
@@ -630,9 +630,26 @@ describe('the papers that wait for them', () => {
       expect(out.slice(2)).toEqual([['Asthma, shown']])
       next.unmount()
       render(<Page papers={papers} />)
-      expect(says()).toBe(NOT_PRINTED_AGAIN)
+      expect(says()).toBe('Discharge summary not printed. Print it again.')
       await seconds(3)
       expect(document.querySelector('[data-clinical-print]')).toBeNull()
+    })
+
+    it.each<['prescription' | 'discharge', string]>([['prescription', ''], ['discharge', 'Prescription not printed. Print it again.']])('refused after its page was left, and the %s printed on the page opened again: it says only what is true', async (kind, words) => {
+      const out = silentPage()
+      const papers = { prescription: ready('Amoxicillin'), discharge: ready('Fever') }
+      const view = render(<Page papers={papers} />)
+      press('prescription')
+      view.unmount()
+      await answer(0)
+      expect(out).toEqual([['Amoxicillin, shown']])
+      render(<Page papers={papers} />)
+      vi.mocked(window.print).mockImplementation(() => { window.dispatchEvent(new Event('beforeprint')); window.dispatchEvent(new Event('afterprint')) })
+      press(kind)
+      await answer(1)
+      // The first is over by then, and the second has printed.
+      await seconds(3)
+      expect([says(), document.querySelector('[data-clinical-print]')]).toEqual([words, null])
     })
 
     it('is off the page before a receipt prints, which it would hide', async () => {
@@ -854,7 +871,7 @@ describe('the papers that wait for them', () => {
       act(() => { jobs[0]!.tell('page') })
       expect(says()).toBe('')
       act(() => { jobs[0]!.tell('refused') })
-      expect(says()).toBe(NOT_PRINTED_AGAIN)
+      expect(says()).toBe('Prescription not printed. Print it again.')
       press('discharge')
       await answer()
       expect(printed).toHaveLength(1)

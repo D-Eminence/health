@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { onPrintsClosed, type PrintJob } from '../../../print/printPaper'
 import { nextStaffSessionChange, staffSessionActor, staffSessionGeneration, staffSessionReadyFor } from '../../../staff/session'
-import type { PaperKind } from './clinicalPrint'
+import { paperName, type PaperKind } from './clinicalPrint'
 import type { PaperAllergies } from './paperAllergies'
 import { onTurn, takeTurn, turnTaken } from './paperTurn'
 
@@ -20,8 +20,10 @@ export const NOT_PRINTED_LEFT = 'Not printed: the page was left before the paper
 export const NOT_PRINTED_CHANGED = 'Not printed: a medicine on it may have changed since. Print it again.'
 export const NOT_PRINTED_VISIT_CHANGED = 'Not printed: the visit may have changed since. Print it again.'
 export const NOT_PRINTED_CLOSED = 'Not printed: its tab was closed before the paper was ready. Print it again.'
-/** The browser refused to print it, or the page couldn't then and can now ("Try again" has read it). */
+/** The page couldn't print it then, and can now ("Try again" has read it). */
 export const NOT_PRINTED_AGAIN = 'Not printed. Print it again.'
+/** The browser refused to print it. Another paper may have printed just before or after: it says which one didn't. */
+export const refusedText = (kind: PaperKind) => `${paperName(kind)} not printed. Print it again.`
 
 /** Whose paper, and of what (a visit, a prescription). */
 export interface PaperOf {
@@ -128,13 +130,20 @@ function drop(item: LeftPaper, words: string | null) {
   sayOfLeft(item.of, words)
 }
 
-/** The papers on the page now, by how each is taken off it. */
-const shown = new Set<() => void>()
+/** The papers on the page now, by how each is taken off it. `again`: that paper has been asked for again since. */
+const shown = new Map<() => void, { readonly item: LeftPaper; again: boolean }>()
+
+/** This very paper is asked for again: that one says what becomes of it, not one that is on the page from before. */
+export function askedAgain(kind: PaperKind, of: PaperOf): void {
+  for (const paper of shown.values()) {
+    if (paper.item.kind === kind && samePatient(paper.item.of, of) && paper.item.of.subject === of.subject) paper.again = true
+  }
+}
 
 // Signed out, or the session over: nothing of a patient is printed after it, nor stays on the page.
 onPrintsClosed(() => {
   for (const item of [...waiting]) drop(item, null)
-  for (const takeOff of [...shown]) takeOff()
+  for (const takeOff of [...shown.keys()]) takeOff()
   made.clear()
   said = null
 })
@@ -180,11 +189,12 @@ function show(item: LeftPaper, allergies: PaperAllergies) {
     // Not while React draws: a print can end inside a page's own drawing.
     queueMicrotask(() => { root.unmount() })
   }
-  shown.add(takeOff)
+  const mine = { item, again: false }
+  shown.set(takeOff, mine)
   document.body.appendChild(place)
   flushSync(() => { root.render(item.paper(allergies)) })
   undo = item.job.run(place, takeOff, what => {
-    if (what !== 'page') sayOfLeft(item.of, what === 'closed' ? NOT_PRINTED_CLOSED : NOT_PRINTED_AGAIN)
+    if (what !== 'page' && !mine.again) sayOfLeft(item.of, what === 'closed' ? NOT_PRINTED_CLOSED : refusedText(item.kind))
   })
   for (const listener of [...listeners]) listener()
 }
