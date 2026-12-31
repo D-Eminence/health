@@ -4179,3 +4179,19 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   hour: 429 `PATIENT_SEARCH_HEALTH_ID_LIMITED`. The page says so in its own
   words, and that the Health ID alone still finds a patient who has been there.
 - The pin of identity-api moves to its live commit, 2c7bf2ae.
+
+## 2026-12-31: "Discussed with the patient", and the one-person laboratory check
+
+- **Both wait for hid-system#466** (0181, 0182); until it is served the pages are as before. The marks show once their list
+  is answered (a 404, 501 or 403 shows nothing), and only to who may make them. The check goes by the fields Lab sends with a
+  result (`onePersonLab`, `enteredByYou`, `checkedBySamePerson`), the administrator's switch by its own read.
+- **"Discussed with the patient"** stands under each released lab result of a consultation: the doctor marks the version
+  shown, and can withdraw a mark made by mistake. None on a withdrawn result; on one being corrected the mark waits for the
+  corrected result; on a joined record and on a cancelled request the page says what that means for the patient's chat.
+- **At a one-person laboratory** who entered a result checks it with a reason, and releases it only while the switch is on.
+  After that somebody else releases it, and the page says so in place of the button. Turning the switch off says that first.
+- **A mark, a withdrawal, a self-check, a release or a switch with no clear answer** is said neither to have worked nor to
+  have failed: the page reads it again and then says what it is, or that it isn't known.
+- **Code:** `orders/discussed.ts`, `Discussed.tsx`, `discussedApi.ts`, `Results.tsx`; `labSteps.tsx`, `LabRequest.tsx`,
+  `labText.ts`; `OnePersonLab.tsx`. **Tests:** `consult-discussed.test.tsx`, `consult-discussed-api.test.ts`,
+  `consult-orders.test.tsx`, `Laboratory.test.tsx`, `OnePersonLab.test.tsx`. Made-up people only.
