@@ -596,6 +596,40 @@ describe('the health form, until the first save', () => {
       await waitFor(() => expect(saves).toHaveLength(1))
     })
 
+    it.each([['', 'P'], ['', 'Penicillin'], ['', 'None'], ['', '102'], ['-', 'Penicillin'], ['None', 'None, latex'], [' \n', 'no']])(
+      'takes away a tick given where nothing was written (%j), as soon as something is: %j', async (before, after) => {
+      const { shown, saves, save } = await opened({ allergies: whole })
+      write(shown, 'Allergies', before)
+      fireEvent.click(tick(shown))
+      expect(tick(shown).checked).toBe(true)
+      write(shown, 'Allergies', after)
+      expect(tick(shown).checked).toBe(false)
+      await save()
+      expect(saves).toEqual([])
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(shown.getByText(FIRST)).toBeTruthy()
+    })
+
+    it('keeps a tick over an empty box while nothing is written, needs it before the question, and takes it away after “Go back”', async () => {
+      const { shown, saves, save } = await opened({ allergies: whole })
+      await save()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(shown.getByText(FIRST)).toBeTruthy()
+      fireEvent.click(tick(shown))
+      write(shown, 'Allergies', ' \n')
+      expect(tick(shown).checked).toBe(true)
+      await save()
+      await press(within(await screen.findByRole('dialog', { name: 'Your old Health ID lists allergies. Save that you have none?' })).getByRole('button', { name: 'Go back' }))
+      expect(tick(shown).checked).toBe(true)
+      write(shown, 'Allergies', 'Penicillin')
+      expect(tick(shown).checked).toBe(false)
+      await save()
+      expect(saves).toEqual([])
+      fireEvent.click(tick(shown))
+      await save()
+      await waitFor(() => expect(saves).toEqual([sent({ allergies: 'Penicillin' })]))
+    })
+
     it('needs no tick for the other answers, and asks about each one left empty', async () => {
       const long = 'w'.repeat(1001)
       const { shown, saves, save } = await opened({ allergies: 'Latex', current_medications: long, chronic_conditions: long, medical_notes: long })

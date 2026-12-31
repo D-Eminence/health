@@ -156,9 +156,13 @@ const startOf = (saved: HealthProfile, fromHid1: ImportedHealthProfile | null): 
 
 const CONFLICT = 'Your health information was changed somewhere else, so this wasn’t saved. '
   + 'The latest is shown, and your changes are kept. Check them, then save again.'
-/** Whether all that was written is still there, in its order; spaces, lines and punctuation don't count. */
+/**
+ * Whether all that was written is still there, in its order; spaces, lines and punctuation don't count. Where nothing was
+ * written, or only that there is none, anything written is more than an addition: the tick was given for having no allergy.
+ */
 function onlyAdds(before: string, after: string): boolean {
   const [had, has] = [before, after].map(text => [...text.replace(/[^\p{L}\p{N}]+/gu, '')])
+  if (!saysSomething(before)) return had!.join('') === has!.join('')
   let at = 0
   for (const letter of has!) if (letter === had![at]) at += 1
   return at === had!.length
@@ -246,7 +250,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   }, [asking])
   const old = (field: HealthTextField) => seeded ? tooLongFor(fromHid1.content[OLD_TEXTS[field].name]) : null
   const set = <K extends keyof Draft>(field: K, value: Draft[K]) => {
-    // The tick was for what stood there: the patient ticks again once they take some of it out.
+    // The tick was for what stood there: the patient ticks again once they take some of it out, or write where nothing was.
     if (field === 'allergies' && draft && !onlyAdds(draft.allergies, value)) setTicked(null)
     setDraft(current => current ? { ...current, [field]: value } : current)
     setNotice(null)
