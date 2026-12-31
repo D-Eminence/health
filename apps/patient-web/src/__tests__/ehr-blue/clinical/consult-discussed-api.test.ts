@@ -54,10 +54,10 @@ function sent(fetch: ReturnType<typeof stubFetch>) {
 describe('the result-discussion routes', () => {
   it('reads the patient’s held results under direct care at the facility', async () => {
     const fetch = stubFetch(200, { results: [{ resultId: RESULT, resultVersion: 2, test: { codeSystem: null, code: null, name: 'Sample' },
-      releasedAt: '2026-11-03T10:00:00.000Z', gate: { sensitive: true, critical: false }, finishedVisit: true, discussion: null,
-      visibleToPatient: false }], nextCursor: null })
+      releasedAt: '2026-11-03T10:00:00.000Z', gate: { sensitive: true, critical: false, earlierVersion: false }, finishedVisit: true, discussion: null,
+      fromMergedRecord: true, visibleToPatient: false }], nextCursor: null })
     const answer = await (await discussedApi()).list(FACILITY, PATIENT)
-    expect(answer?.results.get(RESULT)).toMatchObject({ resultVersion: 2, discussion: null, visibleToPatient: false })
+    expect(answer?.results.get(RESULT)).toMatchObject({ resultVersion: 2, discussion: null, fromMergedRecord: true, visibleToPatient: false })
     const request = sent(fetch)
     expect(request.method).toBe('GET')
     expect(request.path).toBe(`/api/v1/lab/patients/${PATIENT}/result-discussions`)
@@ -111,9 +111,10 @@ describe('the result-discussion routes', () => {
 
   it('marks the version shown, with the Idempotency-Key given', async () => {
     const fetch = stubFetch(201, { resultId: RESULT, resultVersion: 2, state: 'discussed', eventNo: 4, discussedAt: '2026-11-04T09:30:00.000Z',
-      visibleToPatient: true, replayed: false })
+      fromMergedRecord: true, visibleToPatient: false, replayed: false })
     const answer = await (await discussedApi()).mark(FACILITY, PATIENT, RESULT, 2, KEY)
-    expect(answer).toEqual({ resultId: RESULT, resultVersion: 2, state: 'discussed', eventNo: 4, at: '2026-11-04T09:30:00.000Z', visibleToPatient: true })
+    expect(answer).toEqual({ resultId: RESULT, resultVersion: 2, state: 'discussed', eventNo: 4, at: '2026-11-04T09:30:00.000Z',
+      fromMergedRecord: true, visibleToPatient: false })
     const request = sent(fetch)
     expect(request.method).toBe('POST')
     expect(request.path).toBe(`/api/v1/lab/patients/${PATIENT}/results/${RESULT}/discussion`)

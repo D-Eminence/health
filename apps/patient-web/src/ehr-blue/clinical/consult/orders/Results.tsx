@@ -86,7 +86,7 @@ const onPaper = (read: LabOrderReleasedResults) => JSON.stringify([nameOf(read),
  * "Print result" reads the results again first, as a paper lasts longer than a page left open, and prints only what the
  * page shows: where they have changed since, the page shows them as they are now, and the next press prints them.
  */
-export function ReleasedResults({ facilityId, requestId, revision, withdrew = false, onRefresh, onShown, onFailed, onPrint, chart }: {
+export function ReleasedResults({ facilityId, requestId, revision, withdrew = false, onRefresh, onShown, onFailed, onPrint, chart, cancelled }: {
   facilityId: string
   requestId: string
   revision: number
@@ -104,6 +104,8 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
   onPrint?: () => ResultPrint
   /** The open chart, for "Discussed with the patient" (Discussed.tsx); without it that is never offered. */
   chart?: Chart
+  /** The request was cancelled: "Discussed with the patient" says that the patient's chat doesn't use its results. */
+  cancelled?: boolean
 }) {
   const [released, setReleased] = useState<LabOrderReleasedResults | null>(null)
   const [loading, setLoading] = useState(false)
@@ -241,7 +243,7 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
               {/* "Discussed with the patient" (owner Q24): only on a result the patient's chat holds back (hid-system #466). */}
               {chart && discussions.list ? (
                 <DiscussedWithPatient key={`${result.id}-${revision}`} chart={chart} result={result} item={discussions.list.results.get(result.id) ?? null}
-                  onReadAgain={readAgain} onWithdrawn={version => readAgain(DISCUSSED_WORDS.withdrawnNow(index + 1, version))} describedBy={`${headingId}-${index}`} />
+                  cancelled={cancelled} onReadAgain={readAgain} onWithdrawn={version => readAgain(DISCUSSED_WORDS.withdrawnNow(index + 1, version))} describedBy={`${headingId}-${index}`} />
               ) : null}
             </div>
           ))}

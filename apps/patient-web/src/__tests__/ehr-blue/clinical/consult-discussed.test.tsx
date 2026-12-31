@@ -65,6 +65,8 @@ const WITHDRAWN = { ...DISCUSSION, state: 'withdrawn', eventNo: 2, reasonCode: '
 const list = (...rows: unknown[]) => readDiscussionList({ results: rows, nextCursor: null })
 const marked = (resultVersion = 1) => readDiscussionAnswer({ resultId: 'result-1', resultVersion, state: 'discussed', eventNo: 1,
   discussedAt: '2026-11-04T09:30:00.000Z', visibleToPatient: true, replayed: false })
+const markedAs = (fields: Record<string, unknown>) => readDiscussionAnswer({ resultId: 'result-1', resultVersion: 1, state: 'discussed', eventNo: 1,
+  discussedAt: '2026-11-04T09:30:00.000Z', visibleToPatient: false, replayed: false, ...fields })
 const withdrawn = (resultVersion = 1) => readDiscussionAnswer({ resultId: 'result-1', resultVersion, state: 'withdrawn', eventNo: 2,
   withdrawnAt: '2026-11-04T11:00:00.000Z', visibleToPatient: false, replayed: false })
 
@@ -78,11 +80,11 @@ function chart(overrides: Partial<Chart> = {}, permissions: readonly string[] = 
   }
 }
 
-async function show(results: LabResult[], rows: ReturnType<typeof list> | null, given: Chart | null = chart()) {
+async function show(results: LabResult[], rows: ReturnType<typeof list> | null, given: Chart | null = chart(), cancelled = false) {
   api.labReleasedResultsForOrder.mockResolvedValue(released(results))
   calls.list.mockResolvedValue(rows)
   const onRefresh = vi.fn()
-  const view = render(<ReleasedResults facilityId={FACILITY_ID} requestId={LAB} revision={0} onRefresh={onRefresh} chart={given ?? undefined} />)
+  const view = render(<ReleasedResults facilityId={FACILITY_ID} requestId={LAB} revision={0} onRefresh={onRefresh} chart={given ?? undefined} cancelled={cancelled} />)
   await screen.findAllByText('Version 1')
   // The held results' read settles.
   await act(async () => {})
@@ -119,6 +121,14 @@ function openWithdraw(code: string, reason: string) {
 beforeEach(() => {
   vi.clearAllMocks()
 })
+
+/** Every sentence on the page, dialogs included, about the patient's chat. */
+const aboutChat = () => [...document.querySelectorAll('p, [role="alertdialog"] > div')].map(node => node.textContent ?? '').filter(words => /chat/i.test(words))
+const pressMark = () => { fireEvent.click(screen.getByRole('button', { name: MARK })); return screen.getByRole('alertdialog') }
+const confirmMark = async (answer: ReturnType<typeof marked>) => {
+  calls.mark.mockResolvedValue(answer)
+  await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: MARK })) })
+}
 
 const NOT_KNOWN_HERE = 'The patient\'s chat may use this result. It can\'t be checked here, because another facility ordered the test.'
 const LIST_FAILED = 'Which results were discussed with the patient could not be read. Refresh the released results to try again.'
@@ -563,5 +573,175 @@ describe('Discussed with the patient', () => {
     expect(alert.textContent).toBe('This result is no longer marked as discussed. Refresh the results.')
     expect((screen.getByLabelText('Reason for withdrawing') as HTMLTextAreaElement).value).toBe('Wrong patient chosen')
     expect(screen.getByText(ON_DATE)).toBeTruthy()
+  })
+})
+
+// Lane D's words for this part, letter for letter.
+const TOLD_FIRST = 'Mark this only after you have told the patient the result and what it means.'
+const OTHER_RECORD = 'This result is from the other record of this patient. The patient\'s chat doesn\'t use it.'
+const ONCE_CORRECTED = 'You can mark this result once the lab has released the corrected one. If you have already told the patient about it, tell them that the lab is correcting it.'
+const TELL_CORRECTING = 'Tell the patient that the lab is correcting this result.'
+const CANCELLED_MARKED = 'The patient\'s chat doesn\'t use this result, because the request was cancelled.'
+const FINISHED = [['finished', true], ['not finished', false], ['not known here', null]] as const
+
+describe('a result from the other record of this patient', () => {
+  const other = (overrides: Record<string, unknown> = {}) => row({ fromMergedRecord: true, visibleToPatient: false, ...overrides })
+
+  it.each(FINISHED)('says so before a mark, in the question and once marked, and nothing else of the chat (consultation %s)', async (_, finishedVisit) => {
+    await show([result()], list(other({ finishedVisit })))
+    expect(aboutChat()).toEqual([OTHER_RECORD])
+    const button = screen.getByRole('button', { name: MARK })
+    const describedBy = (button.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent)
+    expect(describedBy).toEqual(['Result 1', OTHER_RECORD])
+    const dialog = pressMark()
+    expect(within(dialog).getByText(`${TOLD_FIRST} This result is from the other record of this patient, so the patient's chat doesn't use it.`)).toBeTruthy()
+    await confirmMark(markedAs({ fromMergedRecord: true }))
+    expect(screen.getByText(ON_DATE)).toBeTruthy()
+    expect(aboutChat()).toEqual([OTHER_RECORD])
+  })
+
+  it.each(FINISHED)('says it of a marked one, and asks for its withdrawal with nothing of the chat (consultation %s)', async (_, finishedVisit) => {
+    await show([result()], list(other({ finishedVisit, discussion: DISCUSSION })))
+    expect(screen.getByText(ON_DATE)).toBeTruthy()
+    expect(aboutChat()).toEqual([OTHER_RECORD])
+    openWithdraw('marked_in_error', 'Marked by mistake')
+    const dialog = screen.getByRole('alertdialog')
+    // Only the question and its two buttons.
+    expect(dialog.textContent).toBe('Withdraw the mark?CancelWithdraw the mark')
+    expect(aboutChat()).toEqual([OTHER_RECORD])
+  })
+
+  it('says it beside a withdrawn mark, and offers the mark again', async () => {
+    await show([result()], list(other({ discussion: { ...WITHDRAWN } })))
+    expect(screen.getByText('Mark withdrawn on 4 Nov 2026: marked by mistake.')).toBeTruthy()
+    expect(aboutChat()).toEqual([OTHER_RECORD])
+    expect(screen.getByRole('button', { name: MARK })).toBeTruthy()
+  })
+
+  it('takes it from the answer to a mark too, where the records were joined since the list was read', async () => {
+    await show([result()], list(row()))
+    expect(aboutChat()).toEqual([])
+    pressMark()
+    await confirmMark(markedAs({ fromMergedRecord: true }))
+    expect(aboutChat()).toEqual([OTHER_RECORD])
+  })
+
+  it('reads a list from before the field as this patient’s own, and leaves out a row where it is malformed', () => {
+    const read = list(row(), other({ resultId: 'result-2' }), other({ resultId: 'result-3', fromMergedRecord: false }), other({ resultId: 'result-4', fromMergedRecord: 'yes' }))
+    expect([...read!.results.values()].map(({ resultId, fromMergedRecord }) => [resultId, fromMergedRecord]))
+      .toEqual([['result-1', false], ['result-2', true], ['result-3', false]])
+    expect(marked()).toMatchObject({ fromMergedRecord: false })
+    expect(markedAs({ fromMergedRecord: true })).toMatchObject({ fromMergedRecord: true })
+  })
+})
+
+describe('a result the laboratory is correcting', () => {
+  const correcting = (overrides: Record<string, unknown> = {}) => result({ correctionPending: true, ...overrides })
+  const follows = (first: string, second: string | RegExp) =>
+    Boolean(screen.getByText(first).compareDocumentPosition(screen.getByText(second)) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  it('can’t be marked, and says when it can and what to tell the patient, after the card’s own sentence', async () => {
+    await show([correcting()], list(row({ gate: { sensitive: true, critical: false, earlierVersion: true } })))
+    expect(screen.queryByRole('button', { name: MARK })).toBeNull()
+    expect(follows('The lab is correcting this result.', ONCE_CORRECTED)).toBe(true)
+    // Of the mark only that: not what a mark would ask of an earlier version, and nothing of the chat.
+    expect(screen.queryByText(/An earlier version/)).toBeNull()
+    expect(aboutChat()).toEqual([])
+  })
+
+  it.each([
+    ['the chat uses it', { visibleToPatient: true }],
+    ['its consultation isn’t finished', { visibleToPatient: false, finishedVisit: false }],
+    ['another facility ordered it', { visibleToPatient: null, finishedVisit: null }],
+  ])('keeps the mark and Withdraw, and says to tell the patient, with nothing of the chat (%s)', async (_, known) => {
+    await show([correcting()], list(row({ discussion: DISCUSSION, ...known })))
+    expect(follows('The lab is correcting this result.', ON_DATE)).toBe(true)
+    expect(screen.getByText(TELL_CORRECTING)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeTruthy()
+    expect(screen.queryByText(ONCE_CORRECTED)).toBeNull()
+    expect(aboutChat()).toEqual([])
+    openWithdraw('marked_in_error', 'Marked by mistake')
+    expect(aboutChat()).toEqual([])
+  })
+
+  it('whose mark was withdrawn says so, and can’t be marked again yet', async () => {
+    await show([correcting()], list(row({ discussion: WITHDRAWN })))
+    expect(screen.getByText('Mark withdrawn on 4 Nov 2026: marked by mistake.')).toBeTruthy()
+    expect(screen.getByText(ONCE_CORRECTED)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: MARK })).toBeNull()
+    expect(aboutChat()).toEqual([])
+  })
+
+  it('can be marked once its corrected version is released, with the sentence about the earlier one', async () => {
+    await open([correcting()], list(row(DISCUSSED)))
+    expect(screen.getByText(TELL_CORRECTING)).toBeTruthy()
+    api.labReleasedResultsForOrder.mockResolvedValue(released([result({ ...CORRECTED, correctionPending: false })]))
+    calls.list.mockResolvedValue(list(row({ resultVersion: 2, gate: { sensitive: true, critical: false, earlierVersion: true } })))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
+    expect(await screen.findByRole('button', { name: MARK })).toBeTruthy()
+    expect(screen.getByText('An earlier version of this result was held back. Mark this one only after you have discussed the correction.')).toBeTruthy()
+    for (const words of [TELL_CORRECTING, ONCE_CORRECTED]) expect(screen.queryByText(words)).toBeNull()
+  })
+
+  it.each([['not marked', null, ONCE_CORRECTED], ['marked', DISCUSSION, TELL_CORRECTING]] as const)(
+    'from the other record of this patient still says that (%s)', async (_, discussion, words) => {
+      await show([correcting()], list(row({ fromMergedRecord: true, discussion })))
+      expect(screen.getByText(words)).toBeTruthy()
+      expect(aboutChat()).toEqual([OTHER_RECORD])
+    })
+
+  it('says nothing of marks where the result isn’t held back, or the member can’t mark', async () => {
+    const { view } = await show([correcting()], list())
+    expect(document.body.textContent).not.toMatch(/mark|discussed/i)
+    view.unmount()
+    await show([correcting()], list(row()), chart({}, []))
+    expect(document.body.textContent).not.toMatch(/mark|discussed/i)
+  })
+})
+
+describe('a result of a cancelled request', () => {
+  it.each(FINISHED)('says before a mark, and once marked, that the chat doesn’t use it, and nowhere that it will (consultation %s)', async (_, finishedVisit) => {
+    await show([result()], list(row({ finishedVisit })), chart(), true)
+    expect(aboutChat()).toEqual([])
+    const dialog = pressMark()
+    const before = `${TOLD_FIRST} This request was cancelled, so the patient's chat doesn't use its results.`
+    expect(within(dialog).getByText(before)).toBeTruthy()
+    expect(aboutChat()).toEqual([before])
+    await confirmMark(markedAs({}))
+    expect(screen.getByText(ON_DATE)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeTruthy()
+    expect(aboutChat()).toEqual([CANCELLED_MARKED])
+  })
+
+  it('from the other record of this patient says that instead', async () => {
+    await show([result()], list(row({ fromMergedRecord: true })), chart(), true)
+    expect(within(pressMark()).queryByText(/cancelled/)).toBeNull()
+    await confirmMark(markedAs({ fromMergedRecord: true }))
+    expect(aboutChat()).toEqual([OTHER_RECORD])
+  })
+
+  it('that the laboratory is correcting says only to tell the patient', async () => {
+    await show([result({ correctionPending: true })], list(row({ discussion: DISCUSSION })), chart(), true)
+    expect(screen.getByText(TELL_CORRECTING)).toBeTruthy()
+    expect(aboutChat()).toEqual([])
+  })
+})
+
+describe('a result the laboratory withdrew', () => {
+  const gone = { status: 'entered_in_error', withdrawal: { at: '2026-11-05T08:00:00.000Z', reason: 'sample_mix_up' } }
+
+  it.each([['marked', DISCUSSED], ['not marked', {}]])('says what to tell the patient, and nothing of marks, whatever the list still says (%s)', async (_, fields) => {
+    await show([result(gone), result({ id: 'result-2' })], list(row(fields), row({ resultId: 'result-2' })))
+    expect(screen.getByText(/If the patient was told this result, tell them it was withdrawn\./)).toBeTruthy()
+    // The one that stands keeps its button.
+    expect(screen.getAllByRole('button', { name: MARK })).toHaveLength(1)
+    expect(screen.queryByText(ON_DATE)).toBeNull()
+    expect(aboutChat()).toEqual([])
+  })
+
+  it('offers no mark on a version saved over one that was withdrawn', async () => {
+    const [first, second] = CORRECTED.revisions
+    await show([result({ ...CORRECTED, revisions: [{ ...first, verificationStatus: 'entered_in_error' }, second] })], list(row({ resultVersion: 2 })))
+    expect(document.body.textContent).not.toMatch(/mark(ed)? as discussed|discussed with/i)
   })
 })

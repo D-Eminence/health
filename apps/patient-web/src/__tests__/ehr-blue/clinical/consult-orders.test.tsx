@@ -1305,6 +1305,13 @@ describe('A lab request’s page', () => {
       expect(discussed.list).toHaveBeenCalledTimes(2)
     })
 
+    it('says of a cancelled request’s result that the patient’s chat doesn’t use it', async () => {
+      discussed.list.mockResolvedValue(held())
+      await openResults({ status: 'cancelled' }, 'lab.result.discuss')
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as discussed with the patient' }))
+      expect(within(screen.getByRole('alertdialog')).getByText(/This request was cancelled, so the patient's chat doesn't use its results\.$/)).toBeTruthy()
+    })
+
     it('asks for nothing while the account has no right to mark, as every account before the backend serves it', async () => {
       await openResults({ status: 'active' })
       expect(discussed.list).not.toHaveBeenCalled()

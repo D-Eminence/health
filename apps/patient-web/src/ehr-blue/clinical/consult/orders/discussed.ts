@@ -71,6 +71,11 @@ export interface DiscussionItem {
   /** Null at the laboratory that did the test for another facility: it can't see that facility's consultation. */
   readonly finishedVisit: boolean | null
   readonly discussion: Discussion | null
+  /**
+   * The result is on a record that was joined to this patient's: it can be marked, and the patient's chat never uses it,
+   * marked or not. False too in an answer from before the field.
+   */
+  readonly fromMergedRecord: boolean
   /** Null there too, while a mark is active: what the patient's chat uses isn't known here. */
   readonly visibleToPatient: boolean | null
 }
@@ -89,6 +94,7 @@ export interface DiscussionAnswer {
   readonly state: 'discussed' | 'withdrawn'
   readonly eventNo: number
   readonly at: string
+  readonly fromMergedRecord: boolean
   readonly visibleToPatient: boolean | null
 }
 
@@ -115,11 +121,12 @@ function readItem(value: unknown): DiscussionItem | null {
   // An older answer has no `earlierVersion`: nothing is known to have been held back before.
   const { sensitive, critical, earlierVersion = false } = value.gate
   if (typeof sensitive !== 'boolean' || typeof critical !== 'boolean' || typeof earlierVersion !== 'boolean') return null
-  if (!isKnownOrNot(value.finishedVisit) || !isKnownOrNot(value.visibleToPatient)) return null
+  const { fromMergedRecord = false } = value
+  if (!isKnownOrNot(value.finishedVisit) || !isKnownOrNot(value.visibleToPatient) || typeof fromMergedRecord !== 'boolean') return null
   const discussion = readDiscussion(value.discussion)
   if (discussion === undefined) return null
   return { resultId: value.resultId, resultVersion: value.resultVersion, gate: { sensitive, critical, earlierVersion }, finishedVisit: value.finishedVisit,
-    discussion, visibleToPatient: value.visibleToPatient }
+    discussion, fromMergedRecord, visibleToPatient: value.visibleToPatient }
 }
 
 /** One page of the list; null when it is not that shape (it can't be read). A malformed row is left out. */
@@ -137,21 +144,17 @@ export function readDiscussionList(value: unknown): DiscussionList | null {
 export function readDiscussionAnswer(value: unknown): DiscussionAnswer | null {
   if (!isObject(value) || !isText(value.resultId) || !isVersion(value.resultVersion) || typeof value.eventNo !== 'number'
     || !isKnownOrNot(value.visibleToPatient)) return null
-  if (value.state === 'discussed' && isText(value.discussedAt)) {
-    return { resultId: value.resultId, resultVersion: value.resultVersion, state: 'discussed', eventNo: value.eventNo, at: value.discussedAt,
-      visibleToPatient: value.visibleToPatient }
-  }
-  if (value.state === 'withdrawn' && isText(value.withdrawnAt)) {
-    return { resultId: value.resultId, resultVersion: value.resultVersion, state: 'withdrawn', eventNo: value.eventNo, at: value.withdrawnAt,
-      visibleToPatient: value.visibleToPatient }
-  }
+  const given = { resultId: value.resultId, resultVersion: value.resultVersion, eventNo: value.eventNo,
+    fromMergedRecord: value.fromMergedRecord === true, visibleToPatient: value.visibleToPatient }
+  if (value.state === 'discussed' && isText(value.discussedAt)) return { ...given, state: 'discussed', at: value.discussedAt }
+  if (value.state === 'withdrawn' && isText(value.withdrawnAt)) return { ...given, state: 'withdrawn', at: value.withdrawnAt }
   return null
 }
 
 /** The list item once it is marked: the new mark on the same version. After a withdrawal the results are read again. */
 export function afterMark(item: DiscussionItem, answer: DiscussionAnswer): DiscussionItem {
   // The answer names no member; the list read next names the one who made the change.
-  return { ...item, visibleToPatient: answer.visibleToPatient,
+  return { ...item, fromMergedRecord: answer.fromMergedRecord, visibleToPatient: answer.visibleToPatient,
     discussion: { state: answer.state, eventNo: answer.eventNo, at: answer.at, actorKind: 'staff', byMembershipId: null, reasonCode: null } }
 }
 
@@ -184,6 +187,8 @@ export const DISCUSSED_WORDS = {
   markBody: `${TOLD_FIRST} The patient's chat can then use this result.`,
   markBodyVisitOpen: `${TOLD_FIRST} The patient's chat can use this result only if its consultation is finished. It never uses results from cancelled, imported or wrong-patient ones.`,
   markBodyNotKnown: `${TOLD_FIRST} The patient's chat may then use this result.`,
+  markBodyOtherRecord: `${TOLD_FIRST} This result is from the other record of this patient, so the patient's chat doesn't use it.`,
+  markBodyCancelled: `${TOLD_FIRST} This request was cancelled, so the patient's chat doesn't use its results.`,
   earlierHeld: 'An earlier version of this result was held back. Mark this one only after you have discussed the correction.',
   markFailed: 'The result could not be marked as discussed. Try again.',
   withdraw: 'Withdraw',
@@ -199,11 +204,46 @@ export const DISCUSSED_WORDS = {
   reasonLong: `Keep the reason to ${WITHDRAW_REASON_MAX} characters or fewer.`,
   discussedOn: (date: string) => date ? `Discussed with the patient on ${date}` : 'Discussed with the patient',
   visitOpen: 'The patient\'s chat doesn\'t use this result. It uses results only from finished consultations, never from cancelled, imported or wrong-patient ones.',
+  requestCancelled: 'The patient\'s chat doesn\'t use this result, because the request was cancelled.',
+  otherRecord: 'This result is from the other record of this patient. The patient\'s chat doesn\'t use it.',
+  correctingNotMarked: 'You can mark this result once the lab has released the corrected one. If you have already told the patient about it, tell them that the lab is correcting it.',
+  correctingMarked: 'Tell the patient that the lab is correcting this result.',
   notKnownHere: 'The patient\'s chat may use this result. It can\'t be checked here, because another facility ordered the test.',
   withdrawnOn: (date: string, discussion: Pick<Discussion, 'actorKind' | 'reasonCode'>) => `Mark withdrawn${date ? ` on ${date}` : ''}${
     discussion.actorKind === 'system' ? ' by Health ID, not by a clinician. Mark it again only if it was discussed with the patient'
       : `: ${reasonWords(discussion.reasonCode).toLowerCase()}`}.`,
 } as const
+
+/** What else is so of the result on the page: the laboratory is correcting it, or its request was cancelled. */
+export interface ResultNow { readonly correcting: boolean; readonly cancelled: boolean }
+
+/**
+ * What the question before a mark says. A joined record comes first, as nothing else then decides what the chat uses; a
+ * cancelled request next, whatever became of its consultation. The clinical lead's order.
+ */
+export function markQuestion(item: DiscussionItem, { cancelled }: ResultNow): string {
+  if (item.fromMergedRecord) return DISCUSSED_WORDS.markBodyOtherRecord
+  if (cancelled) return DISCUSSED_WORDS.markBodyCancelled
+  if (item.finishedVisit === null) return DISCUSSED_WORDS.markBodyNotKnown
+  return item.finishedVisit ? DISCUSSED_WORDS.markBody : DISCUSSED_WORDS.markBodyVisitOpen
+}
+
+/** What the question before a withdrawal says of the chat; null where only the question is asked: the mark changes nothing there. */
+export function withdrawQuestion(item: DiscussionItem, { correcting }: ResultNow): string | null {
+  return item.fromMergedRecord || correcting ? null : DISCUSSED_WORDS.withdrawBody
+}
+
+/**
+ * What is said of the chat under a marked result, never more than one sentence: that it doesn't use it, and why, or that it
+ * can't be known here. Null where it uses it, and while the laboratory is correcting it, when only the correction is said.
+ */
+export function chatWords(item: DiscussionItem, { correcting, cancelled }: ResultNow): string | null {
+  if (item.fromMergedRecord) return DISCUSSED_WORDS.otherRecord
+  if (correcting) return null
+  if (cancelled) return DISCUSSED_WORDS.requestCancelled
+  if (item.visibleToPatient === null) return DISCUSSED_WORDS.notKnownHere
+  return item.visibleToPatient === false && item.finishedVisit === false ? DISCUSSED_WORDS.visitOpen : null
+}
 
 /** A refused mark or withdrawal in plain words: never the server's own text or code. */
 export function discussedProblem(caught: unknown, fallback: string): string {
