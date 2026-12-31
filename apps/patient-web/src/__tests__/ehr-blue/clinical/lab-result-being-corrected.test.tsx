@@ -71,10 +71,11 @@ describe.each([['the order’s page', onTheOrder], ['the emergency summary', inT
     for (const words of ['Being corrected', ...SENTENCE, NOT_PRINTED]) expect(screen.queryByText(words)).toBeNull()
   })
 
-  it('never softens "entered in error": it is not to be used, whatever the laboratory does next', async () => {
+  it('never softens one that was withdrawn: it is not to be used, whatever the laboratory does next', async () => {
     await open(answer(inError({ correctionPending: true })))
     expect(screen.getByText(/[Dd]o(n’t| not) use it/)).toBeTruthy()
-    expect(screen.getByText('Being corrected')).toBeTruthy()
+    // Nor says that a right value is on its way.
+    expect(screen.queryByText('Being corrected')).toBeNull()
     for (const words of SENTENCE) expect(screen.queryByText(words)).toBeNull()
   })
 })
@@ -107,7 +108,7 @@ describe('printing a request’s released results', () => {
 
   it('gives the paper nothing of a result that is being corrected: no value, range, flag or date', () => {
     const lines = labPaperLines([result('r1', { correctionPending: true }), result('r2', {}, 9.8), inError({ correctionPending: true })])
-    expect(lines.map(line => line.key)).toEqual(['r1', 'r2'])
+    expect(lines.map(line => line.value)).toEqual([NOT_PRINTED, '9.8 g/dL', 'Not printed: the lab withdrew this result.'])
     expect(JSON.stringify(lines[0])).not.toMatch(/7\.1|12\.0|Low|2026/)
   })
 })

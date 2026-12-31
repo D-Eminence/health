@@ -341,6 +341,8 @@ on #265 for actions the backend (hid-system afec3f75) writes that the spec did n
 | `lab.result.release` | Released a lab result |
 | `lab.result.released.read` | Viewed released lab results |
 | `lab.result.verify` | Verified a lab result |
+| `lab.result.withdraw` | Withdrew a lab result |
+| `lab.result.withdraw.repeat` | Asked again to withdraw a lab result |
 | `lab.specimen.collect` | Recorded a specimen collected |
 | `lab.specimen.receive` | Recorded a specimen received |
 | `lab.specimen.reject` | Rejected a specimen |

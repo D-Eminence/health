@@ -194,6 +194,7 @@ beforeEach(() => {
   forgetReceiving(); forgetCannotCompleteServed(); forgetLateCorrectionServed(); forgetWrongPatientServed()
 })
 afterEach(() => {
+  vi.useRealTimers()
   // Nothing outside the provided staff API members was reached for, and nothing kept in the browser.
   expect([...unprovided]).toEqual([])
   expect(window.localStorage.length).toBe(0)
@@ -744,6 +745,79 @@ describe('sample custody', () => {
     expect(await screen.findByText('Specimen marked collected.')).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Mark received' })).toBeTruthy()
     await waitFor(() => expect(api.labWorkItems).toHaveBeenCalledTimes(2))
+  })
+
+  it('records when a sample taken earlier was really taken, in Nigeria’s time, and refuses a time to come', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:00:00.000Z') })
+    const required = specimen('required')
+    await openAccession(CUSTODY, accession([required]))
+    const taken = screen.getByLabelText(/^When it was taken/)
+    fireEvent.change(taken, { target: { value: '2999-01-01T09:00' } })
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    expect(screen.getByText('This time is still to come. Enter when the sample was taken.')).toBeTruthy()
+    expect(document.activeElement).toBe(taken)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // A year of five digits is no time, and a half-filled field reads as empty: neither may go as the time of the press.
+    fireEvent.change(taken, { target: { value: '20261-01-01T09:00' } })
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.change(taken, { target: { value: '' } })
+    const half = vi.spyOn(taken as HTMLInputElement, 'validity', 'get').mockReturnValue({ badInput: true } as ValidityState)
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    expect(screen.getByText('Enter the date and the time, or clear both.')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    half.mockRestore()
+    fireEvent.change(taken, { target: { value: '2026-09-01T09:10' } })
+    api.transitionSpecimen.mockResolvedValue(specimen('collected', { version: 3 }))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
+    expect(sheet.textContent).toContain('taken 1 Sep 2026, 09:10')
+    // The name isn't shown here, which matters more for a sample that already lies in the lab.
+    expect(within(sheet).getByText('Health ID didn’t send this person’s name. Before you use the sample, confirm who they are with the doctor or nurse who asked for the test. '
+      + 'Use it only if you are sure that it is this person’s.')).toBeTruthy()
+    await answerSheet('Collect the sample', 'Mark collected')
+    await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', required, 'collect', '', '2026-09-01T08:10:00.000Z'))
+  })
+
+  it('asks whether the date is right from seven days back, and stops nobody', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:00:00.000Z') })
+    const required = specimen('required')
+    await openAccession(CUSTODY, accession([required]))
+    const taken = screen.getByLabelText(/^When it was taken/)
+    for (const [value, days] of [['2026-12-23T10:01', null], ['2026-12-23T10:00', 7], ['2026-12-18T09:00', 12], ['2025-12-29T09:10', null], ['0026-09-01T09:10', null], ['', null], ['2026-11-30T10:00', 30]] as const) {
+      fireEvent.change(taken, { target: { value } })
+      const asked = screen.queryByText(/Is the date right\?$/)
+      expect(asked?.textContent ?? null, value).toBe(days && `That is ${days} days ago. Is the date right?`)
+      if (asked) expect(taken.getAttribute('aria-describedby')).toBe(asked.closest('p')!.id)
+    }
+    api.transitionSpecimen.mockResolvedValue(specimen('collected', { version: 3 }))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    await screen.findByRole('dialog', { name: 'Collect the sample' })
+    await answerSheet('Collect the sample', 'Mark collected')
+    await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', required, 'collect', '', '2026-11-30T09:00:00.000Z'))
+  })
+
+  it('refuses a year typed with two digits, or the wrong one', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:00:00.000Z') })
+    await openAccession(CUSTODY, accession([specimen('required')]))
+    const taken = screen.getByLabelText(/^When it was taken/)
+    for (const value of ['0026-09-01T09:10', '2025-12-29T09:10']) {
+      fireEvent.change(taken, { target: { value } })
+      fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+      expect(screen.getByText('This is more than a year ago. Check the year.')).toBeTruthy()
+      expect(document.activeElement).toBe(taken)
+      expect(screen.queryByRole('dialog')).toBeNull()
+    }
+    expect([taken.getAttribute('min'), taken.getAttribute('max')]).toEqual(['2025-12-30T00:00', '2026-12-30T10:00'])
+    expect(api.transitionSpecimen).not.toHaveBeenCalled()
+  })
+
+  it('prints on the label when the sample was taken, and the time of printing only before that', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:00:00.000Z') })
+    await openAccession(CUSTODY, accession([specimen('collected', { collectedAt: '2026-09-01T08:10:00.000Z' }), specimen('required', { id: 'specimen-2', collectedAt: null })]))
+    fireEvent.click(screen.getByRole('button', { name: 'Print labels' }))
+    expect([...document.querySelectorAll('[data-lab-label]')].map(label => label.lastElementChild!.textContent))
+      .toEqual(['ACC-2026-000123 · 1 Sep 2026, 09:10', 'ACC-2026-000123 · 30 Dec 2026, 10:00'])
   })
 
   it('sends nothing when the patient check is cancelled', async () => {
@@ -1586,9 +1660,8 @@ describe('testing and results', () => {
     expect(api.releaseLabResult).not.toHaveBeenCalled()
   })
 
-  // The verify by the person who entered the result, as the backend handoff asks Lab to answer it (A12): classic says its
-  // own sentence for it (parity row 10).
-  it('does not read again for a refusal answered on its merits (409), and says it in the page’s words, not the service’s', async () => {
+  // The verify by the person who entered the result: refreshing never helps, so it says why and what does.
+  it('does not read again for a check by the person who entered it (409), and says why and what to do', async () => {
     api.labExecutions.mockResolvedValue({ items: [execution({ result: draftResult() })] })
     api.verifyLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_VERIFIER_NOT_INDEPENDENT', 'Result verifier must be independent'))
     const card = await openReceived()
@@ -1596,7 +1669,8 @@ describe('testing and results', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Verify result version' })
     fireEvent.change(within(sheet).getByRole('textbox', { name: 'Verification reason' }), { target: { value: 'Review' } })
     await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Verify result version' })) })
-    await waitFor(() => expect(alertsIn(card)).toEqual(['Error: Decision could not be recorded. Refresh before retrying.']))
+    await waitFor(() => expect(alertsIn(card)).toEqual(['Error: You entered this result, so someone else at your lab must check it. '
+      + 'If you work alone, ask your administrator to add another laboratory person.']))
     expect(document.body.textContent).not.toContain('Result verifier must be independent')
     expect(document.body.textContent).not.toContain('LAB_RESULT_VERIFIER_NOT_INDEPENDENT')
     expect(api.labExecutions).toHaveBeenCalledTimes(1)

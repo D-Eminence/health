@@ -5,6 +5,7 @@ import {
   orderRoutesApi, type OrderDestination, type OrderRouteKind, type OrderRouteSummary, type OrderRouteView, type OrderRouteWithdrawReason,
 } from '../../../../staff/api'
 import { destinationLine } from '../../../../staff/components/OrderDestinationPicker'
+import { DO_NOT_USE } from '../../../../staff/labWithdrawal'
 import {
   attestedText, controlledMedicineNote, destinationWord, dispensingsRead, fillAttestation, lateReportNotice, needsDispensings, notCompletedText, routeGuidance,
   routeStatusText, routeWaiting, searchRefusal, sendRefusal, sensitiveTestNote, unavailableText, urgentNote, WITHDRAW_REASONS,
@@ -321,7 +322,7 @@ function WithdrawnResults({ lines }: { lines: readonly WithdrawnLine[] }) {
                     else next.add(line.key)
                     return next
                   })}>{open ? 'Hide the withdrawn value' : 'Show the withdrawn value'}</EhrButton>
-                {open ? <span id={valueId} className="whitespace-pre-line"> {line.value}</span> : null}
+                {open ? <span id={valueId} className="whitespace-pre-line"> <strong>{DO_NOT_USE}</strong> {line.value}</span> : null}
               </>
             ) : null}
           </li>

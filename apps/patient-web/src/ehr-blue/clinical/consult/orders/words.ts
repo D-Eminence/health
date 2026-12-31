@@ -68,6 +68,8 @@ export const LAB_NOT_TOLD: Readonly<Record<string, string>> = {
  * words (28 Dec 2026) beside "Cancel request", which is offered then.
  */
 export const LAB_HAS_NO_COPY = 'The laboratory doesn’t have this request, so cancelling it here is enough.'
+/** Beside "Cancel request" where the laboratory withdrew the result (progress.ts labResultWithdrawn). */
+export const CANCEL_WHEN_TOLD = 'Cancel this request only after the doctor looking after this patient knows.'
 export const CANCEL_REQUEST: StatusOption = { value: 'cancelled', label: 'Cancel request' }
 export const CONTACT_TO_STOP = 'Contact the laboratory if the test should not be done.'
 /** Cancel request, where the page can't tell just before it whether the laboratory has the request. */

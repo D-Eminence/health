@@ -15,7 +15,7 @@ import { formatWhen } from '../../parts/format'
 import {
   KINDS, orderDetail, orderStatusLabel, orderTitle, ownDepartment, patientWord, routeOf, text, type OrderKind,
 } from './orders'
-import { labHasNoCopy, ownProgressText } from './progress'
+import { labNeedsAttention, ownProgressText } from './progress'
 import { RouteNotices, routeStatus, routeStatusClass } from './Routing'
 import { isDemoFacility } from '../../../blueFacilities'
 import { useSampleCan } from '../../../frame/sampleAccess'
@@ -112,7 +112,7 @@ function OrderRow({ kind, record, to, patient, laboratory }: {
         {recorded ? <span className="hid-ehr-clinical-cell-sub">Recorded: {recorded}</span> : null}
       </span>
       <StatusBadge status={own} label={orderStatusLabel(kind, own)} />
-      {progress ? <p id={progressId} className={`hid-ehr-clinical-orders-muted hid-ehr-clinical-orders-row-progress${kind === 'laboratory' && labHasNoCopy(record) ? ' hid-ehr-clinical-caution-line' : ''}`}>{progress}</p> : null}
+      {progress ? <p id={progressId} className={`hid-ehr-clinical-orders-muted hid-ehr-clinical-orders-row-progress${kind === 'laboratory' && labNeedsAttention(record) ? ' hid-ehr-clinical-caution-line' : ''}`}>{progress}</p> : null}
       {route && status ? (
         <div id={routeId} className="hid-ehr-clinical-orders-row-route">
           <p className="hid-ehr-clinical-orders-muted">{kind === 'laboratory' ? 'Sent to another laboratory' : 'Sent to a pharmacy'}</p>

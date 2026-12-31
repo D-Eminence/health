@@ -12,6 +12,7 @@ import {
   unavailableText, urgentNote, WITHDRAW_REASONS, withdrawRefusal, wrongPatientNotice,
 } from '../orderRoutes'
 import { UNAVAILABLE } from '../focus'
+import { DO_NOT_USE } from '../labWithdrawal'
 import { learnLateCorrectionFrom, useLateCorrectionServed, wrongPatientReportOf } from '../../lateCorrectionServed'
 
 /**
@@ -305,7 +306,7 @@ function WithdrawnResults({ id, lines }: { id: string; lines: readonly Withdrawn
           else next.add(line.key)
           return next
         })}>{open ? 'Hide the withdrawn value' : 'Show the withdrawn value'}</Button>
-        {open && <span id={valueId} className="staff-withdrawn-value staff-multiline"> {line.value}</span>}</>}
+        {open && <span id={valueId} className="staff-withdrawn-value staff-multiline"> <strong>{DO_NOT_USE}</strong> {line.value}</span>}</>}
     </li>
   })}</ul>
 }

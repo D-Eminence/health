@@ -17,6 +17,7 @@ import { BUSY, QUIET_UNAVAILABLE, UNAVAILABLE, useFocusById } from '../focus'
 import { GroupError, useFieldProblems } from '../useFieldProblems'
 import { staffSessionGeneration, untilStaffSessionReady } from '../session'
 import { BEING_CORRECTED, LAB_CORRECTING, RevisionList, correctionOf, skipsVersions } from '../labRevisions'
+import { WITHDRAWN, criticalWithdrawn, isWithdrawn, withdrawnByLab } from '../labWithdrawal'
 import { routedChangeWarning, routedElsewhere, sendRefusal, withdrawRefusal } from '../orderRoutes'
 import { learnWrongPatientServed, useWrongPatientServed } from '../../wrongPatientServed'
 import { learnLateCorrectionFrom, useLateCorrectionServed } from '../../lateCorrectionServed'
@@ -930,11 +931,13 @@ function ReleasedResults({ facilityId, requestId, purpose = 'direct-care' }: { f
       {error && <p className="staff-error" role="alert">{error}</p>}
       {released && (released.results.length === 0 ? <p>No result released yet.</p> : <>
         <p>{released.test.name} · {released.test.codeSystem} {released.test.code} · accepted by Lab {formatDateTime(released.acceptedAt)}</p>
-        {released.results.map((result, index) => <div className="staff-stack" key={result.id}>
-          <div className="staff-row"><strong>Result {index + 1}</strong>
-            <Badge tone={result.status === 'entered_in_error' ? 'danger' : 'success'}>{result.status === 'entered_in_error' ? 'Entered in error' : 'Released'}</Badge>
+        {released.results.map((result, index) => isWithdrawn(result) ? <div className="staff-stack" key={result.id}>
+          <div className="staff-row"><strong>Result {index + 1}</strong><Badge tone="danger">{WITHDRAWN}</Badge></div>
+          {criticalWithdrawn(result) && <p role="alert"><strong>{criticalWithdrawn(result)}</strong></p>}
+          <p>{withdrawnByLab(result)}</p>
+        </div> : <div className="staff-stack" key={result.id}>
+          <div className="staff-row"><strong>Result {index + 1}</strong><Badge tone="success">Released</Badge>
             {correctionOf(result).pending && <Badge tone="warning">{BEING_CORRECTED}</Badge>}</div>
-          {result.status === 'entered_in_error' && <p>The latest released version was marked entered in error: do not use it.</p>}
           {correctionOf(result).ask && <p><strong>{LAB_CORRECTING.join(' ')}</strong></p>}
           {skipsVersions(result.revisions) && <p className="staff-muted">Version numbers skip revisions that were never released; those are not shown.</p>}
           <RevisionList revisions={result.revisions} />

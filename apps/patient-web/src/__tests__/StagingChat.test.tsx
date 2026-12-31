@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { StagingChatConversation, type StagingChatConversationApi } from '../routes/StagingChat'
@@ -331,4 +331,71 @@ it('RN-16: deletes a saved conversation only after Delete, and Cancel keeps it w
   fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete this conversation?' })).getByRole('button', { name: 'Delete' }))
   await waitFor(() => expect(screen.queryByText('Saved question')).toBeNull())
   expect(api.clearChatHistory).toHaveBeenCalledTimes(1)
+})
+it('takes an answer off the page once a record behind it is no longer available, and never sends it back', async () => {
+  const source = { number: 1, kind: 'lab_result', id: '22222222-2222-4222-8222-222222222222', version: '1', title: 'Haemoglobin', recordedAt: '2026-10-01T10:00:00Z',
+    effectiveAt: null, provenance: 'Released laboratory result', quality: 'verified and released' }
+  const chat = vi.fn().mockResolvedValueOnce({ status: 'ready', answer: 'Haemoglobin was 11.2 g/dL [1].', sources: [source] }).mockResolvedValue(ready)
+  const chatSource = vi.fn().mockRejectedValue(new HidApiError(404, 'Gone', { code: 'CHAT_SOURCE_UNAVAILABLE' }))
+  const api = { ...apiFor(chat), chatSource } as unknown as StagingChatConversationApi
+  render(<StagingChatConversation api={api} staff={{ patientName: 'Ada Example', hid: 'HID-AB12CD', facilityName: 'Demo Hospital' }} />)
+  await waitFor(() => expect(screen.queryByText(/Loading your saved conversation/)).toBeNull())
+  const input = screen.getByLabelText('Your question') as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: 'Last haemoglobin?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send question' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'View source record' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('A record behind this answer is no longer available, so the answer is no longer shown. Ask your question again.')
+  expect(document.body.textContent).not.toContain('11.2')
+  expect(document.activeElement).toBe(input)
+  expect(input.value).toBe('Last haemoglobin?')
+  fireEvent.click(screen.getByRole('button', { name: 'Send question' }))
+  await screen.findByText(ready.answer)
+  expect(chat.mock.calls.map(call => call[0])).toEqual(['Last haemoglobin?', 'Last haemoglobin?'])
+  expect(JSON.stringify(chat.mock.calls)).not.toContain('11.2')
+})
+describe('once a source is gone, the other answers', () => {
+  const lab = { number: 1, kind: 'lab_result', id: '22222222-2222-4222-8222-222222222222', version: '1', title: 'Haemoglobin', recordedAt: '2026-10-01T10:00:00Z',
+    effectiveAt: null, provenance: 'Released laboratory result', quality: 'verified and released' }
+  const visit = { ...lab, kind: 'document', id: '33333333-3333-4333-8333-333333333333', title: 'Discharge letter' }
+  const first = { question: 'Last haemoglobin?', reply: { status: 'ready', answer: 'Haemoglobin was 11.2 g/dL [1].', sources: [lab] } }
+  const followUp = { question: 'Is that low?', reply: { status: 'ready', answer: 'A haemoglobin of 11.2 g/dL is a little low.', sources: [] } }
+  const other = { question: 'Where was the patient seen?', reply: { status: 'ready', answer: 'At the clinic [1].', sources: [visit] } }
+  const saved = (...exchanges: object[]) => ({ exchanges, retentionDays: 30, limit: 10 })
+  const GONE = 'A record behind this answer is no longer available, so the answer is no longer shown. Ask your question again.'
+  /** The saved conversation open, then the first answer's source opened after the laboratory withdrew it. */
+  async function openGone(after: () => Promise<unknown>, ...exchanges: object[]) {
+    const chatHistory = vi.fn().mockResolvedValueOnce(saved(...exchanges)).mockImplementationOnce(after)
+    const api = { ...apiFor(vi.fn()), chatHistory, chatSource: vi.fn().mockRejectedValue(new HidApiError(404, 'Gone', { code: 'CHAT_SOURCE_UNAVAILABLE' })) }
+    render(<StagingChatConversation api={api as unknown as StagingChatConversationApi} staff={{ patientName: 'Ada Example', hid: 'HID-AB12CD', facilityName: 'Demo Hospital' }} />)
+    await screen.findByText('Haemoglobin was 11.2 g/dL [1].')
+    fireEvent.click(screen.getAllByRole('button', { name: 'View source record' })[exchanges.indexOf(first) === 0 ? 0 : 1]!)
+    await screen.findAllByText(GONE)
+    return chatHistory
+  }
+
+  it('go where the service no longer gives them, also one that names no source of its own', async () => {
+    let answers = (_value: unknown) => {}
+    const chatHistory = await openGone(() => new Promise(resolve => { answers = resolve }), first, followUp, other)
+    // At once, before the service has answered; what isn't known yet isn't called gone.
+    expect(document.body.textContent).not.toContain('11.2')
+    expect(screen.getAllByText(GONE)).toHaveLength(1)
+    expect(screen.getAllByText('Checking this answer again…')).toHaveLength(2)
+    answers(saved(other))
+    expect(await screen.findByText('At the clinic [1].')).toBeTruthy()
+    expect(screen.getAllByText(GONE)).toHaveLength(2)
+    expect(document.body.textContent).not.toContain('11.2')
+    expect(screen.getByText('Is that low?')).toBeTruthy()
+    expect(chatHistory).toHaveBeenCalledTimes(2)
+  })
+  it('go too where they came before it, and the service no longer gives them', async () => {
+    await openGone(async () => saved(), other, first)
+    await waitFor(() => expect(screen.getAllByText(GONE)).toHaveLength(2))
+    expect(document.body.textContent).not.toContain('At the clinic')
+  })
+  it('stay away where the conversation can’t be read again, if they came after it', async () => {
+    await openGone(async () => { throw new HidApiError(503, 'Down', { code: 'CHAT_HISTORY_SOURCE_UNAVAILABLE' }) }, other, first, followUp)
+    expect(await screen.findByText('This answer could not be checked again, so it is no longer shown. Ask your question again.')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('11.2')
+    expect(screen.getByText('At the clinic [1].')).toBeTruthy()
+  })
 })

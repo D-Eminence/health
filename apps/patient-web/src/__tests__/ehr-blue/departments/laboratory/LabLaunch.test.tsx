@@ -176,6 +176,7 @@ beforeEach(() => {
   forgetReceiving(); forgetCannotCompleteServed(); forgetLateCorrectionServed(); forgetWrongPatientServed(); forgetBillingServed()
 })
 afterEach(() => {
+  vi.useRealTimers()
   // Nothing outside the provided staff API members was reached for, and nothing kept in the browser.
   expect([...unprovided]).toEqual([])
   expect(window.localStorage.length).toBe(0)
@@ -775,6 +776,46 @@ describe('lab launch: phone width', () => {
     expect(screen.getByText('Optional. This request and its results are then kept with their Health ID record.')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/show on their Health ID|at any facility/)
     expect(sticky()).toEqual([])
+  })
+
+  it('takes, for each sample, when one used again was really taken, and prints that time on its label', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:00:00.000Z') })
+    as([...WORK, 'lab.walk-in.create', 'lab.accession.create', 'lab.specimen.collect'])
+    const test = (id: string, name: string) => ({ id, kind: 'lab_test', name, packSize: 'Blood', prescriptionOnly: false, prices: { cashKobo: 500000 }, active: true, version: 1 })
+    commerceApi.catalogueItems = async () => ({ ok: true, data: { items: [test('cat-1', 'Full blood count'), test('cat-2', 'Urea')] } })
+    commerceApi.labWalkIn = async () => ({ ok: true, data: { workItemIds: ['w-1', 'w-2'], bill: { id: 'bill-1', number: 'B-000123', source: 'lab',
+      status: 'paid', patient: null, lines: [], totalKobo: 1000000, paidKobo: 1000000, dueKobo: 0, payments: [], createdAt: '2026-11-03T09:00:00.000Z', version: 1 } } })
+    api.createLabAccession.mockImplementation(async (_facility: string, workItemId: string) => ({ ...accession([specimen('required', { id: `specimen-${workItemId}`, specimenType: 'Blood' })]),
+      id: `accession-${workItemId}`, accessionNumber: `ACC-${workItemId}`, workItemId }))
+    api.transitionSpecimen.mockImplementation(async (_facility: string, _accession: string, from: LabSpecimen, _action: string, _notes: string, takenAt?: string) =>
+      ({ ...from, status: 'collected', version: 3, collectedAt: takenAt ?? '2026-11-03T09:05:00.000Z' }))
+    renderDept(<NewRequest />, { route: '/provider/laboratory/new' })
+    fireEvent.click(await screen.findByRole('button', { name: /^Add: Full blood count/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Add: Urea/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.change(await screen.findByLabelText(/^Full name/), { target: { value: 'Ada Example (fictional)' } })
+    fireEvent.change(screen.getByLabelText(/^Age/), { target: { value: '34' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Female' }))
+    fireEvent.change(screen.getByLabelText(/^Phone/), { target: { value: '0803 123 4567' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Make request/ })) })
+    const taken = await screen.findByLabelText(/^When it was taken: Full blood count/)
+    expect(screen.getByLabelText(/^When it was taken: Urea/)).toBeTruthy()
+    fireEvent.change(taken, { target: { value: '0026-09-01T09:10' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Collect samples' }))
+    expect(screen.getByText('This is more than a year ago. Check the year.')).toBeTruthy()
+    expect(document.activeElement).toBe(taken)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.change(taken, { target: { value: '2026-09-01T09:10' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Collect samples' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
+    expect(sheet.textContent).toContain('Full blood count (Blood): taken 1 Sep 2026, 09:10')
+    expect(sheet.textContent).toContain('Use a sample taken earlier only if you are sure that it is this person’s.')
+    await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Collect samples' })) })
+    expect(api.transitionSpecimen.mock.calls.map(call => call[5])).toEqual(['2026-09-01T08:10:00.000Z', undefined])
+    fireEvent.click(await screen.findByRole('button', { name: 'Print labels' }))
+    expect([...document.querySelectorAll('[data-lab-label]')].map(label => label.lastElementChild!.textContent)).toEqual(['ACC-w-1 · 1 Sep 2026, 09:10', 'ACC-w-2 · 3 Nov 2026, 10:05'])
   })
 
   it('keeps New request’s buttons in place on a phone, so they never cover the Total', async () => {

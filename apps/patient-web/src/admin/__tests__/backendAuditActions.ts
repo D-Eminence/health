@@ -338,6 +338,9 @@ export const BACKEND_AUDIT_ACTIONS: readonly string[] = [
   'lab.result.release',
   'lab.result.released.read',
   'lab.result.verify',
+  // Written once hid-system lets a laboratory withdraw its own released result (not by afec3f75).
+  'lab.result.withdraw',
+  'lab.result.withdraw.repeat',
   'lab.specimen.collect',
   'lab.specimen.receive',
   'lab.specimen.reject',

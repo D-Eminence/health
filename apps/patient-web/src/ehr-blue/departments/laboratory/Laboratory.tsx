@@ -5,6 +5,7 @@ import { PageState } from '../../../kasuwa/parts'
 import { Badge, Button, Card, EmptyState, FilterTabs, Input, PageHeader } from '../../../kasuwa/ui'
 import { staffApi, type LabWorkItem } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
+import { WITHDRAWN } from '../../../staff/labWithdrawal'
 import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
 import { selfServiceType } from '../../../staff/staffAccess'
 import { cannotCompleteOffered, holdsReceivePermission, routeClosedForWork, wrongPatientOffered } from '../../../staff/orderRoutes'
@@ -21,6 +22,7 @@ import { TakePayment } from '../commerce/TakePayment'
 import { useDeptAccess } from '../parts/access'
 import { DeptEmbedded } from '../parts/DeptEmbedded'
 import { DeptNotice } from '../parts/DeptNotice'
+import { errorText } from '../parts/errors'
 import { matchesSearch } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { isUrgent, urgencyRank } from '../parts/WorkQueue'
@@ -33,7 +35,8 @@ import { usePaymentSettings } from '../pharmacy/pointOfCare'
 import { billHoldsWork, billNow, billOf, billOwing, counterTakesPayment, paysFirst, summaryOf, type TakenBill } from '../pharmacy/pocFields'
 import { LabRequest } from './LabRequest'
 import {
-  ageSex, byUrgencyThenWait, factsOfItem, listSaysStage, nextAction, personOf, requestOf, stageOf, STAGE_LABEL, STAGES, waitedText, type LabStage,
+  ageSex, askedTogether, byUrgencyThenWait, factsOfItem, listSaysStage, nextAction, personOf, requestOf, sentSameDay, stageOf, STAGE_LABEL, STAGES, waitedText, withdrawnItem,
+  type LabStage,
 } from './stage'
 
 /** The work list's address; a request opens below it (`/work/:id`), so Back and a refresh keep the place. */
@@ -54,17 +57,18 @@ function openId(pathname: string): string | null {
   return match ? decodeURIComponent(match[1]!) : null
 }
 
-/** Work items asked for together (one walk-in request) and at the same stage: one card. */
-interface Group { readonly key: string; readonly items: readonly LabWorkItem[]; readonly stage: LabStage }
+/** Work items asked for together (one walk-in request) and at the same stage: one card. Those whose result was withdrawn have their own. */
+interface Group { readonly key: string; readonly items: readonly LabWorkItem[]; readonly stage: LabStage; readonly withdrawn: boolean }
 
 function groupsOf(items: readonly LabWorkItem[]): Group[] {
-  const groups = new Map<string, { items: LabWorkItem[]; stage: LabStage }>()
+  const groups = new Map<string, { items: LabWorkItem[]; stage: LabStage; withdrawn: boolean }>()
   for (const item of items) {
     const stage = stageOf(item)
-    const key = `${requestOf(item)?.id ?? item.id}:${stage}`
+    const withdrawn = withdrawnItem(item)
+    const key = `${requestOf(item)?.id ?? item.id}:${withdrawn ? 'withdrawn' : stage}`
     const group = groups.get(key)
     if (group) group.items.push(item)
-    else groups.set(key, { items: [item], stage })
+    else groups.set(key, { items: [item], stage, withdrawn })
   }
   return [...groups].map(([key, group]) => ({ key, ...group }))
 }
@@ -85,7 +89,10 @@ export function Laboratory() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const workId = openId(location.pathname)
-  const chosen = workId ? list.items?.find(item => item.id === workId) ?? null : null
+  // A request the list may not hold: one found by its sample number, or one whose result was just withdrawn, which can end
+  // an old request's place on it. It stays open here until it is left.
+  const [kept, setKept] = useState<{ readonly facilityId: string; readonly item: LabWorkItem } | null>(null)
+  const chosen = workId ? list.items?.find(item => item.id === workId) ?? (kept?.facilityId === facilityId && kept?.item.id === workId ? kept!.item : null) : null
   const focus = useFocusById()
   const { mounted, probe, watch, holds, receives, onFound, onAnswer } = useReceiving(facility, 'lab', read)
   useLearnWrongPatientServed(list.items)
@@ -139,6 +146,7 @@ export function Laboratory() {
     return matchesSearch(search, [item.testName, item.accessionNumber, person.name, person.phone, person.healthId, requestOf(item)?.number,
       item.priority, item.orderRoute?.orderingFacilityName, item.orderRoute?.reference])
   })
+  const sampleNumber = /^LAB-/i.test(search.trim()) ? search.trim().toUpperCase() : ''
   const groups = groupsOf(searched)
   const count = (stage: LabStage) => groups.filter(group => group.stage === stage).length
   // Today's work list sends nothing past the sample, so it can't tell what is finished (as on Results).
@@ -209,7 +217,6 @@ export function Laboratory() {
     focus([...endingsShown.filter(ending => ending.key !== key).map(ending => `lab-not-completed-${ending.key}-title`),
       chosen ? 'lab-record-title' : 'lab-work-title'], true)
   }
-  const siblings = chosen ? items.filter(item => item.id !== chosen.id && requestOf(item) && requestOf(item)?.id === requestOf(chosen)?.id) : []
 
   return <div className="hid-ehr-dept-laboratory">
     {/* Mounted once, outside the hidden list, so an ending is said on the request it kept open as on the list (each
@@ -221,10 +228,11 @@ export function Laboratory() {
         <CannotCompleteEnded id={`lab-not-completed-${ending.key}`} ending={ending} onClose={() => closeEnding(ending.key)} />
       </div>)}</div></DeptEmbedded>
     </div> : null}
-    {chosen ? <LabRequest key={chosen.id} facilityId={workFacility} item={chosen} siblings={siblings} permissions={permissions} settings={settings}
+    {chosen ? <LabRequest key={chosen.id} facilityId={workFacility} item={chosen} siblings={askedTogether(chosen, items)} sameDay={sentSameDay(chosen, items)} permissions={permissions} settings={settings}
       taken={taken} onTakePayment={takes ? takePayment : undefined}
       ended={Boolean(chosen.orderRoute && endedByThisPage.has(chosen.orderRoute.id))}
       said={said.rowSaid(chosen.orderRoute?.id)} backTo={listHref} onListChanged={() => void list.refresh()}
+      onWithdrawn={() => { setKept({ facilityId: workFacility, item: chosen }); void list.refresh() }}
       onEnded={ending => endedHere(chosen, ending)} onNotCompleted={notCompletedHere} onReread={said.reread} /> : null}
     {/* The list stays mounted under a record, so orders waiting here and a lookup in progress keep their place. */}
     <div hidden={Boolean(chosen)} className="flex flex-col gap-5">
@@ -262,6 +270,8 @@ export function Laboratory() {
         <Input icon={Search} type="search" aria-label="Search the work list" placeholder="Name, phone, test or number" value={search}
           onChange={event => setSearch(event.target.value)} className="@4xl:w-80" />
       </div>
+      {sampleNumber && (list.items !== null || !list.loading) && searched.length === 0 ? <FindBySampleNumber key={`${workFacility}:${sampleNumber}`} facilityId={workFacility} number={sampleNumber}
+        onFound={item => { setKept({ facilityId: workFacility, item }); open(item) }} /> : null}
       <PageState loading={list.loading} error={list.error || null} hasData={list.items !== null} onRetry={() => void list.refresh()} what="the work list" rows={4}
         empty={shown.length === 0 ? { icon: FlaskConical,
           title: search.trim() ? 'Nothing matches' : stage === 'done' && !listsStage ? 'Finished requests aren’t listed here yet' : EMPTY_TITLE[stage],
@@ -286,6 +296,40 @@ export function Laboratory() {
   </div>
 }
 
+/** A sample number as Lab gives it: "LAB-20261229-0000000001". */
+const SAMPLE_NUMBER = /^LAB-\d{8}-\d{10}$/
+
+/**
+ * Offered where the search is for a sample number that nothing on the list has: a wrong result can come to light long after
+ * its request left the list. It is asked for by its number, and only the request that has it is opened. Mounted afresh for
+ * each number typed, so an answer to one typed over is dropped.
+ */
+function FindBySampleNumber({ facilityId, number, onFound }: {
+  readonly facilityId: string; readonly number: string; readonly onFound: (item: LabWorkItem) => void
+}) {
+  const [problem, setProblem] = useState('')
+  const [busy, setBusy] = useState(false)
+  const open = useRef(true)
+  useLayoutEffect(() => { open.current = true; return () => { open.current = false } }, [])
+  async function find() {
+    if (busy) return
+    if (!SAMPLE_NUMBER.test(number)) return setProblem('Check the number. It looks like LAB-20261229-0000000001.')
+    setBusy(true); setProblem('')
+    try {
+      const { item, searched } = await staffApi.labWorkItemBySampleNumber(facilityId, number)
+      if (!open.current) return
+      if (item) onFound(item)
+      else setProblem(searched ? 'This sample number was not found here. Check the number.' : 'This number isn’t on the list. Older requests can’t be looked up yet.')
+    } catch (caught) {
+      if (open.current) setProblem(errorText(caught, 'This number could not be looked up. Try again.'))
+    } finally { if (open.current) setBusy(false) }
+  }
+  return <div className="flex flex-col gap-2 @4xl:items-end">
+    <Button icon={Search} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={() => void find()}>Find by sample number</Button>
+    {problem ? <p role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{problem}</p> : null}
+  </div>
+}
+
 /** One request at one stage: who, their age and sex, the tests, urgency, how long they have waited, the bill, and the one next action. */
 function RequestCard({ group, settings, onOpen, below, taken, onTakePayment }: {
   readonly group: Group; readonly settings: PaymentSettings | null; readonly onOpen: (item: LabWorkItem) => void; readonly below: ReactNode
@@ -302,7 +346,7 @@ function RequestCard({ group, settings, onOpen, below, taken, onTakePayment }: {
   const owing = group.stage === 'collect' && paysFirst(settings, 'lab') && billHoldsWork(bill)
   // An ended order from another facility is read only: its card names no step. Neither it nor finished work is waiting.
   const ended = group.items.every(item => routeClosedForWork(item.orderRoute))
-  const action = ended ? 'See what was recorded' : nextAction(group.stage, factsOfItem(first), owing)
+  const action = ended ? 'See what was recorded' : group.withdrawn ? 'See what to do' : nextAction(group.stage, factsOfItem(first), owing)
   // Beside an owing bill, unless the card's own step already leads to the payment, and never on an order from another
   // facility that has ended. A rejected sample comes before payment first, so the button stays beside it then.
   const take = onTakePayment && listed && action !== 'Take payment' && billOwing(bill) && !routeClosedForWork(first.orderRoute)
@@ -327,7 +371,7 @@ function RequestCard({ group, settings, onOpen, below, taken, onTakePayment }: {
     <p className="m-0 text-[15px] font-medium text-ink break-words">{group.items.map(item => item.testName ?? 'Lab test').join(' · ')}</p>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <span className="inline-flex items-center gap-1.5 text-caption text-ink-3 tabular">
-        <Clock className="size-3.5" aria-hidden />{waited ? `Waiting ${waited}` : ended ? 'Ended' : group.stage === 'done' ? 'Finished' : 'Just in'}{requestOf(first) ? ` · ${requestOf(first)!.number}` : ''}
+        <Clock className="size-3.5" aria-hidden />{waited ? `Waiting ${waited}` : group.withdrawn ? WITHDRAWN : ended ? 'Ended' : group.stage === 'done' ? 'Finished' : 'Just in'}{requestOf(first) ? ` · ${requestOf(first)!.number}` : ''}
       </span>
       <Button id={`lab-${first.id}-record`} variant="soft" onClick={() => onOpen(first)} className="whitespace-nowrap @max-xs:w-full">
         {action}<span className="sr-only">: {person.name}, {group.items.map(item => item.testName ?? 'Lab test').join(', ')}</span>

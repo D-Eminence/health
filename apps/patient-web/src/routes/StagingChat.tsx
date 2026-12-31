@@ -11,6 +11,8 @@ import { RecordAnswer, cleanAssistantText } from '../RecordAnswer'
 import { ConfirmSheet } from '../kasuwa/parts'
 import type { StagingPatientChatHistory } from '@hid/contracts'
 import { ChatSourceContent } from '../ChatSource'
+import { CHECKING_ANSWER } from '../chatErrors'
+import { useGoneSource, type ChatExchange } from '../goneSource'
 
 const suggestions = [
   { title: 'Summarise my history', detail: 'History and recent events', question: 'Summarise my medical history and important recent recorded events.' },
@@ -22,7 +24,7 @@ const staffSuggestions = [
   { title: 'Find prescriptions', detail: 'Previous and latest medicines', question: 'What medications has this patient previously been prescribed, and which are the most recent recorded?' },
   { title: 'Compare lab results', detail: 'Changes across previous visits', question: 'Compare this patient’s laboratory results across visits and cite the records supporting the changes.' },
 ]
-interface Exchange { id: number; question: string; reply?: StagingPatientChatReply; error?: string }
+type Exchange = ChatExchange<StagingPatientChatReply>
 /**
  * A 503: ehr-api could not answer this turn (the model, or a source such as the Lab service, was unavailable:
  * CHAT_HISTORY_SOURCE_UNAVAILABLE among them), or the gateway answered for it (it turns every 502, 503 and 504
@@ -105,6 +107,7 @@ export function StagingChatConversation({api,staff}:{api:StagingChatConversation
       input.current.style.height = Math.max(48, Math.min(input.current.scrollHeight, 144)) + 'px'
     }
   }, [draft])
+  const answersWithout = useGoneSource(exchanges, setExchanges, api)
   const chooseQuestion = (question: string) => { setDraft(question); input.current?.focus() }
   const reset = async () => {
     flight.current?.abort()
@@ -121,6 +124,17 @@ export function StagingChatConversation({api,staff}:{api:StagingChatConversation
       if (!controller.signal.aborted) setHistoryError('Your saved conversation could not be deleted. Please try again.')
     } finally {
       if (flight.current === controller) { flight.current = null; setBusy(false); setResetting(false) }
+    }
+  }
+  const loadSource = async (kind: string, id: string, signal?: AbortSignal) => {
+    try { return await api.chatSource(kind, id, signal) }
+    catch (reason) {
+      const used = signal?.aborted ? [] : answersWithout(reason, kind, id)
+      if (used.length > 0) {
+        setDraft(current => current || used[0]!.question)
+        input.current?.focus()
+      }
+      throw reason
     }
   }
   const send = async () => {
@@ -177,8 +191,9 @@ export function StagingChatConversation({api,staff}:{api:StagingChatConversation
               {exchange.reply ? <><RecordAnswer text={exchange.reply.answer} />
                 {exchange.reply.coverage && !exchange.reply.coverage.complete && <CoverageNote coverage={exchange.reply.coverage} />}
                 {exchange.reply.status === 'preparing' && <p className="record-chat-preparing">Your records are being prepared. Please ask again shortly.</p>}
-                {exchange.reply.sources.length > 0 && <details className="record-chat-sources" open><summary>{exchange.reply.sources.length} record {exchange.reply.sources.length === 1 ? 'reference' : 'references'}</summary><ul>{exchange.reply.sources.map(source => <ChatSourceContent key={source.number} source={source} loadSource={api.chatSource} staff={Boolean(staff)} />)}</ul></details>}
+                {exchange.reply.sources.length > 0 && <details className="record-chat-sources" open><summary>{exchange.reply.sources.length} record {exchange.reply.sources.length === 1 ? 'reference' : 'references'}</summary><ul>{exchange.reply.sources.map(source => <ChatSourceContent key={source.number} source={source} loadSource={loadSource} staff={Boolean(staff)} />)}</ul></details>}
               </> : exchange.error ? <p role="alert" className="record-chat-error">{exchange.error}</p>
+                : exchange.checking ? <p role="status" className="record-chat-preparing">{CHECKING_ANSWER}</p>
                 : <p role="status" className="record-chat-thinking"><span className="record-chat-thinking-dots" aria-hidden="true"><i /><i /><i /></span>Reading your authorized records…</p>}
             </div></div>
           </article>)}

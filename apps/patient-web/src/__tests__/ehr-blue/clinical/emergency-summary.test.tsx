@@ -924,7 +924,7 @@ describe('released Lab results in the emergency summary', () => {
     const view = within(request).getByRole('button', { name: 'Show results' })
     expect(view.getAttribute('aria-expanded')).toBe('false')
     await act(async () => { fireEvent.click(view) })
-    expect(await within(request).findByText('No results released yet.')).toBeTruthy()
+    expect(await within(request).findByText('No released results. If the lab phoned you a result, check it with them.')).toBeTruthy()
     expect(api.labReleasedResultsForOrder).toHaveBeenCalledWith(FACILITY_ID, 'lab-2', 'emergency')
     expect(within(request).getByRole('button', { name: 'Hide results' }).getAttribute('aria-expanded')).toBe('true')
     await act(async () => { fireEvent.click(within(request).getByRole('button', { name: 'Refresh' })) })
@@ -937,7 +937,7 @@ describe('released Lab results in the emergency summary', () => {
     await renderSummary()
     const request = entry('Lab tests', 'Haemoglobin')
     await act(async () => { fireEvent.click(within(request).getByRole('button', { name: 'Show results' })) })
-    await within(request).findByText('No results released yet.')
+    await within(request).findByText('No released results. If the lab phoned you a result, check it with them.')
     let answer: (value: unknown) => void = () => {}
     api.labReleasedResultsForOrder.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
     const refresh = within(request).getByRole('button', { name: 'Refresh' }) as HTMLButtonElement
@@ -950,19 +950,19 @@ describe('released Lab results in the emergency summary', () => {
     await act(async () => { fireEvent.click(refresh) })
     expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(2)
     await act(async () => { answer(released()) })
-    expect(await within(request).findByText('No results released yet.')).toBeTruthy()
+    expect(await within(request).findByText('No released results. If the lab phoned you a result, check it with them.')).toBeTruthy()
     expect(refresh.getAttribute('aria-disabled')).toBeNull()
     expect(document.activeElement).toBe(refresh)
   })
 
-  it('shows each released result and its versions, with the flag in words, and one marked entered in error', async () => {
+  it('shows each released result and its versions, with the flag in words, and nothing of one that was withdrawn', async () => {
     staff.permissions = [...EVERY_READ, 'lab.result.released.read']
     const revision = (version: number) => ({ version, resultType: 'numeric', numericValue: 9.1, textValue: null, unit: 'g/dL', referenceRange: '12-16',
       abnormalFlag: 'low', entrySource: 'manual', verificationStatus: 'verified', releaseStatus: 'released', enteredAt: '2026-10-01T09:00:00.000Z',
       releasedAt: '2026-10-01T09:30:00.000Z', correctionReason: version > 1 ? 'Recalibrated analyser' : null })
     api.labReleasedResultsForOrder.mockResolvedValue(released([
       { id: 'result-1', executionId: 'execution-1', status: 'released', verificationStatus: 'verified', currentVersion: 3, currentReleasedVersion: 3, revisions: [revision(1), revision(3)] },
-      { id: 'result-2', executionId: 'execution-1', status: 'entered_in_error', verificationStatus: 'entered_in_error', currentVersion: 1, currentReleasedVersion: 1, revisions: [revision(1)] },
+      { id: 'result-2', executionId: 'execution-1', status: 'entered_in_error', verificationStatus: 'entered_in_error', currentVersion: 1, currentReleasedVersion: 1, revisions: [{ ...revision(1), numericValue: 5.5 }] },
     ]))
     await renderSummary()
     const request = entry('Lab tests', 'Haemoglobin')
@@ -978,7 +978,8 @@ describe('released Lab results in the emergency summary', () => {
     expect(request.textContent).toContain('Normal range: 12-16')
     expect(request.textContent).toContain('Why it changed: Recalibrated analyser')
     expect(request.textContent).toContain('Versions that were never released are not shown.')
-    expect(request.textContent).toContain('The latest version was marked entered in error. Don’t use it.')
+    expect(request.textContent).toContain('Withdrawn by the laboratory. Do not use it. Look again at anything decided because of it. The laboratory can tell you what it said. If the patient was told this result, tell them it was withdrawn.')
+    expect(request.textContent).not.toContain('5.5')
   })
 
   it('says where each version is in friendly words, never the raw status (review)', async () => {

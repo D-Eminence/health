@@ -155,9 +155,9 @@ async function clickWhenEnabled(button: HTMLElement) {
  * Renders the page, opens the accessioned work item and waits for its specimens.
  * `onCommit` runs after every React commit, once the DOM holds what was committed.
  */
-async function openAccession(permissions: string[], value: LabAccession, onCommit?: () => void) {
+async function openAccession(permissions: string[], value: LabAccession, onCommit?: () => void, listed: LabWorkItem = accessionedItem) {
   staff.permissions = permissions
-  api.labWorkItems.mockResolvedValue({ items: [accessionedItem] })
+  api.labWorkItems.mockResolvedValue({ items: [listed] })
   api.labAccession.mockResolvedValue(value)
   render(onCommit ? <Profiler id="laboratory" onRender={onCommit}><Laboratory /></Profiler> : <Laboratory />)
   fireEvent.click(await screen.findByRole('button', { name: 'Open accession' }))
@@ -172,8 +172,8 @@ async function openAccession(permissions: string[], value: LabAccession, onCommi
  * executions load asynchronously, so each test first waits (findBy*) for the
  * loaded content it expects before asserting what is absent.
  */
-async function openExecutionPanel(permissions: string[]) {
-  await openAccession(permissions, accession([specimen('received')]))
+async function openExecutionPanel(permissions: string[], listed?: LabWorkItem) {
+  await openAccession(permissions, accession([specimen('received')]), undefined, listed)
   const panel = sectionOf('Analytical execution')
   await waitFor(() => expect(api.labExecutions).toHaveBeenCalledWith(FACILITY, 'specimen-1'))
   return panel
@@ -2647,5 +2647,73 @@ describe('the Laboratory work list says when the backend cut it short', () => {
     render(<Laboratory />)
     await screen.findAllByText('Haemoglobin')
     expect(screen.queryByText(/oldest accepted work items/)).toBeNull()
+  })
+})
+
+describe('a lab result that was withdrawn, on this page', () => {
+  const EVERY = [...EXECUTION_READ, 'lab.result.enter', 'lab.result.correct', 'lab.result.revise-released', 'lab.result.verify', 'lab.result.release', 'lab.result.released.read']
+  const withdrawnResult = (): LabResult => ({ ...releasedResult(), status: 'entered_in_error', verificationStatus: 'entered_in_error', currentReleasedVersion: null,
+    withdrawal: { at: '2026-10-10T09:00:00.000Z', reason: 'other_person', byYou: false } })
+
+  it.each([
+    ['its values, marked, in its history for the lab', ['lab.result.entered-in-error'], true],
+    ['no value in its history for anyone else', [], false],
+  ])('says so, with no value beside it and no further step, and %s', async (_what, more, shown) => {
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: withdrawnResult() })] })
+    api.labResultHistory.mockResolvedValue({ ...withdrawnResult(), revisions: correctionOf(releasedResult()).revisions })
+    const panel = await openExecutionPanel([...EVERY, ...more])
+    expect(await within(panel).findByText('Withdrawn')).toBeTruthy()
+    const VALUES = /7\.1|7\.4|g\/dL|12\.0/
+    expect(document.body.textContent).not.toMatch(VALUES)
+    fireEvent.click(within(panel).getByRole('button', { name: 'View result history' }))
+    await within(panel).findByText('Version 2')
+    expect(within(panel).getAllByText('Withdrawn')).toHaveLength(3)
+    expect(VALUES.test(document.body.textContent!)).toBe(shown)
+    expect(document.body.textContent!.includes(TRANSCRIPTION_FIX)).toBe(shown)
+    expect(document.body.textContent).not.toMatch(/entered in error/i)
+    for (const name of [/revision/i, /^Verify/, /^Release/, /Record/]) expect(within(panel).queryByRole('button', { name }), String(name)).toBeNull()
+  })
+
+  it('says of a critical one that may still be true to ask for a new request now, not only if it is still needed', async () => {
+    const [first, ...rest] = releasedResult().revisions
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: { ...withdrawnResult(), revisions: [{ ...first!, abnormalFlag: 'critical_candidate' }, ...rest],
+      withdrawal: { at: '2026-10-10T09:00:00.000Z', reason: 'sample_unusable', byYou: false } } })] })
+    const panel = await openExecutionPanel(EVERY)
+    expect(await within(panel).findByText('The laboratory withdrew this result. This value was critical. It may still be true for this patient. '
+      + 'Ask the doctor for a new request now, and take a new sample at once.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/still needs the test/)
+  })
+
+  it('of a walk-in that no doctor asked for: the laboratory phones the patient, and makes the new request itself', async () => {
+    const [first, ...rest] = releasedResult().revisions
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: { ...withdrawnResult(), revisions: [{ ...first!, abnormalFlag: 'critical_candidate' }, ...rest],
+      withdrawal: { at: '2026-10-10T09:00:00.000Z', reason: 'sample_unusable', byYou: false } } })] })
+    const walkIn = { name: 'Ada Example', ageYears: 34, sex: 'female', phone: '+2348031234567', healthId: null, clinicalNote: null }
+    const panel = await openExecutionPanel(EVERY, { ...accessionedItem, walkIn } as LabWorkItem)
+    expect(await within(panel).findByText('The laboratory withdrew this result. This value was critical. It may still be true for this patient. '
+      + 'Phone them now: they should go to a hospital now if they feel unwell. Make a new request now, and take a new sample at once.')).toBeTruthy()
+    expect(within(panel).queryByText(/doctor/)).toBeNull()
+  })
+
+  it('a check by the person who entered it says why it was refused, and what to do', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: unverifiedResult() })] })
+    const panel = await openExecutionPanel(EVERY)
+    const button = await within(panel).findByRole('button', { name: 'Verify result version' })
+    api.verifyLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_VERIFIER_NOT_INDEPENDENT', 'x'))
+    fireEvent.change(within(formOf(button)).getByRole('textbox'), { target: { value: 'Looks right' } })
+    await act(async () => { fireEvent.submit(formOf(button)) })
+    expect(within(panel).getByRole('alert').textContent).toBe('You entered this result, so someone else at your lab must check it. If you work alone, ask your administrator to add another laboratory person.')
+  })
+
+  it('a check refused as a colleague withdrew it reads it again, and its value goes', async () => {
+    api.labExecutions.mockResolvedValueOnce({ items: [execution({ result: unverifiedResult() })] })
+    const panel = await openExecutionPanel(EVERY)
+    const button = await within(panel).findByRole('button', { name: 'Verify result version' })
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: withdrawnResult() })] })
+    api.verifyLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_WITHDRAWN', 'x'))
+    fireEvent.change(within(formOf(button)).getByRole('textbox'), { target: { value: 'Looks right' } })
+    await act(async () => { fireEvent.submit(formOf(button)) })
+    expect(await within(panel).findByText('Withdrawn')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/7\.1/)
   })
 })
