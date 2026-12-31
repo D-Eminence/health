@@ -109,18 +109,30 @@ describe('creating a draft prescription', () => {
     expect(api.createRecord).not.toHaveBeenCalled()
   })
 
-  it('lets the browser refuse a dose EHR would refuse: at least 0.0001, to 4 decimal places', async () => {
+  it('refuses a dose EHR would refuse, or that can be read in two ways, and keeps what was typed', async () => {
     const form = await draftForm()
+    fillDraft(form)
+    type(form, 'Dose unit', 'mg')
     const dose = within(form).getByLabelText(labelled('Dose quantity')) as HTMLInputElement
-    const valid = (value: string) => { fireEvent.change(dose, { target: { value } }); return dose.checkValidity() }
-    expect(valid('0.0001')).toBe(true)
-    expect(valid('2.5')).toBe(true)
-    expect(valid('0')).toBe(false)
-    expect(valid('-1')).toBe(false)
-    expect(valid('0.00005')).toBe(false)
-    // Above the minimum, a fifth decimal place is refused too (step 0.0001, not any).
-    expect(valid('1.0005')).toBe(true)
-    expect(valid('1.00005')).toBe(false)
+    for (const [typed, said] of [['0', 'Enter a number above 0.'], ['-1', 'Enter a number above 0.'], ['0.00005', 'Enter at most 4 decimal places.'],
+      ['1.00005', 'Enter at most 4 decimal places.'], ['1,000', 'Use a point for decimals, like 2.5, and no comma for thousands, like 1000.'],
+      ['500 mg', 'Enter only the number here. The unit goes in its own box.'], ['1/2', 'Write a half as 0.5.'], ['1 000', 'Enter the number without spaces, like 1000.'], ['half', 'Enter a number, like 0.5.']] as const) {
+      fireEvent.change(dose, { target: { value: typed } })
+      fireEvent.click(within(form).getByRole('button', { name: 'Save draft' }))
+      expect(await within(form).findByText(said)).toBeTruthy()
+      expect(dose.value).toBe(typed)
+    }
+    expect(api.createRecord).not.toHaveBeenCalled()
+  })
+
+  it.each([['2,5', 2.5], ['0,5', 0.5], ['1.0005', 1.0005], ['0.0001', 0.0001]])('sends a dose typed as %s as %d', async (typed, sent) => {
+    const form = await draftForm()
+    fillDraft(form)
+    type(form, 'Dose unit', 'mg')
+    type(form, 'Dose quantity', typed)
+    fireEvent.click(within(form).getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalled())
+    expect(api.createRecord.mock.calls[0]![4]).toMatchObject({ doseQuantity: sent, doseUnit: 'mg' })
   })
 
   it('limits each text field to what EHR accepts', async () => {

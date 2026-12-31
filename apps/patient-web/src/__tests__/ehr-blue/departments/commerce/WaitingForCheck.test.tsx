@@ -953,12 +953,13 @@ describe('an action on a bill, with the answer lost', () => {
     fireEvent.change(within(sheet).getByLabelText('Why is it refunded?'), { target: { value: 'Fictional wrong item' } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel payment' }))
   }
-  async function addGloves() {
+  async function addGloves(howMany = '1') {
     fireEvent.click(await screen.findByRole('button', { name: 'Add an item' }))
     const sheet = await screen.findByRole('dialog', { name: 'Add an item to this bill' })
     fireEvent.change(within(sheet).getByLabelText('Item'), { target: { value: 'glo' } })
     await within(sheet).findByRole('option', { name: /Gloves/ })
     fireEvent.change(within(sheet).getByLabelText('Choose the item'), { target: { value: 'cat-gloves' } })
+    fireEvent.change(within(sheet).getByLabelText('How many'), { target: { value: howMany } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Add to bill' }))
   }
 
@@ -983,8 +984,15 @@ describe('an action on a bill, with the answer lost', () => {
     const add = vi.fn(async (..._args: unknown[]) => { now = null; return lost() })
     commerceApi.addLine = add
     await openBill(unpaidBill())
-    await addGloves()
+    await addGloves('2,5')
+    expect(await screen.findByText('Type how many, a whole number from 1 to 10,000.')).toBeTruthy()
+    expect(screen.getByLabelText('How many')).toHaveProperty('value', '2,5')
+    expect(add).not.toHaveBeenCalled()
+    // Pasted from a message, with marks that can't be seen.
+    fireEvent.change(screen.getByLabelText('How many'), { target: { value: '\u200e1\u200e' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
     expect(await screen.findByText('We don’t know yet if this was saved')).toBeTruthy()
+    expect(add.mock.calls[0]).toContainEqual(expect.objectContaining({ quantity: 1 }))
     expect(document.body.textContent).toContain('Press Add to bill again: it won’t be done twice.')
     expect(screen.queryByText('Not saved')).toBeNull()
     // Saved after all: the second press looks again.

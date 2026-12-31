@@ -8,7 +8,7 @@ import { forgetCannotCompleteServed } from '../../../../cannotCompleteServed'
 import { forgetLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
 import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laboratory'
-import { flagFromRange, parseRange } from '../../../../ehr-blue/departments/laboratory/labText'
+import { flagFromRange, noFlagBecause, parseRange } from '../../../../ehr-blue/departments/laboratory/labText'
 import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewRequest'
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
 import { CHANGED_FIRST, MOVED_ON, TYPED_BEFORE } from '../../../../ehr-blue/departments/laboratory/labText'
@@ -1423,6 +1423,77 @@ describe('testing and results', () => {
     expect(parseRange(range)).toEqual(limits)
   })
 
+  const COUNTED = 'This number and its range look counted differently, like 250000 and 150-400 x10^3, so no flag was set. Check both, then choose one.'
+  it.each([
+    ['250000', 'x10^3/uL', '150-400'], ['250000', '/uL', '150-400 x10³/uL'], ['90000', 'K/uL', '>150'], ['7500', '/mm3', '4-11'], ['7500', 'cells/uL', '4.0-11.0 x 10⁹/L'],
+    ['7.5', '/uL', '4000-11000'], ['250', 'x10^3/uL', '150000-400000'],
+  ])('%s %s against %s: one is in full, the other in thousands, so no flag is given, and it is said', async (number, unit, range) => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    api.enterLabResult.mockResolvedValue(draftResult())
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    keys(within(form).getByRole('textbox', { name: 'Numeric value' }), number)
+    keys(within(form).getByRole('textbox', { name: /^Reference range/ }), range)
+    keys(within(form).getByRole('textbox', { name: 'Unit' }), unit)
+    expect((within(form).getByRole('combobox', { name: 'Abnormal flag' }) as HTMLSelectElement).value).toBe('unknown')
+    expect(within(form).getByText(COUNTED).className).toBe('')
+    expect(await flagSaved(form)).toBe('unknown')
+  })
+
+  // A flag is left out only for cells counted in a volume, and only where counting them the other way gives another one.
+  it.each<[number, string, string]>([
+    // One in full, the other in thousands or millions.
+    [7500, '/mm3', '4.0-11.0 x10^9/L'], [7500, '/mm3', '4-11'], [7500, 'x10^3/uL', '4.0-11.0'], [7.5, 'x10^9/L', '4000-11000'], [7.5, '/uL', '4000-11000'],
+    [800, '/uL', '4.0-11.0 x10^9/L'], [900, 'cells/uL', '4-11 x10^3/uL'], [7200, 'x109/L', '4-11'], [250000, 'x10^3/uL', '150-400'], [250000, '/mm3', '150-400'],
+    [250000, 'K/uL', '150-400'], [250000, '10*3/uL', '150-400'], [250000, 'x10e9/L', '150-400'], [250000, 'x10 3/uL', '150-400'], [250000, '/uL', '150-400 x10^3/uL'],
+    [250, 'x10^3/uL', '150000-400000'], [12000, '/uL', '150-400 x10^9/L'], [90000, '/uL', '>150 x10^9/L'], [4800000, '/uL', '4.5-5.5 x10^6/uL'],
+    [3100000, '/uL', '4.5-5.5 x10^12/L'], [4800000, '/uL', '4.5-5.5'], [4.8, 'x10^6/uL', '4500000-5500000'], [80000, '/uL', '25-125 x10^9/L'],
+    [45000000, '/mL', '15-200 million/mL'], [5000000, '/mL', '>15 million/mL'], [45, 'million/mL', '15000000-200000000'], [90, '/uL', '4.0-11.0 x10^9/L'],
+    [150, '/uL', '4.0-11.0 x10^9/L'], [250, '/uL', '4-11'], [900, '/uL', '150-400 x10^9/L'], [5000, '/mm3', '150-400'], [5000, '/uL', '150-400 x1000/uL'],
+    [100, '/uL', '2.0-7.5 x10^9/L'], [250000, 'K/mcL', '150-450'], [1200, 'x10^3/uL', '150000-400000'], [2500, '/uL', '1.0-4.8'], [300, '/uL', '0.02-0.5'],
+    [4.8, '/uL', '4500000-5500000'], [5000, '', '150-400 109/L'], [250000, '', '150-400 thousand/uL'], [4800000, 'x10^12/L', '4.5-5.5'],
+    // Both can be true: far too high, or far too low. The laboratory chooses.
+    [150, 'x10^3/uL', '4000-11000'], [250, 'x10^3/uL', '4000-11000'], [450, 'x10^3/uL', '4000-11000'], [180, '', '4.0-11.0 /uL'],
+    // One limit only, and the number would look normal.
+    [300, '/uL', '>1.5 x10^9/L'], [900, '/mm3', '>4 x10^9/L'], [200, 'cells/uL', '>0.5 x10^9/L'],
+    // More than any patient has.
+    [1200, 'x10^9/L', '4-11'], [800, 'x10^9/L', '4.0-11.0'], [2500, 'x10^9/L', '150-400'],
+    [200, 'x10^9/L', '0.5-1.5'], [300, 'x10^9/L', '0.02-0.5'], [500, 'x10^9/L', '2.0-7.5'], [300, 'x10^9/L', '>1.5'],
+  ])('%d %s against %s: counted differently, so no flag', (number, unit, range) => {
+    expect(noFlagBecause(number, range, unit)).toBe('counted')
+    expect(flagFromRange(String(number), range, unit)).toBeNull()
+  })
+  it.each<[number, string, string]>([
+    [0, '/uL', '4000-11000'], [0, '/uL', '2000-7500'], [0, '/uL', '150000-400000'], [0, 'mL', '1000-2000'], [0, '/mL', '15000000-200000000'], [0, 'x10^9/L', '4-11'],
+    [200, 'U/L', '5320-12920'], [150, 'U/L', '4000-11000'], [20, 'mL/24h', '1000-2000'], [40, 'mg/24h', '1000-2000'], [100, 'pg/mL', '2800-8000'],
+    [40, 'mIU/mL', '1080-56500'], [300, 'mg/L', '7000-16000'], [0.3, 'x10^3/uL', '4000-11000'], [5, 'x10^3/uL', '150000-400000'], [12, 'x10^3/uL', '150000-400000'],
+    [90, 'x10^3/uL', '150000-400000'], [1.6, 'x10^6/uL', '4500000-5500000'], [60, 'cells/uL', '1500-5500'], [40, 'cells/uL', '>=1500'], [50, '/uL', '2000-7500'],
+    [80, '/uL', '2000-7500'], [40, '/uL', '1000-4800'], [500, '/uL', '25000-125000'], [150, '/uL', '4000-11000'], [60, 'cells/uL', '500-1500'], [2, 'x10^9/L', '4-11'],
+    [90000, '/uL', '150000-400000'], [7.5, '', '4000-11000'], [3000, 'x10^3/uL', '4000-11000'],
+    // Dangerously low, all in full with a unit that says thousands: as many thousands no patient has.
+    [20000, 'x10^3/uL', '150000-400000'], [8000, 'x10^9/L', '150000-400000'], [10000, 'x10^3/uL', '>150000'], [90000, 'x10^3/uL', '150000-400000'],
+    [800, 'x10^3/uL', '4000-11000'], [600, 'x10^3/uL', '2000-7500'],
+    [300, 'x10^3/uL', '>1500'],
+  ])('%d %s against %s: Low', (number, unit, range) => expect(flagFromRange(String(number), range, unit)).toBe('low'))
+  it.each<[number, string, string]>([
+    [85000, '/mm3', '4.0-11.0 x10^9/L'], [250000, '/uL', '4.0-11.0 x10^3/uL'], [45000, 'x10^3/uL', '4-11'], [18500, '/cumm', '4-11'], [12000, '/uL', '4-11 x10^3/uL'],
+    [450000, '/uL', '150-400 x10^3/uL'], [900000, '/uL', '150-400 x10^3/uL'], [1200000, '/uL', '150-400 x10^3/uL'], [8000, 'cells/cumm', '40-440'],
+    [12000, '/uL', '50-500'], [14000, '/uL', '200-800'], [2500, '/uL', '20-100'], [9000, '/uL', '200-600'], [1800, '/mm3', '1-5'], [1800, '/mm3', '0-5'],
+    [2000, 'x10^6 cells/L', '0-5'], [2000, '10^6/litre', '0-5'], [2000, 'x10^6/L', '0-5'], [2000, 'x 10^6 WBC/L', '0-5'], [2000, '10(6)/L', '0-5'],
+    [250, 'x10^3/uL', '0-0'], [15, '/uL', '4-11 x10^9/L'], [15, 'x10^9/L', '4-11'], [60, 'x10^9/L', '4-11'], [450, '/uL', '150-400'], [600, 'x10^9/L', '150-400'],
+    [13000, '/uL', '4000-11000'], [2500, 'U/L', '10-40'], [7500, '', '4-11'], [4800, 'g/L', '4-11'], [7500, '', '4-11 G/L'],
+    // Very high, all in thousands: leukaemia, and far too many platelets.
+    [120, 'x10^9/L', '4-11'], [180, 'x10^9/L', '4.0-11.0'], [250, 'x10^9/L', '4.0-11.0'], [400, 'x10^3/uL', '4-11'], [250, '', '4-11 x10^9/L'], [180, 'x10^9/L', '4.0-11.0 x10^9/L'],
+    [115, 'x10^9/L', '2.0-7.5'], [200, 'x10^9/L', '1.0-4.8'], [1000, 'x10^9/L', '150-400'], [1200, 'x10^9/L', '150-400'], [1500, 'x10^3/uL', '150-450'],
+    [48, 'x10^12/L', '4.5-5.5'], [8, 'x10^9/L', '0.02-0.5'], [100000, 'mIU/mL', '<5'], [50000, 'U/L', '30-200'], [4000, 'ng/mL', '20-200'], [4000, 'kU/L', '20-200'],
+  ])('%d %s against %s: High', (number, unit, range) => expect(flagFromRange(String(number), range, unit)).toBe('high'))
+  it.each<[number, string, string]>([
+    [250, 'million/mL', '>15'], [250, 'x10^6/mL', '>=16'], [320, 'million/ml', '>20'], [640, 'million', '>39'], [7.5, 'x10^9/L', '4-11'], [7500, '/uL', '4000-11000'],
+    [250, 'x10^3/uL', '150-400'], [250000, '/uL', '150000-400000'], [300, '/uL', '150-400 x10^9/L'], [4.8, 'x10^12/L', '4.5-5.5'], [45000000, '/mL', '>15 million/mL'],
+    [700, 'cells/uL', '500-1500'], [45, 'million/mL', '15-200'], [5000, 'x10^3/uL', '4000-11000'], [120, 'G/L', '110-160'], [2, '/uL', '0-5'],
+    [4800, '', '4500-5500 x10^3/uL'],
+  ])('%d %s against %s: Normal', (number, unit, range) => expect(flagFromRange(String(number), range, unit)).toBe('normal'))
+
   it('keeps the place of the line about the range while it is typed, so that Save doesn’t move away from the finger', async () => {
     api.labExecutions.mockResolvedValue({ items: [execution()] })
     await openReceived()
@@ -1434,6 +1505,11 @@ describe('testing and results', () => {
     fireEvent.change(range, { target: { value: 'Up to 5' } })
     expect(said()!.className).toBe('invisible')
     fireEvent.blur(range)
+    expect(said()!.className).toBe('')
+    const number = within(form).getByRole('textbox', { name: 'Numeric value' })
+    fireEvent.focus(number)
+    expect(said()!.className).toBe('invisible')
+    fireEvent.blur(number)
     expect(said()!.className).toBe('')
   })
 
@@ -1464,6 +1540,24 @@ describe('testing and results', () => {
     keys(within(form).getByRole('textbox', { name: /^Reference range/ }), '12-16')
     fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
     expect((await screen.findByRole('dialog', { name: 'Record result, not yet verified' })).textContent).toContain('? Flag: Low.')
+  })
+  // The line in the form is out of sight while the range or the unit is typed, and they are the last boxes.
+  it.each([['7.5', '4000-11000', '/uL', COUNTED], ['7.1', 'see note', 'g/dL', 'This reference range can’t be read as numbers, so no flag was set. Choose one.']])('says there why %s against %s gets no flag', async (number, range, unit, why) => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    keys(within(form).getByRole('textbox', { name: 'Numeric value' }), number)
+    keys(within(form).getByRole('textbox', { name: /^Reference range/ }), range)
+    keys(within(form).getByRole('textbox', { name: 'Unit' }), unit)
+    fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
+    const name = 'Record result, not yet verified'
+    expect((await screen.findByRole('dialog', { name })).textContent).toContain(`? Flag: Not set. ${why}`)
+    fireEvent.click(within(screen.getByRole('dialog', { name })).getByRole('button', { name: 'Cancel' }))
+    fireEvent.change(within(form).getByRole('combobox', { name: 'Abnormal flag' }), { target: { value: 'low' } })
+    fireEvent.click(within(form).getByRole('button', { name }))
+    const text = (await screen.findByRole('dialog', { name })).textContent
+    expect(text).toContain('? Flag: Low.')
+    expect(text).not.toContain(why)
   })
 
   it('a text of two lines, taken for a number, is shown as it is refused', async () => {
@@ -1978,14 +2072,19 @@ describe('testing and results', () => {
   })
 
   const UNCHECKED = 'This reference range can’t be read as numbers. Check that this flag is right.'
+  const COUNTED_SAVED = 'This number and its range look counted differently, like 250000 and 150-400 x10^3. Check that this flag is right.'
   const EARLIER = 'This flag was saved with the earlier result. Check that it is still right.'
   const GONE = 'The earlier flag was taken off. Choose one if the result is abnormal.'
   const UNREAD = 'This reference range can’t be read as numbers, so no flag was set. Choose one.'
-  it.each<[string, Partial<LabResultRevision>, { number?: string; range?: string; text?: string }, string, string | null]>([
+  it.each<[string, Partial<LabResultRevision>, { number?: string; range?: string; text?: string; unit?: string }, string, string | null]>([
     ['not opened further, its range unreadable', { numericValue: 250000, referenceRange: '150,000-400,000', abnormalFlag: 'high' }, {}, 'high', UNCHECKED],
     ['the number changed, its range unreadable', { numericValue: 90000, referenceRange: '>150,000', abnormalFlag: 'normal' }, { number: '95000' }, 'unknown', UNREAD],
     ['its range put right', { numericValue: 250000, referenceRange: '150,000-400,000', abnormalFlag: 'high' }, { range: '150000-400000' }, 'normal', 'Set from the reference range. You can change it.'],
     ['the number changed, the small figure of its range lost', { numericValue: 250, referenceRange: '150-400 109/L', abnormalFlag: 'normal' }, { number: '25' }, 'low', 'Set from the reference range. You can change it.'],
+    ['typed in full, its range in thousands', { numericValue: 250000, unit: 'x10^3/uL', referenceRange: '150-400', abnormalFlag: 'high' }, {}, 'high', COUNTED_SAVED],
+    ['typed in full, its range in thousands, then put right', { numericValue: 250000, unit: 'x10^3/uL', referenceRange: '150-400', abnormalFlag: 'high' }, { number: '250' }, 'normal', 'Set from the reference range. You can change it.'],
+    ['typed in full, its range in thousands, only the unit put right', { numericValue: 90000, unit: '/ul', referenceRange: '150-400 x10^3', abnormalFlag: 'low' }, { unit: '/uL' }, 'low', COUNTED_SAVED],
+    ['its range unreadable, only the unit put right', { numericValue: 90000, unit: '/ul', referenceRange: '150,000-400,000', abnormalFlag: 'low' }, { unit: '/uL' }, 'low', UNCHECKED],
     ['chosen by hand, its range unreadable', { numericValue: 90000, referenceRange: '>150,000', abnormalFlag: 'critical_candidate' }, { number: '95000' }, 'critical_candidate', UNCHECKED],
     ['chosen by hand, the number changed', { numericValue: 7.1, abnormalFlag: 'critical_candidate' }, { number: '9.1' }, 'critical_candidate', EARLIER],
     ['chosen by hand, nothing changed', { numericValue: 7.1, abnormalFlag: 'critical_candidate' }, {}, 'critical_candidate', null],
@@ -2000,6 +2099,7 @@ describe('testing and results', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Correct: Hemoglobin' }))
     const form = screen.getByRole('form', { name: 'Correct result: Hemoglobin' })
     if (change.number !== undefined) keys(within(form).getByRole('textbox', { name: 'Numeric value' }), change.number)
+    if (change.unit !== undefined) keys(within(form).getByRole('textbox', { name: 'Unit' }), change.unit)
     if (change.range !== undefined) { const range = within(form).getByRole('textbox', { name: /^Reference range/ }); fireEvent.change(range, { target: { value: change.range } }); fireEvent.blur(range) }
     if (change.text !== undefined) {
       fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Result type' })).getByRole('radio', { name: 'Text' }))

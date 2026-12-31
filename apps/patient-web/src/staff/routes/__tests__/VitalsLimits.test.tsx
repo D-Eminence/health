@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Clinical } from '../Clinical'
@@ -6,8 +6,8 @@ import { Clinical } from '../Clinical'
 /**
  * EHR's VitalMeasurementsDto (hid-system ehr/shared/clinical.dto.ts) accepts
  * whole numbers for pulse, respirations and blood pressure, at most one decimal
- * for temperature, and a range for each. The form lets the browser refuse
- * anything else before it is sent, instead of a generic 400 from the server.
+ * for temperature, and a range for each. The form refuses anything else at its
+ * box, which keeps what was typed, instead of a generic 400 from the server.
  */
 const api = vi.hoisted(() => ({ lookupPatient: vi.fn(), consentStatus: vi.fn(), encounters: vi.fn(), records: vi.fn(), createRecord: vi.fn() }))
 const staff = vi.hoisted(() => ({ activePatient: null as unknown }))
@@ -40,13 +40,27 @@ beforeEach(() => {
   api.encounters.mockResolvedValue({ items: [{ id: 'e0000000-0000-4000-8000-000000000001', patientId: PATIENT, facilityId: 'facility-1',
     encounterType: 'outpatient', status: 'in_progress', startedAt: '2026-10-10T08:00:00.000Z', chiefComplaint: null, rowVersion: 1 }], nextCursor: null })
   api.records.mockResolvedValue({ items: [], nextCursor: null })
+  api.createRecord.mockResolvedValue({ id: 'v0000000-0000-4000-8000-000000000001' })
 })
 
-function valid(label: string, value: string): boolean {
+/** Whether the form sends this one measurement, or refuses it at its box and keeps it. */
+async function sends(label: string, value: string): Promise<boolean> {
   const input = screen.getByLabelText(label) as HTMLInputElement
+  const other = PAIR[label] ? screen.getByLabelText(PAIR[label]) as HTMLInputElement : null
+  api.createRecord.mockClear()
   fireEvent.change(input, { target: { value } })
-  return input.checkValidity()
+  if (other) fireEvent.change(other, { target: { value: '100' } })
+  const save = screen.getByRole('button', { name: /^Save/ })
+  fireEvent.click(save)
+  await waitFor(() => { expect(api.createRecord.mock.calls.length > 0 || input.getAttribute('aria-invalid') === 'true').toBe(true); expect((save as HTMLButtonElement).disabled).toBe(false) })
+  const sent = api.createRecord.mock.calls.length > 0
+  if (!sent) expect(input.value).toBe(value)
+  if (other) fireEvent.change(other, { target: { value: '' } })
+  fireEvent.change(input, { target: { value: '' } })
+  return sent
 }
+// EHR takes one blood pressure reading only with the other.
+const PAIR: Readonly<Record<string, string>> = { 'Systolic BP (mmHg)': 'Diastolic BP (mmHg)', 'Diastolic BP (mmHg)': 'Systolic BP (mmHg)' }
 
 // One row per VitalMeasurementsDto field: values EHR accepts, then values it refuses
 // (outside the range, or one decimal place too many).
@@ -67,8 +81,8 @@ describe('the vitals form', () => {
     await screen.findByLabelText('Pulse (bpm)')
 
     for (const [label, accepted, refused] of LIMITS) {
-      for (const value of accepted) expect(valid(label, value), `${label} ${value}`).toBe(true)
-      for (const value of refused) expect(valid(label, value), `${label} ${value}`).toBe(false)
+      for (const value of accepted) expect(await sends(label, value), `${label} ${value}`).toBe(true)
+      for (const value of refused) expect(await sends(label, value), `${label} ${value}`).toBe(false)
     }
   })
 })

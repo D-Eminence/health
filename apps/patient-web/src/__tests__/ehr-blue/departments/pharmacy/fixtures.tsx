@@ -157,7 +157,7 @@ export function tick(steps = 3) {
 /** Fills the picking view's fields. */
 export function fillDispensing(values: { quantity?: string; unit?: string; reason?: string }) {
   const form = screen.getByRole('form', { name: 'Dispense' })
-  if (values.quantity !== undefined) fireEvent.change(within(form).getByRole('spinbutton', { name: 'Quantity to hand over' }), { target: { value: values.quantity } })
+  if (values.quantity !== undefined) fireEvent.change(within(form).getByRole('textbox', { name: 'Quantity to hand over' }), { target: { value: values.quantity } })
   if (values.unit !== undefined) fireEvent.change(within(form).getByRole('textbox', { name: 'Unit' }), { target: { value: values.unit } })
   if (values.reason !== undefined) fireEvent.change(within(form).getByRole('textbox', { name: 'Reason' }), { target: { value: values.reason } })
   return form

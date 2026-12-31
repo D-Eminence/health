@@ -18,7 +18,7 @@ import { BILLING_WORDS } from '../commerce/api'
 import { errorText } from '../parts/errors'
 import { dateText } from '../parts/format'
 import {
-  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, parseRange, reasonLength, reasonProblem,
+  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, noFlagBecause, reasonLength, reasonProblem,
   RESULT_WORDS, revisionText, SPECIMEN_WORDS, typedResult,
 } from './labText'
 
@@ -417,8 +417,10 @@ const RESULT_ONLY_NUMBER = 'Type only the number, without spaces or the unit, li
 const RESULT_IN_WORDS = 'This isn’t a number. To write words, or a result like <0.1 or 1:80, choose “Text” above.'
 /** Said once the range is typed: it names no flag, and one that is missing looks like a normal result. */
 const RANGE_UNREAD = 'This reference range can’t be read as numbers, so no flag was set. Choose one.'
+const COUNTED_OTHERWISE = 'This number and its range look counted differently, like 250000 and 150-400 x10^3, so no flag was set. Check both, then choose one.'
 /** A saved flag that the number and its range don't give stays, but never without a word. */
 const FLAG_UNCHECKED = 'This reference range can’t be read as numbers. Check that this flag is right.'
+const FLAG_COUNTED = 'This number and its range look counted differently, like 250000 and 150-400 x10^3. Check that this flag is right.'
 const FLAG_EARLIER = 'This flag was saved with the earlier result. Check that it is still right.'
 const FLAG_GONE = 'The earlier flag was taken off. Choose one if the result is abnormal.'
 
@@ -427,7 +429,7 @@ const RANGE_FLAGS: ReadonlySet<LabAbnormalFlag> = new Set(['normal', 'high', 'lo
 
 /** The flag a saved number and its range give. */
 const flagOf = (revision: LabResultRevision): LabAbnormalFlag =>
-  (revision.resultType === 'numeric' ? flagFromRange(revisionText(revision), revision.referenceRange ?? '') : null) ?? 'unknown'
+  (revision.resultType === 'numeric' ? flagFromRange(revisionText(revision), revision.referenceRange ?? '', revision.unit ?? '') : null) ?? 'unknown'
 
 /** What is wrong with a number as typed. */
 function numberProblem(typed: string): string {
@@ -458,7 +460,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onL
   const [range, setRange] = useState(current?.referenceRange ?? '')
   // Chosen by hand here; null while the flag follows the number and its range.
   const [chosen, setChosen] = useState<LabAbnormalFlag | null>(null)
-  const [typingRange, setTypingRange] = useState(false)
+  const [typingRange, setTypingRange] = useState(false) // or the unit or the number: together they say how it is counted
   const [revisionKind, setRevisionKind] = useState<'correction' | 'amendment'>('correction')
   const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<ResultErrors>({})
@@ -466,21 +468,22 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onL
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const number = typedNumber(value)
-  const fromRange = kind === 'numeric' ? flagFromRange(value, range) : null
-  const rangeUnread = kind === 'numeric' && number !== null && Boolean(range.trim()) && !parseRange(range)
+  const fromRange = kind === 'numeric' ? flagFromRange(value, range, unit) : null
+  const noFlag = kind === 'numeric' && number !== null && range.trim() ? noFlagBecause(number, range, unit) : null
   // A saved flag that its number and range give follows them still: the number put right (71 to 7.1), it is worked out
-  // again. One they don't give was chosen by hand and stays, unless its range can't be read: then it may come from a wrong
-  // reading of it ("150,000" as 150), and goes once the number or the range is changed.
-  const changed = Boolean(current) && (kind !== current!.resultType || value !== revisionText(current!) || range !== (current!.referenceRange ?? ''))
-  const misread = Boolean(current?.resultType === 'numeric' && current.referenceRange?.trim() && !parseRange(current.referenceRange) && RANGE_FLAGS.has(current.abnormalFlag))
-  const kept = current && current.abnormalFlag !== flagOf(current) && !(changed && misread) ? current.abnormalFlag : null
+  // again. One they don't give was chosen by hand and stays, unless its number and range give none: then it may come from a
+  // wrong reading of them ("150,000" as 150), and goes once the number or the range is changed. The unit alone put right: it stays, to check.
+  const reread = Boolean(current) && (kind !== current!.resultType || value !== revisionText(current!) || range !== (current!.referenceRange ?? ''))
+  const changed = Boolean(current) && (reread || unit !== (current!.unit ?? ''))
+  const misread = Boolean(current?.resultType === 'numeric' && current.referenceRange?.trim() && noFlagBecause(Number(current.numericValue), current.referenceRange, current.unit ?? '') && RANGE_FLAGS.has(current.abnormalFlag))
+  const kept = current && current.abnormalFlag !== flagOf(current) && !(reread && misread) ? current.abnormalFlag : null
   const flag = chosen ?? kept ?? fromRange ?? 'unknown'
   const against = fromRange && RANGE_FLAGS.has(flag) && flag !== fromRange ? `The reference range gives ${FLAG_WORDS[fromRange]}. Check this flag.` : undefined
   const flagHint = chosen ? against
-    : kept ? (rangeUnread ? FLAG_UNCHECKED : against ?? (changed ? FLAG_EARLIER : undefined))
+    : kept ? (noFlag ? (noFlag === 'unread' ? FLAG_UNCHECKED : FLAG_COUNTED) : against ?? (changed ? FLAG_EARLIER : undefined))
       : fromRange ? 'Set from the reference range. You can change it.'
         // Its place is kept while the range is typed, so that the button under it doesn't move away from the finger.
-        : rangeUnread ? <span className={typingRange ? 'invisible' : undefined}>{RANGE_UNREAD}</span>
+        : noFlag ? <span className={typingRange ? 'invisible' : undefined}>{noFlag === 'unread' ? RANGE_UNREAD : COUNTED_OTHERWISE}</span>
           : current && current.abnormalFlag !== 'unknown' && (kind === 'text' || number !== null) ? FLAG_GONE : undefined
   // Told before the result is entered (audit rank 22), only when Lab says the facility is two-person; else today's form.
   // A first entry has no result of its own yet, so the switch comes from a sibling result in the same record.
@@ -543,10 +546,11 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onL
     {kind === 'numeric' ? <div className="grid gap-4 @md:grid-cols-2 @xl:grid-cols-3">
       <Field label="Numeric value" htmlFor={`lab-value-${id}`} error={errors.value} errorId={`lab-value-${id}-error`}>
         <Input {...control('value')} type="text" inputMode="decimal" autoComplete="off" value={value.replace(/\s*[\r\n]\s*/g, ' ')} className="h-12 text-[17px] font-semibold tabular"
-          onChange={event => { setValue(event.target.value); setErrors({}) }} />
+          onFocus={() => setTypingRange(true)} onBlur={() => setTypingRange(false)} onChange={event => { setValue(event.target.value); setErrors({}) }} />
       </Field>
       <Field label="Unit" htmlFor={`lab-unit-${id}`} error={errors.unit} errorId={`lab-unit-${id}-error`}>
-        <Input {...control('unit')} value={unit} maxLength={80} autoComplete="off" placeholder="g/dL" className="h-12" onChange={event => { setUnit(event.target.value); setErrors({}) }} />
+        <Input {...control('unit')} value={unit} maxLength={80} autoComplete="off" placeholder="g/dL" className="h-12"
+          onFocus={() => setTypingRange(true)} onBlur={() => setTypingRange(false)} onChange={event => { setUnit(event.target.value); setErrors({}) }} />
       </Field>
       <Field label="Reference range" htmlFor={`lab-range-${id}`} optional>
         <Input id={`lab-range-${id}`} value={range} maxLength={240} autoComplete="off" placeholder="12-16" className="h-12"
@@ -585,7 +589,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onL
       <Button type="submit" variant="primary" size="lg" icon={Save}>{saveLabel}</Button>
     </FormActions>
     <ConfirmSheet open={asking} onClose={() => setAsking(false)} title={saveLabel} subject={subject.banner} busy={busy}
-      effect={<>Save <strong className={kind === 'text' ? 'tabular whitespace-pre-line' : 'tabular'}>{kind === 'numeric' ? number : value.trim()}{unit.trim() ? ` ${unit.trim()}` : ''}</strong> as the {execution.test.name} result for <strong>{subject.name}</strong>? Flag: <strong>{FLAG_WORDS[flag]}</strong>.</>}
+      effect={<>Save <strong className={kind === 'text' ? 'tabular whitespace-pre-line' : 'tabular'}>{kind === 'numeric' ? number : value.trim()}{unit.trim() ? ` ${unit.trim()}` : ''}</strong> as the {execution.test.name} result for <strong>{subject.name}</strong>? Flag: <strong>{FLAG_WORDS[flag]}</strong>.{noFlag && flag === 'unknown' ? ` ${noFlag === 'unread' ? RANGE_UNREAD : COUNTED_OTHERWISE}` : ''}</>}
       undo="It is checked and released in the next step; until then only the lab sees it." confirmLabel={saveLabel} onConfirm={() => void save()} />
   </form>
 }

@@ -252,7 +252,7 @@ describe('laboratory and pharmacy', () => {
     api.pharmacyWorkItems.mockResolvedValue({ items: [{ id: 'work-item-9', patientId: PATIENT, version: 3, acceptedAt: '2026-10-08T09:30:00.000Z',
       medication: { display: 'Amoxicillin' }, doseQuantity: 1, doseUnit: 'capsule', frequency: 'Three times daily', dispensing: null }] })
     render(<Pharmacy />)
-    const quantity = await screen.findByRole('spinbutton', { name: 'Quantity dispensed' })
+    const quantity = await screen.findByRole('textbox', { name: 'Quantity dispensed' })
     fireEvent.change(quantity, { target: { value: '21' } })
     const reason = screen.getByRole('textbox', { name: 'Reason' })
     fireEvent.change(reason, { target: { value: '        ' } })
@@ -265,11 +265,11 @@ describe('laboratory and pharmacy', () => {
     api.pharmacyWorkItems.mockResolvedValue({ items: [{ id: 'work-item-9', patientId: PATIENT, version: 3, acceptedAt: '2026-10-08T09:30:00.000Z',
       medication: { display: 'Amoxicillin' }, doseQuantity: 1, doseUnit: 'capsule', frequency: 'Three times daily', dispensing: null }] })
     render(<Pharmacy />)
-    const quantity = await screen.findByRole('spinbutton', { name: 'Quantity dispensed' })
+    const quantity = await screen.findByRole('textbox', { name: 'Quantity dispensed' })
     fireEvent.change(quantity, { target: { value: '0' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), { target: { value: 'Full course dispensed' } })
     fireEvent.submit(quantity.closest('form')!)
-    await expectRefusedAt(quantity, 'Enter a positive quantity and unit.')
+    await expectRefusedAt(quantity, 'Enter a number above 0.')
     expect(api.dispense).not.toHaveBeenCalled()
   })
 
@@ -277,7 +277,7 @@ describe('laboratory and pharmacy', () => {
     api.pharmacyWorkItems.mockResolvedValue({ items: [{ id: 'work-item-9', patientId: PATIENT, version: 3, acceptedAt: '2026-10-08T09:30:00.000Z',
       medication: { display: 'Amoxicillin' }, doseQuantity: 1, doseUnit: 'capsule', frequency: 'Three times daily', dispensing: null }] })
     render(<Pharmacy />)
-    const quantity = await screen.findByRole('spinbutton', { name: 'Quantity dispensed' })
+    const quantity = await screen.findByRole('textbox', { name: 'Quantity dispensed' })
     fireEvent.change(quantity, { target: { value: '5012345678900' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), { target: { value: 'Full course dispensed' } })
     fireEvent.submit(quantity.closest('form')!)

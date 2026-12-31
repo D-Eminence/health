@@ -4153,3 +4153,21 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 - **The paper itself:** a long word breaks at the edge instead of running off it, the medicines are numbered, the signature stays on one page with whom the paper is for and the paper's last line, and a long list of allergies, or a long first one, starts on the first page, with the medicines right under it. A second sheet says how many medicines the paper has and where the allergies are. In Safari's PDF one stretched line no longer stretches the lines after it, and where the font has no letter for part of an allergy the paper says that "?" stands for it.
 - **Code:** `paperAllergies.ts` (the words), `readPaperAllergies.ts` (the read), `usePapers.ts`, `leftPapers.ts`, `paperTurn.ts`, `clinicalPrint.tsx`, `EncounterPage.tsx`, `OrderPage.tsx`, `printPaper.ts`, `paperPdf.ts`.
 - **Tests:** `paper-allergies.test.tsx`, `paper-allergies-session.test.tsx` (under the real session), and the print tests of the consultation, of a prescription's page and of the PDF.
+
+## 2026-12-30: the other number boxes, and a count in full against a range in thousands
+
+- "Quantity to hand over" in the pharmacy, the dose of a prescription, and the older pages' numeric result, quantity dispensed
+  and vital signs are text boxes with the number keyboard, for the same reason. "2,5" is 2.5. "1,250" can be read in two ways:
+  it is kept as typed, and the page says how to write it. A unit in the box is refused in words. The limits are the same as
+  before, now checked by the page (`amountProblem` in `typedNumber.ts`, `vitalProblem` in `vitalNumber.ts`, one place for both
+  vital signs forms).
+- A blood count typed in full with its range in thousands (250000 against "150-400", with "x10^3/uL" in the range or in the
+  unit), or the other way round (7.5 against "4000-11000"), gets no flag by itself where counting it the other way would give
+  another flag: the page says that the two look counted differently, and the laboratory chooses. The confirm sheet says so
+  too, as the line in the form is out of sight while the range or the unit is typed. A count that can truly be that high or
+  low keeps its flag: 180 x10^9/L against "4-11" is High, 20000 x10^3/uL against "150000-400000" is Low; so do cells in
+  spinal fluid, a pregnancy test, ferritin.
+- Whole numbers that are typed for stock (received, adjusted, reorder level) and for a line on a bill are text boxes as well:
+  what is typed stays as it is, and a part of a whole is answered in words. The checks and their words are the same as before
+  (`wholeNumber` in `typedNumber.ts`).
+- The dose box said "at least 0.0001, to 4 decimal places" with the browser's own words; the page says it now.

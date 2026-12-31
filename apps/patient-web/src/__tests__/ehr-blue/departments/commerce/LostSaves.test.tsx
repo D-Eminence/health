@@ -79,8 +79,13 @@ const SAVES = [
     await click(/Ciprofloxacin/)
     await click('Adjust batch CIP-0042')
     const sheet = await screen.findByRole('dialog', { name: 'Adjust stock' })
-    fireEvent.change(within(sheet).getByLabelText('How many tablets'), { target: { value: '2' } })
+    fireEvent.change(within(sheet).getByLabelText('How many tablets'), { target: { value: '2,5' } })
     fireEvent.change(within(sheet).getByLabelText('Why'), { target: { value: 'damaged' } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save adjustment' }))
+    expect(await within(sheet).findByText('Type how many, as a whole number.')).toBeTruthy()
+    expect(within(sheet).getByLabelText('How many tablets')).toHaveProperty('value', '2,5')
+    // Pasted from a message, with marks that can't be seen.
+    fireEvent.change(within(sheet).getByLabelText('How many tablets'), { target: { value: '\u200e2\u200e' } })
     return () => fireEvent.click(within(sheet).getByRole('button', { name: 'Save adjustment' }))
   }],
   ['a lab request', 'labWalkIn', 'We don’t know yet if the request was made', async () => {

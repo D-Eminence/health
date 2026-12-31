@@ -712,15 +712,31 @@ describe('Laboratory manual result entry', () => {
     const panel = await openExecutionPanel(permissions)
 
     fireEvent.click(await within(panel).findByText('Enter manual result'))
-    const value = within(panel).getByRole('spinbutton', { name: 'Numeric value' })
-    // A number input sanitises non-numeric text to an empty value (in jsdom as
-    // in browsers), so typed text reaches the same check as a blank field.
-    fireEvent.change(value, { target: { value: 'not-a-number' } })
-    expect(valueOf(value)).toBe('')
+    const value = within(panel).getByRole('textbox', { name: 'Numeric value' })
     fireEvent.submit(formOf(value))
-
     expect(await refusalOf(value)).toBe('Enter a valid numeric result.')
+
+    // The box keeps what was typed, and says what is wrong with it: nothing is taken out of it, and nothing guessed.
+    for (const [typed, said] of [['not-a-number', /^Enter only the number, without spaces or the unit\./], ['150,000', /^Use a point for decimals/],
+      ['4.1 mmol/L', /^Enter only the number/], ['<0.1', /choose Text as the result type\.$/], ['1 50', /^Enter only the number/]] as const) {
+      fireEvent.change(value, { target: { value: typed } })
+      expect(valueOf(value)).toBe(typed)
+      fireEvent.submit(formOf(value))
+      await waitFor(async () => expect(await refusalOf(value)).toMatch(said))
+    }
     expect(api.enterLabResult).not.toHaveBeenCalled()
+  })
+
+  it('reads a decimal comma as a decimal', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    api.enterLabResult.mockResolvedValue(unverifiedResult({ revisions: [revision({ numericValue: 4.1, abnormalFlag: 'normal' })] }))
+    const panel = await openExecutionPanel(permissions)
+    fireEvent.click(await within(panel).findByText('Enter manual result'))
+    const value = within(panel).getByRole('textbox', { name: 'Numeric value' })
+    fireEvent.change(value, { target: { value: '4,1' } })
+    fireEvent.submit(formOf(value))
+    await waitFor(() => expect(api.enterLabResult).toHaveBeenCalled())
+    expect(api.enterLabResult.mock.calls[0]![2]).toMatchObject({ resultType: 'numeric', numericValue: 4.1 })
   })
 
   it('records an unverified numeric result', async () => {
@@ -731,7 +747,7 @@ describe('Laboratory manual result entry', () => {
     const panel = await openExecutionPanel(permissions)
 
     fireEvent.click(await within(panel).findByText('Enter manual result'))
-    fireEvent.change(within(panel).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '13.4' } })
+    fireEvent.change(within(panel).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '13.4' } })
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Unit' }), { target: { value: 'g/dL' } })
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Reference range' }), { target: { value: '12.0-15.5' } })
     fireEvent.change(within(panel).getByRole('combobox', { name: 'Abnormal flag' }), { target: { value: 'normal' } })
@@ -758,7 +774,7 @@ describe('Laboratory manual result entry', () => {
 
     fireEvent.click(await within(panel).findByText('Enter manual result'))
     fireEvent.change(within(panel).getByRole('combobox', { name: 'Result type' }), { target: { value: 'text' } })
-    expect(within(panel).queryByRole('spinbutton', { name: 'Numeric value' })).toBeNull()
+    expect(within(panel).queryByRole('textbox', { name: 'Numeric value' })).toBeNull()
     const text = within(panel).getByRole('textbox', { name: 'Text value' })
     fireEvent.submit(formOf(text))
 
@@ -782,7 +798,7 @@ describe('Laboratory manual result entry', () => {
     const panel = await openExecutionPanel(permissions)
 
     fireEvent.click(await within(panel).findByText('Enter manual result'))
-    fireEvent.change(within(panel).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '13.4' } })
+    fireEvent.change(within(panel).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '13.4' } })
     fireEvent.click(within(panel).getByRole('button', { name: 'Record unverified result' }))
 
     expect((await within(panel).findByRole('alert')).textContent).toBe(SAID_CHANGED)
@@ -804,7 +820,7 @@ describe('Laboratory result correction and amendment', () => {
     const panel = await openExecutionPanel(permissions)
 
     fireEvent.click(await within(panel).findByText('Correct or amend result'))
-    const value = within(panel).getByRole('spinbutton', { name: 'Numeric value' })
+    const value = within(panel).getByRole('textbox', { name: 'Numeric value' })
     expect(valueOf(value)).toBe('7.1')
     expect(valueOf(within(panel).getByRole('textbox', { name: 'Unit' }))).toBe('g/dL')
     expect(valueOf(within(panel).getByRole('textbox', { name: 'Reference range' }))).toBe('12.0-15.5')
@@ -1041,7 +1057,7 @@ describe('Laboratory result history', () => {
     expect(api.labResultHistory).toHaveBeenCalledTimes(1)
 
     fireEvent.click(within(panel).getByText('Correct or amend result'))
-    fireEvent.change(within(panel).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '7.4' } })
+    fireEvent.change(within(panel).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '7.4' } })
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Reason' }), { target: { value: TRANSCRIPTION_FIX } })
     fireEvent.click(within(panel).getByRole('button', { name: 'Record new revision' }))
 
@@ -1342,7 +1358,7 @@ describe('Laboratory result access denied', () => {
       await expectResultValuesShown(panel)
 
       fireEvent.click(within(panel).getByText('Correct or amend result'))
-      fireEvent.change(within(panel).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '7.4' } })
+      fireEvent.change(within(panel).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '7.4' } })
       fireEvent.change(within(panel).getByRole('textbox', { name: 'Reason' }), { target: { value: TRANSCRIPTION_FIX } })
       fireEvent.click(within(panel).getByRole('button', { name: 'Record new revision' }))
 
@@ -1416,7 +1432,7 @@ describe('Laboratory result access denied', () => {
       const panel = await openExecutionPanel(actions)
 
       fireEvent.click(await within(panel).findByText('Enter manual result'))
-      fireEvent.change(within(panel).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '13.4' } })
+      fireEvent.change(within(panel).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '13.4' } })
       fireEvent.click(within(panel).getByRole('button', { name: 'Record unverified result' }))
 
       await expectAccessEnded(panel)
@@ -1517,7 +1533,7 @@ describe('Laboratory result access denied', () => {
         const panel = await startAndComplete()
         fireEvent.click(within(panel).getByRole('button', { name: 'Complete execution' }))
         fireEvent.click(await within(panel).findByText('Enter manual result'))
-        fireEvent.change(within(panel).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '7.1' } })
+        fireEvent.change(within(panel).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '7.1' } })
         fireEvent.click(within(panel).getByRole('button', { name: 'Record unverified result' }))
         expect(await within(panel).findByText(visibleValue)).toBeTruthy()
 
@@ -2158,7 +2174,7 @@ describe('Laboratory result access denied', () => {
       const panel = await openExecutionPanel(actions)
 
       fireEvent.click(await within(panel).findByText('Enter manual result'))
-      fireEvent.change(within(panel).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '13.4' } })
+      fireEvent.change(within(panel).getByRole('textbox', { name: 'Numeric value' }), { target: { value: '13.4' } })
       fireEvent.click(within(panel).getByRole('button', { name: 'Record unverified result' }))
 
       await expectUnverified(panel)

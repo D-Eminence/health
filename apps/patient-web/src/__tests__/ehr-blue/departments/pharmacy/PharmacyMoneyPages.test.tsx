@@ -396,7 +396,12 @@ describe('what each box takes', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Ciprofloxacin/ }))
     fireEvent.change(screen.getByLabelText('Batch number'), { target: { value: 'CIP-0042' } })
     fireEvent.change(screen.getByLabelText('Expiry date'), { target: { value: '2030-01-31' } })
-    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '100' } })
+    // As typed: "2,5" was read as 25.
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2,5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save stock received' }))
+    expect(await screen.findByText('Type how many, as a whole number up to 1,000,000.')).toBeTruthy()
+    expect(screen.getByLabelText('Quantity')).toHaveProperty('value', '2,5')
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '\u200e100\u200e' } })
     fireEvent.change(screen.getByLabelText(/^Cost each/), { target: { value: '1000000.01' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save stock received' }))
     expect(await screen.findByText('The most an item can cost is ₦1,000,000.00.')).toBeTruthy()
