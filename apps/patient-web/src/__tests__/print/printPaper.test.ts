@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /*
  * Printing a paper with no web address in any browser (printPaper.ts): Chrome, Edge and Firefox print the page; Safari
@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const paperPdf = vi.fn<(root: Element, options: { size: string; title: string }) => Promise<Blob>>()
 vi.mock('../../print/paperPdf', () => ({ paperPdf: (root: Element, options: { size: string; title: string }) => paperPdf(root, options) }))
 
-const { closePrintTabs, onPrintsClosed, printReceipt, receiptFor, startPrint } = await import('../../print/printPaper')
+const { PRINT_TAKEN_MS, closePrintTabs, onPrintsClosed, printReceipt, receiptFor, startPrint } = await import('../../print/printPaper')
 
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
 const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15'
@@ -38,7 +38,13 @@ afterEach(() => {
   document.head.querySelectorAll('style[data-print-margins]').forEach(style => style.remove())
   document.title = ''
   paperPdf.mockReset()
+  vi.useRealTimers()
 })
+
+/** The page in view, or something in front of it: a phone's print dialog, another tab. */
+function look(state: 'hidden' | 'visible') {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+}
 
 describe('Chrome, Edge and Firefox: the page prints itself', () => {
   it('with the paper’s title (the facility and what it is) while it prints, and the paper alone chosen', () => {
@@ -70,6 +76,147 @@ describe('Chrome, Edge and Firefox: the page prints itself', () => {
     startPrint({ size: 'A5', kind: 'Prescription' }).run(paper(), () => {})
     expect(title).toBe('Demo Hospital · Prescription')
     expect(title).not.toMatch(/HID-|Patient One/)
+  })
+})
+
+describe('a page the browser doesn’t say it has printed', () => {
+  /** What window.print() does each time: refuses without a word, or opens a dialog that the page runs on behind (a phone). */
+  let does: 'refuses' | 'opens'
+  /** The words of every paper marked to print, at each window.print(). */
+  let out: string[][]
+  beforeEach(() => {
+    vi.useFakeTimers()
+    look('visible')
+    does = 'refuses'
+    out = []
+    browser(CHROME)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      out.push([...document.querySelectorAll('[data-print-chosen]')].map(element => element.textContent ?? ''))
+      if (does === 'opens') window.dispatchEvent(new Event('beforeprint'))
+    })
+  })
+  afterEach(() => { look('visible') })
+
+  /** A paper of this patient under <body>, printed: it goes once it is over. */
+  function printed(patient: string, kind = 'Discharge summary') {
+    const root = paper()
+    root.textContent = patient
+    const tell = vi.fn()
+    const undo = startPrint({ size: 'A4', kind }).run(root, () => { root.remove() }, tell)
+    return { root, tell, undo }
+  }
+  const press = () => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })) }
+
+  it('is over after three seconds, as refused, with nothing of the paper left', () => {
+    document.title = 'Patient list'
+    const { root, tell } = printed('Patient One')
+    vi.advanceTimersByTime(PRINT_TAKEN_MS - 1)
+    expect([root.isConnected, tell.mock.calls.length]).toEqual([true, 0])
+    vi.advanceTimersByTime(1)
+    expect([root.isConnected, root.hasAttribute('data-print-chosen'), document.title]).toEqual([false, false, 'Patient list'])
+    expect(tell.mock.calls).toEqual([['refused']])
+    // Said once, whatever comes after.
+    window.dispatchEvent(new Event('afterprint'))
+    press()
+    expect(tell).toHaveBeenCalledOnce()
+  })
+
+  it('never comes out with another patient’s paper: it goes before that one prints', () => {
+    const one = printed('Patient One')
+    const two = printed('Patient Two', 'Lab result')
+    expect(out).toEqual([['Patient One'], ['Patient Two']])
+    expect([one.root.isConnected, one.tell.mock.calls]).toEqual([false, [['refused']]])
+    // The first one's time takes nothing from the second.
+    vi.advanceTimersByTime(PRINT_TAKEN_MS - 1)
+    expect(two.root.isConnected).toBe(true)
+  })
+
+  it('leaves a receipt to print alone after it: a clinical paper on the page would hide the receipt', () => {
+    printed('Patient One')
+    document.body.insertAdjacentHTML('beforeend', '<main><section data-receipt-print="">Receipt 12</section><button>Print receipt</button></main>')
+    const papers: number[] = []
+    vi.mocked(window.print).mockImplementation(() => { papers.push(document.querySelectorAll('[data-clinical-print]').length); out.push([...document.querySelectorAll('[data-print-chosen]')].map(element => element.textContent ?? '')) })
+    printReceipt(document.querySelector('button'))
+    expect([out.at(-1), papers]).toEqual([['Receipt 12'], [0]])
+  })
+
+  it('is not put back over the title of a page opened meanwhile', () => {
+    document.title = 'Patient One · Health ID EHR'
+    printed('Patient One')
+    document.title = 'Till · Health ID EHR'
+    vi.advanceTimersByTime(PRINT_TAKEN_MS)
+    expect(document.title).toBe('Till · Health ID EHR')
+  })
+
+  it('is refused where window.print() fails', () => {
+    vi.mocked(window.print).mockImplementation(() => { throw new Error('no printing here') })
+    const { root, tell } = printed('Patient One')
+    expect([root.isConnected, tell.mock.calls]).toEqual([false, [['refused']]])
+  })
+
+  it('stays in a phone’s dialog for as long as that is open, and no other is printed meanwhile', () => {
+    does = 'opens'
+    const one = printed('Patient One')
+    vi.advanceTimersByTime(PRINT_TAKEN_MS * 20)
+    const two = printed('Patient Two')
+    expect(out).toEqual([['Patient One']])
+    expect([one.root.isConnected, one.root.hasAttribute('data-print-chosen'), one.tell.mock.calls.length]).toEqual([true, true, 0])
+    expect([two.root.isConnected, two.tell.mock.calls]).toEqual([false, [['refused']]])
+    window.dispatchEvent(new Event('afterprint'))
+    expect([one.root.isConnected, one.tell.mock.calls.length]).toEqual([false, 0])
+  })
+
+  it('goes at the next press on the page where the phone never says that its dialog is closed; not at a second tap on Print', () => {
+    does = 'opens'
+    const { root, tell } = printed('Patient One')
+    press()
+    expect(root.isConnected).toBe(true)
+    vi.advanceTimersByTime(PRINT_TAKEN_MS)
+    press()
+    expect([root.isConnected, tell.mock.calls.length]).toEqual([false, 0])
+  })
+
+  it.each([
+    ['the page is out of view', () => { look('hidden') }],
+    ['something else has the focus', () => { vi.mocked(document.hasFocus).mockReturnValue(false) }],
+  ])('is not called refused while %s: a dialog may be in front of it', (_what, arrange) => {
+    const { root, tell } = printed('Patient One')
+    arrange()
+    vi.advanceTimersByTime(PRINT_TAKEN_MS * 20)
+    expect([root.isConnected, tell.mock.calls.length]).toEqual([true, 0])
+    look('visible')
+    vi.mocked(document.hasFocus).mockReturnValue(true)
+    // Back in front, with nothing begun: no dialog was open.
+    window.dispatchEvent(new Event('focus'))
+    expect([root.isConnected, tell.mock.calls]).toEqual([false, [['refused']]])
+  })
+
+  it('stays in a phone’s dialog when the page has the focus again: only a press shows that the dialog is gone', () => {
+    does = 'opens'
+    const { root, tell } = printed('Patient One')
+    vi.advanceTimersByTime(PRINT_TAKEN_MS)
+    window.dispatchEvent(new Event('focus'))
+    expect([root.isConnected, tell.mock.calls.length]).toEqual([true, 0])
+  })
+
+  it('is never called refused in a WebKit browser, whose dialog can leave the page in view; it goes at the next press', () => {
+    browser(SAFARI)
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const { root, tell } = printed('Patient One')
+    vi.advanceTimersByTime(PRINT_TAKEN_MS * 20)
+    expect(root.isConnected).toBe(true)
+    press()
+    expect([root.isConnected, tell.mock.calls.length, document.querySelector('style[data-print-margins]')]).toEqual([false, 0, null])
+  })
+
+  it('says nothing, and leaves nothing behind, once its page took it off', () => {
+    const { root, tell, undo } = printed('Patient One')
+    undo()
+    expect(root.hasAttribute('data-print-chosen')).toBe(false)
+    vi.advanceTimersByTime(PRINT_TAKEN_MS)
+    printed('Patient Two')
+    expect(tell).not.toHaveBeenCalled()
   })
 })
 

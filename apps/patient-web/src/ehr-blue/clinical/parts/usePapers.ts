@@ -3,12 +3,12 @@ import { onPrintsClosed, type PrintJob } from '../../../print/printPaper'
 import { nextStaffSessionChange, staffSessionActor, staffSessionGeneration, staffSessionReadyFor } from '../../../staff/session'
 import type { Chart } from './chart'
 import { startPaper, usePaperPrint } from './clinicalPrint'
-import { GETTING_READY, NOT_PRINTED_CHANGED, NOT_PRINTED_CLOSED, NOT_PRINTED_LEFT, leftWaits, onLeft, onMedicineChanged, printOnceLeft, saidOfLeft, sameSession, sayOfLeft, sessionNow, whileMade, type PaperSession } from './leftPapers'
+import { GETTING_READY, NOT_PRINTED_AGAIN, NOT_PRINTED_CHANGED, NOT_PRINTED_CLOSED, NOT_PRINTED_LEFT, leftWaits, onLeft, onMedicineChanged, printOnceLeft, saidOfLeft, sameSession, sayOfLeft, sessionNow, whileMade, type PaperSession } from './leftPapers'
 import type { PaperAllergies } from './paperAllergies'
 import { turnTaken } from './paperTurn'
 import { readPaperAllergies } from './readPaperAllergies'
 
-export { GETTING_READY, NOT_PRINTED_CHANGED, NOT_PRINTED_CLOSED, NOT_PRINTED_LEFT, NOT_PRINTED_VISIT_CHANGED, medicineMayHaveChanged, onMedicineChanged } from './leftPapers'
+export { GETTING_READY, NOT_PRINTED_AGAIN, NOT_PRINTED_CHANGED, NOT_PRINTED_CLOSED, NOT_PRINTED_LEFT, NOT_PRINTED_VISIT_CHANGED, medicineMayHaveChanged, onMedicineChanged } from './leftPapers'
 
 /** The papers that name the patient's allergies. */
 export type AllergyPaper = 'prescription' | 'discharge'
@@ -38,8 +38,6 @@ export const NOT_PRINTED_UNREAD = 'Not printed: the prescription may have change
 export const NOT_PRINTED_VISIT_UNREAD = 'Not printed: the visit may have changed. Open it again, then print.'
 /** The page it is on was changed while its PDF was made. */
 export const NOT_PRINTED_SINCE = 'Not printed: something on it may have changed since. Print it again.'
-/** What the page couldn't print then, it can now ("Try again" has read it). */
-export const NOT_PRINTED_CAN_NOW = 'Not printed. Print it again.'
 
 interface Waiting {
   readonly kind: AllergyPaper
@@ -195,10 +193,11 @@ export function usePapers(chart: Chart, subject: string, papers: Readonly<Partia
       const isMade = whileMade({ job: item.job, of, medicines: paper.medicines ?? [], say: words => { setSaid(words, item.kind); sayOfLeft(of, words) } })
       const job: PrintJob = { ...item.job, run: (root, done, tell) => item.job.run(root, () => { isMade(); done() }, tell) }
       print(item.kind, paper.paper(item.allergies), job, what => {
-        // Its tab was closed, but it was asked for again since: that one says what becomes of it.
-        if (what === 'closed' && latest.current[item.kind] !== item.job) return
+        // It was asked for again since: that one says what becomes of it.
+        if (what !== 'page' && latest.current[item.kind] !== item.job) return
+        if (what === 'refused') setSaid(NOT_PRINTED_AGAIN, item.kind)
         // The page prints it itself after all, or nobody sees it.
-        setSaid(what === 'closed' ? NOT_PRINTED_CLOSED : null)
+        else setSaid(what === 'closed' ? NOT_PRINTED_CLOSED : null)
       })
       return
     }
@@ -230,7 +229,7 @@ export function usePapers(chart: Chart, subject: string, papers: Readonly<Partia
   const nowOf = ({ words, kind, couldNot }: NonNullable<typeof said>): string => {
     const paper = kind && papers[kind]
     if (paper?.state === 'not') return paper.why ?? words
-    return couldNot && paper?.state === 'ready' ? NOT_PRINTED_CAN_NOW : words
+    return couldNot && paper?.state === 'ready' ? NOT_PRINTED_AGAIN : words
   }
 
   return {

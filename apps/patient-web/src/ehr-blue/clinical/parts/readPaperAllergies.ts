@@ -1,7 +1,7 @@
 import { staffApi } from '../../../staff/api'
-import type { AllergyList, RecordedAllergy } from '../../../staff/allergies'
+import type { AllergyList } from '../../../staff/allergies'
 import { importedRecordsEnabled } from '../../../staff/stagingOnlyFeatures'
-import { parseImportedRecords, type ImportedMedicalRecord, type ImportedRecordsResponse } from '../../../importedRecords'
+import { parseImportedRecords, type ImportedMedicalRecord, type ImportedRecordVersion, type ImportedRecordsResponse } from '../../../importedRecords'
 import { textOf } from '../../../routes/recordSearch'
 import { recordedAllergyLine } from '../patients/AllergiesCard'
 import { fromOldHealthIdWords } from './allergyWarning'
@@ -24,29 +24,67 @@ export const PAPER_ALLERGIES_AWAY_MS = 15_000
  * known allergy but a rash with sulfa" is printed as it is.
  */
 const NONE_KNOWN = /^(?:(?:no|nil|none|not)(?: (?:known|any|drugs?|medicines?|medications?|food|allerg(?:y|ies)|reactions?|recorded|reported|and|or))*|nkd?a|nkfa)$/
-const saysNone = (item: RecordedAllergy) => NONE_KNOWN.test(item.substance.toLowerCase().replace(/[^a-z]+/g, ' ').trim())
+const saysNone = (words: string) => NONE_KNOWN.test(words.toLowerCase().replace(/[^a-z]+/g, ' ').trim())
 
-/** An older record's allergy in a line: its name, then every detail it was kept with, whatever they are called. */
+const current = (record: ImportedMedicalRecord) => record.versions.find(version => version.id === record.currentVersionId)
+
+/** The old form's own headings in its `record`, each on a line of its own, and what it wrote there when nothing was said. */
+const HEADING = /^[ \t]*(?:Notes|Audio to text note)[ \t\r]*$/im
+const NOTHING_SAID = /^No additional (?:notes|record details) provided\.?$/i
+/**
+ * What was written or spoken with a record, each text apart: the old form kept spoken words only in its `record`, under a
+ * heading and after the notes once more.
+ */
+const wordsOf = (version: ImportedRecordVersion | undefined): string[] => version
+  ? [version.notes, version.transcriptionText, version.record].flatMap(value => textOf(value)).flatMap(text => text.split(HEADING))
+    .map(text => text.trim()).filter(text => text && !NOTHING_SAID.test(text))
+  : []
+
+/** As told apart from other words: its own "Notes" in front of them, too, makes no difference (ImportedHistory.tsx). */
+const folded = (words: string) => words.replace(/\s+/g, ' ').trim().toLowerCase().replace(/^notes /, '')
+
+/**
+ * An older record's allergy in a line: its name, then every detail it was kept with, whatever they are called, then what
+ * was written or spoken with it, where that isn't said already.
+ */
 function olderLine(record: ImportedMedicalRecord): string {
-  const kept = record.versions.find(version => version.id === record.currentVersionId)?.structuredData
+  const version = current(record)
+  const kept = version?.structuredData
   const details = kept !== null && typeof kept === 'object' && !Array.isArray(kept) ? Object.entries(kept) : []
   const named = details.find(([key]) => /^(allergy|allergen|substance)?_?(name)?$/i.test(key))
   const name = record.title?.trim() || (named ? textOf(named[1]).join(', ') : '') || 'Allergy, not named'
-  const said = details.map(([key, value]) => [key.replace(/[_-]+/g, ' ').trim().toLowerCase(), textOf(value).map(text => text.trim()).join(', ')] as const)
-    .filter(([, words]) => words && words.toLowerCase() !== name.toLowerCase()).map(([key, words]) => `${key}: ${words}`)
+  const values = details.map(([key, value]) => [key.replace(/[_-]+/g, ' ').trim().toLowerCase(), textOf(value).map(text => text.trim()).join(', ')] as const)
+    .filter(([, words]) => words && words.toLowerCase() !== name.toLowerCase())
+  const known = new Set([name, ...values.map(([, words]) => words)].map(folded))
+  const notes = wordsOf(version).filter(words => !known.has(folded(words)) && known.add(folded(words)))
+  const said = [...values.map(([key, words]) => `${key}: ${words}`), ...(notes.length ? [`notes: ${notes.join('; ')}`] : [])]
   const from = record.origin === 'provider-authored' ? 'from a healthcare provider' : 'added by the patient, not checked by a clinician'
   return `${name}${said.length ? ` (${said.join('; ')})` : ''}. Older health record, ${from}.`
 }
 
+/** Whether a value, or the name of a detail that holds one, speaks of an allergy. "No known allergies" as the whole text doesn't. */
+function mentionsAllergy(value: unknown, name = ''): boolean {
+  if (value === null || value === undefined || value === false) return false
+  if (typeof value === 'object') return Object.entries(value).some(([key, item]) => mentionsAllergy(item, `${name} ${key}`))
+  return String(value).split(HEADING).some(words => words.trim() !== '' && /allerg/i.test(`${name} ${words}`) && !saysNone(words))
+}
+
 /**
- * The allergies among the older health records. A list cut short may leave one out: with none among those read it is
- * 'unread', with some it says so (`olderCut`).
+ * The allergies among the older health records, and whether a record of another kind mentions one. A list cut short, or that
+ * doesn't say how many it may hold, may leave one out: with none among those read it is 'unread', with some it says so
+ * (`olderCut`).
  */
-export function olderAllergies(answer: ImportedRecordsResponse): Pick<Extract<PaperAllergies, { state: 'shown' }>, 'older' | 'olderCut'> | 'unread' {
+export function olderAllergies(answer: ImportedRecordsResponse): Pick<Extract<PaperAllergies, { state: 'shown' }>, 'older' | 'olderCut' | 'olderMentioned'> | 'unread' {
   const records = parseImportedRecords(answer.importedRecords)
-  const found = records.filter(record => /allerg/i.test(`${record.infoType ?? ''} ${record.category ?? ''}`)).map(record => ({ id: record.id, line: olderLine(record) }))
-  const cut = Number.isInteger(answer.limit) && answer.limit > 0 && records.length >= answer.limit
-  return !cut ? { older: found } : found.length === 0 ? 'unread' : { older: found, olderCut: true }
+  const isAllergy = (record: ImportedMedicalRecord) => /allerg/i.test(`${record.infoType ?? ''} ${record.category ?? ''}`)
+  const older = records.filter(isAllergy).map(record => ({ id: record.id, line: olderLine(record) }))
+  const mentioned = records.filter(record => !isAllergy(record)).some(record => {
+    const version = current(record)
+    return mentionsAllergy([record.title, version?.structuredData, version?.notes, version?.transcriptionText, version?.record])
+  })
+  const cut = !(Number.isInteger(answer.limit) && answer.limit > 0) || records.length >= answer.limit
+  if (cut && older.length === 0 && !mentioned) return 'unread'
+  return { older, ...(mentioned ? { olderMentioned: true } : {}), ...(cut ? { olderCut: true } : {}) }
 }
 
 /** The chart's list as a paper writes it: what is marked entered in error is left out, as on the chart. */
@@ -54,7 +92,7 @@ export function paperAllergies(list: AllergyList): PaperAllergies {
   const { allergies, updatedAt, fromOldHealthId } = list.patientReported
   return {
     state: 'shown',
-    recorded: list.recorded.filter(item => item.status === 'active').map(item => saysNone(item)
+    recorded: list.recorded.filter(item => item.status === 'active').map(item => saysNone(item.substance)
       ? { id: item.id, line: [item.substance.trim(), item.reaction].filter(Boolean).join(': '), none: true } : { id: item.id, line: recordedAllergyLine(item) }),
     reported: allergies ? { from: fromOldHealthId ? `${fromOldHealthIdWords(updatedAt)}, not checked by a clinician` : REPORTED_ON_PAPER, words: allergies } : null,
   }

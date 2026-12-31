@@ -17,6 +17,8 @@ export type PaperAllergies =
      * where this build doesn't read those records.
      */
     readonly older?: readonly { readonly id: string; readonly line: string }[] | 'unread'
+    /** An older record of another kind mentions allergies. Which one isn't printed: its title can name something private. */
+    readonly olderMentioned?: boolean
     /** The older records were cut short: those named may not be all. */
     readonly olderCut?: boolean
   }
@@ -29,6 +31,8 @@ export const REPORTED_ON_PAPER = 'Reported by the patient, not checked by a clin
 export const ASK_THE_PATIENT = 'Ask the patient.'
 /** In place of "No allergies recorded" too: with these not read, nobody knows that there are none. */
 export const OLDER_NOT_PRINTED = 'Older health records couldn’t be loaded when this was printed. They may name allergies. Ask the patient.'
+/** In place of "No allergies recorded" too: somebody wrote or spoke of one. */
+export const OLDER_MENTIONS = 'Another older health record mentions allergies. Ask the patient.'
 /** Under those named, where the older records were cut short. */
 export const OLDER_CUT_SHORT = 'Not all older health records could be loaded when this was printed. They may name more allergies. Ask the patient.'
 /** Only on a PDF (Safari), and only where its font lacks a letter of them (paperPdf.ts). */

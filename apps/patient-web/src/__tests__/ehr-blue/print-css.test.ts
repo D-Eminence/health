@@ -52,6 +52,9 @@ describe('print without a web address', () => {
     // The medicines start under the allergies, not on a sheet of their own that names none; a heading stays with its first line.
     expect(css).toMatch(/\.hid-clinical-paper\[data-paper='prescription'\] > section\s*\{\s*break-inside:\s*auto/)
     expect(css).toMatch(/\.hid-clinical-paper h2\s*\{\s*break-after:\s*avoid/)
+    // An allergy as long as a sheet starts on the first one too: its line may be cut, and its heading doesn't move on with it.
+    expect(css).toMatch(/\[data-paper-allergies\] li\s*\{\s*break-inside:\s*auto;\s*page-break-inside:\s*auto;?\s*\}/)
+    expect(css).toMatch(/\[data-paper-allergies\] h2\s*\{\s*break-after:\s*auto;\s*page-break-after:\s*auto;?\s*\}/)
     // Not another paper still on the page, whose browser never said that it had printed.
     expect(css).toMatch(/> \[data-clinical-print\]:not\(\[data-print-chosen\]\)\s*\{\s*display:\s*none !important/)
   })

@@ -27,15 +27,18 @@ export interface PaperPrint {
   readonly kind: string
 }
 
-/** Why no tab shows the PDF: it couldn't be made, so the `page` prints itself; or the tab was `closed` before it was made. */
-export type PdfLost = 'page' | 'closed'
+/**
+ * What became of a paper instead: its PDF couldn't be made, so the `page` prints itself; its tab was `closed` before it was
+ * made; or the browser `refused` to print the page.
+ */
+export type PdfLost = 'page' | 'closed' | 'refused'
 
 export interface PrintJob {
   /** Whether the paper is made into a PDF in its own tab (Safari): it stays on the page, as it is, until that is made. */
   readonly inTab: boolean
   /**
-   * Prints `root`, the paper as it is on the page now; `done` once it no longer needs to be there. `tell`: what became of
-   * a PDF that isn't shown. Returns an undo.
+   * Prints `root`, the paper as it is on the page now; `done` once it no longer needs to be there, which always comes.
+   * `tell`: what became of it instead. Returns an undo.
    */
   run(root: Element | null, done: () => void, tell?: (what: PdfLost) => void): () => void
   /** Whether the tab opened for its PDF has been closed. */
@@ -80,28 +83,71 @@ export function facilityOf(root: Element | null): string | null {
   return root?.querySelector('[data-print-header] .hid-ehr-print-header-facility')?.textContent?.trim() || null
 }
 
+/** How long the browser has to begin after window.print() returned; no time passes while a dialog holds the page still. */
+export const PRINT_TAKEN_MS = 3_000
+
+/** What someone does on the page only once no print dialog is in front of it. */
+const PRESSES = ['pointerdown', 'keydown', 'click'] as const
+
+/** The page's last print, until it is over. `open`: its dialog may be in front of the page still. */
+let printing: { readonly open: () => boolean; readonly end: () => void } | null = null
+
 /**
  * The page prints itself (window.print). The tab's title is the paper's while it prints (a browser offers it as the
  * name of a PDF saved from its dialog). `pageMargins` gives the pages real margins instead of none, and takes the
  * paper's own padding off: for a WebKit browser, whose header and footer no margin can keep off, so that every page,
  * not only the first, keeps its margin.
+ *
+ * It is over at `afterprint`. A browser that refuses to print sends nothing: with no `beforeprint` either, and nothing in
+ * front of the page, it is over after PRINT_TAKEN_MS, as refused; with something in front, once the page is in front again.
+ * On a phone the page runs on behind the dialog, and the paper is drawn from the page as it is then: once begun, it stays
+ * until `afterprint` or the next press on the page. So no paper stays to come out with the next one, or with the browser's
+ * own Print.
  */
 function pagePrint(paper: PaperPrint, pageMargins: boolean): PrintJob {
   return {
     inTab: false,
-    run(root, done) {
+    run(root, done, tell) {
+      // Another's dialog is open: the browser would refuse this one, and that paper stays as it is.
+      if (printing?.open()) {
+        tell?.('refused')
+        done()
+        return () => {}
+      }
+      printing?.end()
       const before = document.title
       const undo: Array<() => void> = []
       let over = false
-      const restore = () => { while (undo.length) undo.pop()!() }
+      let begun = false
+      let taken = 0
+      const begin = () => { begun = true }
+      const stop = () => {
+        over = true
+        window.clearTimeout(taken)
+        window.removeEventListener('beforeprint', begin)
+        window.removeEventListener('afterprint', after)
+        window.removeEventListener('focus', back)
+        for (const name of PRESSES) window.removeEventListener(name, end, true)
+        if (printing === mine) printing = null
+        while (undo.length) undo.pop()!()
+      }
       const after = () => {
         if (over) return
-        over = true
-        restore()
+        stop()
         done()
       }
+      // Never said of a WebKit browser: an iPhone's dialog leaves the page in view, and may be slow to begin.
+      const refused = () => !begun && !pageMargins && document.visibilityState !== 'hidden' && document.hasFocus()
+      const end = () => {
+        if (refused()) tell?.('refused')
+        after()
+      }
+      const back = () => { if (refused()) end() }
+      const mine = { open: () => begun || document.visibilityState === 'hidden', end }
       document.title = paperTitle(facilityOf(root), paper.kind)
-      undo.push(() => { document.title = before })
+      const title = document.title
+      // Not over the title of a page opened meanwhile.
+      undo.push(() => { if (document.title === title) document.title = before })
       // The paper asked for, of any on the page (a receipt and a new Health ID's slip can both be there): commerce.css
       // prints it alone.
       if (root) {
@@ -123,12 +169,20 @@ function pagePrint(paper: PaperPrint, pageMargins: boolean): PrintJob {
           undo.push(() => { if (style === null) element.removeAttribute('style'); else element.setAttribute('style', style) })
         }
       }
-      window.addEventListener('afterprint', after, { once: true })
-      try { window.print() } catch { after() }
-      return () => {
-        window.removeEventListener('afterprint', after)
-        if (!over) restore()
+      printing = mine
+      window.addEventListener('beforeprint', begin)
+      window.addEventListener('afterprint', after)
+      try { window.print() } catch {
+        tell?.('refused')
+        after()
       }
+      if (!over) taken = window.setTimeout(() => {
+        back()
+        if (over) return
+        window.addEventListener('focus', back)
+        for (const name of PRESSES) window.addEventListener(name, end, true)
+      }, PRINT_TAKEN_MS)
+      return () => { if (!over) stop() }
     },
     cancel() {},
   }
@@ -201,7 +255,7 @@ function pdfPrint(paper: PaperPrint, tab: Window): PrintJob {
           logger.warn('A paper could not be made into a PDF; the page prints itself.', { reason: error instanceof Error ? error.name : 'unknown' })
           close()
           tell?.('page')
-          pagePrint(paper, true).run(root, done)
+          pagePrint(paper, true).run(root, done, tell)
         })
       return () => {}
     },

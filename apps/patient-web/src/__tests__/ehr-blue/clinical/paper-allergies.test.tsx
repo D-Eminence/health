@@ -6,9 +6,9 @@ import type { Chart } from '../../../ehr-blue/clinical/parts/chart'
 import { PrescriptionPaper } from '../../../ehr-blue/clinical/parts/clinicalPrint'
 import type { PaperAllergies } from '../../../ehr-blue/clinical/parts/paperAllergies'
 import { PAPER_ALLERGIES_AWAY_MS, PAPER_ALLERGIES_MS, olderAllergies, paperAllergies, readPaperAllergies } from '../../../ehr-blue/clinical/parts/readPaperAllergies'
-import { GETTING_READY, NOT_PRINTED_CHANGED, NOT_PRINTED_CLOSED, NOT_PRINTED_LEFT, NOT_PRINTED_OVER, NOT_PRINTED_SINCE, NOT_PRINTED_UNREAD, NOT_PRINTED_UNSURE, NOT_PRINTED_VISIT_CHANGED, NOT_PRINTED_VISIT_UNSURE, PAPER_IN_TAB,
+import { GETTING_READY, NOT_PRINTED_AGAIN, NOT_PRINTED_CHANGED, NOT_PRINTED_CLOSED, NOT_PRINTED_LEFT, NOT_PRINTED_OVER, NOT_PRINTED_SINCE, NOT_PRINTED_UNREAD, NOT_PRINTED_UNSURE, NOT_PRINTED_VISIT_CHANGED, NOT_PRINTED_VISIT_UNSURE, PAPER_IN_TAB,
   medicineMayHaveChanged, usePapers, type AllergyPaper, type PaperNow } from '../../../ehr-blue/clinical/parts/usePapers'
-import { closePrintTabs, type PdfLost, type PrintJob } from '../../../print/printPaper'
+import { closePrintTabs, type PaperPrint, type PdfLost, type PrintJob } from '../../../print/printPaper'
 import { setStaffSessionActor, setStaffSessionReady, startStaffSessionGeneration } from '../../../staff/session'
 
 /**
@@ -22,6 +22,7 @@ const older = vi.hoisted(() => ({ on: false }))
 vi.mock('../../../staff/stagingOnlyFeatures', async original => ({ ...await original<object>(), importedRecordsEnabled: () => older.on }))
 const startPrint = vi.hoisted(() => vi.fn())
 vi.mock('../../../print/printPaper', async original => ({ ...await original<object>(), startPrint }))
+const { startPrint: pagePrints } = await vi.importActual<{ startPrint: (paper: PaperPrint) => PrintJob }>('../../../print/printPaper')
 
 const NOT_LOADED = 'Allergies couldn’t be loaded when this was printed. Ask the patient.'
 const recorded = (overrides: Partial<RecordedAllergy> = {}): RecordedAllergy => ({
@@ -124,7 +125,11 @@ describe('allergies among the older health records', () => {
     createdAt: '2024-03-02T09:00:00.000Z', updatedAt: '2024-03-02T09:00:00.000Z', files: [], versionsTruncated: false, filesTruncated: false,
     versions: [{ id: `${id}-2`, versionNo: 2, structuredData }, { id: `${id}-1`, versionNo: 1, structuredData: { allergy_name: 'Peanuts' } }]
       .map(item => ({ origin: 'legacy', createdAt: '2024-03-02T09:00:00.000Z', record: null, notes: null, transcriptionText: null, ...item })), ...overrides })
-  const answer = (records: unknown[], limit = 50) => ({ importedRecords: records, limit })
+  const answer = (records: unknown[], limit: unknown = 50) => ({ importedRecords: records, limit })
+  /** A record of another kind; `words`: its notes, transcript and `record`. */
+  const other = (title: string, structuredData: unknown = null, words: object = {}) =>
+    record('other', { infoType: 'diagnosis', title, versions: [{ id: 'other-2', versionNo: 2, origin: 'legacy', createdAt: '2024-03-02T09:00:00.000Z', record: null, notes: null, transcriptionText: null, structuredData, ...words }] })
+  const noted = (words: object) => record('old-1', { versions: [{ id: 'old-1-2', versionNo: 2, origin: 'legacy', createdAt: '2024-03-02T09:00:00.000Z', record: null, notes: null, transcriptionText: null, structuredData: { severity: 'Severe' }, ...words }] })
   const paperOf = async () => onPaper(await readPaperAllergies(chartOf()))
   beforeEach(() => {
     older.on = true
@@ -132,7 +137,7 @@ describe('allergies among the older health records', () => {
   })
 
   it('are on the paper, whole, from the version that counts, and never as none recorded', async () => {
-    api.importedRecords.mockResolvedValue(answer([record('old-1'), record('old-2', { infoType: 'diagnosis', title: 'Malaria' }),
+    api.importedRecords.mockResolvedValue(answer([record('old-1'), other('Malaria', { diagnosis: 'Malaria' }),
       record('old-3', { title: null, origin: 'patient-provided' }, { allergy_name: 'Sulfa tablets', category: 'Drug' })]))
     expect(lines(await paperOf())).toEqual([
       'Penicillin (severity: Severe; symptoms: rash, swollen lips). Older health record, from a healthcare provider.',
@@ -150,7 +155,9 @@ describe('allergies among the older health records', () => {
   const NOT_ALL = 'Older health records couldn’t be loaded when this was printed. They may name allergies. Ask the patient.'
   it.each([
     ['couldn’t be read', () => api.importedRecords.mockRejectedValue(new HidApiError(503, 'x', { code: 'UNAVAILABLE' }))],
-    ['were cut short, with none among those read', () => api.importedRecords.mockResolvedValue(answer([record('old-1', { infoType: 'diagnosis' })], 1))],
+    ['were cut short, with none among those read', () => api.importedRecords.mockResolvedValue(answer([other('Malaria')], 1))],
+    ['came without how many they may be', () => api.importedRecords.mockResolvedValue({ importedRecords: [other('Malaria')] })],
+    ['came with a limit that is none', () => api.importedRecords.mockResolvedValue(answer([other('Malaria')], '50'))],
   ])('that %s: the paper says so, never that none is recorded', async (_what, arrange) => {
     arrange()
     expect(lines(await paperOf())).toEqual([`Allergies: ${NOT_ALL}`])
@@ -170,22 +177,65 @@ describe('allergies among the older health records', () => {
   })
 
   it('says none is recorded once they were read too and name none', async () => {
-    api.importedRecords.mockResolvedValue(answer([record('old-1', { infoType: 'diagnosis' })]))
+    api.importedRecords.mockResolvedValue(answer([other('Malaria', { diagnosis: 'Malaria', allergies: '' }, { notes: 'Fever for three days' })]))
     expect(lines(await paperOf())).toEqual(['Allergies: No allergies recorded. Ask the patient.'])
     expect(olderAllergies(answer([]) as never)).toEqual({ older: [] })
   })
 
   it('that were cut short with one among those read: it is named, and the paper says that there may be more', async () => {
     const MORE = 'Not all older health records could be loaded when this was printed. They may name more allergies. Ask the patient.'
-    api.importedRecords.mockResolvedValue(answer([record('old-1'), record('old-2', { infoType: 'diagnosis' })], 2))
+    api.importedRecords.mockResolvedValue(answer([record('old-1'), other('Malaria')], 2))
     const OLD = 'Penicillin (severity: Severe; symptoms: rash, swollen lips). Older health record, from a healthcare provider.'
     expect(lines(await paperOf())).toEqual([OLD, MORE])
     cleanup()
     api.allergies.mockResolvedValue(list([recorded({ substance: 'Latex' })]))
     expect(lines(await paperOf())).toEqual(['Latex (severe: Anaphylaxis)', OLD, MORE])
     cleanup()
-    api.importedRecords.mockResolvedValue(answer([record('old-1'), record('old-2', { infoType: 'diagnosis' })], 3))
+    api.importedRecords.mockResolvedValue(answer([record('old-1'), other('Malaria')], 3))
     expect(lines(await paperOf())).not.toContain(MORE)
+    cleanup()
+    api.importedRecords.mockResolvedValue(answer([record('old-1'), other('Malaria')], 0))
+    expect(lines(await paperOf())).toContain(MORE)
+  })
+
+  it.each([
+    ['written with it', { notes: 'Swollen face at the clinic in Ikeja', record: 'Notes\n\nSwollen face at the clinic in Ikeja' }, 'severity: Severe; notes: Swollen face at the clinic in Ikeja'],
+    ['spoken with it, kept only in the whole record', { notes: 'Itching', record: 'Notes\n\nItching\n\nAudio to text note\n\nShe could not breathe after the injection' }, 'severity: Severe; notes: Itching; She could not breathe after the injection'],
+    ['spoken with it, kept on their own', { transcriptionText: 'She could not breathe', record: 'Audio to text note\n\nshe could  not breathe' }, 'severity: Severe; notes: She could not breathe'],
+    ['the name again', { notes: 'penicillin', record: 'Notes\n\nPenicillin' }, 'severity: Severe'],
+    ['the old form’s own words for none', { notes: 'No additional notes provided.', record: 'No additional notes provided.' }, 'severity: Severe'],
+  ])('come with the words %s, each once', async (_what, words, said) => {
+    api.importedRecords.mockResolvedValue(answer([noted(words)]))
+    expect(lines(await paperOf())[0]).toBe(`Penicillin (${said}). Older health record, from a healthcare provider.`)
+  })
+
+  const MENTIONS = 'Another older health record mentions allergies. Ask the patient.'
+  it.each([
+    ['its title', other('HIV clinic: allergy to nevirapine')],
+    ['a detail', other('Clinic letter', { remarks: { seen: ['Rash', 'ALLERGIC to sulfa'] } })],
+    ['the name of a detail', other('Clinic letter', { known_allergies: ['Penicillin'] })],
+    ['its notes', other('Clinic letter', null, { notes: 'Allergic to penicillin' })],
+    ['its transcript', other('Clinic letter', null, { transcriptionText: 'the patient has an allergy' })],
+    ['the whole record', other('Clinic letter', null, { record: 'Audio to text note\n\nallergic to penicillin' })],
+    ['more than that there is none', other('Clinic letter', null, { notes: 'No known allergies but a rash with sulfa' })],
+  ])('that stand in a record of another kind, in %s: one fixed line, never what the record is, nor that none is recorded', async (_where, item) => {
+    api.importedRecords.mockResolvedValue(answer([item]))
+    const part = await paperOf()
+    expect(lines(part)).toEqual([`Allergies: ${MENTIONS}`])
+    cleanup()
+    api.allergies.mockResolvedValue(list([recorded()]))
+    api.importedRecords.mockResolvedValue(answer([record('old-1'), item, { ...other('Another letter', { allergy: 'Penicillin' }), id: 'other-3' }]))
+    expect(lines(await paperOf())).toEqual(['Penicillin (severe: Anaphylaxis)', 'Penicillin (severity: Severe; symptoms: rash, swollen lips). Older health record, from a healthcare provider.', MENTIONS])
+  })
+
+  it('aren’t mentioned by a record that only says there are none', async () => {
+    api.importedRecords.mockResolvedValue(answer([other('Clinic letter', { allergies: 'NKDA', drug_allergy: 'None' }, { notes: 'No known allergies.', record: 'Notes\n\nNo known allergies.' })]))
+    expect(lines(await paperOf())).toEqual(['Allergies: No allergies recorded. Ask the patient.'])
+  })
+
+  it('mentioned in one of a list that was cut short: the paper says both', async () => {
+    api.importedRecords.mockResolvedValue(answer([other('Clinic letter', { allergies: 'Penicillin' })], 1))
+    expect(lines(await paperOf())).toEqual([MENTIONS, 'Not all older health records could be loaded when this was printed. They may name more allergies. Ask the patient.'])
   })
 })
 
@@ -357,16 +407,46 @@ describe('the papers that wait for them', () => {
     expect(printed).toEqual(['Prescription: Amoxicillin, shown', 'Discharge summary: Fever, shown'])
   })
 
-  it('doesn’t wait for a browser that never says it has printed', async () => {
+  /** The page prints itself, and the browser says nothing of it; what each window.print() would put on paper. */
+  function silentPage(): string[][] {
+    const out: string[][] = []
     vi.useFakeTimers()
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    vi.spyOn(window, 'print').mockImplementation(() => { out.push([...document.querySelectorAll('[data-clinical-print]')].map(item => item.textContent ?? '')) })
+    startPrint.mockImplementation(pagePrints)
+    return out
+  }
+  const seconds = (count: number) => act(async () => { await vi.advanceTimersByTimeAsync(count * 1_000) })
+
+  it('says so when the browser refuses to print one, takes it off the page, and goes on to the next', async () => {
+    const out = silentPage()
     render(<Page papers={{ prescription: ready('Amoxicillin'), discharge: ready('Fever') }} />)
     press('prescription')
     press('discharge')
     await answer(0)
     await answer(1)
-    expect(printed).toHaveLength(1)
-    await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
-    expect(printed).toHaveLength(2)
+    // The other waits.
+    expect([out, says()]).toEqual([[['Amoxicillin, shown']], GETTING_READY])
+    await seconds(3)
+    expect([out, says()]).toEqual([[['Amoxicillin, shown'], ['Fever, shown']], NOT_PRINTED_AGAIN])
+    act(() => { window.dispatchEvent(new Event('beforeprint')); window.dispatchEvent(new Event('afterprint')) })
+    expect(document.querySelector('[data-clinical-print]')).toBeNull()
+    press('prescription')
+    expect(says()).toBe(GETTING_READY)
+  })
+
+  it('leaves one in a phone’s dialog for as long as that is open: the next one waits', async () => {
+    const out = silentPage()
+    render(<Page papers={{ prescription: ready('Amoxicillin'), discharge: ready('Fever') }} />)
+    press('prescription')
+    press('discharge')
+    await answer(0)
+    window.dispatchEvent(new Event('beforeprint'))
+    await answer(1)
+    await seconds(60)
+    expect([out, document.querySelector('[data-clinical-print]')?.textContent, says()]).toEqual([[['Amoxicillin, shown']], 'Amoxicillin, shown', GETTING_READY])
+    act(() => { window.dispatchEvent(new Event('afterprint')) })
+    expect(out).toEqual([['Amoxicillin, shown'], ['Fever, shown']])
   })
 
   it('prints what the page holds once all is read: a part read again after a change is waited for', async () => {
@@ -529,17 +609,46 @@ describe('the papers that wait for them', () => {
       expect(jobs[0]!.cancel).toHaveBeenCalled()
     })
 
-    it('leaves the turn after a while to the next paper, where the browser never says that it has printed', async () => {
-      vi.useFakeTimers()
-      const view = render(<Page papers={{ prescription: ready('Amoxicillin'), discharge: ready('Fever') }} />)
+    it('goes from the page when the browser refuses to print it, says so where it was asked for, and leaves nothing for another patient’s paper to print with', async () => {
+      const out = silentPage()
+      const papers = { prescription: ready('Amoxicillin'), discharge: ready('Fever') }
+      const view = render(<Page papers={papers} />)
       press('prescription')
       press('discharge')
       view.unmount()
       await answer(0)
       await answer(1)
-      expect(printed).toHaveLength(1)
-      await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
-      expect(printed).toEqual(['Prescription: Amoxicillin, shown', 'Discharge summary: Fever, shown'])
+      // The first is printed; the second is refused.
+      await act(async () => { window.dispatchEvent(new Event('beforeprint')); window.dispatchEvent(new Event('afterprint')) })
+      expect([out, document.querySelectorAll('[data-clinical-print]').length]).toEqual([[['Amoxicillin, shown'], ['Fever, shown']], 1])
+      // Another patient's paper, by then.
+      const next = render(<Page chart={chartOf({ patientId: 'patient-2' })} subject="visit-2" papers={{ discharge: ready('Asthma') }} />)
+      expect(says()).toBe('')
+      press('discharge')
+      await answer(2)
+      await seconds(3)
+      expect(out.slice(2)).toEqual([['Asthma, shown']])
+      next.unmount()
+      render(<Page papers={papers} />)
+      expect(says()).toBe(NOT_PRINTED_AGAIN)
+      await seconds(3)
+      expect(document.querySelector('[data-clinical-print]')).toBeNull()
+    })
+
+    it('is off the page before a receipt prints, which it would hide', async () => {
+      silentPage()
+      const view = render(<Page papers={{ prescription: ready('Amoxicillin') }} />)
+      press('prescription')
+      view.unmount()
+      await answer()
+      expect(document.querySelector('[data-clinical-print]')).not.toBeNull()
+      const receipt = document.body.appendChild(document.createElement('section'))
+      const beside: number[] = []
+      vi.mocked(window.print).mockImplementation(() => { beside.push(document.querySelectorAll('[data-clinical-print]').length) })
+      act(() => { pagePrints({ size: 'slip', kind: 'Receipt' }).run(receipt, () => {}) })
+      expect(beside).toEqual([0])
+      await seconds(3)
+      receipt.remove()
     })
   })
 
@@ -737,18 +846,19 @@ describe('the papers that wait for them', () => {
       expect(says()).not.toBe(NOT_PRINTED_CLOSED)
     })
 
-    it('no longer says that it opens there when the page prints it itself, and the next one waits no longer than for any page', async () => {
-      vi.useFakeTimers()
+    it('no longer says that it opens there when the page prints it itself, and says so if the browser refuses that', async () => {
       render(<Page papers={{ prescription: ready('Amoxicillin'), discharge: ready('Fever') }} />)
       press('prescription')
       await answer()
       expect(says()).toBe(PAPER_IN_TAB)
       act(() => { jobs[0]!.tell('page') })
       expect(says()).toBe('')
+      act(() => { jobs[0]!.tell('refused') })
+      expect(says()).toBe(NOT_PRINTED_AGAIN)
       press('discharge')
       await answer()
       expect(printed).toHaveLength(1)
-      await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+      finish(0)
       expect(printed).toHaveLength(2)
     })
   })

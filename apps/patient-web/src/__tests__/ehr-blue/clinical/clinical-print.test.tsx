@@ -162,6 +162,16 @@ describe('clinical paper', () => {
     }
   })
 
+  it('keeps its last line with the signature, so that no sheet holds that line alone', () => {
+    const { container } = render(<>
+      <PrescriptionPaper facility="Demo Hospital" patient={PATIENT} allergies={NO_ALLERGIES} drugs={[drugLine(rx())]} prescriber={null} printedAt="16 Nov 2026" />
+      <LabResultPaper facility="Demo Hospital" patient={PATIENT} test="Full blood count" lines={[]} printedAt="16 Nov 2026" />
+    </>)
+    const last = [...container.querySelectorAll('.hid-clinical-paper-foot')]
+    expect(last.map(line => line.textContent)).toEqual(Array(2).fill('Printed from Health ID. Check this paper against the patient’s record before acting on it.'))
+    expect(last.map(line => line === line.closest('.hid-clinical-paper-sign')?.lastElementChild)).toEqual([true, true])
+  })
+
   it('leaves the prescriber’s name to be written when it is not known', () => {
     render(<PrescriptionPaper facility="Demo Hospital" patient={PATIENT} allergies={NO_ALLERGIES} drugs={[]} prescriber={null} printedAt="11 Nov 2026, 09:00" />)
     expect(screen.getByText('No medicine to print.')).toBeTruthy()

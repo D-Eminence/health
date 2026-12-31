@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { ClinicalRecord, LabAbnormalFlag, LabResult, LabResultRevision } from '../../../staff/api'
 import { NOT_PRINTED, correctionOf } from '../../../staff/labRevisions'
@@ -7,7 +7,7 @@ import { ageInYears, decimalText, formatDate, formatWhen } from './format'
 import type { PatientFacts } from './PatientHeader'
 import { PrintHeader } from '../../frame/PrintHeader'
 import { startPrint, type PaperPrint, type PdfLost, type PrintJob } from '../../../print/printPaper'
-import { ALLERGIES_NOT_PRINTED, ASK_THE_PATIENT, LETTERS_LOST, NO_ALLERGIES_ON_PAPER, OLDER_CUT_SHORT, OLDER_NOT_PRINTED, type PaperAllergies } from './paperAllergies'
+import { ALLERGIES_NOT_PRINTED, ASK_THE_PATIENT, LETTERS_LOST, NO_ALLERGIES_ON_PAPER, OLDER_CUT_SHORT, OLDER_MENTIONS, OLDER_NOT_PRINTED, type PaperAllergies } from './paperAllergies'
 import { onTurn, takeTurn, turnTaken } from './paperTurn'
 import './clinicalPrint.css'
 
@@ -31,9 +31,6 @@ const PAPERS: Readonly<Record<PaperKind, PaperPrint>> = {
   'lab-result': { size: 'A4', kind: 'Lab result' },
 }
 
-/** How long after window.print() the next paper waits for `afterprint`; no time passes while the print dialog is open. */
-export const PRINT_TAKEN_MS = 3_000
-
 /** Starts a paper's print in the click, for one that prints also where its page is left first (leftPapers.ts). */
 export const startPaper = (kind: PaperKind): PrintJob => startPrint(PAPERS[kind])
 
@@ -43,7 +40,7 @@ export const startPaper = (kind: PaperKind): PrintJob => startPrint(PAPERS[kind]
  * whose paper is ready only later (a read still loading) `start`s the print in the click and passes that job to `print`
  * once the paper is ready, so Safari's PDF tab is still opened in the click; a job not printed after all is cancelled,
  * also where the page is left first. `printing`: a paper is printing, here or on another page that is open, and another
- * would come out with it (paperTurn.ts).
+ * would come out with it, or be refused while its dialog is open (paperTurn.ts).
  */
 export function usePaperPrint() {
   const [paper, setPaper] = useState<{ kind: PaperKind; node: ReactNode; round: number; job: PrintJob; release: () => void; tell?: (what: PdfLost) => void } | null>(null)
@@ -55,23 +52,12 @@ export function usePaperPrint() {
     const undo = job.run(area.current, () => {
       release()
       setPaper(current => current?.round === round ? null : current)
-    }, what => {
-      if (what === 'page') setOnPage(round)
-      tell?.(what)
-    })
+    }, tell)
     return () => {
       release()
       undo()
     }
   }, [paper])
-  // A browser that never says it has printed doesn't keep the next paper waiting. A PDF is made from the paper until it is done.
-  // The page prints itself after all where one couldn't be made (`onPage`: that paper's round).
-  const [onPage, setOnPage] = useState(0)
-  useEffect(() => {
-    if (!paper || (paper.job.inTab && onPage !== paper.round)) return
-    const timer = window.setTimeout(paper.release, PRINT_TAKEN_MS)
-    return () => window.clearTimeout(timer)
-  }, [paper, onPage])
   // Cancelling a job that has run does nothing.
   const last = useRef<PrintJob | null>(null)
   useLayoutEffect(() => () => last.current?.cancel(), [])
@@ -269,9 +255,9 @@ function PatientBlock({ patient, extra = [] }: { readonly patient: PaperPatient;
  */
 function AllergyBlock({ allergies }: { readonly allergies: PaperAllergies }) {
   const older = allergies.state === 'shown' && Array.isArray(allergies.older) ? allergies.older as readonly { readonly id: string; readonly line: string }[] : []
-  if (allergies.state === 'unread' || (allergies.recorded.length === 0 && !allergies.reported && older.length === 0)) {
+  if (allergies.state === 'unread' || (allergies.recorded.length === 0 && !allergies.reported && older.length === 0 && !allergies.olderCut)) {
     return <p data-paper-allergies><strong>Allergies:</strong> {allergies.state === 'unread' ? ALLERGIES_NOT_PRINTED
-      : allergies.older === 'unread' ? OLDER_NOT_PRINTED : NO_ALLERGIES_ON_PAPER}</p>
+      : allergies.older === 'unread' ? OLDER_NOT_PRINTED : allergies.olderMentioned ? OLDER_MENTIONS : NO_ALLERGIES_ON_PAPER}</p>
   }
   const listed = [...allergies.recorded, ...older]
   // A clinician recorded one: the paper can be dispensed by. What only the patient or an older record says is to be asked about.
@@ -281,17 +267,22 @@ function AllergyBlock({ allergies }: { readonly allergies: PaperAllergies }) {
       <h2>Allergies</h2>
       {listed.length > 0 ? <ul>{listed.map(item => <li key={item.id}>{item.line}</li>)}</ul> : null}
       {allergies.reported ? <p className="hid-clinical-paper-lines">{allergies.reported.from}: {allergies.reported.words}</p> : null}
-      {allergies.older === 'unread' ? <p>{OLDER_NOT_PRINTED}</p> : allergies.olderCut ? <p>{OLDER_CUT_SHORT}</p> : null}
+      {allergies.older === 'unread' ? <p>{OLDER_NOT_PRINTED}</p> : null}
+      {allergies.olderMentioned ? <p>{OLDER_MENTIONS}</p> : null}
+      {allergies.olderCut ? <p>{OLDER_CUT_SHORT}</p> : null}
       {/* Written by paperPdf.ts alone, where the PDF's font has no letter for part of them (Arabic, Chinese). */}
       <p data-pdf-lost={ask ? LETTERS_LOST : `${LETTERS_LOST} ${ASK_THE_PATIENT}`} />
-      {ask && allergies.older !== 'unread' && !allergies.olderCut ? <p>{ASK_THE_PATIENT}</p> : null}
+      {ask && allergies.older !== 'unread' && !allergies.olderMentioned && !allergies.olderCut ? <p>{ASK_THE_PATIENT}</p> : null}
     </section>
   )
 }
 
+const FOOT = 'Printed from Health ID. Check this paper against the patient’s record before acting on it.'
+
 /**
- * The prescriber's name (or a line to write it), licence number and signature lines, together on one page. `patient`: whose
- * paper it is, and `medicines` how many it holds: a second sheet with the signature says so too, and where the allergies are.
+ * The prescriber's name (or a line to write it), licence number and signature lines, together on one page with the paper's
+ * last line, so that no sheet holds that line alone. `patient`: whose paper it is, and `medicines` how many it holds: a
+ * second sheet with the signature says so too, and where the allergies are.
  */
 function SignBlock({ who, name, patient, medicines = 0 }: { readonly who: string; readonly name: string | null; readonly patient?: PaperPatient; readonly medicines?: number }) {
   return (
@@ -313,6 +304,7 @@ function SignBlock({ who, name, patient, medicines = 0 }: { readonly who: string
         <div className="hid-clinical-paper-line" />
         <p className="hid-clinical-paper-caption">Date signed</p>
       </div>
+      <p className="hid-clinical-paper-foot">{FOOT}</p>
     </div>
   )
 }
@@ -330,8 +322,6 @@ function DrugList({ drugs }: { readonly drugs: readonly DrugLine[] }) {
     </ol>
   )
 }
-
-const FOOT = 'Printed from Health ID. Check this paper against the patient’s record before acting on it.'
 
 const MORE_PRESCRIPTIONS = 'This visit has more prescriptions on later pages of the record, and they are not on this paper. Check the record.'
 
@@ -356,7 +346,6 @@ export function PrescriptionPaper({ facility, patient, allergies, drugs, prescri
         {more ? <p className="hid-clinical-paper-caption">{MORE_PRESCRIPTIONS}</p> : null}
       </section>
       <SignBlock who="Prescriber" name={prescriber} patient={patient} medicines={drugs.length} />
-      <p className="hid-clinical-paper-foot">{FOOT}</p>
     </div>
   )
 }
@@ -475,7 +464,6 @@ export function DischargeSummaryPaper({ summary }: { readonly summary: Discharge
         <Lines count={3} />
       </section>
       <SignBlock who="Clinician" name={summary.clinician} patient={summary.patient} />
-      <p className="hid-clinical-paper-foot">{FOOT}</p>
     </div>
   )
 }
@@ -538,7 +526,6 @@ export function LabResultPaper({ facility, patient, test, lines, printedAt }: {
         </table>
       </section>
       <SignBlock who="Reviewing clinician" name={null} />
-      <p className="hid-clinical-paper-foot">{FOOT}</p>
     </div>
   )
 }

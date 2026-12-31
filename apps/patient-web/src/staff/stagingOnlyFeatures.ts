@@ -25,8 +25,11 @@
  * provenance }). The chart still calls the staging branch's /imported-records,
  * so its flag stays off against main until the chart moves to that route. Each stays off unless the
  * build sets its variable to exactly "true"; set it only for a backend that
- * serves the routes. No launch build does. Read by name, so Vite inlines only
- * these (buildConfig.test.ts).
+ * serves the routes. The release builds of the hospital's own site ("ehr"),
+ * production's as well as staging's, set both: their backend serves them
+ * (backend_contract "novu-v1" in config/, scripts/build-staging.py). No other
+ * site's build does. Read by name, so Vite inlines only these
+ * (buildConfig.test.ts).
  */
 export function importedRecordsEnabled(): boolean {
   // New release builds use HISTORY to avoid the public guard's RDS_ fragment match.

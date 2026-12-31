@@ -58,6 +58,9 @@
 .hid-clinical-paper ol, .hid-clinical-paper ul { margin: 0; padding-left: 6mm; list-style: disc outside; }
 .hid-clinical-paper ol { list-style-type: decimal; }
 .hid-clinical-paper li { margin-bottom: 1.5mm; break-inside: avoid; page-break-inside: avoid; }
+/* A first allergy as long as a sheet starts on the first page as well: it may be cut, and its heading doesn't wait for it. */
+.hid-clinical-paper [data-paper-allergies] li { break-inside: auto; page-break-inside: auto; }
+.hid-clinical-paper [data-paper-allergies] h2 { break-after: auto; page-break-after: auto; }
 .hid-clinical-paper-drug { font-weight: 700; }
 .hid-clinical-paper table { width: 100%; border-collapse: collapse; text-align: left; }
 .hid-clinical-paper th, .hid-clinical-paper td { border-bottom: .5pt solid #999; padding: 1mm 2mm 1mm 0; vertical-align: top; }
@@ -66,7 +69,7 @@
 .hid-clinical-paper-lines { white-space: pre-line; }
 .hid-clinical-paper-sign { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4mm 8mm; margin-top: 6mm; break-inside: avoid; page-break-inside: avoid; }
 .hid-clinical-paper[data-paper='prescription'] .hid-clinical-paper-sign, .hid-clinical-paper[data-paper='discharge'] .hid-clinical-paper-sign { gap: 1.5mm 8mm; margin-top: 1mm; }
-.hid-clinical-paper-for { grid-column: 1 / -1; }
+.hid-clinical-paper-for, .hid-clinical-paper-foot { grid-column: 1 / -1; }
 .hid-clinical-paper-line { border-bottom: .75pt solid #000; min-height: 8mm; display: flex; align-items: flex-end; padding-bottom: .5mm; }
 .hid-clinical-paper-caption { font-size: 9pt; }
 .hid-clinical-paper-foot { font-size: 8.5pt; border-top: .5pt solid #666; padding-top: 1.5mm; }
