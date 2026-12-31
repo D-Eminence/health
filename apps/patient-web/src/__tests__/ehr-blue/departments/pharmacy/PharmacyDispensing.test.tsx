@@ -336,6 +336,7 @@ describe('Dispense', () => {
 
   it.each([['', 'Enter a positive quantity and unit.'], ['0', 'Enter a number above 0.'], ['-2', 'Enter a number above 0.'],
     ['1,250', 'Use a point for decimals, like 2.5, and no comma for thousands, like 1000.'],
+    ['1 250', 'Enter the number without spaces, like 1000.'], ['2½', 'Write a half as 0.5.'], ['1/2', 'Write a half as 0.5.'],
     ['21 capsules', 'Enter only the number here. The unit goes in its own box.'], ['2.55555', 'Enter at most 4 decimal places.'],
   ])('refuses a quantity of “%s” at its field and sends nothing', async (quantity, said) => {
     await openRecord(AMOXICILLIN)

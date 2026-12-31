@@ -116,7 +116,7 @@ describe('creating a draft prescription', () => {
     const dose = within(form).getByLabelText(labelled('Dose quantity')) as HTMLInputElement
     for (const [typed, said] of [['0', 'Enter a number above 0.'], ['-1', 'Enter a number above 0.'], ['0.00005', 'Enter at most 4 decimal places.'],
       ['1.00005', 'Enter at most 4 decimal places.'], ['1,000', 'Use a point for decimals, like 2.5, and no comma for thousands, like 1000.'],
-      ['500 mg', 'Enter only the number here. The unit goes in its own box.'], ['1/2', 'Enter a number, like 0.5.'], ['half', 'Enter a number, like 0.5.']] as const) {
+      ['500 mg', 'Enter only the number here. The unit goes in its own box.'], ['1/2', 'Write a half as 0.5.'], ['1 000', 'Enter the number without spaces, like 1000.'], ['half', 'Enter a number, like 0.5.']] as const) {
       fireEvent.change(dose, { target: { value: typed } })
       fireEvent.click(within(form).getByRole('button', { name: 'Save draft' }))
       expect(await within(form).findByText(said)).toBeTruthy()

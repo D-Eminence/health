@@ -9,6 +9,10 @@ describe('typedNumber', () => {
       '1e999', '<5', '5 g/dL', '١٢']) expect(typedNumber(typed), typed).toBeNull()
   })
 
+  it('leaves out marks that can’t be seen, as copied from a message', () => {
+    expect([typedNumber('\u200e7.1\u200f'), typedNumber('\u202a150000\u202c'), typedNumber('\ufeff4,1')]).toEqual([7.1, 150000, 4.1])
+  })
+
   it('takes a comma before three figures as the decimal point only where no number reaches 1000', () => {
     expect([typedNumber('3,255', true), typedNumber('12,500', true), typedNumber('1,500,000', true), typedNumber('3,255')]).toEqual([3.255, 12.5, null, null])
   })

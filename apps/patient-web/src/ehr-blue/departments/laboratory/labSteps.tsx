@@ -460,7 +460,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onL
   const [range, setRange] = useState(current?.referenceRange ?? '')
   // Chosen by hand here; null while the flag follows the number and its range.
   const [chosen, setChosen] = useState<LabAbnormalFlag | null>(null)
-  const [typingRange, setTypingRange] = useState(false) // or the unit: it says how the number is counted
+  const [typingRange, setTypingRange] = useState(false) // or the unit or the number: together they say how it is counted
   const [revisionKind, setRevisionKind] = useState<'correction' | 'amendment'>('correction')
   const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<ResultErrors>({})
@@ -472,10 +472,11 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onL
   const noFlag = kind === 'numeric' && number !== null && range.trim() ? noFlagBecause(number, range, unit) : null
   // A saved flag that its number and range give follows them still: the number put right (71 to 7.1), it is worked out
   // again. One they don't give was chosen by hand and stays, unless its number and range give none: then it may come from a
-  // wrong reading of them ("150,000" as 150), and goes once the number, its unit or the range is changed.
-  const changed = Boolean(current) && (kind !== current!.resultType || value !== revisionText(current!) || range !== (current!.referenceRange ?? '') || unit !== (current!.unit ?? ''))
+  // wrong reading of them ("150,000" as 150), and goes once the number or the range is changed. The unit alone put right: it stays, to check.
+  const reread = Boolean(current) && (kind !== current!.resultType || value !== revisionText(current!) || range !== (current!.referenceRange ?? ''))
+  const changed = Boolean(current) && (reread || unit !== (current!.unit ?? ''))
   const misread = Boolean(current?.resultType === 'numeric' && current.referenceRange?.trim() && noFlagBecause(Number(current.numericValue), current.referenceRange, current.unit ?? '') && RANGE_FLAGS.has(current.abnormalFlag))
-  const kept = current && current.abnormalFlag !== flagOf(current) && !(changed && misread) ? current.abnormalFlag : null
+  const kept = current && current.abnormalFlag !== flagOf(current) && !(reread && misread) ? current.abnormalFlag : null
   const flag = chosen ?? kept ?? fromRange ?? 'unknown'
   const against = fromRange && RANGE_FLAGS.has(flag) && flag !== fromRange ? `The reference range gives ${FLAG_WORDS[fromRange]}. Check this flag.` : undefined
   const flagHint = chosen ? against
@@ -545,7 +546,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onL
     {kind === 'numeric' ? <div className="grid gap-4 @md:grid-cols-2 @xl:grid-cols-3">
       <Field label="Numeric value" htmlFor={`lab-value-${id}`} error={errors.value} errorId={`lab-value-${id}-error`}>
         <Input {...control('value')} type="text" inputMode="decimal" autoComplete="off" value={value.replace(/\s*[\r\n]\s*/g, ' ')} className="h-12 text-[17px] font-semibold tabular"
-          onChange={event => { setValue(event.target.value); setErrors({}) }} />
+          onFocus={() => setTypingRange(true)} onBlur={() => setTypingRange(false)} onChange={event => { setValue(event.target.value); setErrors({}) }} />
       </Field>
       <Field label="Unit" htmlFor={`lab-unit-${id}`} error={errors.unit} errorId={`lab-unit-${id}-error`}>
         <Input {...control('unit')} value={unit} maxLength={80} autoComplete="off" placeholder="g/dL" className="h-12"

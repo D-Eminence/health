@@ -59,28 +59,52 @@ export function parseRange(range: string): { low?: number; high?: number } | nul
 
 /**
  * Counted in thousands or millions, in the range after its limits or in the unit: "x10^3/uL", "x 10⁹/L", "10*9/L", "109/L" (10⁹
- * with its small figure lost), "K/µL", "million/mm3". Not 10^6/L: that is one cell in a µL, as for the cells of spinal fluid.
+ * with its small figure lost), "10(9)/L", "K/µL", "x1000/uL", "million/mm3". Not 10^6/L, also as "10^6 cells/L": that is one cell in
+ * a µL, as for the cells of spinal fluid. Nor "G/L", which many write for grams.
  */
-const IN_THOUSANDS = /(?:^|[^\d.,])10\s*(?:\^|\*{1,2}|e\+?)?\s*(?:(?:3|9|12|³|⁹|¹²)(?!\d)|(?:6|⁶)(?!\d|\s*\/\s*l\b))|\b[km]\s*\/\s*(?:[uµμ]l|mm|cmm|cu)|\b(?:thou(?:sands?)?|mill(?:ions?)?)\b/i
+const IN_THOUSANDS = /(?:^|[^\d.,])10\s*(?:\^|\*{1,2}|e\+?|\()?\s*(?:0?(?:3|9|12)(?!\d)|³|⁹|¹²|(?:0?6(?!\d)|⁶)(?!\)?\s*(?:(?:cells?|[wr]bcs?|leu[ck]ocytes?)\s*)?(?:\/|per\b)\s*l(?:it(?:re|er)s?)?\b))|[x×*]\s*1,?000\b|\b[km]\s*\/\s*(?:(?:[uµμ]|mc)l|ml|mm|cmm|cu)|\b(?:thou(?:sands?)?|mill(?:ions?)?)\b/i
+const IN_MILLIONS = /(?:^|[^\d.,])10\s*(?:\^|\*{1,2}|e\+?|\()?\s*(?:0?(?:6|12)(?!\d)|⁶|¹²)|\bm\s*\/|\bmill(?:ions?)?\b/i
 /** Counted one by one: "/uL", "cells/mm3", "per cmm". */
-const PER_VOLUME = /(?:\/|\bper\b)\s*(?:[uµμ]l|mm\s*(?:\^?3|³)|cmm|cu\.?\s*mm)/i
+const PER_VOLUME = /(?:\/|\bper\b)\s*(?:(?:[uµμ]|mc)l|mm\s*(?:\^?3|³)|cmm|cu\.?\s*mm)/i
 const LIMITS = /^\s*[<>≤≥]?\s*=?\s*-?[\d.,]+(?:\s*(?:-|–|—|to)\s*-?[\d.,]+)?/i
+
+const against = (number: number, { low, high }: { readonly low?: number; readonly high?: number }): 'low' | 'high' | 'normal' =>
+  low !== undefined && number < low ? 'low' : high !== undefined && number > high ? 'high' : 'normal'
 
 /**
  * Why a number and its range give no flag, both given: the range can't be read, or the two look counted differently, one in
- * full and one in thousands. 250000 was "High" against "150-400 x10^3/uL", and 7.5 "Low" against "4000-11000". Where both
- * readings can be true (1200 for platelets, 250 for white cells), the laboratory chooses: one is far too high, the other far too low.
+ * full and one in thousands, and it matters. 250000 was "High" against "150-400 x10^3/uL", and 7.5 "Low" against "4000-11000 /uL".
+ * Only for cells counted in a volume: 200 U/L against "5320-12920" is Low. And only where the other way of counting gives
+ * another flag: 85000 /mm3 is High against "4-11" either way. Where both can be true (1200 for platelets, 250 for white
+ * cells), the laboratory chooses: one is far too high, the other far too low.
  */
 export function noFlagBecause(number: number, range: string, unit = ''): 'unread' | 'counted' | null {
   const bounds = parseRange(range)
   if (!bounds) return 'unread'
+  const rest = range.replace(LIMITS, '')
+  const [unitInThousands, rangeInThousands] = [IN_THOUSANDS.test(unit), IN_THOUSANDS.test(rest)]
+  const named = unitInThousands || rangeInThousands
+  if (number <= 0 || (!named && !PER_VOLUME.test(`${rest} ${unit}`))) return null
   const { low, high } = bounds
-  if (low !== undefined && low >= 1000 && number < 1000 && number < low / 20) return 'counted'
-  const limit = high ?? low ?? 0
-  const counted = `${range.replace(LIMITS, '')} ${unit}`
-  if (IN_THOUSANDS.test(counted)) return number >= 1000 && number >= 2 * limit || number >= 100 && number >= 15 * limit ? 'counted' : null
-  // "7500 /mm3" against "4-11". Not where nothing is normal ("0-5 /uL"): a very high count can be true there.
-  return low !== undefined && low >= 1 && limit < 1000 && number >= 1000 && number >= 15 * limit && PER_VOLUME.test(counted) ? 'counted' : null
+  const written = against(number, bounds), limit = high ?? low ?? 0
+  if (low !== undefined && low >= 1000) {
+    // The range in full: is the number in thousands, or for red cells and sperm in millions?
+    const meant = number * (low >= 1_000_000 ? 1_000_000 : 1000), other = against(meant, bounds)
+    if (written !== 'low' || other === 'low') return null
+    // "60 cells/uL" against "1500-5500" is as it says, unless it would be normal the other way: 7.5 against "4000-11000".
+    return (named ? meant <= 100 * limit : other === 'normal' && number < low / 20 && meant <= 10 * limit) ? 'counted' : null
+  }
+  // The range in thousands, by its words or its numbers: white cells and red cells, platelets, or part of a cell ("1.0-4.8").
+  const looksIt = low !== undefined && ((low >= 2 && limit <= 20) || (low >= 120 && low <= 200 && limit >= 350 && limit <= 500))
+    || [low, high].some(one => one !== undefined && !Number.isInteger(one))
+  if (!named && !looksIt) return null
+  const meant = number / (IN_MILLIONS.test(`${rest} ${unit}`) || (number >= 1_000_000 && limit <= 20) ? 1_000_000 : 1000)
+  if (against(meant, bounds) === written) return null
+  const inFull = number >= 1000 && number >= 2 * limit
+  const farAbove = high !== undefined && number >= 100 && number >= 15 * limit
+  // "90 /uL" against "4-11 x10^9/L": the unit itself says that it is counted the other way.
+  const unitSaysSo = written === 'high' && !unitInThousands && PER_VOLUME.test(unit) && number >= 50 && number >= 2 * limit
+  return inFull || farAbove || unitSaysSo ? 'counted' : null
 }
 
 /** The flag a number earns against its reference range, or null when either is missing or gives none (noFlagBecause). */
@@ -88,9 +112,7 @@ export function flagFromRange(value: string, range: string, unit = ''): LabAbnor
   const number = typedNumber(value)
   const bounds = parseRange(range)
   if (number === null || !bounds || noFlagBecause(number, range, unit)) return null
-  if (bounds.low !== undefined && number < bounds.low) return 'low'
-  if (bounds.high !== undefined && number > bounds.high) return 'high'
-  return 'normal'
+  return against(number, bounds)
 }
 
 export const ABNORMAL_FLAGS: readonly LabAbnormalFlag[] = ['unknown', 'normal', 'high', 'low', 'abnormal', 'critical_candidate']
