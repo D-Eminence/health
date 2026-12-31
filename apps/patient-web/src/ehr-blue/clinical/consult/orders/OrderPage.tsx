@@ -21,9 +21,10 @@ import {
   type AllergyAcknowledgementState, type AllergyRefusal,
 } from '../../parts/allergyWarning'
 import type { Chart } from '../../parts/chart'
-import { LabResultPaper, PrescriptionPaper, drugLine, isPrintable, paperPatient, prescriberName, usePaperPrint } from '../../parts/clinicalPrint'
+import { LabResultPaper, PrescriptionPaper, drugLine, isPrintable, paperPatient, prescriberName } from '../../parts/clinicalPrint'
 import { ActionList, ConfirmAction, DetailGrid, DetailMeta, SavedRecord } from '../../parts/Detail'
 import { decimalText, formatWhen } from '../../parts/format'
+import { NOT_PRINTED_OVER, NOT_PRINTED_UNREAD, medicineMayHaveChanged, onMedicineChanged, usePapers, type PaperNow } from '../../parts/usePapers'
 import type { KeyValue } from '../../parts/KeyValueList'
 import { codeText, MoreDetails } from '../../parts/MoreDetails'
 import { Value } from '../../../../kasuwa/parts'
@@ -224,6 +225,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // Until it is read again the page doesn't say that the laboratory has no copy. Nor while a send to Lab is out
   // (`sending`), nor after one that left open what Lab holds (`labSaid`), which the page says once the form is closed.
   const [outdated, setOutdated] = useState(false)
+  /** The prescription's status changes on their way: its paper waits for them all. */
+  const [changing, setChanging] = useState(0)
   const [sending, setSending] = useState(0)
   const [labSaid, setLabSaid] = useState<LabSaid | null>(null)
   // The sends to Lab pressed here, and how many of them are over: once Lab has accepted one, or the request as read shows
@@ -264,9 +267,25 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   useEffect(() => { open.current = true; return () => { open.current = false } }, [])
   const wrongPatientServed = useWrongPatientServed() === true
   const lateCorrectionServed = useLateCorrectionServed() === true
-  const { print, start: startPaper, area: printArea } = usePaperPrint()
   const { state: staffState } = useClinical()
   const actor = staffState.status === 'ready' ? staffState.session.actor : null
+  const printedAt = () => formatWhen(new Date().toISOString())
+  // The prescription's paper, with the patient's allergies: as the page holds it once they are read. No longer active by
+  // then, or no longer known to be, it isn't printed.
+  const prescriptionPaper = ((): PaperNow => {
+    if (loaded.status === 'loading' || reloading || changing > 0) return { state: 'reading' }
+    if (!shownRecord) return { state: 'not' }
+    if (outdated) return { state: 'not', why: NOT_PRINTED_UNREAD }
+    if (!isPrintable(shownRecord)) return { state: 'not', why: NOT_PRINTED_OVER }
+    return { state: 'ready', medicines: [orderId], paper: allergies => (
+      <PrescriptionPaper facility={chart.facilityName} patient={paperPatient(chart.facts)} allergies={allergies} drugs={[drugLine(shownRecord)]}
+        prescriber={prescriberName([shownRecord], actor, chart.facilityId)} printedAt={printedAt()} />
+    ) }
+  })()
+  const { press: printPaper, waits: paperWaits, status: paperStatus, print, start: startPaper, area: printArea } = usePapers(chart, orderId, lab ? {} : { prescription: prescriptionPaper })
+
+  // The visit was cancelled, or marked entered in error, on its own page after this one was read: the prescription went with it.
+  useEffect(() => onMedicineChanged((_, on) => { if (on === encounterId) setOutdated(true) }), [encounterId])
 
   // What the create page said is said here once. While the page is still loading nobody has read it: the order opened
   // again then says it still.
@@ -430,10 +449,10 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     </Fragment>
   )
 
-  if (loaded.status === 'loading') return <><Loading label="Loading records…" />{said}</>
-  if (loaded.status === 'error') return <><RecordHeadingOnly title={info.title} back={back} />{said}{loaded.text ? <ErrorBox>{loaded.text}</ErrorBox> : null}</>
+  if (loaded.status === 'loading') return <><Loading label="Loading records…" />{said}{printArea}</>
+  if (loaded.status === 'error') return <><RecordHeadingOnly title={info.title} back={back} />{said}{loaded.text ? <ErrorBox>{loaded.text}</ErrorBox> : null}{printArea}</>
   // The page's heading first, then what the create said, as on the other states.
-  if (loaded.status === 'missing') return <><RecordNotFound backHref={back} />{said}</>
+  if (loaded.status === 'missing') return <><RecordNotFound backHref={back} />{said}{printArea}</>
 
   const record = loaded.record
   const status = text(record.status)
@@ -538,11 +557,6 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     ...(results ? [{ id: 'results', label: resultsOpen ? 'Hide released results' : 'View released results', toggle: true }] : []),
     ...(!lab && isPrintable(record) ? [{ id: 'print', label: 'Print prescription', print: true }] : []),
   ]
-  const printedAt = () => formatWhen(new Date().toISOString())
-  const printPrescription = () => print('prescription', (
-    <PrescriptionPaper facility={chart.facilityName} patient={paperPatient(chart.facts)} drugs={[drugLine(record)]}
-      prescriber={prescriberName([record], actor, chart.facilityId)} printedAt={printedAt()} />
-  ))
   const printResult = (): ResultPrint => {
     const job = startPaper('lab-result')
     return {
@@ -609,12 +623,26 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     let saved: Awaited<ReturnType<typeof staffApi.updateRecord>>
     try {
       cancelSent.current = cancelsRequest
+      if (!lab) {
+        setChanging(count => count + 1)
+        medicineMayHaveChanged(record.id)
+      }
       saved = await staffApi.updateRecord(chart.facilityId, chart.patientId, encounterId, info.record, record.id,
         withAllergyAcknowledgement({ expectedRowVersion, changeReason: why, status: next }, lab ? null : allergyAcknowledgement))
+      if (!lab) medicineMayHaveChanged(record.id, { answered: true })
     } catch (caught) {
+      // With no answer it may have been saved all the same; refused for its version or status, it was changed elsewhere.
+      // No paper names it as it was. The allergy warning changes nothing.
+      const changedElsewhere = isHidApiError(caught) && (caught.status === 412 || (caught.status === 409 && !caught.code.startsWith('ALLERGY_')))
+      if (!lab && (unanswered(caught) || changedElsewhere)) {
+        medicineMayHaveChanged(record.id, { answered: true })
+        setOutdated(true)
+      }
       if (visitInError(caught)) return sayVisitInError()
       if (!cancelsRequest || !isHidApiError(caught) || (caught.status !== 409 && caught.status !== 412)) throw caught
       return sayNotCancelled(await reload())
+    } finally {
+      if (!lab) setChanging(count => count - 1)
     }
     // Lab keeps one work item per request: once it has accepted a send from here, or answered that it holds an earlier version,
     // it holds that one, whatever it makes of this.
@@ -1117,9 +1145,9 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
                   return (
                     <EhrButton key={action.id} id={actionId(action.id)} variant="secondary"
                       aria-expanded={action.print || action.to ? undefined : action.toggle ? resultsOpen : selected === action.id}
-                      aria-disabled={shut || undefined}
+                      aria-disabled={shut || (action.print && paperWaits('prescription')) || undefined}
                       onClick={() => {
-                        if (action.print) { printPrescription(); return }
+                        if (action.print) { printPaper('prescription'); return }
                         if (action.to) { navigate(action.to); return }
                         if (action.toggle) { setResultsOpen(!resultsOpen); return }
                         if (shut) return
@@ -1132,6 +1160,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
               </ActionList>
             </div>
           ) : askAgain || notReceived || notTold || rejected ? null : <NoActions />}
+          <div role="status">{paperStatus ? <p className="hid-ehr-clinical-orders-muted">{paperStatus}</p> : null}</div>
           {taken ? <p className="hid-ehr-clinical-orders-route-status hid-ehr-clinical-orders-tone-positive">{sentText(taken, rowVersion(record.rowVersion), chart.facilityName)}</p> : null}
           {form}
           {labNotes.map(note => <p key={note} className="hid-ehr-clinical-orders-muted hid-ehr-clinical-orders-gap">{note}</p>)}

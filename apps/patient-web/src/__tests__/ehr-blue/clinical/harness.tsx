@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react'
+import { act, fireEvent, render } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { segmentOf } from '../../../ehr-blue/clinical/parts/segments'
@@ -158,4 +158,12 @@ export function labelled(label: string) {
 /** The sticky patient banner every chart page shows (kasuwa PatientBanner): name, Health ID and access. */
 export function patientBanner(name = PATIENT_NAME): HTMLElement {
   return document.querySelector(`section[aria-label="Patient: ${name}"]`) as HTMLElement
+}
+
+/** Presses a print button. A prescription and a discharge summary then read the patient's allergies, and print. */
+export async function pressPrint(button: HTMLElement) {
+  await act(async () => {
+    fireEvent.click(button)
+    await new Promise(resolve => { setTimeout(resolve) })
+  })
 }

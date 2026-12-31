@@ -916,6 +916,8 @@ describe('a colleague withdrew it while this page was open', () => {
       readBoth(one, two)
       renderDept(<Laboratory />, { route: '/provider/laboratory/work/work-item-1' })
       await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })
+      // Both tests on the page: a late first read would take the answer meant for the next one.
+      await screen.findByRole('button', { name: 'Correct: White cells' })
     }
     /** Checks the test at `at`, which a colleague withdrew meanwhile. */
     const checkRefused = async (at: number) => {

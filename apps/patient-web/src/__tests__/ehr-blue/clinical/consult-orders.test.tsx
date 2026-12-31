@@ -22,12 +22,13 @@ import {
 import type { Chart } from '../../../ehr-blue/clinical/parts/chart'
 import { ChartProvider, READ_ONLY, useChart } from '../../../ehr-blue/clinical/parts/chart'
 import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
+import { medicineMayHaveChanged, onMedicineChanged } from '../../../ehr-blue/clinical/parts/leftPapers'
 import { Workspace } from '../../../ehr-blue/clinical/parts/Workspace'
 import { forgetLateCorrectionServed } from '../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../wrongPatientServed'
 import { SAID_CHANGED, SAID_FIELDS_REFUSED, SAID_REFUSED, SAID_UNAVAILABLE } from '../../said'
 import { listenForReports } from '../../reports'
-import { COLLEAGUE, DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, SIGNED_IN, activePatient, allowedLookup, deniedLookup, labelled, patientBanner, renderPage, type SignedIn } from './harness'
+import { COLLEAGUE, DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, SIGNED_IN, activePatient, allowedLookup, deniedLookup, labelled, patientBanner, renderPage, type SignedIn, pressPrint } from './harness'
 
 /**
  * Orders raised from a consultation (prescriptions and lab requests): the design's "Connected orders", create and
@@ -1020,6 +1021,29 @@ describe('A prescription’s page', () => {
       { expectedRowVersion: 1, changeReason: 'Prescribed in error', status: 'cancelled' }))
   })
 
+  it.each([
+    // As it is sent, and again once it is answered, unless the answer is that nothing was changed.
+    ['is changed', null, ['sent', 'answered']],
+    ['may be changed, with no answer', new HidApiError(504, 'Gateway timeout'), ['sent', 'answered']],
+    ['may be changed, with no answer in time', new HidApiError(408, 'Request timed out', { code: 'REQUEST_TIMEOUT' }), ['sent', 'answered']],
+    ['was changed by a colleague', new HidApiError(412, 'Prescription changed since it was loaded', { code: 'VERSION_CONFLICT' }), ['sent', 'answered']],
+    ['is refused', new HidApiError(403, 'Forbidden', { code: 'PERMISSION_DENIED' }), ['sent']],
+    ['is refused for an allergy', new HidApiError(409, 'Allergy', { code: 'ALLERGY_WARNING_TOKEN_STALE' }), ['sent']],
+  ])('tells a visit’s paper that waits when a prescription on it %s', async (_what, refused, told) => {
+    const changed: string[] = []
+    const stop = onMedicineChanged((ids, on, answered) => { if (on === '' && ids.join() === RX) changed.push(answered ? 'answered' : 'sent') })
+    setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+    if (refused) api.updateRecord.mockRejectedValue(refused)
+    await openOrder('pharmacy', RX)
+    fireEvent.click(screen.getByRole('button', { name: 'Put on hold' }))
+    change('Reason for change', 'Waiting for results')
+    fireEvent.submit(field('Reason for change').closest('form')!)
+    await waitFor(() => expect(api.updateRecord).toHaveBeenCalled())
+    await act(async () => {})
+    expect(changed).toEqual(told)
+    stop()
+  })
+
   it('keeps a conflict in the form', async () => {
     setLists([prescription({ status: 'active', rowVersion: 3 })], [])
     api.updateRecord.mockRejectedValue(new HidApiError(412, 'Prescription changed since it was loaded'))
@@ -1356,7 +1380,7 @@ describe('A lab request’s page', () => {
       const { answer } = await pressPrint()
       expect(tabs).toHaveLength(1)
       expect(tabs[0]!.document.title).toBe('Lab result')
-      expect(tabs[0]!.document.body.textContent).toBe('Getting the paper ready to print…')
+      expect(tabs[0]!.document.body.textContent).toMatch(/^Getting the paper ready to print…/)
       expect(made).toEqual([])
       await answer(released(7.1))
       await waitFor(() => expect(tabs[0]!.location.replace).toHaveBeenCalledTimes(1))
@@ -1408,7 +1432,7 @@ describe('A lab request’s page', () => {
     await openOrder('pharmacy', RX)
     const button = screen.getByRole('button', { name: 'Print prescription' })
     expect(button.getAttribute('aria-expanded')).toBeNull()
-    fireEvent.click(button)
+    await pressPrint(button)
     expect(printSpy).toHaveBeenCalledTimes(1)
     for (const words of [FACILITY_NAME, PATIENT_NAME, PATIENT_HID, 'Amoxicillin 500 mg', 'By mouth · Twice daily · for 7 days', 'After meals', 'Demo Clinician', 'Licence number']) {
       expect(printed).toContain(words)
@@ -1418,6 +1442,143 @@ describe('A lab request’s page', () => {
     expect(document.querySelector('[data-clinical-print]')).toBeNull()
   })
 
+  it('prints the patient’s allergies on it, read when Print is pressed (question 322)', async () => {
+    staff.permissions = [...READ_WRITE, 'ehr.note.read']
+    setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+    let printed = ''
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-paper-allergies]')?.textContent ?? '' })
+    await openOrder('pharmacy', RX)
+    const before = api.allergies.mock.calls.length
+    let answer: (value: unknown) => void = () => {}
+    api.allergies.mockImplementation(() => new Promise(done => { answer = done }))
+    const button = screen.getByRole('button', { name: 'Print prescription' })
+    await pressPrint(button)
+    expect(api.allergies).toHaveBeenCalledTimes(before + 1)
+    expect(printSpy).not.toHaveBeenCalled()
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByText('Getting the paper ready to print…')).toBeTruthy()
+    await act(async () => { answer({ recorded: [{ id: 'al-1', substance: 'Penicillin', severity: 'severe', reaction: 'Anaphylaxis', status: 'active', rowVersion: 1 }], patientReported: { allergies: null, updatedAt: null } }) })
+    expect(printed).toBe('AllergiesPenicillin (severe: Anaphylaxis)')
+    expect(button.getAttribute('aria-disabled')).toBeNull()
+    act(() => { window.dispatchEvent(new Event('afterprint')) })
+    api.allergies.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'UNAVAILABLE' }))
+    await pressPrint(button)
+    expect(printed).toBe('Allergies: Allergies couldn’t be loaded when this was printed. Ask the patient.')
+  })
+
+  describe('while the prescription is changed on its own page', () => {
+    const NONE = { recorded: [], patientReported: { allergies: null, updatedAt: null } }
+    const UNREAD = 'Not printed: the prescription may have changed. Open it again, then print.'
+    let printSpy: ReturnType<typeof vi.spyOn>
+    let answer: (value: unknown) => void
+    beforeEach(() => {
+      staff.permissions = [...READ_WRITE, 'ehr.note.read']
+      setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+      printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+      api.allergies.mockImplementation(() => new Promise(done => { answer = done }))
+    })
+    const cancelOrder = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }))
+      change('Reason for change', 'Prescribed in error')
+      fireEvent.submit(field('Reason for change').closest('form')!)
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel order' }))
+      await waitFor(() => expect(api.updateRecord).toHaveBeenCalled())
+    }
+
+    it('a paper that waits isn’t printed as the change is on its way, nor once it is cancelled', async () => {
+      let saved: (value: unknown) => void = () => {}
+      api.updateRecord.mockImplementation(() => new Promise(done => { saved = done }))
+      await openOrder('pharmacy', RX)
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      await cancelOrder()
+      await act(async () => { answer(NONE) })
+      expect(printSpy).not.toHaveBeenCalled()
+      setLists([prescription({ status: 'cancelled', rowVersion: 4 })], [])
+      await act(async () => { saved(prescription({ status: 'cancelled', rowVersion: 4 })) })
+      expect(await screen.findByText('Not printed: the prescription is no longer active.')).toBeTruthy()
+      expect(printSpy).not.toHaveBeenCalled()
+    })
+
+    it('a paper that waits is printed all the same where the change is refused', async () => {
+      let refuse: (reason: unknown) => void = () => {}
+      api.updateRecord.mockImplementation(() => new Promise((_done, fail) => { refuse = fail }))
+      await openOrder('pharmacy', RX)
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      await cancelOrder()
+      await act(async () => { answer(NONE) })
+      expect(printSpy).not.toHaveBeenCalled()
+      await act(async () => { refuse(new HidApiError(403, 'Forbidden', { code: 'PERMISSION_DENIED' })) })
+      expect(printSpy).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['was saved, but couldn’t be read again', () => { api.updateRecord.mockImplementation(async () => { api.records.mockRejectedValue(new HidApiError(503, 'Unavailable')); return prescription({ status: 'cancelled', rowVersion: 4 }) }) }],
+      ['may have been saved: its answer was lost', () => { api.updateRecord.mockRejectedValue(new TypeError('Failed to fetch')) }],
+      ['may have been saved: no answer came in time', () => { api.updateRecord.mockRejectedValue(new HidApiError(408, 'Request timed out', { code: 'REQUEST_TIMEOUT' })) }],
+      ['was refused: a colleague had changed it first', () => { api.updateRecord.mockRejectedValue(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' })) }],
+      ['was refused: its visit is entered in error', () => { api.updateRecord.mockRejectedValue(new HidApiError(409, 'x', { code: 'VISIT_ENTERED_IN_ERROR' })) }],
+    ])('nothing is printed of it, now or at the next press, where the change %s', async (_what, arrange) => {
+      await openOrder('pharmacy', RX)
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      arrange()
+      await cancelOrder()
+      expect(await screen.findByText(UNREAD)).toBeTruthy()
+      await act(async () => { answer(NONE) })
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      await act(async () => { answer(NONE) })
+      expect(screen.getByText(UNREAD)).toBeTruthy()
+      expect(printSpy).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('while something else changes it', () => {
+    const NONE = { recorded: [], patientReported: { allergies: null, updatedAt: null } }
+    let printSpy: ReturnType<typeof vi.spyOn>
+    let answer: (value: unknown) => void
+    beforeEach(() => {
+      staff.permissions = [...READ_WRITE, 'ehr.note.read']
+      setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+      printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+      api.allergies.mockImplementation(() => new Promise(done => { answer = done }))
+    })
+
+    it('a paper waits for every change on its way: one that is refused doesn’t print it before the other is answered', async () => {
+      const ends: Array<{ done: (value: unknown) => void; fail: (reason: unknown) => void }> = []
+      api.updateRecord.mockImplementation(() => new Promise((done, fail) => { ends.push({ done, fail }) }))
+      await openOrder('pharmacy', RX)
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }))
+      change('Reason for change', 'Prescribed in error')
+      fireEvent.submit(field('Reason for change').closest('form')!)
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel order' }))
+      await waitFor(() => expect(ends).toHaveLength(1))
+      fireEvent.click(screen.getByRole('button', { name: 'Put on hold' }))
+      change('Reason for change', 'Waiting for results')
+      fireEvent.submit(field('Reason for change').closest('form')!)
+      await waitFor(() => expect(ends).toHaveLength(2))
+      await act(async () => { ends[1]!.fail(new HidApiError(403, 'Forbidden', { code: 'PERMISSION_DENIED' })) })
+      await act(async () => { answer(NONE) })
+      expect(printSpy).not.toHaveBeenCalled()
+      setLists([prescription({ status: 'cancelled', rowVersion: 4 })], [])
+      await act(async () => { ends[0]!.done(prescription({ status: 'cancelled', rowVersion: 4 })) })
+      expect(await screen.findByText('Not printed: the prescription is no longer active.')).toBeTruthy()
+      expect(printSpy).not.toHaveBeenCalled()
+    })
+
+    it('a paper isn’t printed, now or at the next press, once its visit is cancelled on the visit’s own page', async () => {
+      await openOrder('pharmacy', RX)
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      act(() => { medicineMayHaveChanged([RX], { on: ENCOUNTER_ID }) })
+      const said = 'Not printed: the prescription may have changed. Open it again, then print.'
+      expect(screen.getByText(said)).toBeTruthy()
+      await act(async () => { answer(NONE) })
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      await act(async () => { answer(NONE) })
+      expect(screen.getByText(said)).toBeTruthy()
+      expect(printSpy).not.toHaveBeenCalled()
+    })
+  })
+
   it('leaves the prescriber’s name for handwriting when a colleague wrote the prescription', async () => {
     staff.permissions = [...READ_WRITE]
     staff.signedIn = SIGNED_IN
@@ -1425,7 +1586,7 @@ describe('A lab request’s page', () => {
     let printed = ''
     vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-clinical-print="prescription"]')?.textContent ?? '' })
     await openOrder('pharmacy', RX)
-    fireEvent.click(screen.getByRole('button', { name: 'Print prescription' }))
+    await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
     expect(printed).toContain('Amoxicillin 500 mg')
     expect(printed).not.toContain('Demo Clinician')
     expect(document.querySelector('[data-clinical-print] .hid-clinical-paper-sign .hid-clinical-paper-line')?.textContent).toBe('')
@@ -4699,7 +4860,7 @@ describe('Visit rehearsal (11 Nov): a dose is shown as it was entered', () => {
     let printed = ''
     vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-clinical-print="prescription"]')?.textContent ?? '' })
     await openOrder('pharmacy', RX)
-    fireEvent.click(screen.getByRole('button', { name: 'Print prescription' }))
+    await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
     expect(printed).toContain('Paracetamol 1000 mg')
     expect(printed).not.toContain('1000.0000')
     act(() => { window.dispatchEvent(new Event('afterprint')) })
