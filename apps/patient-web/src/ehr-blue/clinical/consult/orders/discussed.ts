@@ -140,7 +140,7 @@ export function readDiscussionList(value: unknown): DiscussionList | null {
   return { results, nextCursor: isText(value.nextCursor) ? value.nextCursor : null }
 }
 
-/** A mark's or a withdrawal's answer; null when it is not that shape (the results are then read again). */
+/** A mark's or a withdrawal's answer; null when it is not that shape: nothing is then known of what became of it. */
 export function readDiscussionAnswer(value: unknown): DiscussionAnswer | null {
   if (!isObject(value) || !isText(value.resultId) || !isVersion(value.resultVersion) || typeof value.eventNo !== 'number'
     || !isKnownOrNot(value.visibleToPatient)) return null
@@ -191,10 +191,18 @@ export const DISCUSSED_WORDS = {
   markBodyCancelled: `${TOLD_FIRST} This request was cancelled, so the patient's chat doesn't use its results.`,
   earlierHeld: 'An earlier version of this result was held back. Mark this one only after you have discussed the correction.',
   markFailed: 'The result could not be marked as discussed. Try again.',
+  markChecking: 'Health ID did not confirm the mark. Reading it again…',
+  markUnknown: 'Health ID did not confirm the mark, so this result may or may not be marked as discussed with the patient. You can mark it again: it can\'t be marked twice.',
+  markNotThere: 'Health ID did not confirm the mark, and this result is not marked. Mark it again if you have told the patient.',
+  markUnconfirmed: (result: number, version: number) => `Result ${result}, version ${version}: Health ID did not confirm the mark, so it isn't known whether it was marked as discussed with the patient.`,
   withdraw: 'Withdraw',
   withdrawConfirm: 'Withdraw the mark',
   withdrawBody: 'Without the mark, the patient\'s chat doesn\'t use this result.',
   withdrawFailed: 'The mark could not be withdrawn. Try again.',
+  withdrawChecking: 'Health ID did not confirm the withdrawal. Reading it again…',
+  withdrawUnknown: 'Health ID did not confirm the withdrawal, so this result may or may not still be marked as discussed with the patient. You can withdraw the mark again: it can\'t be withdrawn twice.',
+  withdrawNotThere: 'Health ID did not confirm the withdrawal, and this result is still marked. Withdraw the mark again if it is wrong.',
+  withdrawUnconfirmed: (result: number, version: number) => `Result ${result}, version ${version}: Health ID did not confirm the withdrawal, so it isn't known whether the mark was withdrawn.`,
   withdrawnNow: (result: number, version: number) => `Result ${result}, version ${version}: the mark was withdrawn.`,
   reasonCode: 'Why are you withdrawing it?',
   reasonCodeMissing: 'Choose why you are withdrawing the mark.',

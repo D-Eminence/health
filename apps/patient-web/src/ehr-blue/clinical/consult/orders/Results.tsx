@@ -76,6 +76,9 @@ const canPrint = (read: LabOrderReleasedResults) => labPaperLines(read.results).
  */
 const READ_AGAIN_MS = 15_000
 
+/** The results as read that a mark can be on, each at its version. */
+const versionsOf = (read: LabOrderReleasedResults) => read.results.filter(result => !isWithdrawn(result)).map(({ id, currentReleasedVersion }) => `${id}-${currentReleasedVersion}`)
+
 /** Everything the paper would hold of the results as read. */
 const onPaper = (read: LabOrderReleasedResults) => JSON.stringify([nameOf(read), labPaperLines(read.results)])
 
@@ -118,7 +121,7 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
   // Whether "Print result" had the focus as its read ended.
   const focused = useRef(false)
   const headingId = useId()
-  // What a withdrawn mark came to, said until the results are asked for again: the read after it may fail, or show a newer version.
+  // What became of a mark on a version, said until the results are asked for again: the read after it may fail, or show a newer version.
   const [said, setSaid] = useState('')
   /** Reads all of it again. What was pressed goes with what was shown, so the focus is kept on the button that stays. */
   const readAgain = (words = '') => {
@@ -189,6 +192,8 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
     }
     setReleased(read)
     onShown?.(read)
+    // A mark is on one version of a result: another one's is read before anything is said of it.
+    if (versionsOf(read).some(version => !versionsOf(shown).includes(version))) void discussions.again()
     if (onPaper(read) === onPaper(shown)) return job.print(nameOf(read), labPaperLines(read.results))
     job.cancel()
     setError(`These results have changed since you opened them, so they were not printed. Check them${canPrint(read) ? ', then press Print result again' : ''}.`)
@@ -242,8 +247,10 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
               <Revisions revisions={result.revisions} />
               {/* "Discussed with the patient" (owner Q24): only on a result the patient's chat holds back (hid-system #466). */}
               {chart && discussions.list ? (
-                <DiscussedWithPatient key={`${result.id}-${revision}`} chart={chart} result={result} item={discussions.list.results.get(result.id) ?? null}
-                  cancelled={cancelled} onReadAgain={readAgain} onWithdrawn={version => readAgain(DISCUSSED_WORDS.withdrawnNow(index + 1, version))} describedBy={`${headingId}-${index}`} />
+                <DiscussedWithPatient key={`${result.id}-${result.currentReleasedVersion}-${revision}`} chart={chart} result={result} item={discussions.list.results.get(result.id) ?? null}
+                  cancelled={cancelled} onMarked={discussions.marked} onReadMarks={discussions.again}
+                  onUnconfirmed={(change, version) => readAgain(DISCUSSED_WORDS[change === 'mark' ? 'markUnconfirmed' : 'withdrawUnconfirmed'](index + 1, version))}
+                  onWithdrawn={version => readAgain(DISCUSSED_WORDS.withdrawnNow(index + 1, version))} describedBy={`${headingId}-${index}`} />
               ) : null}
             </div>
           ))}

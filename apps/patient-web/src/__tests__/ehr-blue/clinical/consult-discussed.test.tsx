@@ -383,7 +383,7 @@ describe('Discussed with the patient', () => {
 
   it('sends a new Idempotency-Key for each mark asked for', async () => {
     await show([result()], list(row()))
-    calls.mark.mockRejectedValue(new Error('network down'))
+    calls.mark.mockRejectedValue(new HidApiError(409, 'Conflict', { code: 'RESULT_DISCUSSION_CHANGED' }))
     for (let attempt = 0; attempt < 2; attempt += 1) {
       fireEvent.click(screen.getByRole('button', { name: MARK }))
       fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: MARK }))
@@ -430,7 +430,7 @@ describe('Discussed with the patient', () => {
   it.each([
     [new HidApiError(403, 'Forbidden', { code: 'PERMISSION_DENIED' }), 'Your account cannot mark results as discussed with the patient here.'],
     [new HidApiError(409, 'Conflict', { code: 'RESULT_VERSION_CHANGED' }), 'This result has a newer version. Refresh the results and check it before you try again.'],
-    [new HidApiError(500, 'Internal', { code: 'LAB_SERVICE_UNAVAILABLE' }), 'The result could not be marked as discussed. Try again.'],
+    [new HidApiError(400, 'Bad request', { code: 'RESULT_DISCUSSION_INVALID' }), 'The result could not be marked as discussed. Try again.'],
   ])('says a refused mark in plain words and keeps the button, with focus (%s)', async (refusal, words) => {
     await show([result()], list(row()))
     calls.mark.mockRejectedValue(refusal)
@@ -443,14 +443,6 @@ describe('Discussed with the patient', () => {
     expect(screen.getByRole('button', { name: MARK })).toBe(button)
     expect(document.activeElement).toBe(button)
     expect(button.getAttribute('aria-busy')).toBeNull()
-  })
-
-  it('reads the results again when the answer does not say the new mark', async () => {
-    const { onRefresh } = await show([result()], list(row()))
-    calls.mark.mockResolvedValue(null)
-    fireEvent.click(screen.getByRole('button', { name: MARK }))
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: MARK }))
-    await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1))
   })
 
   it('reads the held results again with every read of the results', async () => {
@@ -743,5 +735,254 @@ describe('a result the laboratory withdrew', () => {
     const [first, second] = CORRECTED.revisions
     await show([result({ ...CORRECTED, revisions: [{ ...first, verificationStatus: 'entered_in_error' }, second] })], list(row({ resultVersion: 2 })))
     expect(document.body.textContent).not.toMatch(/mark(ed)? as discussed|discussed with/i)
+  })
+})
+
+/** The results and their marks on the page, with "Print result", which reads the results again first. */
+const paper = { print: vi.fn(), cancel: vi.fn() }
+async function openToPrint(results: LabResult[], rows: ReturnType<typeof list> | null) {
+  api.labReleasedResultsForOrder.mockResolvedValue(released(results))
+  calls.list.mockResolvedValue(rows)
+  render(<ReleasedResults facilityId={FACILITY_ID} requestId={LAB} revision={0} onRefresh={vi.fn()} chart={chart()} onPrint={() => paper} />)
+  await screen.findAllByText('Version 1')
+  await act(async () => {})
+}
+const print = async (now: LabResult[]) => {
+  api.labReleasedResultsForOrder.mockResolvedValue(released(now))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print result' })) })
+}
+
+describe('a print whose read shows another version of a result', () => {
+  it('reads the marks again: none is shown on the new version until then, and what was typed about another result stays', async () => {
+    await openToPrint([result(), result({ id: 'result-2' })], list(row(DISCUSSED), row({ resultId: 'result-2', ...DISCUSSED })))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Withdraw' })[1]!)
+    fireEvent.change(screen.getByLabelText('Reason for withdrawing'), { target: { value: 'Marked on the wrong result' } })
+    const again = deferred<ReturnType<typeof list>>()
+    calls.list.mockReturnValue(again.promise)
+    await print([result(CORRECTED), result({ id: 'result-2' })])
+    expect(screen.getByText('Version 2')).toBeTruthy()
+    expect(calls.list).toHaveBeenCalledTimes(2)
+    // Version 1 was marked, not the one now shown.
+    expect(screen.getAllByText(ON_DATE)).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: MARK })).toBeNull()
+    await act(async () => { again.resolve(list(row({ resultVersion: 2, gate: { sensitive: true, critical: false, earlierVersion: true } }), row({ resultId: 'result-2', ...DISCUSSED }))) })
+    expect(screen.getAllByRole('button', { name: MARK })).toHaveLength(1)
+    expect(screen.getAllByText(ON_DATE)).toHaveLength(1)
+    expect((screen.getByLabelText('Reason for withdrawing') as HTMLTextAreaElement).value).toBe('Marked on the wrong result')
+  })
+
+  it('or another result reads them again; the same versions, or one withdrawn since, don’t', async () => {
+    await openToPrint([result(), result({ id: 'result-2' })], list(row()))
+    await print([result(), result({ id: 'result-2', correctionPending: true })])
+    await print([result(), result({ id: 'result-2', status: 'entered_in_error' })])
+    expect(calls.list).toHaveBeenCalledTimes(1)
+    calls.list.mockResolvedValue(list(row(), row({ resultId: 'result-3' })))
+    await print([result(), result({ id: 'result-3' })])
+    expect(calls.list).toHaveBeenCalledTimes(2)
+    expect(screen.getAllByRole('button', { name: MARK })).toHaveLength(2)
+  })
+
+  it('says so where the marks can’t be read again, and keeps those of the versions they were read for', async () => {
+    await openToPrint([result(), result({ id: 'result-2' })], list(row(DISCUSSED), row({ resultId: 'result-2', ...DISCUSSED })))
+    calls.list.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'X' }))
+    await print([result(CORRECTED), result({ id: 'result-2' })])
+    expect(screen.getByText(LIST_FAILED)).toBeTruthy()
+    expect(screen.getAllByText(ON_DATE)).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: MARK })).toBeNull()
+  })
+
+  it('asks for no marks where the backend doesn’t serve them', async () => {
+    await openToPrint([result()], null)
+    await print([result(CORRECTED)])
+    expect(calls.list).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).not.toMatch(/discussed/i)
+  })
+
+  it.each([
+    ['is being corrected', { correctionPending: true }],
+    ['has a new version', CORRECTED],
+    ['was withdrawn', { status: 'entered_in_error' }],
+  ])('takes away the question to mark one that %s', async (_, now) => {
+    api.labReleasedResultsForOrder.mockResolvedValue(released([result()]))
+    calls.list.mockResolvedValue(list(row()))
+    render(<ReleasedResults facilityId={FACILITY_ID} requestId={LAB} revision={0} onRefresh={vi.fn()} chart={chart()} onPrint={() => paper} />)
+    await screen.findAllByText('Version 1')
+    await act(async () => {})
+    const read = deferred<LabOrderReleasedResults>()
+    api.labReleasedResultsForOrder.mockReturnValue(read.promise)
+    fireEvent.click(screen.getByRole('button', { name: 'Print result' }))
+    pressMark()
+    await act(async () => { read.resolve(released([result(now)])) })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(calls.mark).not.toHaveBeenCalled()
+  })
+})
+
+describe('a mark or a withdrawal with no clear answer', () => {
+  const UNREAD = 'Health ID did not confirm the mark. Reading it again…'
+  const NO_ANSWER: Array<[string, () => Promise<unknown>]> = [
+    ['no connection', () => Promise.reject(new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' }))],
+    ['a timeout', () => Promise.reject(new HidApiError(408, 'Timed out', { code: 'REQUEST_TIMEOUT' }))],
+    ['a server fault', () => Promise.reject(new HidApiError(504, 'Gateway timeout', { code: 'UPSTREAM_TIMEOUT' }))],
+    ['a failure of its own', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['an answer that can’t be read', () => Promise.resolve(null)],
+    ['an answer about another version', () => Promise.resolve(marked(7))],
+  ]
+  const markNow = async () => { pressMark(); await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: MARK })) }) }
+  const withdrawNow = async (reason = 'Marked by mistake') => {
+    if (!screen.queryByLabelText('Reason for withdrawing')) fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }))
+    fireEvent.change(screen.getByLabelText('Why are you withdrawing it?'), { target: { value: 'marked_in_error' } })
+    fireEvent.change(screen.getByLabelText('Reason for withdrawing'), { target: { value: reason } })
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw the mark' }))
+    await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw the mark' })) })
+  }
+  const saysNeither = () => expect(document.body.textContent).not.toMatch(/could not be marked|could not be withdrawn|was withdrawn|^Discussed with/)
+
+  it.each(NO_ANSWER)('a mark (%s) says that it is being read again, then shows what was read: marked', async (_, answer) => {
+    await show([result()], list(row()))
+    calls.mark.mockImplementation(answer)
+    const read = deferred<ReturnType<typeof list>>()
+    calls.list.mockReturnValue(read.promise)
+    screen.getByRole('button', { name: MARK }).focus()
+    await markNow()
+    expect(screen.getByText(UNREAD)).toBeTruthy()
+    saysNeither()
+    expect(screen.queryByText(ON_DATE)).toBeNull()
+    expect(screen.getByRole('button', { name: MARK }).getAttribute('aria-busy')).toBe('true')
+    await act(async () => { read.resolve(list(row(DISCUSSED))) })
+    expect(screen.getByText(ON_DATE)).toBeTruthy()
+    expect(screen.queryByText(/did not confirm/)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Withdraw' }))
+    // Only the marks are read again: the results stay on the page.
+    expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(1)
+  })
+
+  it('a mark that isn’t there when read again says so, and the next press sends the same one', async () => {
+    await show([result()], list(row()))
+    calls.mark.mockRejectedValueOnce(new HidApiError(504, 'Gateway timeout'))
+    await markNow()
+    expect(screen.getByRole('alert').textContent).toBe('Health ID did not confirm the mark, and this result is not marked. Mark it again if you have told the patient.')
+    saysNeither()
+    calls.mark.mockResolvedValue(marked())
+    await markNow()
+    expect(screen.getByText(ON_DATE)).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(calls.mark.mock.calls[1]).toEqual(calls.mark.mock.calls[0])
+  })
+
+  it('a mark says that it isn’t known where the marks can’t be read either, whatever stops the next press', async () => {
+    const given = chart()
+    await show([result()], list(row({ discussion: WITHDRAWN })), given)
+    calls.mark.mockRejectedValue(new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' }))
+    calls.list.mockRejectedValue(new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' }))
+    await markNow()
+    const unknown = 'Health ID did not confirm the mark, so this result may or may not be marked as discussed with the patient. You can mark it again: it can\'t be marked twice.'
+    expect(screen.getByText(unknown)).toBeTruthy()
+    expect(screen.getByText(LIST_FAILED)).toBeTruthy()
+    // Not what was read before either.
+    expect(screen.queryByText(/^Mark withdrawn/)).toBeNull()
+    saysNeither()
+    // The check before sending fails: the first one may still have been done.
+    vi.mocked(given.verify).mockRejectedValueOnce(new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' }))
+    await markNow()
+    expect(calls.mark).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(unknown)).toBeTruthy()
+    saysNeither()
+    calls.mark.mockResolvedValue(markedAs({ eventNo: 3 }))
+    await markNow()
+    expect(screen.getByText(ON_DATE)).toBeTruthy()
+    expect(screen.queryByText(unknown)).toBeNull()
+    expect(calls.mark.mock.calls[1]![4]).toBe(calls.mark.mock.calls[0]![4])
+  })
+
+  it('a mark that was never sent failed, and nothing is read again', async () => {
+    const given = chart({ verify: vi.fn(async () => { throw new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' }) }) })
+    await show([result()], list(row()), given)
+    await markNow()
+    expect(screen.getByRole('alert').textContent).toBe('The result could not be marked as discussed. Try again.')
+    expect(calls.mark).not.toHaveBeenCalled()
+    expect(calls.list).toHaveBeenCalledTimes(1)
+  })
+
+  it('a mark on a version that isn’t the last any more says that it isn’t known, and reads the results again', async () => {
+    await open([result()], list(row()))
+    calls.mark.mockRejectedValue(new HidApiError(504, 'Gateway timeout'))
+    api.labReleasedResultsForOrder.mockResolvedValue(released([result(CORRECTED)]))
+    calls.list.mockResolvedValue(list(row({ resultVersion: 2 })))
+    await markNow()
+    expect(await screen.findByText('Version 2')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('Result 1, version 1: Health ID did not confirm the mark, so it isn\'t known whether it was marked as discussed with the patient.')
+    expect(await screen.findByRole('button', { name: MARK })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
+    await screen.findByText('Version 2')
+    expect(screen.getByRole('status').textContent).not.toMatch(/confirm/)
+  })
+
+  it('a withdrawal that is read as done says so, as one that was answered', async () => {
+    await open([result()], list(row(DISCUSSED)))
+    calls.withdraw.mockRejectedValue(new HidApiError(504, 'Gateway timeout'))
+    calls.list.mockResolvedValue(list(row({ discussion: WITHDRAWN })))
+    await withdrawNow()
+    expect(await screen.findByText('Mark withdrawn on 4 Nov 2026: marked by mistake.')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('Result 1, version 1: the mark was withdrawn.')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('a withdrawal that isn’t there when read again says so, with what was typed, and sends the same one again unless it was changed', async () => {
+    await show([result()], list(row(DISCUSSED)))
+    calls.withdraw.mockRejectedValue(new HidApiError(504, 'Gateway timeout'))
+    await withdrawNow()
+    expect(screen.getByRole('alert').textContent).toBe('Health ID did not confirm the withdrawal, and this result is still marked. Withdraw the mark again if it is wrong.')
+    expect(screen.getByText(ON_DATE)).toBeTruthy()
+    expect((screen.getByLabelText('Reason for withdrawing') as HTMLTextAreaElement).value).toBe('Marked by mistake')
+    await withdrawNow()
+    await withdrawNow('Marked on the wrong result')
+    const keys = calls.withdraw.mock.calls.map(call => call[6])
+    expect(keys[1]).toBe(keys[0])
+    expect(keys[2]).not.toBe(keys[0])
+  })
+
+  it('a withdrawal says that it isn’t known where the marks can’t be read either, and keeps what was typed', async () => {
+    await show([result()], list(row({ discussion: DISCUSSION, visibleToPatient: null, finishedVisit: null })))
+    calls.withdraw.mockRejectedValue(new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' }))
+    const read = deferred<ReturnType<typeof list>>()
+    calls.list.mockReturnValue(read.promise)
+    await withdrawNow()
+    expect(screen.getByText('Health ID did not confirm the withdrawal. Reading it again…')).toBeTruthy()
+    // Neither the mark nor what the chat makes of it is said meanwhile.
+    expect(screen.queryByText(ON_DATE)).toBeNull()
+    expect(aboutChat()).toEqual([])
+    await act(async () => { read.reject(new HidApiError(503, 'Unavailable')) })
+    expect(screen.getByText('Health ID did not confirm the withdrawal, so this result may or may not still be marked as discussed with the patient. You can withdraw the mark again: it can\'t be withdrawn twice.')).toBeTruthy()
+    expect(screen.queryByText(ON_DATE)).toBeNull()
+    saysNeither()
+    expect((screen.getByLabelText('Reason for withdrawing') as HTMLTextAreaElement).value).toBe('Marked by mistake')
+  })
+
+  it('a mark answered after the results were asked for again is shown, whatever that read said', async () => {
+    await open([result()], list(row()))
+    const answer = deferred<unknown>()
+    calls.mark.mockReturnValue(answer.promise)
+    await markNow()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
+    expect(await screen.findByRole('button', { name: MARK })).toBeTruthy()
+    await act(async () => { answer.resolve(marked()) })
+    expect(screen.getByText(ON_DATE)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: MARK })).toBeNull()
+  })
+
+  it('one that gets no clear answer after that says that it isn’t known, and reads the results once more', async () => {
+    await open([result()], list(row()))
+    const answer = deferred<unknown>()
+    calls.mark.mockReturnValue(answer.promise)
+    await markNow()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
+    await screen.findByRole('button', { name: MARK })
+    calls.list.mockResolvedValue(list(row(DISCUSSED)))
+    await act(async () => { answer.reject(new HidApiError(504, 'Gateway timeout')) })
+    expect(await screen.findByText(ON_DATE)).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toMatch(/^Result 1, version 1: Health ID did not confirm the mark, so it isn't known/)
+    expect(calls.list).toHaveBeenCalledTimes(3)
   })
 })
