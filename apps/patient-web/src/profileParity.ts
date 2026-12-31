@@ -1,6 +1,7 @@
 import { formatPhone } from '@hid/ui/display'
 import { PHONE_COUNTRIES } from './routes/enrollment/phoneCountries'
 import { PlainError } from '@hid/http'
+import { saysNoAllergy } from './oldTextsThatSayNone'
 
 /**
  * hid-1.0 patient parity B3 (owner decisions of 2026-10-28, and the lead's for the wave): what the profile's coverage,
@@ -192,12 +193,25 @@ export const sentText = (value: string): string | null => value.trim() === '' ? 
  */
 const SAYS_NOTHING = new Set(['none', 'nil', 'no', 'nothing', 'nkda', 'nka', 'n/a', 'na', 'not applicable', 'unknown', 'not known', 'none known', 'no allergy',
   'no allergies', 'no known allergy', 'no known allergies', 'no known drug allergy', 'no known drug allergies', 'no allergies known'])
-export const saysSomething = (text: string) => /\p{L}/u.test(text) && !SAYS_NOTHING.has(text.trim().replace(/\s*\.+$/, '').replace(/\s+/g, ' ').toLowerCase())
+const answer = (text: string) => text.trim().replace(/\s*\.+$/, '').replace(/\s+/g, ' ').toLowerCase()
+export const saysSomething = (text: string) => /\p{L}/u.test(text) && !SAYS_NOTHING.has(answer(text))
 
-/** Words that say none, or turn round what is said (Lane D's list), and the same as people type them. */
+/** What somebody answers who doesn't know their blood group or genotype. Of an allergy it is something to be told. */
+const NOT_KNOWN = new Set(['dont know', 'i dont know', 'not sure'])
+/** The same for an old blood group or genotype, where a digit or a plus says something too: "0+", with a zero. */
+export const saysFact = (text: string) => /[\p{L}\p{N}+]/u.test(text) && !SAYS_NOTHING.has(answer(text)) && !NOT_KNOWN.has(answer(text).replace(/['’]/g, ''))
+
+/** Whether anything in it can be seen: not only spaces, characters that show nothing, or one of the letters and signs that are blank. */
+export const hasVisible = (text: string) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(text.replace(/[\u115F\u1160\u2800\u3164\uFFA0]/g, ''))
+
+/** A text with each of its line breaks as one that the page shows. */
+export const withLines = (text: string): string => text.replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n')
+
+/** Words that say none or that all is well, or turn round what is said (Lane D's list), and the same as people type them. */
 const NONE_OR_TURNED = [
   'no', 'not', 'none', 'nil', 'nill', 'never', 'nothing', 'nope', 'non', 'nor', 'neither', 'nka', 'nkda', 'n ?[/.-]? ?a', 'zero', 'free', 'negative',
-  'without', 'except(?:ing|ion|ions)?', 'excluding', 'unless', 'apart', 'aside', 'but', 'can', 'cannot',
+  'without', 'except(?:ing|ion|ions)?', 'excluding', 'unless', 'apart', 'aside', 'but', 'can', 'cannot', 'false',
+  'fine', 'ok(?:ay)?', 'good', 'well', 'healthy', 'normal', 'clear', 'safe', 'god',
   // In one word: "noknown", "nonallergic".
   'no(?:n|ne|t)?(?:known|aller)\\p{L}*',
   // Ending in n't, and without its apostrophe: "dont", "don t", "do nt", "dnt", "donot", "havnt".
@@ -213,6 +227,44 @@ export function mayReadAsNone(text: string): boolean {
   const plain = text.replace(/["`´‘’‚‛“”„ʹʻʼʽˈ′＇＂]/g, "'").normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\s+/g, ' ').toLowerCase()
     .replace(/(?<![\p{L}\p{N}])\p{L}(?:\.\p{L})+(?!\p{L})/gu, letters => letters.replaceAll('.', ''))
   return [plain, plain.replaceAll("'", ''), plain.replaceAll("'", ' ')].some(words => SAYS_NONE_OR_TURNS.test(words))
+}
+
+/** The words of a heading, as a form or a patient writes one: "Allergies", "Drug allergy", "Allergic to". */
+const HEADING_WORD = /^(?:al{1,2}er?g\p{L}*|drugs?|foods?|medicines?|medications?|medical|meds?|known|any|others?|my|the|list|history|of|for|to|and|or)$/u
+const onlyHeading = (item: string) => {
+  const words = item.toLowerCase().match(/\p{L}+/gu) ?? []
+  return /[:\uFF1A]$/.test(item) || (words.length > 0 && words.every(word => HEADING_WORD.test(word)))
+}
+/** What an old account kept in a form of its own, as it is written (importedRecords.ts). */
+const CODE = /[{}]|\["/
+/** Whether an allergy, or the whole text, only says that there is none, or that it isn't known. Over two lines it may be two answers. */
+const onlySaysNone = (text: string) => !withLines(text.trim()).includes('\n') && (SAYS_NOTHING.has(answer(text)) || saysNoAllergy(text))
+
+/**
+ * Allergies as the patient wrote them, one per item: each line where there are lines, as nothing is split inside one; otherwise
+ * split on commas, semicolons and an "and". A repeat, or one with only commas and dashes in it, isn't counted.
+ */
+function allergyItems(text: string): string[] {
+  const whole = withLines(text).trim(), seen = new Set<string>()
+  return (whole.includes('\n') ? whole.split('\n') : whole.split(/[,;]+|\s+and\s+/i)).map(item => item.trim().replace(/\s*[.,;]+$/, '')).filter(item => {
+    const key = item.toLowerCase()
+    if (!/[\p{L}\p{N}\p{S}]/u.test(item) || seen.has(key)) return false
+    seen.add(key); return true
+  })
+}
+
+/**
+ * What the front of the Health ID card says of the allergies: the first one, and how many more there are; or null, for "See
+ * list", where that could read as no allergy to somebody who has one. The front has room for about ten letters. So it is null
+ * where the first one may read as none, or is only a heading, where one of them says that there is none, and where there is
+ * nothing to read. A text that only says none is given as it is written.
+ */
+export function allergiesOnFront(text: string): { first: string; more: number } | null {
+  if (!hasVisible(text)) return null
+  if (onlySaysNone(text)) return { first: text.trim(), more: 0 }
+  const items = allergyItems(text), first = items[0]
+  if (first === undefined || !/\p{L}/u.test(first) || CODE.test(text) || onlyHeading(first) || mayReadAsNone(first) || items.some(onlySaysNone)) return null
+  return { first: first.charAt(0).toUpperCase() + first.slice(1), more: items.length - 1 }
 }
 
 /**
