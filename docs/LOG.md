@@ -3645,7 +3645,7 @@ Branch `feature/patient-card-old-details`. Website only. Words agreed with Lane 
 - **An old answer that says there is nothing isn't printed**: "None", "NKDA", "N/A", "Unknown", "-" and the like (`saysSomething` in `profileParity.ts`). It would read as an answer of today. What the patient saved here stays as they wrote it: "None" or "No known allergies" is printed now too where that is all they wrote; beside an allergy it isn't, as the card prints only the first.
 - **An old blood group or genotype is printed as the form has it** ("O positive", "O-positive" and "Group O Rhesus positive" are "O+", "HbSS" is "SS"; with two signs, or none, it is left as written), and no answer takes the place of the allergies beside it: a longer one is smaller, over two lines. The list of allergies that the card opens says when they come from the old account, and to save them.
 - **Health information waits for the old details until the first save.** The form starts from them, and a save counts as all the patient has to say from then on. An old answer longer than the 1,000 characters that fit is no longer cut: its box starts empty, the whole old text is shown under it, and the patient writes it again. Where that is the allergies nothing is saved until the patient ticks that every one is written, and a box left empty is asked about first. The tick goes when some of what it was given for is taken out; adding to it keeps the tick. While they are being read, or can't be, there is no form and no Save: it is shown as loading, or "Couldn't load your health information" with "Try again", also when what the patient saved can't be read again either. The emergency contacts under it go on working. Once read, they stay for as long as the portal is open, also when a later read fails. A save is no longer undone on that page by a read it had asked for before (`usePatientResource.ts` `replace`).
-- **Sharing says what the email holds.** The picture of an email with the patient's card is taken out, and so is "Your card is on its way": the email Health ID sends names no patient and holds no card and no health details. The page says that before sharing, and after it that they sign in to see the record; that an email is on its way only when Health ID says so (`emailsClinician`), and when none could be sent, to let them know; both times "If you have an allergy, tell them yourself too." The email with the card is still to be built (`BACKEND-NEEDS.md` §2, `docs/email/share-card.html`).
+- **Sharing says what the email holds.** The picture of an email with the patient's card is taken out, and so is "Your card is on its way": the email Health ID sends names no patient and holds no card and no health details. The page says that before sharing, with "We also email them if we can. It's best to tell them yourself too.", and after it that they sign in to see the record; that an email is on its way only when Health ID says so (`emailsClinician`), and otherwise to let them know, also when Health ID doesn't say; both times "If you have an allergy, tell them yourself too." The email with the card is still to be built (`BACKEND-NEEDS.md` §2, `docs/email/share-card.html`).
 - **Tests:** new `CardHealthDetails.test.tsx` (each case on each page, the form, the contacts under it), `ImportedHealthProfile.test.tsx`, `ShareRecords.test.tsx`. Fictional data only.
 
 ## 2026-12-29: Paid and the change at once, and what a new sale or a second send to Lab asks
@@ -4190,3 +4190,18 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   type them without the apostrophe or in one word (`mayReadAsNone`).
 - An answer that only says none ("No known allergies") is printed as before,
   and so is every other first allergy, with how many more there are.
+
+## 2026-12-31: sharing no longer promises an email, and the allergies are shown as the patient wrote them
+
+Branch `feature/share-and-card-words`. Website only. Lane D's and the
+coordinator's points of 29 December.
+
+- **Check and share** says "We also email them if we can. It's best to tell
+  them yourself too." That and "If you have an allergy, tell them yourself
+  too." stand above the summary: below it they lay under the buttons that stay
+  in place on a phone 390 px wide. At 320 by 568 px the second is still below
+  the edge until the page is scrolled.
+- After sharing, "Let them know that you shared it." is added where Health ID
+  doesn't say whether an email goes out.
+- The hint at the name on **Invite them by email** says that the person invited
+  sees it on Health ID, and that it isn't put in the email.

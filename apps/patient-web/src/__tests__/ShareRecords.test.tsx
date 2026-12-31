@@ -96,10 +96,17 @@ describe('the share flow', () => {
     expect(screen.getByText('Dr Ada Obi, Doctor')).toBeTruthy()
     expect(screen.getByText('They can also send your test requests or prescriptions to another facility.')).toBeTruthy()
 
-    // The email names no patient and holds no card or health details (Lane D's words), so no picture of a card goes with it.
-    expect(shownText(screen.getByText(/^We’ll email/))).toBe('We’ll email Dr Ada Obi that a patient shared their record. The email doesn’t show your name, '
+    // The email isn't promised (Lane D's words): it names no patient and holds no card or health details, so no picture of a
+    // card goes with it.
+    const email = screen.getByText(/^We also email them/), allergy = screen.getByText('If you have an allergy, tell them yourself too.')
+    expect(shownText(email)).toBe('We also email them if we can. It’s best to tell them yourself too. The email doesn’t show your name, '
       + 'your card or any health details. They sign in to Health ID to see your record.')
-    expect(screen.getByText('If you have an allergy, tell them yourself too.')).toBeTruthy()
+    expect(screen.queryByText(/We’ll email/)).toBeNull()
+    // Both above the summary, under a line that says who "them" is: after it, on a phone, they lay under the buttons that stay in place.
+    const confirm = screen.getByRole('heading', { name: 'Check and share' })
+    expect(confirm.nextElementSibling?.textContent).toBe('Sharing with Dr Ada Obi at Lagos General.')
+    const order = [confirm, email, allergy, screen.getByText('Dr Ada Obi, Doctor'), screen.getByText('What they can do'), screen.getByText('How long')]
+    for (const [at, line] of order.slice(1).entries()) expect(order[at]!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByText(/See the email/)).toBeNull()
     expect(sent.filter(item => item.path.startsWith('/ehr/'))).toEqual([])
 
@@ -110,7 +117,7 @@ describe('the share flow', () => {
       .toBe('We’re emailing Dr Ada Obi at Lagos General that a patient shared their record. They sign in to Health ID to see it. '
         + 'They can open your records until you end it, up to 1 year.')
     expect(screen.getByText('If you have an allergy, tell them yourself too.')).toBeTruthy()
-    expect(screen.queryByText(/your card/i)).toBeNull()
+    expect(screen.queryByText(/your card|let them know/i)).toBeNull()
     const post = sent.find(item => item.path === '/identity/me/shares')
     expect(post?.body).toEqual({ membershipId: providers[0]!.membershipId, level: 'clinical_collaboration', duration: 'until_revoked' })
     expect(headers.find(item => item.path === '/identity/me/shares')?.headers.get('Idempotency-Key')).toMatch(/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/)
@@ -126,7 +133,7 @@ describe('the share flow', () => {
     ['the request was a repeat', { emailsClinician: null, replayed: true }, false],
     ['the answer doesn’t say', { emailsClinician: undefined }, false],
     ['the provider’s name is missing too', { emailsClinician: false, clinicianName: null }, true],
-  ])('doesn’t say that an email is on its way when %s', async (_when, answer, tellThem) => {
+  ])('doesn’t say that an email is on its way when %s', async (_when, answer, none) => {
     sharePage((path, method) => {
       if (path === '/identity/me/share-providers/search') return json({ items: providers })
       if (path === '/identity/me/shares' && method === 'POST') return json(shared(answer), 201)
@@ -142,9 +149,10 @@ describe('the share flow', () => {
     const done = await screen.findByRole('heading', { name: 'Your records are shared' })
     const who = 'clinicianName' in answer ? 'A provider' : 'Dr Ada Obi'
     expect(done.parentElement?.nextElementSibling?.textContent?.replace(/\s+/g, ' '))
-      .toBe(`${who} at Lagos General signs in to Health ID to see your record. They can open your records until you end it, up to 1 year.`)
+      .toBe(`${who} at Lagos General signs in to Health ID to see your record. ${none ? '' : 'Let them know that you shared it. '}`
+        + 'They can open your records until you end it, up to 1 year.')
     expect(screen.queryByText(/We’re emailing/)).toBeNull()
-    expect(screen.queryByText('We couldn’t email them, so let them know yourself.') !== null).toBe(tellThem)
+    expect(screen.queryByText('We couldn’t email them, so let them know yourself.') !== null).toBe(none)
     expect(screen.getByText('If you have an allergy, tell them yourself too.')).toBeTruthy()
   })
 
@@ -333,6 +341,8 @@ describe('inviting a provider by email', () => {
       : problem(404, 'NOT_FOUND', path))
     await press(await screen.findByRole('button', { name: 'Can’t find them? Invite them by email' }))
     expect(screen.getByText('Nothing is shared until they join Health ID, accept, and you confirm.')).toBeTruthy()
+    const hint = screen.getByText('The person you invite sees it on Health ID. It isn’t put in the email.')
+    expect(screen.getByLabelText('Their name (optional)').getAttribute('aria-describedby')!.split(' ')).toContain(hint.closest('[id]')!.id)
     type('Their email address', 'not-an-email')
     await press(screen.getByRole('button', { name: 'Send invitation' }))
     const email = screen.getByLabelText('Their email address')
