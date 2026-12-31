@@ -1458,6 +1458,7 @@ describe('testing and results', () => {
     [300, '/uL', '>1.5 x10^9/L'], [900, '/mm3', '>4 x10^9/L'], [200, 'cells/uL', '>0.5 x10^9/L'],
     // More than any patient has.
     [1200, 'x10^9/L', '4-11'], [800, 'x10^9/L', '4.0-11.0'], [2500, 'x10^9/L', '150-400'],
+    [200, 'x10^9/L', '0.5-1.5'], [300, 'x10^9/L', '0.02-0.5'], [500, 'x10^9/L', '2.0-7.5'], [300, 'x10^9/L', '>1.5'],
   ])('%d %s against %s: counted differently, so no flag', (number, unit, range) => {
     expect(noFlagBecause(number, range, unit)).toBe('counted')
     expect(flagFromRange(String(number), range, unit)).toBeNull()
@@ -1472,6 +1473,7 @@ describe('testing and results', () => {
     // Dangerously low, all in full with a unit that says thousands: as many thousands no patient has.
     [20000, 'x10^3/uL', '150000-400000'], [8000, 'x10^9/L', '150000-400000'], [10000, 'x10^3/uL', '>150000'], [90000, 'x10^3/uL', '150000-400000'],
     [800, 'x10^3/uL', '4000-11000'], [600, 'x10^3/uL', '2000-7500'],
+    [300, 'x10^3/uL', '>1500'],
   ])('%d %s against %s: Low', (number, unit, range) => expect(flagFromRange(String(number), range, unit)).toBe('low'))
   it.each<[number, string, string]>([
     [85000, '/mm3', '4.0-11.0 x10^9/L'], [250000, '/uL', '4.0-11.0 x10^3/uL'], [45000, 'x10^3/uL', '4-11'], [18500, '/cumm', '4-11'], [12000, '/uL', '4-11 x10^3/uL'],
