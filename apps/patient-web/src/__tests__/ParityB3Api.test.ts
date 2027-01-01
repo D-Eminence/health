@@ -148,6 +148,8 @@ describe('what is typed and shown', () => {
   it('keeps profile text free of control characters, newlines only in text areas', () => {
     expect(oneLine('Lagos\tUniversity\r\nTeaching\u0007 Hospital')).toBe('Lagos University Teaching Hospital')
     expect(multiLine('Peanuts\r\nShellfish\ttoo\u0000\u009b')).toBe('Peanuts\nShellfish too')
+    // Each sign that ends a line somewhere ends one here: dropped, it would join two words.
+    for (const end of ['\n', '\r', '\r\n', '\v', '\f', '\u0085', '\u2028', '\u2029']) expect(multiLine(`Peanuts${end}Shellfish`), JSON.stringify(end)).toBe('Peanuts\nShellfish')
     expect(sentText('   ')).toBeNull()
     expect(sentText('  Hygeia  ')).toBe('Hygeia')
   })

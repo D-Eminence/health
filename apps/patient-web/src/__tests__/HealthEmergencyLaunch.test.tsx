@@ -318,12 +318,15 @@ describe('HE-07: a save conflict', () => {
     fireEvent.change(shown.getByRole('combobox', { name: 'Blood group' }), { target: { value: 'B+' } })
     fireEvent.change(shown.getByRole('textbox', { name: 'Current medications' }), { target: { value: medicines } })
     await press(shown.getByRole('button', { name: 'Save health information' }))
-    expect(shownText(await shown.findByRole('alert'))).toBe('Your health information was changed somewhere else, so this wasn’t saved. '
-      + 'The latest is shown, and your changes are kept. Check them, then save again.')
+    await waitFor(() => expect(shownText(shown.getByRole('alert'))).toBe('Your health information was changed somewhere else, so this wasn’t saved. '
+      + 'The latest is shown, and your changes are kept. Check them against what was saved, then save again.'))
     await waitFor(() => expect((shown.getByRole('combobox', { name: 'Genotype' }) as HTMLSelectElement).value).toBe('AC'))
     expect((shown.getByRole('combobox', { name: 'Blood group' }) as HTMLSelectElement).value).toBe('B+')
     expect((shown.getByRole('textbox', { name: 'Current medications' }) as HTMLTextAreaElement).value).toBe(medicines)
+    // A second later: one that comes at once is the second press of a double one.
+    const later = performance.now() + 1000, clock = vi.spyOn(performance, 'now').mockImplementation(() => later)
     await press(shown.getByRole('button', { name: 'Save health information' }))
+    clock.mockRestore()
     expect(await shown.findByText('Health information saved.')).toBeTruthy()
     expect(puts(sent)[1]?.body).toEqual({ bloodGroup: 'B+', genotype: 'AC', allergies: null, currentMedications: medicines,
       chronicConditions: null, medicalNotes: null, expectedVersion: 5 })
