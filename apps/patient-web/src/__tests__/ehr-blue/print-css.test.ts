@@ -99,6 +99,15 @@ describe('print without a web address', () => {
     expect(css).toContain('[data-receipt-print] [data-pdf-lost] { display: none; }')
   })
 
+  it('prints a receipt once, at the top of the first page, also from an open dialog', () => {
+    // What is fixed, as a dialog is, prints again on every page.
+    expect(read('ehr-blue/departments/commerce/commerce.css'))
+      .toMatch(/\n {2}\*:has\(\[data-receipt-print\]\) \{[^}]*position: static !important; transform: none !important; animation: none !important; container-type: normal !important;/)
+    // Nothing beside it takes room, which would come out as empty pages.
+    expect(read('ehr-blue/departments/commerce/commerce.css'))
+      .toContain('body:has([data-receipt-print]) :not(:has([data-receipt-print]), [data-receipt-print], [data-receipt-print] *) { display: none !important; }')
+  })
+
   it('shows the print-only header in print alone', () => {
     const ehr = readFileSync(resolve(here, '../../../../../packages/ui/src/ehr/ehr.css'), 'utf8')
     expect(ehr).toMatch(/\.hid-ehr\.hid-ehr-print-only\s*\{\s*display:\s*none;\s*\}/)
