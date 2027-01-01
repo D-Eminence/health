@@ -26,7 +26,7 @@ export interface WithdrawProblem {
 }
 
 /** Who asked for the test, and whether the patient is known to be 18 or older: else an adult may be named, who is phoned for the child. */
-interface Asked extends AskedBy { readonly adult: boolean }
+type Asked = AskedBy & { readonly adult: boolean }
 const PATIENT = (adult: boolean) => `phone the patient${adult ? '' : ', or the adult named for a child'}, and tell them not to use the result.`
 const PATIENT_NOW = (adult: boolean) => `phone the patient${adult ? '' : ', or the adult named for a child,'} now. Tell them not to use the result, and to go to a hospital now if they feel unwell.`
 const first = (words: string) => words[0]!.toUpperCase() + words.slice(1)

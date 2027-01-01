@@ -1,5 +1,6 @@
 import type { WalkInCall, WalkInRow } from '../../../staff/labWalkIns'
 import type { Tone } from '../../../kasuwa/ui'
+import { stepOf } from './calls'
 import { ENDED, waitedText } from './stage'
 
 /*
@@ -11,8 +12,12 @@ const CRITICAL: Readonly<Record<string, string>> = { check_first: 'Critical: che
 const CALLS: Readonly<Record<string, string>> = {
   correction: 'The result changed. Tell them.', ended: 'The result was taken back. Tell them.', new_sample: 'A new sample is needed. Call the patient.',
 }
-/** A call this page doesn't know is still a call. */
-export const callText = ({ about, state }: WalkInCall): string => about === 'critical' ? CRITICAL[state ?? ''] ?? CRITICAL.needed! : CALLS[about] ?? 'Call needed.'
+/**
+ * What the call is about. Where it has to be settled first whose sample it is (`settle`), nobody is told about the result yet, or
+ * without its value. A call this page doesn't know is still a call.
+ */
+export const callText = ({ about, state }: WalkInCall, settle = false): string => settle ? about === 'critical' ? 'Critical. Don’t say the value yet.' : 'The result changed. Don’t tell them yet.'
+  : about === 'critical' ? CRITICAL[state ?? ''] ?? CRITICAL.needed! : CALLS[about] ?? 'Call needed.'
 
 /** How long a result with no flag waits for its check before it goes up. */
 const UNFLAGGED_MS = 30 * 60_000
@@ -33,7 +38,7 @@ export function walkInSays(row: WalkInRow | null, now = Date.now()): RowWords[] 
   if (!row) return []
   const waiting = row.flagNotSet ? waitedText(row.waitingCheckSince, now) : null
   const all: (RowWords | false)[] = [
-    row.call !== null && { text: callText(row.call), tone: row.call.about === 'critical' ? 'danger' : 'warn' },
+    row.call !== null && { text: callText(row.call, stepOf({ ...row.call, swapOpen: row.swap !== null }) === 'settle'), tone: row.call.about === 'critical' ? 'danger' : 'warn' },
     row.swap !== null && { text: 'The sample may be someone else’s.', tone: 'warn' },
     ...(row.ended ? [{ text: ENDED, tone: 'neutral' as const }] : [
       row.checkAgain && { text: 'Sex or age changed. Save, check and release it again.', tone: 'warn' as const },

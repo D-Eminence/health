@@ -523,6 +523,11 @@ describe('a result that was withdrawn', () => {
         await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
         expect(steps()[0]).toBe(`If a doctor asked for this test, phone that doctor now. If not, p${ADULT}`)
       })
+      it('first of all where a critical one may still be true', async () => {
+        await open(gone(critical(), { reason: 'sample_unusable' }), [item(who as Partial<Listed>)])
+        await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
+        expect(steps()[0]).toBe('This value was critical. It may still be true for this patient. Phone them, or the adult named for a child, now: they should go to a hospital now if they feel unwell. Make a new request now, and take a new sample at once.')
+      })
     })
 
     it('a critical one that may still be true, with no doctor: the lab makes the new request itself, now', async () => {

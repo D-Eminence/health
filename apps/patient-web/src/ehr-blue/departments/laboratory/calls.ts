@@ -16,6 +16,9 @@ import { walkInAnswer } from './walkInAnswer'
 export const CALLS_PERMISSION = 'lab.result.enter'
 
 const isReleased = ({ state }: Pick<WalkInCall, 'state'>) => state !== 'check_first' && state !== 'release_first'
+type Doubted = Pick<LabCall, 'about' | 'swapOpen'>
+/** Whether it has to be settled first whose sample it is. That holds back what is said of a result, never that one was taken back or that a new sample is needed. */
+export const inDoubt = ({ about, swapOpen }: Doubted) => swapOpen && (about === 'critical' || about === 'correction')
 
 /**
  * One row of the list, and one call to make: the tests of a request about which the same is to be said, and was done so far.
@@ -32,7 +35,7 @@ export function callGroups(calls: readonly LabCall[]): CallGroup[] {
   const groups = new Map<string, LabCall[]>()
   for (const call of calls) {
     const alone = isReleased(call) ? null : call.workItemId
-    const key = JSON.stringify([call.requestId, call.about, call.state ?? null, call.swapOpen, call.sensitive, call.say, call.warned, call.tries, call.lastTry?.at ?? null, call.carriedOnBy, alone])
+    const key = JSON.stringify([call.requestId, call.about, call.state ?? null, inDoubt(call), call.sensitive, call.say, call.warned, call.tries, call.lastTry?.at ?? null, call.carriedOnBy, alone])
     const group = groups.get(key)
     if (group) group.push(call)
     else groups.set(key, [call])
@@ -90,15 +93,18 @@ export function useLabCalls(facilityId: string, again?: unknown) {
 const isSame = (one: LabCall, other: LabCall) => one.workItemId === other.workItemId && one.about === other.about
 /**
  * The newest list with what the server answered to a save. The answer may be older than the list, which is read again every minute, so
- * it says something only of what was `sent` with the save and is still on the list as it was then, and of calls nobody knew of.
+ * it says something only of what was `sent` with the save and is still on the list as it was then, and of calls that weren't `known` at
+ * the press: one of those that is gone since was closed by somebody else.
  */
-export function withAnswer(items: readonly LabCall[], sent: readonly LabCall[], answer: readonly LabCall[]): LabCall[] {
+export function withAnswer(items: readonly LabCall[], sent: readonly LabCall[], answer: readonly LabCall[], known: readonly LabCall[]): LabCall[] {
+  // That it is late is the clock's doing, and no news.
+  const asItWas = (call: LabCall) => JSON.stringify({ ...call, late: null })
   const now = items.flatMap(call => {
     const was = sent.find(of => isSame(of, call)), said = answer.find(of => isSame(of, call))
     if (!was || was.resultVersion !== call.resultVersion) return [call]
-    return !said ? [] : [JSON.stringify(was) === JSON.stringify(call) ? said : call]
+    return !said ? [] : [asItWas(was) === asItWas(call) ? said : call]
   })
-  const added = answer.filter(of => ![...items, ...sent].some(call => isSame(of, call))), at = now.findIndex(({ requestId }) => requestId === added[0]?.requestId)
+  const added = answer.filter(of => ![...items, ...sent, ...known].some(call => isSame(of, call))), at = now.findIndex(({ requestId }) => requestId === added[0]?.requestId)
   return at === -1 ? [...added, ...now] : [...now.slice(0, at), ...added, ...now.slice(at)]
 }
 
@@ -137,9 +143,9 @@ export const mayWarn = (call: LabCall, now = Date.now()) => call.about === 'crit
 export const repeatFirst = (call: LabCall) => !isReleased(call)
 
 /** What comes first: to check the result, to release it, or to settle whose sample it is. Else the call itself. */
-export function stepOf({ about, state, swapOpen }: LabCall): 'check' | 'settle' | 'release' | 'call' {
+export function stepOf({ about, state, swapOpen }: Doubted & Pick<WalkInCall, 'state'>): 'check' | 'settle' | 'release' | 'call' {
   if (state === 'check_first') return 'check'
-  if (swapOpen && (about === 'critical' || about === 'correction')) return 'settle'
+  if (inDoubt({ about, swapOpen })) return 'settle'
   return state === 'release_first' ? 'release' : 'call'
 }
 export const STEP_WORDS = { check: 'Check it', settle: 'Open the test', release: 'Release it' } as const

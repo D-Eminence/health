@@ -98,6 +98,8 @@ async function list(...items: LabCall[]) {
 const openTill = () => renderDept(labPages.find(({ path }) => path === 'laboratory/till')!.element, { route: '/provider/laboratory/till' })
 /** Back from the phone: the page reads again what it shows. */
 const back = async () => { await act(async () => { fireEvent(document, new Event('visibilitychange')); await Promise.resolve() }) }
+/** The same a while later: a second return within half a second of the first is the same one. */
+const later = async () => { await act(async () => { await new Promise(resolve => { setTimeout(resolve, 550) }) }); await back() }
 /** The page reads again by itself: from `minutes` on, each time `minute` is called. */
 const minutes = () => vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: NOW })
 const minute = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(60_000) }) }
@@ -371,12 +373,27 @@ describe('a call about a sample that may be someone else’s, on the list', () =
     await list(call({ swapOpen: true }), call({ workItemId: 'w-2', testName: 'Sodium' }))
     expect(rows()).toHaveLength(2)
   })
+  it('is one call with another test that needs a new sample', async () => {
+    const again = { about: 'new_sample', state: null, resultId: null, resultVersion: null } as const
+    await list(call({ ...again, swapOpen: true }), call({ ...again, workItemId: 'w-2', testName: 'Sodium' }))
+    expect(rows()).toHaveLength(1)
+  })
+  it.each<[string, Partial<LabCall>, string, string]>([
+    ['released and critical', {}, 'Critical. Don’t say the value yet.', 'Critical: call needed.'],
+    ['checked and critical', { state: 'release_first' }, 'Critical. Don’t say the value yet.', 'Critical: release now.'],
+    ['changed', { about: 'correction', state: null }, 'The result changed. Don’t tell them yet.', 'The result changed. Tell them.'],
+    ['not checked yet', { state: 'check_first' }, 'Critical: check now.', 'Critical. Don’t say the value yet.'],
+  ])('asks for nothing that has to wait: %s', async (_what, of, words, never) => {
+    await list(call({ ...of, swapOpen: true }))
+    expect(here().textContent).toContain(words)
+    expect(here().textContent).not.toContain(never)
+  })
 })
 
 describe('the list after a save', () => {
   const A = call(), B = call({ workItemId: 'w-2', testName: 'Sodium' }), C = call({ requestId: 'lr-9', workItemId: 'w-9' }), NEW = call({ workItemId: 'w-4', testName: 'Glucose' })
   const ids = (items: readonly LabCall[]) => items.map(({ workItemId, resultVersion, tries }) => `${workItemId} v${resultVersion} ${tries}`)
-  it.each<[string, LabCall[], LabCall[], LabCall[], string[]]>([
+  it.each([
     ['takes away what was sent and isn’t open any more', [C, A, B], [A], [B], ['w-9 v2 0', 'w-2 v2 0']],
     ['keeps what wasn’t sent, though the answer doesn’t know it', [A, B, C], [A], [], ['w-2 v2 0', 'w-9 v2 0']],
     ['has what the answer says of what is still open', [A, B], [A], [{ ...A, tries: 1 }, B], ['w-1 v2 1', 'w-2 v2 0']],
@@ -387,7 +404,9 @@ describe('the list after a save', () => {
     ['or first', [C], [A], [NEW], ['w-4 v2 0', 'w-9 v2 0']],
     ['doesn’t put back one that a newer reading has no more', [C], [A], [A], ['w-9 v2 0']],
     ['keeps what a newer reading says of the same result', [{ ...A, tries: 5 }], [A], [{ ...A, tries: 1 }], ['w-1 v2 5']],
-  ])('%s', (_what, items, sent, answer, left) => { expect(ids(withAnswer(items, sent, answer))).toEqual(left) })
+    ['has what the answer says also where the call fell late meanwhile', [{ ...A, late: true }], [A], [{ ...A, tries: 1 }], ['w-1 v2 1']],
+    ['doesn’t put back one that wasn’t sent and is closed since', [C], [B], [A, { ...B, tries: 1 }], ['w-9 v2 0'], [A, B, C]],
+  ] as [string, LabCall[], LabCall[], LabCall[], string[], LabCall[]?][])('%s', (_what, items, sent, answer, left, known = sent) => { expect(ids(withAnswer(items, sent, answer, known))).toEqual(left) })
 })
 
 describe('the words of a call', () => {
@@ -1616,6 +1635,21 @@ describe('one call', () => {
     expect(sent(1)[2].tests).toEqual([{ workItemId: 'w-2', resultId: 'result-2', resultVersion: 2 }])
   })
 
+  it('says no more that one is closed once it is open again', async () => {
+    const again = { about: 'new_sample', state: null, resultId: null, resultVersion: null, say: ['We need a new sample.'] } as const
+    const both = [call(again), call({ ...again, workItemId: 'w-2', testName: 'Sodium' })]
+    calls(...both); api.labWalkInRequest.mockResolvedValue(walkInRequest({ dateOfBirth: '1984-06-02' }))
+    renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/new_sample' })
+    await screen.findByText(/2 Jun 1984/)
+    pick('Ada Example (fictional), the patient'); pick('Nobody answered')
+    api.saveLabCall.mockRejectedValueOnce(refusal(409, 'CALL_NOT_OPEN')); calls(both[1]!)
+    await click('Save')
+    expect(await screen.findByText('Potassium: no call is needed any more. Look at what is left, then save again.')).toBeTruthy()
+    calls(...both); await later()
+    expect(await screen.findByText('L-000121 · Potassium, Sodium')).toBeTruthy()
+    expect(screen.queryByText(/needs no call any more|no call is needed any more/)).toBeNull()
+  })
+
   it('goes on with it also where nobody pressed anything', async () => {
     const two = call({ workItemId: 'w-2', testName: 'Sodium', resultId: 'result-2' })
     calls(call(), two)
@@ -2006,6 +2040,54 @@ describe('warning somebody before the check', () => {
       expect(screen.queryByText(/Warn them/)).toBeNull()
       expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
     })
+  })
+
+  describe('ticks made for a changed result', () => {
+    const CHANGED = call({ about: 'correction', state: null, say: ['A result we gave you has changed.'] })
+    const begin = async () => {
+      calls(CHANGED); api.labWalkInRequest.mockResolvedValue(walkInRequest({ dateOfBirth: '1984-06-02' }))
+      renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/correction' })
+      await screen.findByText(/2 Jun 1984/)
+      warned(); tick('Said name and date of birth')
+    }
+    const nothingSent = async () => {
+      expect(await screen.findByText('What there is to tell changed while this page was open. Look at it again, then tick what you did.')).toBeTruthy()
+      await click('Save')
+      expect(wrong()).toEqual(['lab-call-came', 'Choose what happened.'])
+      expect(kept).toHaveLength(0)
+    }
+    it('are gone once it was settled whose sample it is', async () => {
+      await begin()
+      calls({ ...CHANGED, swapOpen: true }); await back()
+      expect(await screen.findByText('Settle first whose sample it is.')).toBeTruthy()
+      expect(screen.getByText('The result changed. Don’t tell them yet.')).toBeTruthy()
+      calls(CHANGED); await later()
+      await nothingSent()
+    })
+    it('and after a refusal the list doesn’t know of yet', async () => {
+      await begin()
+      api.saveLabCall.mockRejectedValueOnce(refusal(409, 'SWAP_OPEN'))
+      await click('Save')
+      await nothingSent()
+    })
+  })
+
+  it.each([['checked already', 'release_first', 'It is too early for a warning.'], ['waiting for its check', 'check_first', 'Check it first.']])('says that it is too early for one that is %s', async (_what, state, words) => {
+    await open(call({ state, swapOpen: true, since: ago(40) }))
+    warned(); tick('The test was repeated', 'Said name and date of birth')
+    api.saveLabCall.mockRejectedValueOnce(refusal(409, 'WARNING_TOO_EARLY', { allowedAt: ago(-5) }))
+    await click('Save')
+    expect(screen.getByText(`${words} A warning is possible from 10:05.`)).toBeTruthy()
+  })
+
+  it('says a refusal no more once it stands another way whose sample it is', async () => {
+    await open(call({ swapOpen: true })); warned(); tick('Said name and date of birth')
+    api.saveLabCall.mockRejectedValueOnce(refusal(409, 'RESULT_RELEASED')); calls(call())
+    await click('Save')
+    await screen.findByRole('heading', { level: 1, name: 'Call the patient' })
+    calls(call({ swapOpen: true })); await later()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Warn the patient' })).toBeTruthy()
+    expect(screen.queryByText('The result is released: make the full call.')).toBeNull()
   })
 
   it('turns into the warning when the server says that it may be someone else’s sample', async () => {
