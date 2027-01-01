@@ -4615,12 +4615,13 @@ coordinator's points on health#460.
   only after they gave their name and date of birth, and only where the test may be told by phone. Until the request is loaded,
   nothing to say is shown, and nobody can tick that they said a result that isn't on the page.
 - **What there is to tell can change while the page is open** (a newer result, another test, another name). The ticks go, the
-  page says so, and the note stays. If it may be someone else's sample, the page turns into the warning, without the value.
+  page says so, and the note stays. Of two tests in one call, it names the one that changed or needs no call any more. If it may
+  be someone else's sample, the page turns into the warning, without the value.
 - **Nobody reached:** it stays on the list, with how often and when it was tried. Only a call in which the right person was told
   takes it off, and the server decides that.
 - **Before the check** the patient may be warned, once the test was repeated. The full call is made after the check.
 - **"Hand on for the night"** writes down who goes on with the calls. They stay on the list until somebody is reached. The page
-  says that a call is handed on only as long as the server's list has that name on it.
+  says that a call is handed on only as long as the server's list has that name on it, and names a call that came in meanwhile.
 - **A "Call" button** also on the test's own page and where a new sample is needed.
 - **A save whose answer is lost** says so. The page stays as it was sent and the same press sends the same call again; whatever
   is changed after it is another call, about what is true by then. A call that a colleague closed meanwhile counts as done.

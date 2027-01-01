@@ -1,8 +1,9 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowRight, Moon, Phone, RotateCcw } from 'lucide-react'
 import { ConfirmSheet } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, Field, Input, cx } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
+import { useFocusById } from '../../../staff/focus'
 import type { LabCall } from '../../../staff/labWalkIns'
 import { useStillUnsure } from '../commerce/stillUnsure'
 import { callAddress, callGroups, dueWords, mayWarn, triedWords, useLabCalls, useNow, useSlow, type CallGroup } from './calls'
@@ -10,6 +11,13 @@ import { WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS, walkInAnswer } from './walkInAns
 import { callText } from './walkInRow'
 
 const testsOf = ({ calls }: CallGroup) => calls.map(call => call.testName).join(', ')
+
+/** The list with what the server answered about some of its requests: each has what the answer says is open now. */
+function withAnswers(items: readonly LabCall[], answers: ReadonlyMap<string, readonly LabCall[]>): LabCall[] {
+  const first = new Map([...answers.keys()].map(requestId => [requestId, items.findIndex(call => call.requestId === requestId)]))
+  return [...[...answers].flatMap(([requestId, now]) => first.get(requestId) === -1 ? now : []),
+    ...items.flatMap((call, at) => !answers.has(call.requestId) ? [call] : first.get(call.requestId) === at ? answers.get(call.requestId)! : [])]
+}
 
 /**
  * Who must still be called, the first to call first: on the work list, and again on the page where the day is closed. It is
@@ -22,21 +30,31 @@ export function CallsCard({ facilityId, again }: {
 }) {
   const read = useLabCalls(facilityId, again)
   const now = useNow()
-  /** Who goes on with every call there is, or null where none was left to hand on. */
+  const focus = useFocusById()
+  /** The list as it is on the page: a save can take longer than the next reading of it. */
+  const items = useRef<readonly LabCall[]>([])
+  useLayoutEffect(() => { items.current = read.data?.items ?? [] })
+  const [handing, setHanding] = useState(false)
+  /** What the sheet did: who goes on with every call there was, or null where none was left to hand on. */
   const [notice, setNotice] = useState<{ readonly name: string | null } | null>(null)
   const waiting = read.status === 'loading' && !read.data
   const slow = useSlow(waiting)
   // Not open here yet: the page around it is as it was. A list that takes long says so: an empty place looks like nobody to call.
   if (read.status === 'off' || (waiting && !slow)) return null
   const calls = read.data?.items ?? [], groups = callGroups(calls)
-  // Said for as long as the list says so too. A call that came in since, or that somebody else goes on with, ends it for good.
-  const holds = notice !== null && (notice.name === null ? calls.length === 0 : calls.length > 0 && calls.every(({ carriedOnBy }) => carriedOnBy === notice.name))
+  // Said for as long as the list says so too. One that came in during the press or since, and that nobody goes on with, is named:
+  // a sheet that closes looks as if all were done. One that somebody else goes on with ends it for good.
+  const left = groups.filter(({ first }) => first.carriedOnBy === null)
+  const holds = notice !== null && (left.length > 0 || (notice.name === null ? calls.length === 0 : calls.length > 0 && calls.every(({ carriedOnBy }) => carriedOnBy === notice.name)))
   if (notice && !holds) setNotice(null)
-  const said = !notice || !holds ? '' : notice.name === null ? 'Nothing to call about any more.' : `Handed on to ${notice.name}.`
+  const said = !notice || !holds || left.length > 0 ? '' : notice.name === null ? 'Nothing to call about any more.' : `Handed on to ${notice.name}.`
+  const undone = notice && left.length > 0 ? `Nobody goes on with ${left.length === 1 ? 'this call' : 'these calls'} yet: ${left.map(group => `${group.first.name}, ${testsOf(group)}`).join('; ')}.` : ''
   return <Card aria-labelledby="lab-calls-title">
     <CardHeader as="h2" titleId="lab-calls-title" title={groups.length > 0 ? `Calls to make (${groups.length})` : 'Calls to make'} description="This list is the only reminder. Nobody gets an alarm."
-      actions={groups.length > 0 ? <HandOn facilityId={facilityId} groups={groups} onList={items => { read.replace({ items }); read.reload() }} onDone={name => setNotice({ name })} /> : undefined} />
-    <div role="status" aria-live="polite">{said ? <p className="m-0 px-5 pt-4 text-[15px] font-medium text-success-ink">{said}</p> : waiting ? <p className="m-0 px-5 py-4 text-[15px] text-ink-2">Loading the calls…</p> : null}</div>
+      actions={groups.length > 0 || handing ? <HandOn facilityId={facilityId} groups={groups} onOpen={open => { setHanding(open); if (!open) focus('lab-calls-said', true) }}
+        onAnswers={(answers, list) => { read.replace({ items: withAnswers(list ?? items.current, answers) }); read.reload() }}
+        onDone={name => setNotice({ name })} /> : undefined} />
+    <div id="lab-calls-said" tabIndex={-1} role="status" aria-live="polite" className="outline-none">{undone ? <p className="m-0 px-5 pt-4 text-[15px] font-medium text-danger-ink">{undone}</p> : said ? <p className="m-0 px-5 pt-4 text-[15px] font-medium text-success-ink">{said}</p> : waiting ? <p className="m-0 px-5 py-4 text-[15px] text-ink-2">Loading the calls…</p> : null}</div>
     {read.error ? <div className="p-5"><Alert intent="error" title="Couldn’t load the calls" action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>
       {read.error}{groups.length > 0 ? ' What is shown may be old.' : ''}</Alert></div> : null}
     {groups.length > 0 ? <ul aria-labelledby="lab-calls-title" className="m-0 list-none divide-y divide-line p-0">
@@ -75,10 +93,11 @@ export function CallRow({ group, now }: { readonly group: CallGroup; readonly no
 const keyOf = ({ workItemId, about }: LabCall) => `${workItemId}:${about}`
 
 /** Closing for the day: who goes on with the calls that are still open. They stay on the list. */
-function HandOn({ facilityId, groups, onList, onDone }: {
+function HandOn({ facilityId, groups, onOpen, onAnswers, onDone }: {
   readonly facilityId: string; readonly groups: readonly CallGroup[]
-  /** The list as the server's answers have it. */
-  readonly onList: (items: readonly LabCall[]) => void
+  readonly onOpen: (open: boolean) => void
+  /** What the server answered, by request, and the list where it was read again in between. */
+  readonly onAnswers: (answers: ReadonlyMap<string, readonly LabCall[]>, list?: readonly LabCall[]) => void
   /** All of them are handed on to this name; null: none was left. */
   readonly onDone: (name: string | null) => void
 }) {
@@ -94,9 +113,9 @@ function HandOn({ facilityId, groups, onList, onDone }: {
   const keys = useRef(new Map<string, string>())
   const stillUnsure = useStillUnsure(WALK_IN_WORDS, WALK_IN_BEFORE_THE_KEY)
   const typed = name.trim().replace(/\s+/g, ' ')
-  const count = groups.length === 1 ? 'this call' : `these ${groups.length} calls`
 
-  function start() { setName(''); setProblem(''); setFailed(null); handed.current.clear(); keys.current.clear(); setOpen(true) }
+  function start() { setName(''); setProblem(''); setFailed(null); handed.current.clear(); keys.current.clear(); setOpen(true); onOpen(true) }
+  function close() { setOpen(false); onOpen(false) }
 
   /** One row to one name: what the server answers decides who goes on with it, never that it answered. */
   async function handOne({ first, calls }: CallGroup) {
@@ -113,10 +132,10 @@ function HandOn({ facilityId, groups, onList, onDone }: {
     return { result, unsure, again: before !== undefined }
   }
 
-  /** Each of them that isn't handed on yet. Gives back what wasn't saved, and the list as it is now. */
+  /** Each of them that isn't handed on yet. Gives back what wasn't saved, and what the server answered. */
   async function hand(list: readonly CallGroup[]) {
-    const not: string[] = []
-    let items = list.flatMap(({ calls }) => calls), unsure = false, old = false
+    const not: string[] = [], answers = new Map<string, readonly LabCall[]>()
+    let unsure = false, old = false
     for (const row of list) {
       const calls = row.calls.filter(call => call.carriedOnBy !== typed || !handed.current.has(keyOf(call))), group = { ...row, calls }
       if (calls.length === 0) continue
@@ -130,49 +149,47 @@ function HandOn({ facilityId, groups, onList, onDone }: {
         const now = goesOn(result.data.calls)
         for (const call of now) handed.current.add(keyOf(call))
         if (now.some(({ carriedOnBy }) => carriedOnBy !== typed)) not.push(`${about}: not handed on yet.`)
-        const at = Math.max(0, items.findIndex(({ requestId }) => requestId === row.first.requestId))
-        items = [...items.slice(0, at), ...result.data.calls, ...items.slice(at).filter(({ requestId }) => requestId !== row.first.requestId)]
+        answers.set(row.first.requestId, result.data.calls)
         continue
       }
       if (came.unsure) unsure = true
       else if (!result.notAvailable && (result.status === 404 || result.status === 409)) old = true
       not.push(`${about}: ${came.unsure ? 'we don’t know yet if this was saved.' : result.notAvailable ? 'this can’t be saved here yet.' : result.error}`)
     }
-    return { not, unsure, old, items }
+    return { not, unsure, old, answers, now: withAnswers(list.flatMap(({ calls }) => calls), answers) }
   }
 
   async function save() {
-    if (busy) return
     if (typed.length < 2) { setProblem('Type the name of who goes on.'); document.getElementById(`${id}-name`)?.focus(); return }
     setBusy(true); setProblem(''); setFailed(null)
-    let came = await hand(groups)
+    let came = await hand(groups), list: readonly LabCall[] | undefined
     if (came.old) {
       // A colleague closed one, or there is a newer result: what is still open of the calls shown here is handed on as it is now.
       const shown = new Set(groups.flatMap(({ calls }) => calls.map(({ workItemId }) => workItemId)))
       const again = await walkInAnswer(staffApi.labCalls(facilityId))
       if (again.ok) {
-        const ours = again.data.items.filter(({ workItemId }) => shown.has(workItemId)), others = again.data.items.filter(({ workItemId }) => !shown.has(workItemId))
-        came = await hand(callGroups(ours))
-        came = { ...came, items: [...came.items, ...others] }
+        list = again.data.items
+        came = await hand(callGroups(list.filter(({ workItemId }) => shown.has(workItemId))))
       }
     }
     setBusy(false)
-    onList(came.items)
-    const some = came.items.some(call => call.carriedOnBy === typed && handed.current.has(keyOf(call)))
+    onAnswers(came.answers, list)
+    const some = came.now.some(call => call.carriedOnBy === typed && handed.current.has(keyOf(call)))
     if (came.not.length > 0) { setFailed({ words: came.not, unsure: came.unsure, others: some }); return }
-    setOpen(false)
+    close()
     onDone(some ? typed : null)
   }
 
   return <>
     <Button icon={Moon} onClick={start}>Hand on for the night</Button>
-    <ConfirmSheet open={open} onClose={() => setOpen(false)} busy={busy} title="Hand on the calls" confirmLabel="Hand on" onConfirm={() => void save()}
-      effect={<>Who goes on with {count}? They stay on the list until somebody is reached.</>}>
+    <ConfirmSheet open={open} onClose={close} busy={busy} title="Hand on the calls" confirmLabel="Hand on" onConfirm={() => void save()}
+      effect={groups.length === 0 ? 'Nothing to call about any more.' : groups.length === 1 ? 'Who goes on with this call? It stays on the list until somebody is reached.'
+        : `Who goes on with these ${groups.length} calls? They stay on the list until somebody is reached.`}>
       <Field label="Name of who goes on" htmlFor={`${id}-name`} error={problem || undefined} errorId={`${id}-wrong`}>
         <Input id={`${id}-name`} value={name} maxLength={120} autoComplete="off" className="h-11" aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${id}-wrong` : undefined}
           onChange={event => { setName(event.target.value); setProblem('') }} />
       </Field>
-      {failed ? <Alert intent="error" size="sm" title="Not handed on">
+      {failed ? <Alert intent="error" size="sm" title={failed.unsure ? 'It isn’t clear yet what was handed on' : 'Not handed on'}>
         <ul className="m-0 list-none p-0">{failed.words.map(words => <li key={words}>{words}</li>)}</ul>
         {failed.unsure ? 'Press Hand on again. What is saved isn’t saved twice.' : failed.others ? 'The others are handed on.' : null}</Alert> : null}
     </ConfirmSheet>

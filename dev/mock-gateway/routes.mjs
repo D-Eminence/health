@@ -1606,7 +1606,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
       const refusal = before.works.map(work => labGiveOut(work)[body.form]).find(Boolean) ?? null
       return [200, { handOverId: before.id, handedOverAt: before.at, replayed: true, refusal, content: refusal ? null : labHandOverContent(made, before.works, body.form, before.id) }]
     }
-    if (before) return [200, { ...before.answer, replayed: true }]
+    if (before) return [200, { ...before.answer, ...(counter[2] === '/contacts' ? { calls: labCallsOf(rows) } : {}), replayed: true }]
     if (counter[2].endsWith('/wrong-address')) {
       const of = made.handOvers.find(entry => entry.id === decodeURIComponent(counter[3]))
       if (!of || of.form !== 'file') return pocProblem(404, 'HAND_OVER_NOT_FOUND', 'No such hand-over.')
@@ -1645,7 +1645,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
         const { call } = work.walkIn
         if (closes) work.walkIn.call = null
         else if (handedOn) call.carriedOnBy = body.carriedOnBy
-        else Object.assign(call, { tries: (call.tries ?? 0) + 1, lastTry: { at: new Date(when).toISOString(), person: body.person, how: body.how }, warned: (call.warned ?? false) || (warning && body.reached) })
+        else Object.assign(call, { tries: (call.tries ?? 0) + 1, lastTry: { at: new Date(when).toISOString(), person: body.person, how: body.how }, warned: (call.warned ?? false) || (warning && body.reached && (body.person === 'patient' || body.person === 'guardian')) })
       }
       return keep({ calls: labCallsOf(rows) })
     }
