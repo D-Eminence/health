@@ -6,7 +6,7 @@ import { typedVital, vitalProblem } from '../../../vitalNumber'
 import { ErrorBox } from '../parts/Notices'
 import type { FieldErrors, SubmitOutcome } from '../parts/RecordForm'
 import { COMPLETE_FIELD, REASON_SHORT, visitLabel } from './records'
-import { vitalFlag, type VitalsAge } from './ranges'
+import { marksNote, vitalFlag, type VitalsAge } from './ranges'
 import { BOTH_BP, CHANGE_ONE, ENTER_ONE, VITAL_FIELDS, bodyMassIndex, fieldLabel, measured, type VitalValues } from './vitals'
 
 /** The group of measurements, as a problem's key: a rule about the values together is told at the group. */
@@ -33,8 +33,11 @@ function startValues(current: VitalValues | undefined) {
  * both blood pressure readings or neither, and for a correction a changed value and a reason of three characters.
  * The first problem takes focus; a field's problem clears as it changes. The visit chosen stays chosen, and offered,
  * while another page of visits is shown, as today's encounter being documented does (Clinical.tsx:1288-1292, :1795).
+ *
+ * What is said about the marks (marksNote) stands right above the measurements and describes their group, so it is beside
+ * the boxes on a phone and a screen reader says it with the first of them; also where the page above says it already.
  */
-export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, current, groupLabel, hint, age, note, submitLabel, onSubmit, children }: {
+export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, current, groupLabel, hint, age, submitLabel, onSubmit, children }: {
   mode: 'record' | 'correct'
   /** The visits on the page of visits shown. */
   visits?: readonly Encounter[]
@@ -48,8 +51,6 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
   hint?: string
   /** The patient's age when this reading is, or was, taken: what is marked as typed, and whether a BMI is worked out. */
   age: VitalsAge
-  /** What is said once about the marks (marksNote), where the page around the form doesn't say it already. */
-  note?: string | null
   submitLabel: string
   onSubmit: (input: VitalsInput) => Promise<SubmitOutcome>
   /** Between the fields and the footer. */
@@ -57,6 +58,8 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
 }) {
   const id = useId()
   const groupErrorId = `${id}-values-error`
+  const noteId = `${id}-marks-note`
+  const note = marksNote([age])
   const [visit, setVisit] = useState<Encounter | null>(initialVisit)
   const [values, setValues] = useState(() => startValues(current))
   const [reason, setReason] = useState('')
@@ -158,11 +161,11 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
             </EhrSelect>
           </EhrField>
         ) : null}
-        {note ? <p className="hid-ehr-clinical-note hid-ehr-clinical-form-full">{note}</p> : null}
+        {note ? <p id={noteId} className="hid-ehr-clinical-note hid-ehr-clinical-form-full">{note}</p> : null}
         <div
           role="group"
           aria-label={groupLabel}
-          aria-describedby={errors[VALUES] ? groupErrorId : undefined}
+          aria-describedby={[errors[VALUES] ? groupErrorId : '', note ? noteId : ''].filter(Boolean).join(' ') || undefined}
           className="hid-ehr-clinical-form-full hid-ehr-clinical-triage-group"
         >
           {VITAL_FIELDS.map(field => {

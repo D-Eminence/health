@@ -48,7 +48,8 @@ export const VITALS_RECORDED = 'Vitals recorded'
  * entered in error" for the whole reading. Nothing is read here but a vital's corrections: the list is the encounter
  * page's own (with the readings entered in error, each with classic's "Entered in error" badge and RETRACTED_TEXT,
  * never struck through), read again after either change. Each reading is marked by the patient's age when it was taken;
- * where the marks aren't an adult's as usual, one sentence above the readings says so for the whole card.
+ * where the marks aren't an adult's as usual, one sentence above the readings says so for the whole card, and a correction
+ * says it again beside its boxes (VitalsForm).
  */
 export function VitalsCard({ chart, encounterId, list, canRecord }: {
   chart: Chart

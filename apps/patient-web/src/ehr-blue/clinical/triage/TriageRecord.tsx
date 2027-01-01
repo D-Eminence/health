@@ -100,7 +100,8 @@ type Reload = () => Promise<{ readonly items: readonly ClinicalRecord[] } | { re
  * actions" menu), "Connected hospital history" (the visit, then the
  * encounter's records in the other workspaces: ConnectedHistory) and "Preserved versions & amendments" (what each
  * correction replaced). Every value on it, the form's too, is marked by the patient's age when the reading was taken;
- * where the marks aren't an adult's as usual, one sentence above the cards says so for all of them.
+ * where the marks aren't an adult's as usual, one sentence above the cards says so for all of them, and the form says it
+ * again beside its boxes (VitalsForm).
  */
 function VitalRecord({ chart, encounter, vital, reload }: {
   chart: Chart

@@ -137,7 +137,7 @@ export function bodyMassIndex(weightKg: unknown, heightCm: unknown, age: VitalsA
   return (weight / (height * height)).toFixed(1)
 }
 
-/** One part of a reading's one-line summary ("SpO₂ 92%"), with its flag outside the adult range (ranges.ts). */
+/** One part of a reading's one-line summary ("SpO₂ 92%"), with its flag outside the range for its age (ranges.ts). */
 export interface VitalPart {
   readonly key: string
   readonly text: string
@@ -182,7 +182,7 @@ export function vitalSummary(values: VitalValues, age: VitalsAge) {
 
 /**
  * The measurements as a saved record lists them: "BP 120/80 mmHg", "Pulse 80 bpm", "Temperature 37.2 °C", each with
- * its unit and, outside the adult range (ranges.ts), its flag; only those recorded. Then the BMI, when the weight and
+ * its unit and, outside the range for its age (ranges.ts), its flag; only those recorded. Then the BMI, when the weight and
  * height give one (bodyMassIndex), as the reading's one-line summary has it. Both go by `age`, the patient's when the
  * reading was taken (readingAge).
  */

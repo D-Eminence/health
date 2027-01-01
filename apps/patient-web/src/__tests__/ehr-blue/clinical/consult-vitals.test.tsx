@@ -240,13 +240,30 @@ describe('Consultation record: Vitals card', () => {
       expect(corrected.textContent).toBe(`Corrected (correction 1): BP 85/50 mmHg${low} · 130 bpm${high} · SpO₂ 88%${critical} · 20.5 kg · 110 cm${second}`)
 
       fireEvent.click((await card.findAllByRole('button', { name: 'Correct these vitals' }))[0]!)
-      const group = within(card.getByRole('group', { name: 'Corrected vital measurements' }))
+      const form = card.getByRole('group', { name: 'Corrected vital measurements' })
+      const group = within(form)
       fireEvent.change(group.getByLabelText(labelled('Pulse (bpm)')), { target: { value: '130' } })
       // 150/95 and the pulse just typed.
       expect(group.queryAllByText('High')).toHaveLength(marked ? 3 : 0)
       expect(group.queryAllByText(/^BMI /)).toHaveLength(marked ? 1 : 0)
-      // Two readings and a form, one sentence for the card.
-      expect([NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE].flatMap(text => screen.queryAllByText(text).map(() => text))).toEqual(sentence)
+      // One sentence for the card's two readings, and one in the form, above its measurements.
+      const said = (scope: HTMLElement) => [NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE].flatMap(text => within(scope).queryAllByText(text).map(() => text))
+      expect(said(form.closest('form')!)).toEqual(sentence)
+      expect(said(document.body)).toEqual([...sentence, ...sentence])
+    })
+
+    it('says in the correction what is about its own reading: nothing for the later one of an adult with one from before 18', async () => {
+      staff.permissions = [...READS, 'ehr.vital.write']
+      const patient = activePatient()
+      staff.activePatient = { ...patient, lookup: { ...patient.lookup, patient: { ...patient.lookup.patient, dateOfBirth: '2008-06-01' } } }
+      vitals = [FIRST, { ...FIRST, createdAt: '2026-03-02T08:05:00.000Z', id: 'vital-2' }]
+      const card = await openEncounter()
+      await card.findByText(NO_MARKS_BEFORE_18)
+      const [later, before] = card.getAllByRole('button', { name: 'Correct these vitals' })
+      fireEvent.click(later!)
+      fireEvent.click(before!)
+      const forms = card.getAllByRole('group', { name: 'Corrected vital measurements' }).map(group => group.closest('form')!)
+      expect(forms.map(form => within(form).queryAllByText(NO_MARKS_BEFORE_18).length)).toEqual([0, 1])
     })
   })
 

@@ -6,7 +6,7 @@ import { TriageWorkspace, triageStatus } from '../../../ehr-blue/clinical/triage
 import { DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient, allowedLookup, labelled, patientBanner, renderPage } from './harness'
 import { consultationLabel } from '../../../plainLabels'
 import { AGE_ESTIMATED, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
-import { VITAL_FIELDS, fieldLabel, vitalName } from '../../../ehr-blue/clinical/triage/vitals'
+import { ENTER_ONE, VITAL_FIELDS, fieldLabel, vitalName } from '../../../ehr-blue/clinical/triage/vitals'
 import { ALLERGIES_NOT_SHOWN, ALLERGIES_UNREAD, NOTHING_REPORTED } from '../../../ehr-blue/clinical/patients/AllergiesCard'
 import { parseAllergyList } from '../../../staff/allergies'
 import { SAID_FIELDS_REFUSED, SAID_REFUSED, SAID_UNAVAILABLE } from '../../said'
@@ -1299,6 +1299,8 @@ describe('High and Low go by the age when the reading was taken', () => {
   ]
   /** The sentences about the marks in `scope`, each as often as it is there. */
   const said = (scope: HTMLElement = document.body) => SAID.flatMap(sentence => within(scope).queryAllByText(sentence).map(() => sentence))
+  /** What a screen reader says with a form's group of measurements: the text of what it is described by. */
+  const describing = (group: HTMLElement) => (group.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean).map(id => document.getElementById(id)?.textContent)
 
   const typeAll = (form: HTMLElement) => {
     for (const [label, value] of [['Systolic BP (mmHg)', '150'], ['Diastolic BP (mmHg)', '95'], ['Pulse (bpm)', '130'], ['Temperature (°C)', '39.5'],
@@ -1319,11 +1321,28 @@ describe('High and Low go by the age when the reading was taken', () => {
     open('/new')
     const form = (await screen.findByRole('button', { name: 'Save record' })).closest('form')!
     typeAll(form)
-    expect(shown(within(form).getByRole('group', { name: 'Vital measurements' }))).toEqual(typed)
-    expect(shown(screen.getByRole('region', { name: 'Allergies and earlier vitals' }))).toEqual(earlier)
-    // Once on the page, above the measurements.
-    expect(said()).toEqual(sentence)
+    const group = within(form).getByRole('group', { name: 'Vital measurements' })
+    expect(shown(group)).toEqual(typed)
+    const context = screen.getByRole('region', { name: 'Allergies and earlier vitals' })
+    expect(shown(context)).toEqual(earlier)
+    // Once in each part: above the earlier vitals, and above the measurements, whose group is described by it.
+    expect(said(context)).toEqual(sentence)
     expect(said(form)).toEqual(sentence)
+    expect(said()).toEqual([...sentence, ...sentence])
+    expect(describing(group)).toEqual(sentence)
+  })
+
+  it('on Record vitals without an earlier reading, in the form alone, and the group keeps it beside what is wrong', async () => {
+    bornOn('2020-04-12')
+    vitals = []
+    open('/new')
+    const form = (await screen.findByRole('button', { name: 'Save record' })).closest('form')!
+    expect(said()).toEqual([NO_MARKS_FOR_A_CHILD])
+    expect(said(form)).toEqual([NO_MARKS_FOR_A_CHILD])
+    fireEvent.change(within(form).getByLabelText(labelled('Visit')), { target: { value: ENCOUNTER_ID } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save record' }))
+    await within(form).findByText(ENTER_ONE)
+    expect(describing(within(form).getByRole('group', { name: 'Vital measurements' }))).toEqual([ENTER_ONE, NO_MARKS_FOR_A_CHILD])
   })
 
   it('on Record vitals, above the earlier vitals where there is no form to say it', async () => {
@@ -1431,8 +1450,11 @@ describe('High and Low go by the age when the reading was taken', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Correct these vitals' }))
     const form = screen.getByRole('button', { name: 'Save correction' }).closest('form')!
     typeAll(form)
-    expect(shown(within(form).getByRole('group', { name: 'Corrected vital measurements' }))).toEqual(marks.typed)
-    // Still once: the page above says it for the form too.
-    expect(said()).toEqual(sentence)
+    const group = within(form).getByRole('group', { name: 'Corrected vital measurements' })
+    expect(shown(group)).toEqual(marks.typed)
+    // In the form too, above its measurements: the page's own sentence is far above them on a phone.
+    expect(said(form)).toEqual(sentence)
+    expect(describing(group)).toEqual(sentence)
+    expect(said()).toEqual([...sentence, ...sentence])
   })
 })

@@ -278,6 +278,7 @@ describe('every page follows, for a child of 6', () => {
   const said = () => NOTES.flatMap(note => screen.queryAllByText(note).map(() => note))
 
   const triage = <TriageWorkspace />
+  /** Each page, and what it marks. Record vitals says the sentence in its form as well. */
   const PAGES: readonly (readonly [string, ReactElement, string, string, () => Promise<HTMLElement>])[] = [
     ['the Triage & Vitals list', triage, 'triage', '', () => screen.findByRole('table', { name: 'Triage & Vitals' })],
     ['the reading’s page', triage, 'triage', `/${ENCOUNTER_ID}~${VITAL_ID}`, async () => (await screen.findByRole('heading', { level: 2, name: 'Saved record' })).closest('section')!],
@@ -295,7 +296,7 @@ describe('every page follows, for a child of 6', () => {
     const shown = await scope()
     expect(marked(shown)).toEqual(MARKS)
     expect(shown.textContent).not.toMatch(/BMI ?:? ?\d/)
-    expect(said()).toEqual([MARKS_BY_A_CHILDS_AGE])
+    expect(said()).toEqual(rest === '/new' ? [MARKS_BY_A_CHILDS_AGE, MARKS_BY_A_CHILDS_AGE] : [MARKS_BY_A_CHILDS_AGE])
   })
 
   it('the quick view', async () => {
@@ -314,7 +315,7 @@ describe('every page follows, for a child of 6', () => {
       fireEvent.change(input, { target: { value } })
       return input.parentElement!.textContent
     }
-    await waitFor(() => expect(said()).toEqual([MARKS_BY_A_CHILDS_AGE]))
+    await waitFor(() => expect(within(form).getAllByText(MARKS_BY_A_CHILDS_AGE)).toHaveLength(1))
     expect([beside('Systolic BP (mmHg)', '111'), beside('Diastolic BP (mmHg)', '71'), beside('Pulse (bpm)', '130'), beside('Temperature (°C)', '37.5'),
       beside('Respirations / min', '29'), beside('SpO₂ (%)', '88')]).toEqual(['High', 'High', '', 'High', '', 'Critical'])
   })
@@ -324,7 +325,7 @@ describe('every page follows, for a child of 6', () => {
     for (const [, element, path, rest, scope] of PAGES) {
       renderPage(element, path, rest)
       expect(marked(await scope())).toEqual(MARKS.map(mark => mark.replace(/ (?:High|Critical)$/, '')))
-      expect(said()).toEqual([NO_MARKS_FOR_A_CHILD])
+      expect(said()).toEqual(rest === '/new' ? [NO_MARKS_FOR_A_CHILD, NO_MARKS_FOR_A_CHILD] : [NO_MARKS_FOR_A_CHILD])
       cleanup()
     }
   })
