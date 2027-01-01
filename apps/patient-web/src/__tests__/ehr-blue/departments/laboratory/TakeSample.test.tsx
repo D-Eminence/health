@@ -35,6 +35,7 @@ const ALL = ['lab.work-item.read', 'lab.accession.create', 'lab.accession.read',
 const PURPLE = 'Purple top (EDTA), 1 tube', GREY = 'Grey top (fluoride), 1 tube'
 /** Nigeria's clock says 10:00 on Friday 1 January 2027. */
 const NOW = Date.parse('2027-01-01T09:00:00.000Z')
+const WHOSE = '/provider/laboratory/requests/lr-1/whose-sample'
 
 const item = (id: string, testName: string, walkIn: Partial<WalkInRow> = {}, overrides: Record<string, unknown> = {}): LabWorkItem => ({
   id, patientId: null, version: 1, status: 'accepted', testName, accessionId: null, accessionNumber: null, acceptedAt: '2027-01-01T08:50:00.000Z', priority: 'routine',
@@ -46,7 +47,10 @@ const refusal = (status: number, code: string, more: { details?: unknown; rule?:
 const lost = () => new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' })
 
 const list = (...items: LabWorkItem[]) => api.labWorkItems.mockResolvedValue({ items })
-const Where = () => <output data-testid="where" hidden>{useLocation().pathname}{useLocation().search}</output>
+const Where = () => { const { pathname, search, state } = useLocation(); return <output data-testid="where" data-from={JSON.stringify(state)} hidden>{pathname}{search}</output> }
+/** What Back says on the page that was gone to, and where it leads. */
+const from = () => JSON.parse(screen.getByTestId('where').dataset.from ?? 'null') as unknown
+const TEST_PAGE = expect.objectContaining({ from: { to: '/provider/laboratory/work/w-1', label: 'Back to the test' } }) as unknown
 const where = () => screen.getByTestId('where').textContent
 function as(permissions: readonly string[] = ALL, overrides: Partial<FakeFacility> = {}) { session.facility = fakeFacility([...permissions], overrides) }
 const render = (route = '/provider/laboratory/work') => renderDept(<><Laboratory /><Where /></>, { route })
@@ -336,8 +340,11 @@ describe('Take the sample', () => {
   })
 
   it('says that the sample may be swapped', async () => {
+    session.facility = fakeFacility([...ALL, 'lab.walk-in.create'])
     await open([FBC], { row: { swap: 'asked' } })
-    expect(screen.getByText('The sample may be someone else’s. Nothing of this request is given out until that is answered.')).toBeTruthy()
+    expect(screen.getByText('The sample may be someone else’s').closest('[role]')?.textContent ?? document.body.textContent).toContain('Nothing of this request is given out until that is settled.')
+    fireEvent.click(screen.getByRole('link', { name: 'Whose sample is it?' }))
+    expect([where(), from()]).toEqual([WHOSE, TEST_PAGE])
   })
 
   it('asks whether the time is right when it was drawn more than a day ago, and takes it', async () => {
@@ -1160,6 +1167,24 @@ describe('Sample no good', () => {
     await waitFor(() => expect(api.labWalkInRequest.mock.calls.length).toBe(reads + 1))
   })
 
+  it.each([['at once', []], ['also where the other tests of the tube are left alone', ['w-2']]])('goes on to whose sample it is where it may be someone else’s, %s', async (_when, sameTube) => {
+    as([...ALL, 'lab.walk-in.create'])
+    api.labWalkInSampleNoGood.mockResolvedValueOnce({ takeAgain: ['w-1'], sameTube, swapQuestion: true })
+    await open(IN)
+    await click(/^Sample no good/)
+    await why('It may be someone else’s')
+    await click('Mark as no good', await sheet())
+    if (sameTube.length > 0) { expect(where()).toBe('/provider/laboratory/work/w-1'); await click('Cancel', await sheet('These too?')) }
+    expect([where(), from()]).toEqual([WHOSE, TEST_PAGE])
+  })
+
+  it('stays for who can’t settle whose sample it is, and says that it is marked', async () => {
+    api.labWalkInSampleNoGood.mockResolvedValueOnce({ takeAgain: ['w-1'], sameTube: [], swapQuestion: true })
+    await open(IN)
+    await click(/^Sample no good/); await why('It may be someone else’s'); await click('Mark as no good', await sheet())
+    expect([where(), document.body.textContent?.includes('Marked as no good. A new sample is needed.')]).toEqual(['/provider/laboratory/work/w-1', true])
+  })
+
   it('has saved the first also when the second question is closed', async () => {
     api.labWalkInSampleNoGood.mockResolvedValueOnce({ takeAgain: ['w-1'], sameTube: ['w-2'], swapQuestion: false })
     await open(IN)
@@ -1223,6 +1248,27 @@ describe('the same request while it is tested', () => {
     await testing()
     expect(await screen.findByRole('button', { name: 'Sample no good: Full blood count' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /reject/i })).toBeNull()
+  })
+
+  it('leads to whose sample it is, and goes there once the sample is marked for that', async () => {
+    session.facility = fakeFacility([...ALL, 'lab.walk-in.create'])
+    await testing({}, { swap: 'asked' })
+    expect(screen.getByRole('link', { name: 'Whose sample is it?' }).closest('[data-intent]')!.textContent).toContain('The sample may be someone else’s.')
+    api.labWalkInSampleNoGood.mockResolvedValueOnce({ takeAgain: ['w-1'], sameTube: [], swapQuestion: true })
+    await click('Sample no good: Full blood count')
+    fireEvent.click(screen.getByRole('radio', { name: 'It may be someone else’s' }))
+    const lists = api.labWorkItems.mock.calls.length
+    await click('Mark as no good', screen.getByRole('dialog'))
+    expect([where(), from(), api.labWorkItems.mock.calls.length]).toEqual([WHOSE, TEST_PAGE, lists + 1])
+  })
+
+  it('stays on the test for who can’t settle whose sample it is', async () => {
+    await testing()
+    api.labWalkInSampleNoGood.mockResolvedValueOnce({ takeAgain: ['w-1'], sameTube: [], swapQuestion: true })
+    await click('Sample no good: Full blood count')
+    fireEvent.click(screen.getByRole('radio', { name: 'It may be someone else’s' }))
+    await click('Mark as no good', screen.getByRole('dialog'))
+    expect([where(), document.body.textContent?.includes('Marked as no good. A new sample is needed.')]).toEqual(['/provider/laboratory/work/w-1', true])
   })
 
   it('prints a label that names every test in its tube', async () => {

@@ -137,6 +137,12 @@ is refused. The types are in `apps/patient-web/src/staff/labWalkIns.ts`.
   details as they should be, whether a new slip was signed, and why → the new version, the tests to check again (`checkAgain`), those not done at the
   new age (`notForAge`), and whether the labels and papers must be printed again (`reprintNeeded`). Only for the same person: what looks
   like another person is refused (`USE_WRONG_PERSON`), and so is a correction of what somebody else corrected meanwhile (`VERSION_CONFLICT`).
+- In one request `details.age` is the age as it was typed, with `saidOn`, and `details.ageNow` the age today: the pages show `ageNow`, and the
+  correction's box has `age`. In the list and the search `age` is the age today.
+- `POST /api/v1/lab/walk-in-requests/:id/swap-answers` (`lab.walk-in.create`) with an `Idempotency-Key` and `{ answer, otherRequestIds, reason }`:
+  whether a sample of the request could be someone else's. It answers `{ swap }`, as the request stands then. The request says that it is asked with `swap`: `asked` here, or `named` by another
+  request. With `yes` the other requests it could belong to are named, and their results are held until it is settled there too. Refused where nobody
+  asks (`NOT_ASKED`), and a `yes` on a request that another one named (`USE_WRONG_PERSON`): that one needs a new sample.
 - `GET /api/v1/lab/work-items/:id` opens a test that the work list doesn't go back to.
 - **An unpaid bill never holds the sample or a result** here: the page offers "Pay later" beside the payment.
 

@@ -18,6 +18,7 @@ import { takenMoment } from './labSteps'
 import { personBanner, RequestBill } from './LabRequest'
 import { Refused } from './Refused'
 import { RequestLink } from './RequestLinks'
+import { MaySwapped, useWhoseSample } from './MaySwapped'
 import { SampleNoGood } from './SampleNoGood'
 import { mayBePregnant, personOf, walkInOf, waitedText } from './stage'
 import { Tick } from './Tick'
@@ -126,6 +127,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
   const read = useWalkInRequest(facilityId, row.requestId)
   const person = personOf(item)
   const focus = useFocusById()
+  const toWhoseSample = useWhoseSample()
   const { print, notPrinted, area } = usePrint()
   const [draft, setDraft] = useState(EMPTY)
   /** The tests the server wants the kind of sample of, and those it doesn't take at this age. */
@@ -304,7 +306,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
   return <FormPage wide back={{ to: backTo, label: 'Back to the work list' }} title={<span id="lab-record-title" tabIndex={-1} className="outline-none">{asked || taken.length === 0 ? 'Take the sample' : 'Sample taken'}</span>}
     description={[row.number, isUrgent(item.priority) ? 'Urgent' : null, asked && waited ? `waiting ${waited}` : null].filter(Boolean).join(' · ')}>
     {personBanner(person)}
-    {row.swap ? <Alert intent="warning">The sample may be someone else’s. Nothing of this request is given out until that is answered.</Alert> : null}
+    {row.swap ? <MaySwapped requestId={row.requestId} from="Back to the test" /> : null}
     {read.error ? <Alert intent="error" title="Couldn’t load this request" action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>{read.error}</Alert> : null}
     {read.status === 'off' ? <Alert intent="warning">Requests of people who walk in can’t be opened here yet.</Alert> : null}
     {read.status === 'loading' && !request ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
@@ -410,8 +412,9 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
             <p className="m-0 text-[14px] text-ink-2 break-words">{[tube, `drawn ${formatDateTime(tests[0]!.sample!.collectedAt)}${tests[0]!.sample!.drawnBy ? ` by ${tests[0]!.sample!.drawnBy}` : ''}`].filter(Boolean).join(' · ')}</p>
           </div>
           {permissions.includes('lab.specimen.reject') && tests.every(test => !test.resultId) ? <SampleNoGood facilityId={facilityId} requestId={row.requestId} tests={tests} known={request.tests} subject={subject}
-            onSaved={ids => {
+            onSaved={(ids, swap) => {
               read.reload(); onChanged(); setRefused('')
+              if (swap && toWhoseSample(row.requestId)) return
               if (ids.length === 0) { unsure.current = true; return }
               addHere(ids.map(id => [id, 'no good']))
               setNotice({ text: 'Marked as no good. A new sample is needed.' }); focus('lab-record-title')

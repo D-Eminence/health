@@ -1272,6 +1272,8 @@ const labRelease = result => {
   Object.assign(result, { status: 'released', verificationStatus: 'verified', currentReleasedVersion: result.currentVersion })
 }
 const labPaid = n => ({ billId: `bill-lab-paid-${n}`, status: 'paid', dueKobo: 0, receiptNumber: `R-000${370 + n}` })
+/** An age that was typed then, as old as they are today. */
+const labAgeNow = (age, saidOn) => age && { value: age.value + Math.floor((Date.now() - Date.parse(saidOn)) / (MIN * 60 * 24 * { days: 1, months: 30.44, years: 365.25 }[age.unit])), unit: age.unit }
 /** The requests of people who walked in, by their id: what was asked, and how to reach them. */
 const walkIns = new Map()
 /** The tests of one person who walked in, each `[id, test, tube, more]`: one row on the work list for each. */
@@ -1605,7 +1607,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
     })
     return [200, { items, nextPage: page * size < found.length ? page + 1 : null }]
   }
-  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/details|\/collect|\/sample-no-good|\/cancel|\/contacts|\/hand-overs(?:\/([^/]+)\/wrong-address)?)?$/.exec(path)
+  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/details|\/collect|\/sample-no-good|\/swap-answers|\/cancel|\/contacts|\/hand-overs(?:\/([^/]+)\/wrong-address)?)?$/.exec(path)
   if (counter) {
     const made = walkIns.get(decodeURIComponent(counter[1]))
     if (!made) return pocProblem(404, 'WALK_IN_REQUEST_NOT_FOUND', 'No such request.')
@@ -1613,7 +1615,8 @@ function labRoute(method, path, { body, query, headers } = {}) {
     const resultOf = labResultOf
     if (method === 'GET' && !counter[2]) {
       const bill = pocBills.find(entry => entry.lines.some(line => rows.some(work => work.id === line.workItemId)))
-      return [200, { ...made, swap: rows.find(work => work.walkIn.swap)?.walkIn.swap ?? null, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, sensitive: work.walkIn.private, tube: work.walkIn.tube, sample: work.sample,
+      return [200, { ...made, details: { ...made.details, age: made.details.age && { ...made.details.age, saidOn: made.request.takenAt }, ageNow: labAgeNow(made.details.age, made.request.takenAt) },
+        swap: rows.find(work => work.walkIn.swap)?.walkIn.swap ?? null, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, sensitive: work.walkIn.private, tube: work.walkIn.tube, sample: work.sample,
         takeAgain: work.walkIn.takeAgain, checkAgain: work.walkIn.checkAgain, notForAge: work.walkIn.notForAge, ended: work.walkIn.ended, resultId: resultOf(work)?.id ?? null, resultVersion: resultOf(work)?.currentReleasedVersion ?? null,
         giveOut: labGiveOut(work), privateTalkNeeded: work.walkIn.private || labNeedsDoctor(work) })),
       handOvers: made.handOvers, bill: bill ? { id: bill.id, number: bill.number, status: bill.status, totalKobo: bill.totalKobo, dueKobo: bill.dueKobo, refundDueKobo: Math.max(0, bill.paidKobo - bill.totalKobo) } : rows[0]?.bill ? { id: rows[0].bill.billId, status: rows[0].bill.status, dueKobo: 0, refundDueKobo: 0 } : null }]
@@ -1667,6 +1670,18 @@ function labRoute(method, path, { body, query, headers } = {}) {
         Object.assign(work.walkIn, { age: made.details.age, checkAgain: work.walkIn.checkAgain || again.includes(work), notForAge: young.includes(work) })
       }
       return keep(answer)
+    }
+    if (counter[2] === '/swap-answers') {
+      const reason = String(body.reason ?? '').trim(), others = body.otherRequestIds, asked = rows.find(work => work.walkIn.swap)?.walkIn.swap
+      if (!['no', 'yes'].includes(body.answer) || !Array.isArray(others) || (body.answer === 'yes') !== others.length > 0 || others.includes(made.request.id) || reason.length < 8 || reason.length > 500) {
+        return pocProblem(400, 'VALIDATION_FAILED', 'A field is missing or wrong.')
+      }
+      if (others.some(id => !walkIns.has(id))) return pocProblem(404, 'WALK_IN_REQUEST_NOT_FOUND', 'No such request.')
+      if (!asked) return pocProblem(409, 'NOT_ASKED', 'Nobody asks that.')
+      if (asked === 'named' && body.answer === 'yes') return pocProblem(409, 'USE_WRONG_PERSON', 'Another request named this one.')
+      for (const work of rows) work.walkIn.swap = null
+      for (const work of labWork.filter(entry => others.includes(entry.walkIn?.requestId))) work.walkIn.swap ??= 'named'
+      return keep({ swap: null })
     }
     const about = (status, code, works) => [status, { ...pocProblem(status, code, 'These tests.')[1], errors: [{ field: 'tests', messages: works.map(work => work.id) }] }]
     const asked = counter[2] === '/collect' ? body.samples?.map(sample => sample.workItemId) : counter[2] === '/contacts' ? body.tests?.map(test => test.workItemId) : counter[2] === '/hand-overs' ? body.results?.map(result => result.workItemId) : body.workItemIds
@@ -1734,7 +1749,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
         const { specimenType, tube } = body.samples[index]
         const accession = labAccession(work.id, specimenType ?? (work.walkIn.tube.startsWith('Urine') ? 'Urine' : 'Blood'), body.received ? 'received' : 'collected')
         work.sample = { collectedAt: new Date(drawn).toISOString(), drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod }
-        Object.assign(work.walkIn, { takeAgain: false, call: null, tube: tube ?? work.walkIn.tube })
+        Object.assign(work.walkIn, { takeAgain: false, call: null, tube: tube ?? work.walkIn.tube, swap: work.walkIn.swap === 'named' ? null : work.walkIn.swap })
         return { workItemId: work.id, accessionId: accession.id, accessionNumber: accession.accessionNumber, specimen: accession.specimens[0].id, tube: work.walkIn.tube }
       })
       return keep({ tests, lateSample: drawn < Date.now() - DAY })

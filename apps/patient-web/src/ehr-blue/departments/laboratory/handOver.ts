@@ -1,8 +1,9 @@
 import { formatDate, formatPhone } from '@hid/ui/display'
-import { ageText, type HandOver, type HandOverForm, type HandOverInput, type HandOverTo, type PersonCheck, type WalkInRequest, type WalkInRequestTest } from '../../../staff/labWalkIns'
+import { ageOf, ageText, type HandOver, type HandOverForm, type HandOverInput, type HandOverTo, type PersonCheck, type WalkInRequest, type WalkInRequestTest } from '../../../staff/labWalkIns'
 import { CRITICAL_ON_PAPER, everydayTest } from './asFile'
 import { wholeYears } from './stage'
 import { WALK_IN_WORDS } from './walkInAnswer'
+import { MAY_BE_SWAPPED } from './walkInRow'
 
 /*
  * Giving a walk-in's result out (GiveResult.tsx): who may take it, what is asked first, and what is sent. Whether a result may be
@@ -14,7 +15,7 @@ const WHY_NOT: Readonly<Record<string, string>> = {
   RESULT_NOT_RELEASED: 'Not checked and released yet.',
   RESULT_WITHDRAWN: 'This result was taken back.',
   CORRECTION_WAITING: 'A correction is waiting. Check and release it first.',
-  SWAP_OPEN: 'The sample may be someone else’s.',
+  SWAP_OPEN: MAY_BE_SWAPPED,
   NOT_FOR_AGE: 'Not for somebody under 18. Ask the clinical lead.',
   CHECK_AGAIN: 'Sex or age changed. Save, check and release it again.',
   WORK_ENDED: 'This test was ended.',
@@ -54,7 +55,7 @@ export const needsDoctor = (test: WalkInRequestTest) => test.giveOut?.file === '
 /** Somebody a result may be given to: `is` says who they are. */
 export interface Receiver { readonly to: HandOverTo; readonly name: string; readonly is: string }
 /** The patient, or the adult named with a child. One still named with somebody who is 18 by now gets nothing of theirs. */
-export const ownReceiver = ({ details }: WalkInRequest): Receiver => details.guardian && !((wholeYears(details.age, details.dateOfBirth) ?? 0) >= 18)
+export const ownReceiver = ({ details }: WalkInRequest): Receiver => details.guardian && !((wholeYears(ageOf(details), details.dateOfBirth) ?? 0) >= 18)
   ? { to: 'guardian', name: details.guardian.name, is: details.guardian.relation } : { to: 'patient', name: details.name, is: 'the patient' }
 /** Who was named to collect the paper. */
 export const collectorOf = ({ details }: WalkInRequest): Receiver | null => details.collector
@@ -71,7 +72,8 @@ export const alsoOnPaper = (request: WalkInRequest, open: string) => request.tes
 export interface Check { readonly key: PersonCheck; readonly text: string }
 /** What the person can be asked, as the request has it. Somebody who was rung on their number proves nothing by it. */
 export function checksOf({ request, details }: WalkInRequest, rung: boolean): Check[] {
-  const born = details.dateOfBirth ? `Date of birth: ${formatDate(details.dateOfBirth)}` : details.age ? `Age: ${ageText(details.age)}` : null
+  const age = ageOf(details)
+  const born = details.dateOfBirth ? `Date of birth: ${formatDate(details.dateOfBirth)}` : age ? `Age: ${ageText(age)}` : null
   return [{ key: 'name', text: `Name: ${details.name}` },
     ...(born ? [{ key: 'date_of_birth_or_age' as const, text: born }] : []),
     ...(details.phone && !rung ? [{ key: 'phone' as const, text: `Phone: ${formatPhone(details.phone)}` }] : []),

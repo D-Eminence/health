@@ -4749,3 +4749,26 @@ coordinator's points on health#460.
 - **"Opened what was recorded at an outreach"** for a record of that kind, or "Tried to open…" where it was refused. Without words of its own it
   would have read as the health information that a patient entered. The server doesn't write this kind of entry yet.
 - **Code:** `audit/actionLabels.ts`, `actionLabels.spec-tables.md`. **Tests:** `auditRow.test.ts`.
+
+## 2027-01-01: Whose sample is it? (demo facilities only)
+
+- **"Whose sample is it?"** where a sample of a request may be someone else's. It opens by itself when a sample is marked as no good for that
+  reason, and from the request, each of its tests, its results and the list of calls. Until it is answered nothing of the request is given out,
+  and it can be left open.
+- **No, it is theirs:** with how they know. **Yes, it could be:** the other requests it could belong to are found by number, phone number or name, and
+  ticked. Nothing of those is given out either until it is settled there too, and the page leads to each of them.
+- **On a request that another one named,** "yes" isn't saved: the page says to mark its samples as no good, or to take new ones, and leads to the tests.
+- **Which sample it is about:** the one in doubt, never one that was taken since. With "yes", other tests from the same tube are to be marked first, and
+  the page names what is no longer held before it saves, and again after.
+- **After it is saved** the page says which new samples are still to be taken, and which samples of the same request to look at too.
+- **After a lost answer** the same press can't save twice, and the answer can't be changed until it is known. If a colleague answered first, or the
+  samples changed while the page was open, nothing is saved and the page says so, also which ticked requests are not held.
+- **The age of today** is shown where only an age was typed, and who may take a result goes by it. The box where details are corrected keeps what was
+  said, with the day it was said.
+- **From the calls** Back leads to the calls again. Who can't settle it is sent to a colleague.
+- **Ticked requests stay** while another is searched for; one unticked by mistake stays until the next search.
+- **Order:** after correcting the details. The laboratory's server doesn't have this route yet. Real facilities see none of it.
+- **Code:** `laboratory/WhoseSample.tsx`, `PickRequests.tsx`, `MaySwapped.tsx`, `requestFinder.ts` (new; the last was part of `Requests.tsx`), `Requests.tsx`,
+  `OneRequest.tsx`, `LabRequest.tsx`, `TakeSample.tsx`, `SampleNoGood.tsx`, `Results.tsx`, `CallPage.tsx`, `CallsCard.tsx`, `calls.ts`, `handOver.ts`, `walkInRow.ts`,
+  `requestSearch.ts`, `CorrectDetails.tsx`, `correctDetails.ts`, `personFields.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `WhoseSample.test.tsx` (new), `TakeSample.test.tsx`, `GiveResult.test.tsx`, `LabCalls.test.tsx`, `CorrectDetails.test.tsx`, `Requests.test.tsx`. Made-up people only.

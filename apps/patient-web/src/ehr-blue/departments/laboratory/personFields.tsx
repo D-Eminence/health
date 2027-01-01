@@ -43,7 +43,7 @@ export function Choice<T extends string>({ form: { missing }, box, label, value,
 const UNITS = [{ value: 'years', label: 'Years' }, { value: 'months', label: 'Months' }, { value: 'days', label: 'Days' }] as const
 
 /** Who the patient is, who comes with a child, and whom the laboratory rings. */
-export function PatientFields({ form, child }: { readonly form: Form; readonly child: boolean }) {
+export function PatientFields({ form, child, ageHint }: { readonly form: Form; readonly child: boolean; readonly ageHint?: string }) {
   const { draft, set } = form
   // Said before the questions are asked, not after them.
   const young = tooYoung(draft), notAtThisAge = young.length > 0 ? tooYoungFor(young) : undefined
@@ -57,7 +57,7 @@ export function PatientFields({ form, child }: { readonly form: Form; readonly c
         options={[{ value: 'birth', label: 'Date of birth' }, { value: 'age', label: 'Age' }]} />
       {draft.by === 'birth' ? <TextField form={form} box="born" label="Date of birth" type="date" problem={notAtThisAge} className="max-w-xs" />
         : <div className="flex flex-wrap items-end gap-3">
-          <TextField form={form} box="age" label={`Age in ${draft.unit}`} inputMode="numeric" maxLength={4} problem={notAtThisAge} className={notAtThisAge ? 'w-full max-w-xs' : 'w-36'} />
+          <TextField form={form} box="age" label={`Age in ${draft.unit}`} inputMode="numeric" maxLength={4} problem={notAtThisAge} hint={ageHint} className={notAtThisAge || ageHint ? 'w-full max-w-xs' : 'w-36'} />
           <Segmented<AgeUnit> ariaLabel="Years, months or days" value={draft.unit} onChange={unit => set({ unit, age: draft.age })} options={UNITS} />
         </div>}
     </div>

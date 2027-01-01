@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LabExecution, LabResultRevision, LabWorkItem } from '../../../../staff/api'
@@ -790,6 +790,7 @@ describe('what was asked of one says nothing of another', () => {
     ['somebody else is named to collect it', () => change({ details: { ...atServer.details, collector: { name: 'Kemi Example', relation: 'aunt' } } }), 'Kemi Example, aunt'],
     ['the name was corrected', () => change({ details: { ...atServer.details, name: 'Ada Corrected (fictional)' } }), 'Name: Ada Corrected (fictional)'],
     ['the age was corrected', () => change({ details: { ...atServer.details, age: { value: 35, unit: 'years' } } }), 'Age: 35 years'],
+    ['they got older', () => change({ details: { ...atServer.details, ageNow: { value: 35, unit: 'years' } } }), 'Age: 35 years'],
   ])('starts again where %s', async (_what, correct, words) => {
     request(SISTER)
     await open(); await press(PAPER)
@@ -821,6 +822,12 @@ describe('what was asked of one says nothing of another', () => {
 
   it('gives somebody who is 18 by now their own result, though an adult is still named with them', async () => {
     request({ guardian: { name: 'Kemi Example', relation: 'mother' } })
+    await open(); await press(PAPER)
+    expect(sheet().textContent).toContain('Give the paper only to Ada Example (fictional), the patient.')
+  })
+
+  it('counts an age that was typed on to today', async () => {
+    request({ age: { value: 17, unit: 'years' }, ageNow: { value: 18, unit: 'years' }, guardian: { name: 'Kemi Example', relation: 'mother' } })
     await open(); await press(PAPER)
     expect(sheet().textContent).toContain('Give the paper only to Ada Example (fictional), the patient.')
   })
@@ -1899,6 +1906,19 @@ describe('where it isn’t offered', () => {
     api.labWalkInRequest.mockReturnValue(new Promise(() => {}))
     await show({ walkIn: walkInRow({ age: { value: 34, unit: 'years' }, ...held }) })
     expect(screen.getByText('Don’t give this out now').closest('[data-intent]')!.textContent).toContain(words)
+  })
+
+  it('leads to whose sample it is, as the request says it stands', async () => {
+    const held = [ready('work-item-1', { giveOut: { paper: 'SWAP_OPEN', file: 'SWAP_OPEN' } })], may = { permissions: [...MAY, 'lab.walk-in.create'] }
+    request({}, held, { swap: 'named' })
+    await show({}, may)
+    const link = await screen.findByRole('link', { name: 'Whose sample is it?' })
+    expect([link.getAttribute('href'), link.closest('[data-intent]')!.textContent]).toEqual(['/provider/laboratory/requests/lr-1/whose-sample', expect.stringContaining('The sample may be someone else’s.')])
+    // Settled by now, though the list was read before.
+    cleanup(); request({}, [ready('work-item-1', { giveOut: { paper: 'CHECK_AGAIN', file: 'CHECK_AGAIN' } })])
+    await show({ walkIn: walkInRow({ age: { value: 34, unit: 'years' }, swap: 'named' }) }, may)
+    expect(await screen.findByText(/Save, check and release it again/)).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Whose sample is it?' })).toBeNull()
   })
 
   it('lists no test that was cancelled', async () => {

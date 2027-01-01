@@ -21,12 +21,14 @@ import { ResultSlip, usePrint, type SlipLine } from './labPrint'
 import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
 import { useEveryMinute, useLasting } from './calls'
 import { NOT_NOW, whyNot } from './handOver'
+import { WhoseSampleLink } from './MaySwapped'
 import { HandOvers } from './HandOvers'
 import { leftText, useTries } from './handOverTries'
 import { useFocusBack, useFocusOnOpened } from './listFocus'
 import { OlderItem, useOlderItem } from './olderItem'
 import { findAll, FindRequest, RequestLink } from './RequestLinks'
 import { useWalkInRequest } from './walkInRequest'
+import { MAY_BE_SWAPPED } from './walkInRow'
 import { GiveResult, Said } from './GiveResult'
 import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem } from './stage'
 
@@ -128,7 +130,7 @@ function givenOut(executions: readonly LabExecution[]) {
 }
 /** Why nothing of a walk-in's test may be given out now, as its row on the list says it, until the request itself is read. */
 const heldBack = (row: WalkInRow): string => [
-  row.ended ? 'This test was ended.' : '', row.swap ? 'The sample may be someone else’s.' : '',
+  row.ended ? 'This test was ended.' : '', row.swap ? MAY_BE_SWAPPED : '',
   row.notForAge ? 'Not for somebody under 18. Ask the clinical lead.' : '', row.checkAgain ? 'Sex or age changed. Save, check and release it again.' : '',
 ].filter(Boolean).join(' ')
 /** What the result's own card says already, where it shows it. */
@@ -228,7 +230,8 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         <div role="status" className="empty:hidden">{checking ? <p className="m-0 text-[14px] text-ink-3">Reading the result again before printing…</p> : null}</div>
         {notGiven ? <Alert intent="warning" title={notGiven.title}>{notGiven.text}</Alert> : null}
         {shown.givable && !walkIn ? lost : null}
-        {held ? <div id="lab-held" tabIndex={-1} className="outline-none"><Alert intent="warning" live={false} title="Don’t give this out now">{held}</Alert></div> : null}
+        {held ? <div id="lab-held" tabIndex={-1} className="outline-none"><Alert intent="warning" live={false} title="Don’t give this out now"
+          action={walkIn && (request.data ? request.data.swap : walkIn.swap) ? <WhoseSampleLink requestId={walkIn.requestId} from="Back to the result" /> : undefined}>{held}</Alert></div> : null}
         {correcting.length > 0 ? <Alert intent="warning" title="A correction is waiting to be checked">
           {correcting.map(execution => execution.test.name).join(', ')}: the result below is being corrected. Don’t print or give it out until the
           correction is checked and released.</Alert> : null}
