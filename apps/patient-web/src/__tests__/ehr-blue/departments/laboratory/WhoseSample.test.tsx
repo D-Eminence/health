@@ -407,6 +407,7 @@ describe('where it isn’t saved', () => {
   it.each([
     ['another sample was marked', { tests: [FBC, { ...MALARIA, takeAgain: true }] }],
     ['a new sample was taken', { tests: [{ ...FBC, takeAgain: false, sample: { ...sample, collectedAt: '2027-01-01T09:00:00.000Z' } }, MALARIA] }],
+    ['a new sample was taken and marked too', { tests: [{ ...FBC, sample: { ...sample, collectedAt: '2027-01-01T09:00:00.000Z' } }, MALARIA] }],
     ['a test ended', { tests: [FBC, { ...MALARIA, ended: {} }] }],
   ])('saves nothing for samples nobody looked at: %s meanwhile', async (_what, more: Partial<WalkInRequest>) => {
     await open(); atServer = { ...atServer, ...more }
@@ -414,6 +415,16 @@ describe('where it isn’t saved', () => {
     expect([focused(), api.answerLabSwap.mock.calls.length]).toEqual(['Error: The samples changed while this page was open, so nothing was saved. Look at them again before you answer.', 0])
     await press('Save')
     expect([kept.length, focused()]).toEqual([1, 'Saved: the sample is theirs'])
+  })
+
+  it('asks no more if they want to leave, once nothing was sent', async () => {
+    await open()
+    let read: () => void = () => {}
+    api.labWalkInRequest.mockImplementationOnce(() => new Promise(resolve => { read = () => resolve({ ...atServer, tests: [FBC, { ...MALARIA, takeAgain: true }] }) }))
+    await no(); await follow('Back to the request')
+    expect(screen.queryByRole('dialog')).not.toBeNull()
+    await act(async () => { read() })
+    expect([screen.queryByRole('dialog'), api.answerLabSwap.mock.calls.length]).toEqual([null, 0])
   })
 
   it('looks at the samples again where it was answered, and is asked once more', async () => {

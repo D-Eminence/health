@@ -102,7 +102,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
   /** It isn't asked as it was: what the request says now is shown, with why nothing was saved. */
   function showNow(now: WalkInRequest) {
     setRequest(now)
-    setRefused(!now.swap ? '' : now.swap === 'named' && !named ? SWAP_WORDS.USE_WRONG_PERSON! : LOOK_AGAIN)
+    setRefused(now.swap === 'named' && !named ? SWAP_WORDS.USE_WRONG_PERSON! : LOOK_AGAIN)
     if (!now.swap) focus('lab-whose-settled')
   }
 
