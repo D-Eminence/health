@@ -182,36 +182,111 @@ Registered as `ehr.myPatientEntries` (POST), `ehr.myPatientEntryUploadIntent`, `
 and `ehr.myPatientEntryWithdraw` (status `proposed`) in `packages/contracts/src/registry.ts`; the list is part of
 `ehr.myRecords`.
 
-## 2. Sharing by card: the email and the link it carries
+## 2. Send my card by email, opened with a one-time code (proposed)
 
-**Until this is served, no page promises the card.** The email Health ID sends today names no patient and holds no card or
-health details, and the share page says so. When the card is sent, its words change with it (`routes/ShareRecords.tsx`).
+**Status:** the website's pages are built and **switched off**: `card_shares` is `false` in `config/staging.json` and
+`config/production.json` (the build's `VITE_HID_CARD_SHARES`), and nothing of them is shown, loaded or asked for. While
+switched on, every page still waits for the backend: a plain `404 NOT_FOUND`, as if unrouted, shows nothing of it either.
+The backend is hid-system's card links (`docs/INTERFACE_CONTRACT.md` §59 there is the full contract). This replaces the
+earlier plan, a card in the email itself and a link that opened the records without a code
+(`GET /identity/shared-cards/:token`), which the backend never served.
 
-The product decision (30 Oct 2026): when a patient shares, the provider receives the patient's **Health ID card by email**,
-in full (photo, name, Health ID, blood group, genotype, allergies). The **Open records** link under it opens the records the
-share allows, **with no sign-in or code**. This works whether or not the provider is on Health ID.
+**What the website does.** The patient sends their card to any email address from Access and sharing ("Send my card"):
+the address, an optional private label (only the patient sees it), **Card only** (chosen first) or **Card and records**, and
+**24 hours** or **7 days**. The check step is the consent: it says what is shared, that records can include sensitive
+things, that allergies show exactly as written, that anything added while the link is open is included, that the person can
+keep a copy of what they see, that anyone who can read that inbox can open it, and that an earlier link to the same address
+ends once the new email is sent. Email only: the website never shows a link to copy. The person who receives it opens
+`/card#<token>`, presses **Email me a code**, enters the 6 digits and sees the card, and the records if allowed, read only,
+with who shared it, what it shows and until when. **Close** clears the page and ends the view.
 
-**What the backend needs to do**
+### Patient routes (identity-api, patient session, CSRF)
 
-1. On `POST /identity/me/shares` (and on a confirmed invitation), email the recipient using `docs/email/share-card.html`.
-   - Render the card as an image (PNG, 1200 × 756), because email clients drop CSS gradients.
-   - Fill the template's placeholders.
-   - Include a link `https://<patient host>/card/<token>`.
-2. `GET /api/v1/identity/shared-cards/:token` (public, proposed; registered as `identity.sharedCard`) answers:
-   `{ card: { fullName, hid, ninVerified, bloodGroup, genotype, allergies, photoUrl }, sharedBy, recipientEmail, level, duration, expiresAt, records }`,
-   where `records` has the `GET /ehr/me/records` shape, limited to what `level` allows.
+| Route | Body and answer |
+|---|---|
+| `GET /api/v1/identity/me/card-shares` | 200 `{ items: CardShare[], createdToday, dailyLimit, liveCount, liveLimit }`: live links and those ended in the last 30 days. `createdToday` counts the last 24 hours. Also the website's check that the feature is served. |
+| `POST /api/v1/identity/me/card-shares` | `Idempotency-Key` required; recent sign-in. Body `{ email, label?, scope: 'card' \| 'card_and_records', duration: '24h' \| '7d' }` and **no other field**. The backend records the check step's version itself (`card-share-v2`, the website's `CARD_SHARE_CONSENT_VERSION`): new words there need a new version on both sides. 201 `{ share, delivery, replacedId, replayed: false }`; 200 with `replayed: true` for the same key and body. A live link to the same address ends (`replaced`, named in `replacedId`) only once the new link's email is accepted: with `not_sent` it stays as it was, and with `pending` both may work until the new one is first used, so the website then says that the link sent before still works. |
+| `POST /api/v1/identity/me/card-shares/:id/end` | No body. 200 `{ share }`, the same when it had already ended. The person it was sent to is not told. |
 
-**Safeguards that stand in for a sign-in**
+`CardShare = { id, reference, recipientEmail (null once ended), label (null once ended), recipientHint, scope, duration,
+createdAt, expiresAt, status: 'active' | 'locked' | 'ended' | 'expired', endedAt, endedReason, lockedUntil, delivery:
+'sent' | 'not_sent' | 'pending', openCount, lastOpenedAt }`. `endedReason` is one of `patient_ended`, `replaced`,
+`expired`, `account_deleted`, `patient_inactive`, `address_blocked`, `too_many_wrong_codes`, `not_sent`.
 
-- The token is random and single-share. It works only while the grant is active, and answers 404 once the grant expires
-  or the patient revokes it.
-- Every successful read is written to the patient's access log as "Opened by <recipientEmail>", and notifies the patient.
-- The answer carries `Cache-Control: no-store`, the page is read-only, and the page shows the recipient's email.
-- Rate limit per token, and alert on opens from many networks (a sign of forwarding).
+Refusals the website words: 400 `CARD_SHARE_EMAIL_INVALID`, `CARD_SHARE_OWN_EMAIL`, `CARD_SHARE_DESTINATION_NOT_ALLOWED`
+(demo and QA test accounts only); 403 `PATIENT_RECENT_AUTH_REQUIRED`, `PATIENT_RECENT_RECOVERY_HOLD`;
+409 `IDEMPOTENCY_KEY_REUSED`, `CARD_SHARE_LIVE_LIMIT` (20 open); 429 `CARD_SHARE_CREATE_LIMITED` (5 in 24 hours),
+`CARD_SHARE_ADDRESS_LIMITED` (2 to one address in 24 hours); 404 `CARD_SHARE_NOT_FOUND` on end.
 
-**Risk the product owner accepted:** anyone the email reaches can read the card and open the records, including on
-forwarding or misdelivery. Health data is sensitive personal data under the NDPA 2023, so legal or compliance sign-off is
-recommended before launch.
+An address that isn't emailed, whatever the cause, answers `delivery: 'not_sent'`, with the link ended at once
+(`endedReason: 'not_sent'`); the list says "We couldn't email this one, so nobody can open it." `pending`: "We don't know yet
+if the email arrived." The backend also tells the patient of each new link by email, where their address is confirmed; the
+website doesn't promise it, and says that every card link sent is in their shared links and in Activity.
+
+### The receiver's routes, under `/api/v1/card-share/`
+
+Public, `Cache-Control: no-store`, **never 401** (a patient's session in the same browser is never read, refreshed
+or ended), and the token only ever in a POST body. The website calls them with its own client outside the patient session,
+sends no `X-CSRF-Token`, and never retries.
+
+| Route | Body and answer |
+|---|---|
+| `GET availability` | 204 while on. A 404 keeps the page as it is while switched off. |
+| `POST code` | `{ token (43 characters, base64url), turnstileToken }`, Turnstile action **`card-share-code`**. 202 `{ sentTo, expiresInSeconds: 600, resendAfterSeconds: 60 }`, and a cookie that binds the code to this browser. |
+| `POST verify` | `{ token, code }`. 200 `CardView` and the view's cookie, for the browser's session; the backend ends the view after 30 minutes. |
+| `GET view` | `X-Card-View: <viewId>`. 200 `CardView`. The page asks every 30 seconds while the card is open. |
+| `GET records` (ehr-api) | `X-Card-View`. 200, every key present (below). |
+| `POST end-view` | `X-Card-View`, no body. 204, also when it had already ended. The page sends it on **Close**, once the card is off the page, and says so where no answer came, with Try again. |
+| `POST stop` | `{ stopToken }`: the separate stop token of `/card/stop#<stopToken>` (the link's id, a dot, 43 base64url characters), never the card's. 204 for any well-formed token, known or not. The website's `/card/stop` sends it only when the person presses **Stop these emails**. |
+
+`CardView = { viewId, card: { fullName, healthId, ninVerified }, scope, sharedByFirstName, recipientHint, reference,
+expiresAt, viewExpiresAt }`. **No photo**: the card shows initials, on the receiver's page and in the patient's preview alike.
+`viewId` is not a secret: every later read names it in `X-Card-View`, and each view has a cookie of its own, so two links
+opened in one browser never show one patient's records under another's card. A view that is over, whatever the cause, answers
+one **410 `CARD_SHARE_VIEW_ENDED`**: the website says "This card has closed". It takes a 404 on the 30-second check as the end
+too, and clears the page when the view's time is up by itself, with no answer needed.
+
+Records answer: `{ scope, encounters, encountersMore, notes, notesMore, importedRecords, importedRecordsMore,
+importedHealthProfile, healthProfile: { bloodGroup, genotype, allergies, chronicConditions, medications, notes } | null,
+patientEntries, patientEntriesMore, diagnoses: [], prescriptions: [], labRequests: [], vitals: [], documents: [], limit: 50 }`.
+For a **card-only** link every list is empty and `healthProfile` holds blood group, genotype and allergies only.
+`healthProfile: null` says that the patient has never saved health information here: the card then shows the three that their
+old Health ID account held, from `importedHealthProfile`, as their own card does. Each list holds the newest 50, and the
+website says so where its `…More` is true. An encounter with `importedPaperRecords: true` reads "Imported paper records". An
+older record has its current version alone, and its files carry `id`, `fileName` and `mediaType` only. `patientEntries` is
+`null` where it isn't served, and each one's `documents` is `[]` always: the page says that photos and files are not shown.
+`medications` and `notes` are ehr-api's names for the profile's `currentMedications` and `medicalNotes`; the website reads
+either, and shows "Not available" (not "Not stated") for a field that the answer leaves out.
+
+Refusals the website words: 400 `CARD_SHARE_LINK_INVALID`, `TURNSTILE_*`, `CARD_SHARE_CODE_WRONG` (with `attemptsLeft`);
+410 `CARD_SHARE_ENDED` (unknown, ended or run out) and 429 `CARD_SHARE_LOCKED` open one and the same page, "This link can't be
+opened now"; 410 `CARD_SHARE_CODE_EXPIRED`; 429 `CARD_SHARE_CODE_LIMITED { retryAfterSeconds }` and the gateway's own 429. The
+website reads a `Retry-After` header first and the body's `retryAfterSeconds` otherwise. A right code entered in a browser
+other than the one that asked for it counts as wrong, so the words for a wrong code say to enter it where it was asked for.
+The website never shows a server's own words.
+
+### Inbox and Activity
+
+- Inbox codes, resource type `card-share`, metadata `{ recipientHint, reference }`: `SHARED_CARD_OPENED` ("Someone opened your
+  card using the link sent to a•••"; `opens`, more than one within 30 minutes, reads "2 times"), `SHARED_CARD_LOCKED`,
+  `SHARED_CARD_ENDED` with `reason: 'too_many_wrong_codes'`, and `SHARED_CARD_STOPPED` when the address asked to stop card emails.
+- Activity: `card_opened` (actor kind `card_recipient`), `card_shared`, `card_ended` (actor `patient` or `system`), each with
+  `recipientHint`. The website reads "Opened your shared card using the link sent to a•••", "Sent your card to a•••" and "Ended
+  the card link sent to a•••", with why from `reason`. While switched off, the website leaves these out.
+
+### Emails and the receiver's notice
+
+- The link's email and the code's email are plain text and carry only the link or the code, the reference, the address that
+  stops the emails (`<patient host>/card/stop#<stopToken>`) and the privacy notice's (`<patient host>/card/privacy`). The
+  website's preview of the first follows its text.
+- The patient host is the `web` host in `config/*.json`: `https://app.healthidentitydirectory.com/card` in production.
+- The website's notice at `/card/privacy` says how long the address is kept and who handles it; it has to go on saying what the
+  backend does.
+
+### Before it is switched on
+
+- The backend's routes live on every service and through the gateway, its emails' words read beside the website's preview,
+  and the words of the notice at `/card/privacy` approved.
 
 ## 3. Patient ID review: medical history in Health information (proposed)
 
