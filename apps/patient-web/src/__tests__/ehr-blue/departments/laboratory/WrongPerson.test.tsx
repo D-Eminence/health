@@ -239,11 +239,13 @@ describe('the results of a request made for the wrong person', () => {
     expect(kept[0]!.body.criticalAnswers).toEqual([{ workItemId: 'w-3', critical: true }, { workItemId: 'w-4', critical: false }])
   })
 
-  it('aren’t asked about where they can’t be read and were given out, and nothing changed by reading them later', async () => {
+  it('aren’t asked about where they can’t be read and were given out, nor once they can be', async () => {
     results['w-3'] = refusal(503, 'UNAVAILABLE')
     await open([{ ...POTASSIUM, giveOut: { paper: null, file: null } }])
     expect(screen.queryByRole('radiogroup')).toBeNull()
     why(); results['w-3'] = released('result-3'); await press()
+    expect([kept.length, screen.queryByRole('radiogroup')]).toEqual([0, null])
+    await press()
     expect(kept.map(({ body }) => body.criticalAnswers)).toEqual([[]])
   })
 
@@ -296,7 +298,8 @@ describe('a result that can’t be shown', () => {
   const reads = (numericValue: number, more: Partial<LabResult> = {}, of: Partial<LabResultRevision> = {}) => { results['w-3'] = entered('result-3', more, { numericValue, ...of }) }
   const sent = () => kept.map(({ body }) => body.criticalAnswers)
   const NOW = 'Nothing was saved: a result can be shown now that couldn’t be shown before. Look at it before you press.'
-  const AGAIN = 'Nothing was saved: the request couldn’t be looked at again first. Press the button again.'
+  const GONE = 'Nothing was saved: a result can’t be shown any more. Look at the page again before you press.'
+  const CANT = 'The result can’t be shown just now. Open the test to see it.'
 
   it.each([['after a “Yes”', POTASSIUM, 'Yes'], ['where a checker had said so', { ...POTASSIUM, giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } }, null]] as const)('is urgent all the same %s', async (_what, test, said) => {
     unread(); await open([test]); if (said) say('Potassium', said); why(); await press()
@@ -315,10 +318,13 @@ describe('a result that can’t be shown', () => {
     expect([sent(), steps().includes('Tell anyone who has a printed copy not to use it.')]).toEqual([[[{ workItemId: 'w-3', critical: true }]], true])
   })
 
-  it('says what to do by what it was, where it can be read a moment later', async () => {
-    unread(); await open([{ ...POTASSIUM, giveOut: { paper: null, file: null } }]); why()
-    reads(8.4, { status: 'released', currentReleasedVersion: 1 }, { abnormalFlag: 'critical_candidate', releaseStatus: 'released' }); await press()
-    expect(steps()[0]).toMatch(/^This value was critical\. Find out whose sample it was/)
+  it.each([['as the page opened', false], ['at the press', true]])('says what to do by what it was, where it could be read only %s', async (_what, later) => {
+    const was = () => reads(8.4, { status: 'released', currentReleasedVersion: 1 }, { abnormalFlag: 'critical_candidate', releaseStatus: 'released' })
+    if (later) unread(); else was()
+    await open([{ ...POTASSIUM, giveOut: { paper: null, file: null } }]); why()
+    if (later) was(); else unread()
+    await press(); unread(); await press(); if (kept.length === 0) await press()
+    expect([sent(), /^This value was critical\. Find out whose sample it was/.test(steps()[0]!)]).toEqual([[[]], true])
   })
 
   it.each([['to answer', POTASSIUM, {}], ['to answer, which was checked meanwhile', POTASSIUM, { status: 'verified_not_released' }], ['that nobody was asked about', { ...POTASSIUM, giveOut: { paper: null, file: null } }, { currentReleasedVersion: 1 }]] as const)(
@@ -332,17 +338,33 @@ describe('a result that can’t be shown', () => {
       expect(sent()).toEqual([again ? [{ workItemId: 'w-3', critical: true }] : []])
     })
 
-  it('that was shown before isn’t sent unseen: what was answered stays, for the next press', async () => {
-    reads(4.1); await open([POTASSIUM]); say('Potassium', 'No'); why(); unread(); await press()
-    expect([focused(), kept.length, text().includes('4.1')]).toEqual([`Error: ${AGAIN}`, 0, true])
-    reads(4.1); await press()
+  it.each([['to answer', entered('result-3')], ['that was checked', checked('result-3')]])('any more is asked about as it is now, and can be ended all the same: one %s', async (_what, was) => {
+    results['w-3'] = was; await open([POTASSIUM]); if (screen.queryByRole('radiogroup')) say('Potassium', 'Yes'); why(); unread(); await press()
+    expect([focused(), kept.length, text().includes('6.9'), text().includes(CANT), within(question('Potassium')).queryByRole('radio', { checked: true })]).toEqual([`Error: ${GONE}`, 0, false, true, null])
+    say('Potassium', 'No'); await press()
     expect(sent()).toEqual([[{ workItemId: 'w-3', critical: false }]])
   })
 
-  it('doesn’t hold back one that was checked', async () => {
-    reads(8.4, { status: 'released', currentReleasedVersion: 1 }, { abnormalFlag: 'critical_candidate', releaseStatus: 'released' })
-    await open([{ ...POTASSIUM, giveOut: { paper: null, file: null } }]); why(); unread(); await press()
-    expect([sent(), /^This value was critical\./.test(steps()[0]!)]).toEqual([[[]], true])
+  it('says so before it is ended too, where nobody is asked about it', async () => {
+    unread(); await open([{ ...POTASSIUM, giveOut: { paper: 'SWAP_OPEN', file: 'SWAP_OPEN' } }])
+    expect(lines()).toEqual([`PotassiumIt has a result: that is taken back, and the test ends.${CANT}`])
+  })
+
+  it('and was checked by the time it can be: the value is shown, and the “Yes” counts', async () => {
+    unread(); await open([POTASSIUM]); say('Potassium', 'Yes'); why(); results['w-3'] = checked('result-3'); await press()
+    expect([focused(), screen.queryByRole('radiogroup'), lines()[0]]).toEqual([`Error: ${NOW}`, null, expect.stringContaining('6.9')])
+    await press()
+    expect([sent(), URGENT.test(steps()[0]!)]).toEqual([[[]], true])
+  })
+
+  it('any more, as something else changed, keeps the flag that was read', async () => {
+    critical = ['w-3']; results['w-3'] = checked('result-3')
+    await open([POTASSIUM, SODIUM]); say('Sodium', 'No'); why()
+    const was = api.labWorkItem.getMockImplementation()!
+    api.labWorkItem.mockImplementation(async (facility: string, id: string): Promise<LabWorkItem> => { if (id === 'w-3') throw refusal(503, 'UNAVAILABLE'); return was(facility, id) as Promise<LabWorkItem> })
+    results['w-4'] = entered('result-4', { currentVersion: 2, revisions: [revision(), revision({ version: 2, numericValue: 130 })] }); await press()
+    say('Potassium', 'No'); say('Sodium', 'No'); await press()
+    expect(steps()[0]).toMatch(URGENT)
   })
 
   it('has to be answered again where the request says that it is another version', async () => {
@@ -371,6 +393,28 @@ describe('a “Yes” about a result that a colleague took back first', () => {
       expect(steps()[0]).toBe(LINE('Potassium'))
       expect(steps()[1]).toMatch(/This result was marked as needing a doctor now\./)
     })
+
+  it('counts as well where it was checked first, and then ended', async () => {
+    await open([POTASSIUM]); say('Potassium', 'Yes'); why(); results['w-3'] = checked('result-3'); await press(); ended(); await press()
+    expect(focused()).toContain(LINE('Potassium'))
+  })
+
+  it('is said once, also where the server says that it took it back now', async () => {
+    await open([POTASSIUM, SODIUM]); say('Potassium', 'Yes'); say('Sodium', 'No'); why()
+    atServer = { ...atServer, tests: [{ ...POTASSIUM, giveOut: { paper: 'RESULT_WITHDRAWN', file: 'RESULT_WITHDRAWN' } }, SODIUM] }; results['w-3'] = entered('result-3', { status: 'entered_in_error' })
+    answer = { withdrawn: ['w-3', 'w-4'] }; await press(); await press()
+    expect(steps().filter(step => step!.startsWith('Potassium: '))).toEqual([LINE('Potassium')])
+  })
+
+  it('leaves no question behind, where the server had asked it', async () => {
+    results['w-3'] = checked('result-3')
+    api.endLabWalkInForWrongPerson.mockRejectedValueOnce(refusal(422, 'CRITICAL_ANSWER_NEEDED', { details: [{ field: 'tests', messages: ['w-3'] }] }))
+    await open([POTASSIUM, FBC]); why(); await press(); say('Potassium', 'Yes')
+    atServer = { ...atServer, tests: [{ ...POTASSIUM, resultId: null, giveOut: null }, FBC] }; await press()
+    expect([screen.queryByRole('radiogroup'), text().includes(LINE('Potassium'))]).toEqual([null, true])
+    await press()
+    expect(kept.map(({ body }) => body.criticalAnswers)).toEqual([[]])
+  })
 
   it('is said of none that was only checked', async () => {
     await open([POTASSIUM]); say('Potassium', 'Yes'); why(); results['w-3'] = checked('result-3'); await press()
