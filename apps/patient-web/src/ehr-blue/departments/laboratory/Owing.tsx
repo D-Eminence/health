@@ -9,7 +9,7 @@ import { usePointOfCareOpen } from '../commerce/served'
 import { TakePayment } from '../commerce/TakePayment'
 import { counterTakesPayment } from '../pharmacy/pocFields'
 import { usePaymentSettings } from '../pharmacy/pointOfCare'
-import { owed } from './walkInRequest'
+import { billOf, owed } from './walkInRequest'
 
 /** What is still to pay, or to give back, on the request. It never holds the result. */
 export function Owing({ facilityId, request, permissions, onPaid }: { readonly facilityId: string; readonly request: WalkInRequest; readonly permissions: readonly string[]; readonly onPaid: () => void }) {
@@ -20,7 +20,7 @@ export function Owing({ facilityId, request, permissions, onPaid }: { readonly f
   /** The bill as it was when its payment was begun: one read meanwhile changes nothing under it. */
   const [paying, setPaying] = useState<NonNullable<WorkItemBill> | null>(null)
   const back = bill?.refundDueKobo ?? 0
-  const due: NonNullable<WorkItemBill> | null = bill ? { billId: bill.id, status: bill.status, dueKobo: bill.dueKobo } : null
+  const due = billOf(request)
   const owing = due ? owed(due) : ''
   return <>
     {owing ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><p className="m-0 text-[15px] font-medium text-ink tabular">{owing}</p>

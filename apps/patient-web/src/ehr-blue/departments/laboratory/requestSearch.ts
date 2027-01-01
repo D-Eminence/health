@@ -20,6 +20,9 @@ export function searchedFor(typed: string): string | null {
   return (text.match(/\p{L}/gu) ?? []).length >= 3 ? text : null
 }
 
+/** What was typed in the search of a list, as it is looked for among the requests: a sample's number is none of theirs. */
+export const asRequest = (typed: string) => /^LAB-/i.test(typed.trim()) ? '' : typed
+
 /**
  * What a request was last searched by at a laboratory, or was typed in the search of another of its pages on the way to this one. It can
  * be a name or a phone number, so it is never in an address, which a browser keeps, nor in its storage: in this module's memory only,

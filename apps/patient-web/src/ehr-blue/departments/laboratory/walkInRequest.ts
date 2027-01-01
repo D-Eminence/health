@@ -65,6 +65,10 @@ export const tubeLabels = (request: WalkInRequest, person: LabPerson, tests: rea
     requestNumber: request.request.number, date: stampText(inTube[0]!.sample!.collectedAt),
   }))
 
+/** The bill of a request, as the payment pages take one; null where nothing is on one. */
+export const billOf = ({ bill }: WalkInRequest): NonNullable<WorkItemBill> | null => bill && bill.status !== 'void'
+  ? { billId: bill.id, status: bill.status, dueKobo: bill.dueKobo, ...(bill.pendingCheckKobo ? { pendingCheckKobo: bill.pendingCheckKobo } : {}) } : null
+
 /** What is still to pay, as the bill was last read: said beside the request, and never in the way of the sample or the result. */
 export function owed(bill: NonNullable<WorkItemBill>): string {
   const waiting = waitingForCheckKobo(bill)

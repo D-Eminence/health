@@ -47,9 +47,18 @@ function Find({ facilityId, permissions }: { readonly facilityId: string; readon
     setFound({ q, shown, items: before, next: page, busy: true, problem: '' })
     const came = await walkInAnswer(staffApi.findLabWalkIns(facilityId, q, page))
     if (turn.current !== mine) return
-    setFound(came.ok ? { q, shown, items: [...before, ...came.data.items.filter(item => !before.some(({ id: had }) => had === item.id))], next: came.data.nextPage, busy: false, problem: '' }
-      : { q, shown, items: before, next: page, busy: false, problem: came.notAvailable ? 'Requests can’t be searched here yet.' : came.error })
+    const news = came.ok ? came.data.items.filter(item => !before.some(({ id: had }) => had === item.id)) : []
+    // Those it had may say something else by now: one was opened meanwhile, and its tests cancelled.
+    setFound(current => {
+      const items = current?.items ?? before
+      return came.ok ? { q, shown, items: [...items, ...news], next: came.data.nextPage, busy: false, problem: '' }
+        : { q, shown, items, next: page, busy: false, problem: came.notAvailable ? 'Requests can’t be searched here yet.' : came.error }
+    })
+    // The button for older ones goes with the last of them, and where none came.
+    if (page > 1) focus(came.ok ? [...news.slice(0, 1).map(item => `lab-found-${item.id}`), 'lab-find-title'] : 'lab-find-again', true)
   }
+  /** The button goes with the words it stands beside. */
+  function again({ q, shown, next, items }: Found) { void look(q, shown, next ?? 1, items); focus(['lab-find-more', 'lab-find-title'], true) }
   function search(text: string) {
     const q = searchedFor(text)
     setWrong(q === null)
@@ -92,7 +101,7 @@ function Find({ facilityId, permissions }: { readonly facilityId: string; readon
       </form>
       <p role="status" className="m-0 text-[15px] text-ink-2 empty:hidden [overflow-wrap:anywhere]">{!found ? '' : found.busy && count === 0 ? 'Searching…' : found.problem && count === 0 ? ''
         : count === 0 ? `No request found for “${found.shown}”. Check the spelling, or search by another name or number.`
-          : `${count === 1 && !more ? '1 request' : more ? `The ${count} newest requests` : `${count} requests`} for “${found.shown}”.`}</p>
+          : `${count === 1 ? '1 request' : more ? `The ${count} newest requests` : `${count} requests`} for “${found.shown}”.`}</p>
       {found && count > 0 ? <ul aria-label="Requests found" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
         {found.items.map(item => <li key={item.id} className="min-w-0">
           <Link id={`lab-found-${item.id}`} to={requestHref(item.id)} className="flex h-full min-h-11 items-center gap-3 rounded-xl bg-surface p-4 text-ink no-underline shadow-[var(--shadow-card)] ring-1 ring-line hover:bg-subtle">
@@ -107,8 +116,8 @@ function Find({ facilityId, permissions }: { readonly facilityId: string; readon
           </Link>
         </li>)}
       </ul> : null}
-      {found?.problem ? <Alert intent="error" title="Couldn’t search" action={<Button size="sm" icon={RotateCcw} onClick={() => void look(found.q, found.shown, found.next ?? 1, found.items)}>Try again</Button>}>{found.problem}</Alert> : null}
-      {found && more && count > 0 && !found.problem ? <div><Button aria-busy={found.busy || undefined} aria-disabled={found.busy || undefined}
+      {found?.problem ? <Alert intent="error" title="Couldn’t search" action={<Button id="lab-find-again" size="sm" icon={RotateCcw} onClick={() => again(found)}>Try again</Button>}>{found.problem}</Alert> : null}
+      {found && more && count > 0 && !found.problem ? <div><Button id="lab-find-more" aria-busy={found.busy || undefined} aria-disabled={found.busy || undefined}
         onClick={() => { if (!found.busy) void look(found.q, found.shown, found.next!, found.items) }}>{found.busy ? 'Loading…' : 'Show older ones'}</Button></div> : null}
     </div>
   </div>

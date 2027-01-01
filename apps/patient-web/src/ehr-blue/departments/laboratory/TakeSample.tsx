@@ -314,7 +314,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
       action={next ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: next.about })}>{callWord(row)}</Button> : undefined}>
       {again.map(test => test.testName).join(', ')}: the last sample can’t be used. The new one costs nothing extra.{call ? <> If they have gone home, call them: <span className="whitespace-nowrap font-medium tabular">{call}</span>.</> : ' There is no phone number on this request.'}
     </Alert> : null}
-    {tooYoung.length > 0 ? <Alert intent="warning" live={false}>{tooYoung.map(test => test.testName).join(', ')}: not taken at the counter at this age. Cancel {tooYoung.length === 1 ? 'it' : 'them'} on the request, <RequestLink requestId={row.requestId} number={row.number} />.</Alert> : null}
+    {tooYoung.length > 0 ? <Alert intent="warning" live={false}>{tooYoung.map(test => test.testName).join(', ')}: not taken at the counter at this age. {permissions.includes('lab.walk-in.create') ? `Cancel ${tooYoung.length === 1 ? 'it' : 'them'} on the request,` : 'Ask a colleague who takes requests to cancel it:'} <RequestLink requestId={row.requestId} number={row.number} />.</Alert> : null}
 
     {request && asked && !collects ? <Card><p className="m-0 p-5 text-[15px] text-ink-2">Your role can’t take samples. Ask a colleague who can.</p></Card> : null}
     {request && asked && collects ? <form noValidate className="flex flex-col gap-5" onSubmit={(event: FormEvent) => { event.preventDefault(); void take(receives ? 'received' : 'only') }}>

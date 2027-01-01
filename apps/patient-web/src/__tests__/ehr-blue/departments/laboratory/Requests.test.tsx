@@ -172,6 +172,48 @@ describe('Find a request', () => {
     expect([screen.getByRole('status').textContent, screen.queryByRole('button', { name: 'Show older ones' }), screen.queryByRole('alert')]).toEqual(['3 requests for “ada”.', null, null])
   })
 
+  it('keeps the focus in the list where a button goes with what it did', async () => {
+    api.findLabWalkIns.mockImplementation(async (_facility: string, _q: string, page: number) => page === 1 ? { items: [found(9), found(8)], nextPage: 2 } : { items: [found(8), found(2)], nextPage: null })
+    site(REQUESTS)
+    await search('ada')
+    api.findLabWalkIns.mockRejectedValueOnce(lost())
+    await press('Show older ones')
+    expect(focused()).toBe('Try again')
+    let answer: (came: FoundRequests) => void = () => {}
+    api.findLabWalkIns.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
+    await press('Try again')
+    expect(focused()).toBe('Loading…')
+    await press('Loading…')
+    expect(api.findLabWalkIns).toHaveBeenCalledTimes(3)
+    await act(async () => { answer({ items: [found(2)], nextPage: null }) })
+    expect(document.activeElement?.id).toBe('lab-found-lr-2')
+  })
+
+  it('says that it couldn’t search, and never that there is none', async () => {
+    api.findLabWalkIns.mockRejectedValueOnce(lost())
+    site(REQUESTS)
+    await search('ada')
+    expect([screen.getByRole('alert').textContent?.includes('Couldn’t search'), screen.getByRole('status').textContent]).toEqual([true, ''])
+    await press('Try again')
+    expect([focused(), links('Requests found').length]).toEqual(['Find a request', 2])
+  })
+
+  it('says in the list what the request says by now, also once older ones come', async () => {
+    let answer: (came: FoundRequests) => void = () => {}
+    api.findLabWalkIns.mockResolvedValueOnce({ items: [found(1), found(7)], nextPage: 2 }).mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
+    site(REQUESTS)
+    await search('ada')
+    await press('Show older ones')
+    change({ details: { ...atServer.details, name: 'Ada Corrected (fictional)' }, tests: [{ ...FBC, ended: { at: 'x' } }, { ...MALARIA, ended: { at: 'x' } }] })
+    await follow(/L-000001/)
+    await act(async () => { answer({ items: [found(1), found(3)], nextPage: null }) })
+    await follow('Back to the requests')
+    expect(links('Requests found')).toEqual([expect.stringMatching(/^Ada Corrected.*Cancelled or ended$/), expect.not.stringContaining('Cancelled'), expect.stringContaining('L-000003')])
+    change({ tests: [{ ...FBC, ended: { at: 'x' } }, MALARIA] })
+    await follow(/L-000001/); await follow('Back to the requests')
+    expect(links('Requests found')[0]).not.toContain('Cancelled')
+  })
+
   it('shows the answer to the last search only', async () => {
     let first: (came: FoundRequests) => void = () => {}
     api.findLabWalkIns.mockImplementationOnce(() => new Promise(resolve => { first = resolve })).mockResolvedValueOnce({ items: [found(5)], nextPage: null })
@@ -212,6 +254,21 @@ describe('Find a request', () => {
     }
   })
 
+  it('takes no sample’s number along, and keeps what was searched for where nothing was typed', async () => {
+    const view = site(REQUESTS)
+    await search('ada')
+    view.unmount()
+    for (const [route, box] of [[WORK, 'Search the work list'], [RESULTS, 'Search results']] as const) {
+      const list = site(route)
+      await screen.findByRole('button', { name: 'Find a request' })
+      type(box, ' lab-2027-000001')
+      expect(screen.queryByRole('button', { name: 'Search all requests' })).toBeNull()
+      await press('Find a request')
+      expect([where(), api.findLabWalkIns.mock.lastCall?.[1]]).toEqual([REQUESTS, 'ada'])
+      list.unmount()
+    }
+  })
+
   it('is offered nowhere at a laboratory whose counter isn’t open', async () => {
     as(ALL, { id: REAL_LAB })
     const page = labPages.find(({ path }) => path === 'laboratory/requests/*')!
@@ -220,7 +277,8 @@ describe('Find a request', () => {
     site(WORK)
     await screen.findByRole('heading', { level: 1, name: 'Work list' })
     type('Search the work list', 'bola')
-    expect([screen.queryByRole('button', { name: 'Find a request' }), screen.queryByRole('button', { name: 'Search all requests' })]).toEqual([null, null])
+    const words = screen.getByText('Nothing matches')
+    expect([screen.queryByRole('button', { name: 'Find a request' }), screen.queryByRole('button', { name: 'Search all requests' }), words.parentElement?.nextElementSibling]).toEqual([null, null, null])
   })
 })
 
@@ -234,6 +292,45 @@ describe('one request', () => {
       'PotassiumNot for this age.', 'SodiumA new sample is needed. Drawn 1 Jan 2027, 09:30.',
     ])
     expect(screen.getByRole('link', { name: 'Take the sample' }).getAttribute('href')).toBe(`${WORK}/w-1`)
+  })
+
+  it('never calls a result ready that needs a doctor, or that was given out before', async () => {
+    const CRITICAL = walkInTest('w-7', { testName: 'Potassium', sample, resultId: 'result-7', resultVersion: 1, giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } })
+    request([READY, CRITICAL], { handOvers: [{ id: 'h-1', at: '2027-01-01T08:50:00.000Z', recordedAt: '2027-01-01T08:50:00.000Z', typedLater: false, by: null, form: 'paper', to: 'patient', way: null, sentTo: null,
+      workItemIds: ['w-3'], testNames: ['Fasting blood sugar'], wrongAddress: null }] })
+    const view = await openRequest()
+    expect(standings()).toEqual(['Fasting blood sugarGiven out before. Drawn 1 Jan 2027, 09:30.Give the result: Fasting blood sugar',
+      'PotassiumNeeds a doctor now: on paper, and call the patient. Drawn 1 Jan 2027, 09:30.Give the result: Potassium'])
+    view.unmount()
+    change({ handOvers: [{ ...atServer.handOvers![0]!, form: 'file', way: 'whatsapp', sentTo: 'number_on_request', wrongAddress: { at: '2027-01-01T08:55:00.000Z', by: null } }] })
+    await openRequest()
+    expect(standings()[0]).toContain('Ready to give out.')
+  })
+
+  it.each([
+    ['nothing is on a bill', null, 'Nothing is on a bill.'],
+    ['it was cancelled', { status: 'void', dueKobo: 350_000, refundDueKobo: 0 }, 'Nothing is on a bill.'],
+    ['it is paid', { status: 'paid', dueKobo: 0, refundDueKobo: 0 }, 'Nothing to pay now.'],
+    ['a transfer waits', { status: 'paid', dueKobo: 0, refundDueKobo: 0, pendingCheckKobo: 350_000 }, '₦3,500.00 by transfer isn’t confirmed yet.'],
+    ['money is to be given back', { status: 'void', dueKobo: 0, refundDueKobo: 350_000 }, 'Money to give back: ₦3,500.00. It’s given back in Payments, by somebody other than who took it.'],
+  ] as const)('says of the bill only what is known: %s', async (_when, bill, words) => {
+    change({ bill: bill && { id: 'bill-1', ...bill } })
+    await openRequest()
+    expect(screen.getByRole('heading', { name: 'Bill' }).closest('[class*=border-b]')?.nextElementSibling?.textContent).toBe(words)
+  })
+
+  it('says that the sample may be someone else’s', async () => {
+    change({ swap: 'asked' })
+    await openRequest()
+    expect(document.body.textContent).toContain('The sample may be someone else’s.')
+  })
+
+  it('reads again every minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: NOW })
+    await openRequest()
+    const reads = api.labWalkInRequest.mock.calls.length
+    await act(async () => { vi.advanceTimersByTime(60_000) })
+    expect(api.labWalkInRequest).toHaveBeenCalledTimes(reads + 1)
   })
 
   it('leads to the sample’s page only where one can be taken, by somebody who takes them', async () => {
@@ -265,13 +362,15 @@ describe('one request', () => {
     expect(screen.getByRole('alert').textContent).toContain('Couldn’t load the request again')
     expect(standings()).toHaveLength(1)
     await press('Try again')
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect([screen.queryByRole('alert'), focused()]).toEqual([null, 'Request L-000121'])
   })
 
   it('says where it can’t be read at all, with the way back', async () => {
     api.labWalkInRequest.mockRejectedValue(refusal(404, 'WALK_IN_REQUEST_NOT_FOUND'))
     site(`${REQUESTS}/lr-99`)
-    await waitFor(() => expect(document.body.textContent).toMatch(/can’t be read here|isn’t|not found/i))
+    await screen.findByText('This request isn’t at this laboratory.')
+    await press('Try again')
+    expect(focused()).toBe('Request')
     await follow('Back to the requests')
     expect(where()).toBe(REQUESTS)
   })
@@ -367,7 +466,61 @@ describe('Cancel tests', () => {
     await press('Cancel the test', sheet())
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('A result is saved. Correct it, or withdraw it first.'))
     expect([screen.queryByRole('dialog'), screen.queryByRole('button', { name: /^Cancel/ })]).toEqual([null, null])
-    expect(document.activeElement?.textContent).toContain('A result is saved.')
+    expect(document.activeElement?.textContent).toContain('Nothing was cancelled. A result is saved.')
+  })
+
+  it('names the test that is in the way of the others, each time, and no more once they are cancelled', async () => {
+    await ready(FBC, MALARIA)
+    const two = async () => { await press('Cancel tests'); tick(/^Full blood count/); tick(/^Malaria/); pick('Asked for by mistake'); await press('Cancel these tests', sheet()) }
+    for (let times = 0; times < 2; times += 1) {
+      api.cancelLabWalkInTests.mockRejectedValueOnce(new HidApiError(409, 'not shown', { code: 'WORK_ENDED', details: [{ field: 'workItemIds', messages: ['w-2'] }] }))
+      await two()
+      await waitFor(() => expect(focused()).toContain('Nothing was cancelled. Malaria parasite test: This test was cancelled or ended.'))
+    }
+    await two()
+    await waitFor(() => expect(focused()).toBe('Cancelled: Full blood count, Malaria parasite test.'))
+    expect(document.body.textContent).not.toContain('Nothing was cancelled.')
+  })
+
+  it('goes by the sample as it is now, and says what stays on the bill', async () => {
+    await ready(FBC)
+    await press('Cancel this test'); pick('No sample could be taken')
+    change({ tests: [{ ...FBC, sample }] })
+    await later()
+    expect(within(sheet()).getByText('The sample was taken: it stays on the bill.')).toBeTruthy()
+    api.cancelLabWalkInTests.mockImplementationOnce(async (...asked: Parameters<typeof serveCancel>) => ({ ...await serveCancel(...asked), linesTakenOff: [], linesStay: ['w-1'] }))
+    await press('Cancel the test', sheet())
+    await waitFor(() => expect(focused()).toBe('Cancelled: Full blood count. Still on the bill: Full blood count.'))
+  })
+
+  it('stays in doubt, with the same press, where the next answer says nothing of it', async () => {
+    await ready(FBC)
+    api.cancelLabWalkInTests.mockRejectedValueOnce(lost()).mockRejectedValueOnce(refusal(429, 'RATE_LIMITED'))
+    await press('Cancel this test'); pick('Asked for by mistake')
+    await press('Cancel the test', sheet()); await press('Cancel the test', sheet())
+    expect(within(sheet()).getByRole('alert').textContent).toContain('We don’t know yet if this was saved.')
+    await press('Cancel the test', sheet())
+    expect(new Set(api.cancelLabWalkInTests.mock.calls.map(asked => asked[3] as string)).size).toBe(1)
+  })
+
+  it('doesn’t say that nothing was cancelled after a try that may have been saved', async () => {
+    await ready(FBC, MALARIA)
+    api.cancelLabWalkInTests.mockImplementationOnce(async (...asked: Parameters<typeof serveCancel>) => { await serveCancel(...asked); throw lost() })
+    await press('Cancel tests'); tick(/^Full blood count/); pick('Asked for by mistake')
+    await press('Cancel the test', sheet())
+    tick(/^Malaria/)
+    await press('Cancel these tests', sheet())
+    await waitFor(() => expect(focused()).toContain('This test was cancelled or ended.'))
+    expect(focused()).not.toContain('Nothing')
+  })
+
+  it('leaves the focus on the page where the last test to cancel has gone', async () => {
+    await ready(FBC)
+    api.cancelLabWalkInTests.mockImplementationOnce(async (...asked: Parameters<typeof serveCancel>) => { await serveCancel(...asked); throw lost() })
+    await press('Cancel this test'); pick('Asked for by mistake')
+    await press('Cancel the test', sheet()); await press('Go back', sheet())
+    await waitFor(() => expect(standings()).toEqual(['Full blood countCancelled or ended.']))
+    await waitFor(() => expect(focused()).toBe('Request L-000121'))
   })
 
   it('keeps what was chosen where the server can’t save it now', async () => {
@@ -415,9 +568,22 @@ describe('a test the lists don’t hold any more', () => {
     site(`${WORK}/w-3`)
     await screen.findByRole('button', { name: /try again/i })
     expect([where(), screen.queryByRole('heading', { level: 1, name: 'Work list' })]).toEqual([`${WORK}/w-3`, null])
+    api.labWorkItem.mockRejectedValueOnce(lost())
+    await press(/try again/i)
+    expect(focused()).toBe('Lab test')
     api.labWorkItem.mockResolvedValueOnce(old)
     await press(/try again/i)
     await screen.findByRole('heading', { level: 1, name: 'Fasting blood sugar' })
+    await waitFor(() => expect(focused()).toBe('Fasting blood sugar'))
+  })
+
+  it('is read again with the list', async () => {
+    api.labWorkItem.mockResolvedValue(old); request([READY])
+    site(`${WORK}/w-3`)
+    await screen.findByRole('heading', { level: 1, name: 'Fasting blood sugar' })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh', hidden: true })) })
+    await waitFor(() => expect(api.labWorkItem).toHaveBeenCalledTimes(2))
+    expect([where(), screen.queryByRole('heading', { level: 1, name: 'Fasting blood sugar' }) !== null]).toEqual([`${WORK}/w-3`, true])
   })
 
   it('goes to the list where there is none, or where it isn’t one of somebody who walked in', async () => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { FormPage, PageState } from '../../../kasuwa/parts'
 import { staffApi, type LabWorkItem } from '../../../staff/api'
+import { useFocusById } from '../../../staff/focus'
 import { labCounterOpen } from '../commerce/served'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { walkInAnswer } from './walkInAnswer'
@@ -31,7 +32,8 @@ export function useOlderItem(facilityId: string | undefined, id: string | null, 
 
 /** Until it is read, or where it can't be. */
 export function OlderItem({ older, back }: { readonly older: ReturnType<typeof useOlderItem>; readonly back: { readonly to: string; readonly label: string } }) {
+  const focus = useFocusById()
   return <FormPage wide back={back} title={<span id="lab-record-title" tabIndex={-1} className="outline-none">Lab test</span>}>
-    <PageState loading={older.looking} error={older.error} hasData={false} onRetry={older.reload} what="this test">{null}</PageState>
+    <PageState loading={older.looking} error={older.error} hasData={false} onRetry={() => { older.reload(); focus('lab-record-title') }} what="this test">{null}</PageState>
   </FormPage>
 }
