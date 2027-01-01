@@ -12,7 +12,7 @@ import {
 import {
   FOLLOW_UP_ALREADY, FOLLOW_UP_CLASH, FOLLOW_UP_DONE, FOLLOW_UP_DOWN, FOLLOW_UP_MAYBE_NOT_SAVED, FOLLOW_UP_NEEDS_SIGNAL, FOLLOW_UP_NOT_SAVED, FOLLOW_UP_NOT_SENT, FOLLOW_UP_NOTHING_LEFT, FOLLOW_UP_ON_PHONE, FOLLOW_UP_PART_SAVED,
   FOLLOW_UP_PAUSED, FOLLOW_UP_READ_SLOW, FOLLOW_UP_REFERRED, FOLLOW_UP_SLOW, FOLLOW_UP_TICKS, FOLLOW_UP_UNAVAILABLE, FOLLOW_UP_WRONG_RESULT, followUpOffText, lookFirstText, nowReferralText,
-  nowTickText, resultChangedText, savedTogetherText, theirReferralText,
+  nowTickText, resultChangedText, savedTogetherText, theirReferralText, theirsStaysText,
 } from '../../../../ehr-blue/departments/outreach/FollowUpTests'
 import { FOLLOW_UP_OFF } from '../../../../ehr-blue/departments/outreach/followUpWords'
 import { CAMPAIGN_ENDED_READ_ONLY, CAMPAIGN_ENDED_REFUSED_PAGE } from '../../../../ehr-blue/departments/outreach/screening'
@@ -389,7 +389,7 @@ describe('the list', () => {
       api.outreachFollowUps.mockResolvedValueOnce({ items: [waitingOne], total: 2, nextCursor: 'next' }).mockResolvedValueOnce({ items: [{ ...waitingTwo, campaignId: 'campaign-1' }], total: 2 })
       await choose('campaign-1')
       await press(screen.getByRole('button', { name: 'Show more' }))
-      expect(FOLLOW_UPS_END_HERE).toBe('Everyone waiting in this campaign is shown.')
+      expect(FOLLOW_UPS_END_HERE).toBe('Everyone you can see who is waiting in this campaign is shown.')
       expect(document.activeElement?.textContent).toBe(FOLLOW_UPS_END_HERE)
       expect(announced()).toContain('2 people are waiting in this campaign.')
     })
@@ -480,6 +480,20 @@ describe('the list', () => {
       await act(async () => { answer({ items: [], total: 0 }) })
       expect(document.body.textContent).not.toMatch(/No one|Everyone this list can show/)
       expect(announced()).toContain(FOLLOW_UPS_CHECK_AGAIN)
+    })
+
+    it('doesn’t say that everyone is shown, nor once they are sent, and keeps the focus on the page', async () => {
+      await keep({ caseId: TWO })
+      api.outreachFollowUps.mockResolvedValueOnce({ items: [waitingOne], total: 2, nextCursor: 'cursor-1' }).mockResolvedValueOnce({ items: [waitingTwo], total: 2 })
+      await openList()
+      await waitFor(() => expect(screen.getByText(FOLLOW_UPS_ON_PHONE)).toBeTruthy())
+      await press(screen.getByRole('button', { name: 'Show more' }))
+      expect(within(list()).getAllByRole('button')).toHaveLength(2)
+      expect(document.body.textContent).not.toMatch(/Everyone you can see who|Everyone waiting/)
+      expect(document.activeElement?.textContent).toBe('2 people are waiting.')
+      await sent()
+      expect(screen.getByText(FOLLOW_UPS_CHECK_AGAIN)).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(/Everyone you can see who|Everyone waiting/)
     })
 
     it('says so above those who are on it too', async () => {
@@ -789,12 +803,70 @@ describe('a person opened from the list', () => {
     expect(outreach.holds('syphilis')).toMatchObject({ referredTo: 'Their clinic', resultGivenInPerson: true })
     expect(within(region()).getByText(lookFirstText(['Syphilis rapid test']))).toBeTruthy()
     const box = within(region()).getByRole('textbox', { name: /Referred to/ }) as HTMLInputElement
-    const theirs = within(region()).getByText(theirReferralText('Their clinic'))
+    const theirs = within(region()).getByText(theirReferralText('Their clinic', 'Demo clinic'))
     expect([box.value, box.getAttribute('aria-describedby')?.split(' ').includes(theirs.id)]).toEqual(['Demo clinic', true])
     await save()
     expect(outreach.holds('syphilis').referredTo).toBe('Demo clinic')
     expect(within(region()).getByText(FOLLOW_UP_DONE)).toBeTruthy()
     expect(region().textContent).not.toMatch(/Someone else/)
+  })
+
+  it('lets theirs stay when this person then empties their own box, says so, and clears it only when it is emptied again', async () => {
+    const outreach = outreachHolding(row('syphilis', { resultGivenInPerson: true, posttestCounselled: true }))
+    await openPerson()
+    await waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
+    const box = () => within(region()).getByRole('textbox', { name: /Referred to/ }) as HTMLInputElement
+    refer('Demo clinic')
+    outreach.colleague('syphilis', { referredTo: 'Clinic Theirs' })
+    await save()
+    expect(within(region()).getByText('Someone else recorded: Clinic Theirs. Saving puts yours in its place.')).toBeTruthy()
+    refer('')
+    expect(within(region()).getByText('Someone else recorded: Clinic Theirs. If you leave this empty, theirs stays.')).toBeTruthy()
+    const sent = api.saveOutreachSensitiveTests.mock.calls.length
+    await save()
+    expect(outreach.holds('syphilis').referredTo).toBe('Clinic Theirs')
+    expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(sent)
+    expect(box().value).toBe('Clinic Theirs')
+    const line = within(region()).getByText('Their referral stays: Clinic Theirs. To remove it, empty it again, then save.')
+    expect(announced().some(text => text.includes(line.textContent!))).toBe(true)
+    expect(region().textContent).not.toMatch(/Someone else recorded|Saved\./)
+    expect(unsavedSensitiveTests.current).toBe(false)
+    refer('')
+    await save()
+    expect(outreach.holds('syphilis').referredTo).toBeNull()
+    expect(box().value).toBe('')
+    expect(within(region()).getByText(new RegExp(FOLLOW_UP_PART_SAVED))).toBeTruthy()
+  })
+
+  it('saves the rest beside a referral that stays, by what Health ID holds then', async () => {
+    const outreach = outreachHolding(row('syphilis', { posttestCounselled: true }))
+    await openPerson()
+    await waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
+    refer('Demo clinic')
+    outreach.colleague('syphilis', { referredTo: 'Clinic Theirs' })
+    await save()
+    refer('  ')
+    tick('Result given to them in person')
+    outreach.colleague('syphilis', { referredTo: 'Clinic Newer' })
+    await save()
+    expect(outreach.holds('syphilis')).toMatchObject({ referredTo: 'Clinic Newer', resultGivenInPerson: true })
+    expect(within(region()).getByText(`${FOLLOW_UP_DONE} ${savedTogetherText()} ${theirsStaysText('Clinic Newer')}`)).toBeTruthy()
+  })
+
+  it('looks at Health ID first when the referral typed before had no answer', async () => {
+    const outreach = outreachHolding(row('syphilis', { resultGivenInPerson: true, posttestCounselled: true }))
+    await openPerson()
+    await waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
+    refer('Demo clinic')
+    outreach.colleague('syphilis', { referredTo: 'Clinic Theirs' })
+    await save()
+    outreach.lose('never')
+    await save()
+    outreach.lose(null)
+    refer('')
+    await save()
+    // What was sent may be there now, so this emptied box is this person's own to send.
+    expect(outreach.holds('syphilis').referredTo).toBeNull()
   })
 
   it('never brings back a referral a colleague has cleared since, unless this person saves theirs after seeing it', async () => {
@@ -815,7 +887,7 @@ describe('a person opened from the list', () => {
     outreach.colleague('syphilis', { referredTo: null })
     await save()
     expect(outreach.holds('syphilis').referredTo).toBeNull()
-    expect(within(region()).getByText(theirReferralText(''))).toBeTruthy()
+    expect(within(region()).getByText(theirReferralText('', 'Demo clinic'))).toBeTruthy()
     await save()
     expect(outreach.holds('syphilis').referredTo).toBe('Demo clinic')
   })
@@ -984,7 +1056,7 @@ describe('a person opened from the list', () => {
     refer('Clinic B')
     outreach.colleague('syphilis', { referredTo: 'Clinic A' })
     await save()
-    expect(within(region()).getByText(theirReferralText('Clinic A'))).toBeTruthy()
+    expect(within(region()).getByText(theirReferralText('Clinic A', 'Clinic B'))).toBeTruthy()
     outreach.colleague('syphilis', { referredTo: 'Clinic B' })
     await save()
     expect(outreach.holds('syphilis').referredTo).toBe('Clinic B')

@@ -7,7 +7,7 @@ import { SENSITIVE_WHO_CAN_SEE } from '../../../outreachTerms'
 import { staffApi, type OutreachSensitiveTest, type OutreachSensitiveTestCode, type OutreachSensitiveTests } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { dateText } from '../parts/format'
-import { goneCode, mayNotRead, partsOf, saveFollowUps, squeeze, stillOpen, typedInto, unheard, unsavedIn, unsureWhy, type ByTest, type FollowUpSave, type Parts } from './followUpSave'
+import { giveWay, goneCode, mayNotRead, partsOf, saveFollowUps, squeeze, stillOpen, typedInto, unheard, unsavedIn, unsureWhy, type ByTest, type FollowUpSave, type Parts } from './followUpSave'
 import {
   FOLLOW_UP_OFF, FOLLOW_UP_RESULTS, FOLLOW_UP_STAYS, FollowUpNote, followUpOf, followUpOfAll, ResultAdvice, resultWords, type FollowUpStanding,
 } from './followUpWords'
@@ -61,10 +61,13 @@ export const FOLLOW_UP_PAUSED = `${SENSITIVE_GROUP_PAUSED} ${FOLLOW_UP_STAYS}`
 export const FOLLOW_UP_CLASH = 'Other people are saving for this person right now, so this wasn’t saved. What they saved is shown here. Check it, then save again.'
 /** This phone holds results of theirs that were not sent. */
 export const FOLLOW_UP_ON_PHONE = 'Results for this person on this phone haven’t been sent. Open their registration to check them.'
-/** Where someone else said the person was referred, or cleared it, while another place was typed here. */
-export function theirReferralText(theirs: string): string {
-  return theirs ? `Someone else recorded: ${theirs}. Saving puts yours in its place.` : 'Someone else has cleared where they were referred. Saving puts yours in its place.'
+/** Where someone else said the person was referred, or cleared it, while another place was typed here. `mine`: what is typed here now. */
+export function theirReferralText(theirs: string, mine: string): string {
+  if (!theirs) return 'Someone else has cleared where they were referred. Saving puts yours in its place.'
+  return `Someone else recorded: ${theirs}. ${mine ? 'Saving puts yours in its place.' : 'If you leave this empty, theirs stays.'}`
 }
+/** The box was emptied after that line, and saved: theirs is in it again. */
+export const theirsStaysText = (theirs: string) => `Their referral stays: ${theirs}. To remove it, empty it again, then save.`
 /**
  * The same, where it may be this person's own: one sent before got no answer, and Health ID's answer doesn't tell whose it
  * is. So it says only what is there. `mine`: what is typed here now.
@@ -92,6 +95,9 @@ export function resultChangedText(labels: readonly string[]): string {
   return `Someone changed this result while you were typing, so nothing more was saved for it: ${labels.join(', ')}. What is saved now is shown here.`
 }
 
+/** For the tests whose box gave way to a colleague's referral: what Health ID holds there now. */
+const theirsStays = (held: OutreachSensitiveTests, gave: readonly OutreachSensitiveTestCode[]) =>
+  savedRows(held).filter(row => gave.includes(row.test)).map(row => partsOf(row).referredTo).filter(Boolean).map(theirsStaysText).join(' ')
 const labelsOf = (codes: readonly OutreachSensitiveTestCode[]) => codes.map(code => SENSITIVE_TESTS[code].label)
 /** Tests switched off while the page was open: they still wait for this follow-up. */
 export const followUpOffText = (labels: readonly string[]) => `${testOffText(...labels)} ${FOLLOW_UP_STAYS}`
@@ -207,20 +213,29 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
     event.preventDefault()
     if (busy || !saved || read.kind !== 'ready' || !canWrite) return
     setSaid(null)
+    // Once the campaign has ended no referral is emptied, and the save says so.
+    const { typed: mine, asks: still, gave } = closed ? { typed, asks, gave: [] } : giveWay(typed, asks)
+    if (gave.length && !unsavedIn(mine).length && !unheard(mine)) {
+      setTyped(mine)
+      setAsks(still)
+      setSaid({ note: theirsStays(saved, gave) })
+      focus(id('said'))
+      return
+    }
     if (!unsaved) {
       setSaid({ note: savedHere ? FOLLOW_UP_ALREADY : SENSITIVE_UNCHANGED })
       focus(id('said'))
       return
     }
     setBusy(true)
-    const result = await saveFollowUps({ typed, saved, offered: read.offered, ended: closed,
+    const result = await saveFollowUps({ typed: mine, saved, offered: read.offered, ended: closed,
       read: () => staffApi.outreachSensitiveTests(facilityId, caseId), put: (tests, write) => staffApi.saveOutreachSensitiveTests(facilityId, caseId, tests, write) })
     setBusy(false)
-    sayResult(result)
+    sayResult(result, gave)
   }
 
   /** Shows what Health ID holds now, and says what the save came to, where it was pressed. */
-  function sayResult({ saved: held, offered: on, typed: left, recorded, asks: theirs, changed, uncleared, off, kept, endedNow: over, together, stop }: FollowUpSave) {
+  function sayResult({ saved: held, offered: on, typed: left, recorded, asks: theirs, changed, uncleared, off, kept, endedNow: over, together, stop }: FollowUpSave, gave: readonly OutreachSensitiveTestCode[]) {
     if (over) { noteCampaignEnded(campaignId); setEndedNow(true) }
     const notSaved = unheard(left) ? FOLLOW_UP_MAYBE_NOT_SAVED : FOLLOW_UP_NOT_SAVED
     if (stop?.kind === 'gone') { latest.current.onGone(stop.code === 'OUTREACH_REGISTRATION_REDACTED' ? SENSITIVE_REDACTED : `${SENSITIVE_NOT_FOUND} ${notSaved}`); return }
@@ -229,14 +244,14 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
     setAsks(theirs)
     show(held, on)
     if (recorded.length) setSavedHere(true)
-    const beside = together || uncleared.length ? savedTogetherText(labelsOf(uncleared)) : ''
+    const beside = [together || uncleared.length ? savedTogetherText(labelsOf(uncleared)) : '', over ? '' : theirsStays(held, gave)].filter(Boolean).join(' ')
     const waiting = Object.keys(theirs) as OutreachSensitiveTestCode[]
     const why = stop === null ? '' : {
       unsure: () => ({ signal: FOLLOW_UP_NOT_SENT, slow: FOLLOW_UP_SLOW, unavailable: FOLLOW_UP_DOWN }[(stop as { why: 'signal' | 'slow' | 'unavailable' }).why]),
       crowded: () => FOLLOW_UP_CLASH, paused: () => FOLLOW_UP_PAUSED, refused: () => (stop as { words: string | null }).words ?? notSaved,
     }[stop.kind]()
     setSaid({
-      ...(recorded.length ? { done: [followUpOfAll(held).needed ? FOLLOW_UP_PART_SAVED : FOLLOW_UP_DONE, beside].filter(Boolean).join(' ') } : uncleared.length ? { note: beside } : {}),
+      ...(recorded.length ? { done: [followUpOfAll(held).needed ? FOLLOW_UP_PART_SAVED : FOLLOW_UP_DONE, beside].filter(Boolean).join(' ') } : uncleared.length || gave.length ? { note: beside } : {}),
       ...(waiting.length ? { look: lookFirstText(labelsOf(waiting)) } : {}),
       problem: [off.length ? followUpOffText(labelsOf(off)) : '', kept.length ? CAMPAIGN_ENDED_REFUSED_PAGE : '', changed.length ? resultChangedText(labelsOf(changed)) : '', why].filter(Boolean).join(' '),
     })
@@ -292,7 +307,7 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
               value={here?.now.referredTo ?? held.referredTo} readOnly={locked} maxLength={200} autoComplete="off" onChange={event => update(row, 'referredTo', event.target.value)} />
           </OutreachField>
           {referral ? <p id={id(`${code}-referredTo-now`)} className="m-0 text-body text-ink break-words">
-            {referral.other ? theirReferralText(String(referral.there)) : nowReferralText(String(referral.there), squeeze(here?.now.referredTo ?? ''))}</p> : null}
+            {(referral.other ? theirReferralText : nowReferralText)(String(referral.there), squeeze(here?.now.referredTo ?? ''))}</p> : null}
         </> : null}
       </fieldset>
     )

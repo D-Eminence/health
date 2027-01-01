@@ -4218,6 +4218,9 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   and writes nothing to the phone. It sends only what was typed there: what a colleague took off or corrected meanwhile
   stays, and where both changed the same thing the page shows what is there and asks once. It names someone else only
   where it can't be this person's own save that got no answer.
+  Emptying the box after that lets the colleague's referral stay: it comes back in the box, and only emptying it again
+  removes it.
+- **The end of the list** is named only when this phone holds no results that aren't sent.
 - Most of its words are the clinical lead's (28 December).
 - **Not in it yet:** the note "Follow-up not recorded" in a registration's own sensitive tests.
 - **Code:** `OutreachFollowUps.tsx`, `FollowUpTests.tsx`, `followUpSave.ts`, `followUpWords.tsx`, `outreachServed.ts`.

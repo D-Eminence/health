@@ -76,6 +76,22 @@ const codesOf = (typed: ByTest) => Object.keys(typed) as OutreachSensitiveTestCo
 /** The tests something is typed for that isn't saved. */
 export const unsavedIn = (typed: ByTest): OutreachSensitiveTestCode[] => codesOf(typed).filter(code => PARTS.some(part => stillOpen(typed[code]!, part)))
 
+/**
+ * A referral that was emptied once the page had shown a colleague's in its place: theirs stays, and nothing is typed there any
+ * more. `gave`: the tests it was so for.
+ */
+export function giveWay(typed: ByTest, asks: FollowUpSave['asks']): { readonly typed: ByTest; readonly asks: FollowUpSave['asks']; readonly gave: readonly OutreachSensitiveTestCode[] } {
+  const gave = codesOf(typed).filter(code => asks[code]?.referredTo?.other && stillOpen(typed[code]!, 'referredTo') && !plain(typed[code]!.now.referredTo))
+  if (!gave.length) return { typed, asks, gave }
+  const [left, asked] = [{ ...typed }, { ...asks }]
+  for (const code of gave) {
+    const rest = PARTS.filter(part => part !== 'referredTo')
+    left[code] = { ...typed[code]!, now: only(typed[code]!.now, rest), seen: only(typed[code]!.seen, rest) }
+    asked[code] = only(asks[code]!, rest)
+  }
+  return { typed: left, asks: asked, gave }
+}
+
 /** Whether anything sent has had no answer: what became of it isn't known, so it is never said not to be saved. */
 export const unheard = (typed: ByTest): boolean => codesOf(typed).some(code => typed[code]!.sent !== undefined)
 

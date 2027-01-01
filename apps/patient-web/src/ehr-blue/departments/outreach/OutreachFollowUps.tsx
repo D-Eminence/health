@@ -57,8 +57,9 @@ export const FOLLOW_UPS_NONE_LEFT_HERE = 'No one in this campaign is left on thi
 export const FOLLOW_UPS_CHECK_AGAIN = 'Press Refresh to see if anyone else is waiting.'
 /** While this phone holds sensitive results not sent yet: whose they are, and what they say, isn't said. */
 export const FOLLOW_UPS_ON_PHONE = 'Results still on this phone aren’t on this list yet. Send them, then press Refresh.'
-export const FOLLOW_UPS_END = 'Everyone waiting is shown.'
-export const FOLLOW_UPS_END_HERE = 'Everyone waiting in this campaign is shown.'
+/** Never while this phone holds results not sent yet, or has since the list was read: someone may be missing then. */
+export const FOLLOW_UPS_END = 'Everyone you can see who is waiting is shown.'
+export const FOLLOW_UPS_END_HERE = 'Everyone you can see who is waiting in this campaign is shown.'
 export const FOLLOW_UPS_PRIVATE = 'Keep this list private. Don’t leave it open where other people can see your screen.'
 export const FOLLOW_UPS_BUSY = 'Many people are opening this list right now. Try again in a moment.'
 /**
@@ -359,7 +360,7 @@ export function OutreachFollowUpsPage({ list, unsent, onPhone, campaigns, onOpen
               {loading === 'more' ? 'Loading more…' : 'Show more'}</Button>
             {problem?.of === 'more' ? <Alert intent="error" live={false}>{problem.text}</Alert> : null}
           </div>
-        ) : (ended || short) && !none && items !== null ? <p id="outreach-follow-ups-end" tabIndex={-1} className="m-0 text-body text-ink-2 outline-none">{short ? FOLLOW_UPS_CHANGED : campaignId ? FOLLOW_UPS_END_HERE : FOLLOW_UPS_END}</p> : null}
+        ) : (short || (ended && !unsent && !list.behind)) && !none && items !== null ? <p id="outreach-follow-ups-end" tabIndex={-1} className="m-0 text-body text-ink-2 outline-none">{short ? FOLLOW_UPS_CHANGED : campaignId ? FOLLOW_UPS_END_HERE : FOLLOW_UPS_END}</p> : null}
         <p role="status" className="sr-only">{said || (problem?.of === 'more' ? problem.text : '')}</p>
       </div>
     </DeptPage>
