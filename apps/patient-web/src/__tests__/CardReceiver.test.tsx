@@ -312,6 +312,7 @@ describe('the card', () => {
     served({ 'POST /card-share/verify': () => json(card({ scope: 'card' })), 'GET /card-share/view': () => json(card({ scope: 'card' })),
       'GET /card-share/records': () => json(records({ encounters: [], notes: [], patientEntries: [], healthProfile: facts })), ...own })
   const NOT_CHECKED = 'Blood group, genotype and allergies were entered by the patient and have not been checked.'
+  const OTHERS = 'Allergies recorded by health workers are not shown. There may be others. Ask the patient.'
   const NO_ALLERGIES_GIVEN = 'Allergies: not stated. This does not mean there are none.'
 
   it('shows only the card for a card-only link, and no records sections', async () => {
@@ -332,6 +333,25 @@ describe('the card', () => {
     expect(detail(underCard(), 'Genotype')).toBe('AS')
     expect(within(underCard()).getByText(NOT_CHECKED)).toBeTruthy()
     expect(within(underCard()).queryByText(NO_ALLERGIES_GIVEN)).toBeNull()
+  })
+
+  // What health workers wrote down isn't on a shared card: whoever treats the patient from it is told, whatever the patient wrote.
+  it.each([['some', 'Penicillin'], ['none', 'No known allergies'], ['“None”', 'None'], ['not stated', null]])('says beside the allergies that those of health workers are not shown: %s', async (_what, allergies) => {
+    await openCard(cardOnly({ bloodGroup: 'O+', genotype: 'AS', allergies }))
+    expect(await within(underCard()).findByText(OTHERS)).toBeTruthy()
+    expect(screen.getAllByText(OTHERS)).toHaveLength(1)
+  })
+
+  it('says so in each list of the records that has allergies, and in the list that the card opens', async () => {
+    await openCard(served({ 'GET /card-share/records': () => json(records({ healthProfile: { bloodGroup: 'O+', genotype: 'AS', allergies: 'No known food allergy but penicillin\nLatex', chronicConditions: null, medications: null, notes: null },
+      importedHealthProfile: { content: { allergies: 'Penicillin', medical_notes: 'x' }, updatedAt: null } })) }))
+    for (const title of ['Health information they entered', 'From their old Health ID account']) {
+      const section = (await screen.findByRole('heading', { name: title })).closest('section')!
+      expect(within(section).getByText('Allergies', { selector: 'dt' }).parentElement!.textContent, title).toContain(OTHERS)
+      expect(within(section).getAllByText(OTHERS), title).toHaveLength(1)
+    }
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /See list/ })) })
+    expect((await screen.findByRole('dialog', { name: 'Allergies' })).textContent).toContain(OTHERS)
   })
 
   it('shows “No known allergies” as the patient wrote it, not as allergies not stated', async () => {

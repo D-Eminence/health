@@ -47,6 +47,9 @@ export const CARD_LINK_OPENS = false
 
 export interface CardData { name: string; hid: string; verified: boolean | null; bloodGroup: string | null; genotype: string | null; allergies: string | null; healthNote: string | null; photoUrl: string | null }
 
+/** Beside the allergies wherever a shared card shows them, and where it says none: they are what the patient wrote, and nothing else (the clinical lead's question of 1 Jan 2027, these words until it is answered). */
+export const OTHER_ALLERGIES = 'Allergies recorded by health workers are not shown. There may be others. Ask the patient.'
+
 /** The card as the person it was shared with sees it: the same front, and the same list behind its allergies, as the patient's own. */
 export function Face({ card, still }: { card: CardData; still?: boolean }) {
   const [allergiesOpen, setAllergiesOpen] = useState(false)
@@ -55,7 +58,7 @@ export function Face({ card, still }: { card: CardData; still?: boolean }) {
   return <>
     <CardFace name={card.name} hid={card.hid} verified={card.verified} facts={cardFacts(card.bloodGroup, card.genotype)} factsNote={card.healthNote}
       allergies={card.allergies ? { text: card.allergies, onOpen: () => setAllergiesOpen(true) } : null} face={face} label="Shared with you" still={still} />
-    {card.allergies && <AllergyList text={card.allergies} open={allergiesOpen} onClose={() => setAllergiesOpen(false)} />}
+    {card.allergies && <AllergyList text={card.allergies} open={allergiesOpen} onClose={() => setAllergiesOpen(false)} description={OTHER_ALLERGIES} />}
   </>
 }
 

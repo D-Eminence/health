@@ -9,7 +9,7 @@ import { IMPORTED_HEALTH_FIELDS } from '../importedRecords'
 import { HEALTH_FIELDS, withLines } from '../profileParity'
 import { PATIENT_ENTRY_KIND_LABELS } from '../api'
 import { visitClassLabel, visitStatusLabel } from '../plainLabels'
-import { Face, type CardData } from './SharedCard'
+import { Face, OTHER_ALLERGIES, type CardData } from './SharedCard'
 import { HEALTH_LOADING, HEALTH_UNAVAILABLE, printedHealth } from './profileSources'
 import logoSrc from '../../../public-web/public/brand/logo.png'
 
@@ -28,6 +28,7 @@ const IMPORTED_LABELS: Readonly<Record<(typeof IMPORTED_HEALTH_FIELDS)[number], 
 }
 /** After allergies that weren't stated and a part that couldn't be read, so nobody treating the patient from this page takes it for none (clinical wording, approved). */
 const NOT_NONE = 'This does not mean there are none.'
+const OTHERS = <dd className="m-0 mt-0.5 text-[13px] text-ink-2">{OTHER_ALLERGIES}</dd>
 /** After a time, as in the email: the person who opens the card can be anywhere. */
 const LAGOS = '(Lagos time)'
 /** Under a list the backend cut at its newest 50. */
@@ -84,6 +85,7 @@ function CardFacts({ records, alone }: { records: CardRecords
     {alone && records.healthNeverSaved && records.unread.includes('importedHealthProfile')
       && <div className="border-t border-line px-4 py-2.5"><Alert intent="error" size="sm">{OLDER_UNREAD}</Alert></div>}
     {allergies === null && !older?.allergies && <p className="m-0 border-t border-line px-4 py-2.5 text-sm font-medium text-ink">Allergies: not stated. {NOT_NONE}</p>}
+    <p className="m-0 border-t border-line px-4 py-2.5 text-sm font-medium text-ink">{OTHER_ALLERGIES}</p>
     <p className="m-0 border-t border-line px-4 py-2.5 text-[13px] text-ink-2">Blood group, genotype and allergies were entered by the patient and have not been checked.</p>
   </section>
 }
@@ -169,12 +171,12 @@ function CardRecordSections({ records }: { records: CardRecords }) {
       : <dl className="m-0 divide-y divide-line px-5 pb-2">{HEALTH_FIELDS.map(field => <div key={field} className="py-2.5">
         <dt className="text-[13px] text-ink-3">{HEALTH_LABELS[field]}</dt>
         <dd className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{health?.[field]
-          ?? (records.healthProfileAbsent.includes(field) ? 'Not available' : field === 'allergies' ? `Not stated. ${NOT_NONE}` : 'Not stated')}</dd></div>)}</dl>}</Section>
+          ?? (records.healthProfileAbsent.includes(field) ? 'Not available' : field === 'allergies' ? `Not stated. ${NOT_NONE}` : 'Not stated')}</dd>{field === 'allergies' && OTHERS}</div>)}</dl>}</Section>
     {unread('importedHealthProfile') && <Alert intent="error" size="sm">{OLDER_UNREAD}</Alert>}
     {imported && <Section title="From their old Health ID account" icon={FileText}>
       <dl className="m-0 divide-y divide-line px-5 pb-2">{IMPORTED_HEALTH_FIELDS.filter(field => imported.content[field]).map(field => <div key={field} className="py-2.5">
         <dt className="text-[13px] text-ink-3">{IMPORTED_LABELS[field]}</dt>
-        <dd className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{withLines(imported.content[field]!)}</dd></div>)}</dl></Section>}
+        <dd className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{withLines(imported.content[field]!)}</dd>{field === 'allergies' && OTHERS}</div>)}</dl></Section>}
     <Section title="Records they added" icon={FileText}>
       <p className="m-0 px-5 pt-3.5 pb-2 text-[13px] text-ink-3">Added by the patient. Not checked by a health worker. Photos and files they added are not shown here.</p>
       {unread('patientEntries') ? <Unread>the records they added</Unread> : records.patientEntries.length === 0 ? <Line below>They haven’t added any.</Line>

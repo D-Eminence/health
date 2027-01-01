@@ -4803,7 +4803,8 @@ and health#442, this piece alone.
   again whatever the answer is, and a view the code still opened is ended when
   the browser brings the page back (without that, by itself within 30 minutes).
 - The card has the front of the patient's own, and its allergies open the same
-  list with the whole text.
+  list with the whole text. Beside them, and where none are stated, it says that
+  allergies recorded by health workers are not shown.
 - **The patient's side:** send the card by email, the list of links with **End
   now**, a preview, and lines in Notifications and Activity.
 - **Stop and privacy** (`/card/stop`, `/card/privacy`) ask nothing first: the
