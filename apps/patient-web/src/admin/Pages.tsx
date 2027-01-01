@@ -1,5 +1,5 @@
 import { formatPhone } from '@hid/ui/display'
-import { useCallback, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useId, useMemo, useState, type FormEvent } from 'react'
 import {
   adminApi,
   type AdminActor,
@@ -13,6 +13,7 @@ import {
 import { isHidApiError } from '@hid/http'
 import { Card } from '../kasuwa/ui'
 import { typedText } from '../typedNumber'
+import { naira } from '../ehr-blue/departments/commerce/money'
 import {
   ActionForm, ConfirmAction, Subject, LoadMore, Page, Pager, Refresh, ResourceView, Status, Table, date, has, label, pageNumber, useCursorPages,
   useGovernedSubmit, useResource, useUrlFilters,
@@ -102,7 +103,24 @@ function minorAmount(typed: string): number | null {
   const text = typedText(typed)
   return /^(0|[1-9]\d*)$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : null
 }
-const amountHelp = (currency: string) => `Enter the amount as a whole number of minor ${currency} units, with no comma, point or space, like 1250000.`
+/** What an amount is typed in: kobo, or for another currency its minor units. */
+const minorUnit = (currency: string) => currency === 'NGN' ? 'kobo' : `minor ${currency} units`
+const amountHelp = (currency: string) => currency === 'NGN' ? 'Type the amount in kobo: a whole number with no comma, point or space, like 1250000 for ₦12,500.00.'
+  : `Enter the amount as a whole number of minor ${currency} units, with no comma, point or space, like 1250000.`
+/** "₦12,500.00", or for another currency its minor units: "1,250,000 minor USD units". Never "₦0.00" for one that did not come as a number. */
+const priceAmount = (amount: number, currency: string) => !Number.isSafeInteger(amount) ? 'No amount' : currency === 'NGN' ? naira(amount) : `${new Intl.NumberFormat('en-NG').format(amount)} ${minorUnit(currency)}`
+
+/** The amount of a price, typed in kobo, with what that is in naira under it: a hundredfold slip is seen before it is saved. */
+function AmountField({ value, currency, onChange }: { value: string; currency: string; onChange: (value: string) => void }) {
+  const id = useId()
+  const amount = minorAmount(value)
+  const inNaira = currency === 'NGN'
+  return <>
+    <label>Amount in {minorUnit(currency)}<input inputMode="numeric" autoComplete="off" required aria-describedby={inNaira ? `${id}-naira` : undefined}
+      value={value} onChange={event => onChange(event.target.value)} /></label>
+    {inNaira && <p id={`${id}-naira`} className="admin-hint">{amount === null ? '100 kobo is ₦1.00.' : `That is ${naira(amount)}.`}</p>}
+  </>
+}
 
 function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdit: () => void; onSaved: () => void }) {
   const [visibility, setVisibility] = useState<CommercialPrice['visibility']>(price.visibility)
@@ -131,8 +149,7 @@ function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdi
     <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as CommercialPrice['visibility'])}>
       {['fixed', 'starting_from', 'contact_sales', 'custom_quote', 'hidden'].map(value => <option key={value} value={value}>{label(value)}</option>)}
     </select></label>
-    {needsAmount && <label>Amount in minor {price.currency} units<input inputMode="numeric" autoComplete="off" required
-      value={amount} onChange={event => setAmount(event.target.value)} /></label>}
+    {needsAmount && <AmountField value={amount} currency={price.currency} onChange={value => { setAmount(value); governed.setError(null) }} />}
     <label className="admin-checkbox"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active</label>
     <label>Reason for this change<textarea minLength={8} maxLength={500} required rows={3}
       value={reason} onChange={event => setReason(event.target.value)} /></label>
@@ -141,9 +158,9 @@ function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdi
   </form></details>
 }
 
-/** A price's terms in words: "₦12,500.00 a month · Active". Amounts are minor units, shown as such where there is no unit. */
+/** A price's terms in words: "Fixed · ₦12,500.00 · Active". */
 function terms(value: PriceTerms, currency: string) {
-  const amount = value.amountMinor === null ? 'No amount' : `${new Intl.NumberFormat('en-NG').format(value.amountMinor)} minor ${currency} units`
+  const amount = value.amountMinor === null ? 'No amount' : priceAmount(value.amountMinor, currency)
   return `${label(value.visibility)} · ${amount} · ${value.active ? 'Active' : 'Inactive'}`
 }
 
@@ -184,8 +201,7 @@ function ProposeEditor({ price, onSent }: { price: CommercialPrice; onSent: () =
     <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as CommercialPrice['visibility'])}>
       {['fixed', 'starting_from', 'contact_sales', 'custom_quote', 'hidden'].map(value => <option key={value} value={value}>{label(value)}</option>)}
     </select></label>
-    {needsAmount && <label>Amount in minor {price.currency} units<input inputMode="numeric" autoComplete="off" required
-      value={amount} onChange={event => setAmount(event.target.value)} /></label>}
+    {needsAmount && <AmountField value={amount} currency={price.currency} onChange={value => { setAmount(value); governed.setError(null) }} />}
     <label className="admin-checkbox"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active</label>
     <label>Why this change<textarea minLength={8} maxLength={500} required rows={3}
       value={reason} onChange={event => setReason(event.target.value)} /></label>
@@ -282,7 +298,7 @@ export function PricingPage({ actor }: { actor: AdminActor }) {
           : <div className="admin-price-list">{catalog.prices.filter(price => price.product_slug === product.slug).map(price =>
             <div className="admin-price" key={price.context}>
               <div><strong>{label(price.context)}</strong><span>{label(price.visibility)} · {price.active ? 'Active' : 'Inactive'}</span>
-                <small>{price.amount_minor === null ? 'Amount available on request' : `${new Intl.NumberFormat('en-NG').format(price.amount_minor)} minor ${price.currency} units`}
+                <small>{price.amount_minor === null ? 'Amount available on request' : priceAmount(price.amount_minor, price.currency)}
                   {price.billing_period ? ` · ${label(price.billing_period)}` : ''}{price.unit ? ` · ${price.unit}` : ''}</small></div>
               {canManage && <div><PriceEdit price={price} reload={resource.reload} /></div>}
               {proposing && <div><ProposeEditor key={price.version} price={price}

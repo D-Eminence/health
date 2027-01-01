@@ -4493,3 +4493,13 @@ coordinator's points on health#460.
 - **Order:** needs lab-api at `dc59d774` (live, and in the release pins). Before an undo of that lab-api, this page goes
   back first: the earlier one needs both times.
 - **Tests:** `labApi.test.ts`, `Laboratory.test.tsx`, `LabLaunch.test.tsx`.
+
+## 2027-01-01: what is paid for, and prices in kobo
+
+- **Take payment** lists how many of each thing are paid for, also where it is one ("1 × Consultation"). A long name goes on to
+  the next line, so "check quantity" beside it is never cut off on a phone.
+- **The admin's Pricing** shows naira ("₦12,500.00"), not "minor NGN units". The box asks for the amount in kobo and says under it
+  what that is in naira, so a slip of a hundredfold is seen before it is saved. What is sent is the same as before.
+  The refusal of an amount goes once it is typed again, and an amount that didn't come as a number reads "No amount".
+- **A bill's card in Payments** puts how many before the name, as everywhere else: "2 × Strip of 10".
+- **Tests:** `BillingPayments.test.tsx`, `Pricing.test.tsx`.
