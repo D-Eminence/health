@@ -1,7 +1,7 @@
 import { formatPhone, formatTime } from '@hid/ui/display'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Download, MessageSquare, Phone, Printer, Share2, Wallet } from 'lucide-react'
+import { Download, MessageSquare, Phone, Printer, RotateCcw, Share2, Wallet } from 'lucide-react'
 import { Segmented } from '../../../kasuwa/interactive'
 import { ConfirmSheet } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader } from '../../../kasuwa/ui'
@@ -9,7 +9,7 @@ import type { PrintJob } from '../../../print/printPaper'
 import { canSharePdf, canShareWords, paperFile, shareFile, shareWords, type ShareOutcome } from '../../../print/sharePaper'
 import { staffApi } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
-import { ageText, type HandedOver, type HandOverContent, type HandOverForm, type HandOverInput, type WalkInRequest, type WalkInRequestTest, type WalkInRow } from '../../../staff/labWalkIns'
+import { type HandedOver, type HandOverContent, type HandOverForm, type HandOverInput, type WalkInRequest, type WalkInRequestTest, type WalkInRow } from '../../../staff/labWalkIns'
 import { isLostAnswer, type CommerceResult, type WorkItemBill } from '../commerce/api'
 import { naira } from '../commerce/money'
 import { usePointOfCareOpen } from '../commerce/served'
@@ -18,14 +18,14 @@ import { TakePayment } from '../commerce/TakePayment'
 import { counterTakesPayment } from '../pharmacy/pocFields'
 import { usePaymentSettings } from '../pharmacy/pointOfCare'
 import { normalizePhone } from '../pharmacy/walkIn'
-import { onPaperOnly } from './asFile'
+import { forThemAlone, onPaperOnly } from './asFile'
 import { callAddress, callNext } from './calls'
 import { ABOUT_THE_RESULT, askedFor, EMPTY, GOES_BACK, HAND_OVER_WORDS, handOverOf, missingIn, needsDoctor, NOT_NOW, whyNot, type Box, type Draft, type Goes, type Receiver } from './handOver'
 import { HandOverPaper } from './handOverPaper'
 import { LAB_RESULT_PAPER, usePrint, type SlipLine } from './labPrint'
-import { personBanner } from './LabRequest'
+import { requestBanner } from './LabRequest'
 import { Refused } from './Refused'
-import { sexWord, wholeYears } from './stage'
+import { wholeYears } from './stage'
 import { Choose, Tick } from './Tick'
 import { WALK_IN_BEFORE_THE_KEY, walkInAnswer } from './walkInAnswer'
 import { owed } from './walkInRequest'
@@ -54,9 +54,9 @@ const NOT_SHARED: Readonly<Record<Exclude<ShareOutcome, 'shared' | 'saved'>, str
 const Said = ({ children }: { readonly children: string }) => <div role="status" className={children ? undefined : 'sr-only'}>{children
   ? <p className="m-0 text-[14px] font-medium text-ink">{children}</p> : null}</div>
 
-/** One hand-over as it is sent. Sent again as it is, it keeps its key and is the same one. */
+/** One hand-over as it is sent, of whom, and as it was ticked. Sent again as it is, it keeps its key and is the same one. */
 interface Press {
-  readonly sent: string; readonly key: string; readonly body: HandOverInput
+  readonly sent: string; readonly key: string; readonly body: HandOverInput; readonly draft: Draft
   /** Its answer was lost, and none since says that it was written down. */
   unsure: boolean
   /** The server wrote it down. */
@@ -64,10 +64,17 @@ interface Press {
   /** The paper was printed, or the file shared or saved. */
   out: boolean
 }
+/** What is asked of somebody says nothing of somebody else, nor of the same one on the phone. */
+const NOT_ASKED: Partial<Draft> = { checked: new Set(), talked: false, readBack: false }
+const LISTED = 'It stands under “Handed over” as given out'
+/** What is left of a try the page goes on without. Nothing takes one off the list again, so it is never left unsaid. */
+const leftOf = (tried: Press | null): string => !tried || tried.out ? '' : tried.unsure ? 'The try before this may be written down already: then it stands under “Handed over” on this page.'
+  : tried.written ? `${LISTED}, though ${tried.body.form === 'paper' ? 'nothing was printed' : 'the file wasn’t sent'}.` : ''
+const CHANGED = 'This was changed a moment ago. Check it all again.'
 
 /**
  * "Give the result", for a walk-in's result that may be given out on paper. `results`: the versions the page shows, `lines` the
- * same as they read. `onRefused`: it can't be given out after all, so the page reads it again and says why.
+ * same as they read. `onRefused`: it can't be given out after all, so the page reads it again and says why; null once they begin again.
  */
 export function GiveResult({ facilityId, laboratory, row, request, test, permissions, results, lines, onReread, onRefused }: {
   readonly facilityId: string; readonly laboratory: string
@@ -75,7 +82,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   readonly permissions: readonly string[]
   readonly results: HandOverInput['results']; readonly lines: readonly SlipLine[]
   readonly onReread: () => void
-  readonly onRefused: (why: string) => void
+  readonly onRefused: (notice: { readonly title: string; readonly text: string } | null) => void
 }) {
   const id = useId()
   const { details } = request
@@ -88,8 +95,14 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   const [talkAsked, setTalkAsked] = useState(false)
   const [problem, setProblem] = useState<{ readonly box: Box; readonly text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  /** It isn't known what became of the last press: the sheet stays as it was sent, and the same press sends the same. */
+  const [unsure, setUnsure] = useState(false)
   const [refused, setRefused] = useState('')
   const [said, setSaid] = useState('')
+  /** One that is on the list and never left, where another was given out after it. */
+  const [behind, setBehind] = useState('')
+  /** The paper was sent to the printer, and nothing says that it wasn't printed. */
+  const [onPaper, setOnPaper] = useState(false)
   /** The last paper, for a printer that jammed. */
   const [printed, setPrinted] = useState<Press | null>(null)
   /** What the file is being made of. */
@@ -108,39 +121,66 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   const shareWord = canShare ? SHARE_WORD : SAVE_WORD
   const phone = formatPhone(details.phone)
   const critical = needsDoctor(test) || row.call?.about === 'critical'
-  const notAsFile = onPaperOnly(wholeYears(details.age, details.dateOfBirth), lines, critical) ?? whyNot(test, 'file')
+  const years = wholeYears(details.age, details.dateOfBirth)
+  const notAsFile = onPaperOnly(years, lines, critical) ?? whyNot(test, 'file')
   const open = asking === 'file' && notAsFile ? null : asking
-  const asked = askedFor(open ?? 'paper', request, test, draft, talkAsked)
+  const now = { alone: forThemAlone(years, lines, critical), talkAsked }
+  const asked = askedFor(open ?? 'paper', request, test, draft, now)
+  /** As the page is when an answer comes. */
+  const latest = useRef({ open, notAsFile })
+  useLayoutEffect(() => { latest.current = { open, notAsFile } })
 
-  // Somebody corrected the request meanwhile (it is read again while the page is open): what was ticked was about what it said before.
-  const identity = JSON.stringify([details.name, details.phone, details.dateOfBirth, details.age, details.guardian, details.collector])
-  const asOf = useRef(identity)
+  // What was ticked was about what the request said then (it is read again while the page is open), and about who was to take it.
+  const identity = JSON.stringify([details.name, details.phone, details.dateOfBirth, details.age, details.guardian, details.collector, results])
+  const asOf = useRef(identity), moved = draft.to !== '' && asked.to !== draft.to
   useEffect(() => {
-    if (asOf.current === identity) return
+    const same = asOf.current === identity && !moved
     asOf.current = identity
-    if (!open) return
+    if (same || (!open && !busy)) return
+    const left = leftOf(press.current)
     made.current = null; press.current = null
-    setDraft(EMPTY); setProblem(null); setRefused('The request was changed a moment ago. Check it all again.')
-  }, [identity, open])
+    setUnsure(false); setDraft(EMPTY); setProblem(null); setRefused([CHANGED, left].filter(Boolean).join(' '))
+  }, [identity, moved, open, busy])
+  // It may not leave as a file any more: the sheet for one doesn't come back with what was ticked on it.
+  useEffect(() => {
+    if (asking !== 'file' || !notAsFile) return
+    setAsking(null); setRefused(''); setSaid(leftOf(press.current))
+  }, [asking, notAsFile])
 
+  const sentAs = (form: HandOverForm, ticked: Draft) => {
+    const body = handOverOf(form, ticked, askedFor(form, request, test, ticked, now), results)
+    return { body, sent: JSON.stringify([identity, body]) }
+  }
+  function begin(words: string) {
+    press.current = null
+    setUnsure(false); setDraft(EMPTY); setProblem(null); setRefused(words)
+  }
   function ask(form: HandOverForm) {
+    if (busy) return
+    const last = press.current
     made.current = null; sheets.current += 1
-    // One whose answer was lost, or whose file never left, keeps its key: the same again is the same hand-over.
-    if (!press.current?.unsure && !(press.current?.written && !press.current.out)) press.current = null
-    setDraft(EMPTY); setProblem(null); setRefused(''); setSaid(''); setPrinted(null); setAsking(form)
+    setSaid(''); setBehind(''); setPrinted(null); setAsking(form); onRefused(null)
+    // One whose answer was lost is asked about again as it was sent, and as nothing else.
+    if (last?.unsure && last.body.form === form && sentAs(form, last.draft).sent === last.sent) { setDraft(last.draft); setProblem(null); setRefused(stillUnknown(form)) }
+    else {
+      begin(last?.unsure ? leftOf(last) : '')
+      // One that is written down and never left keeps its key: the same again is the same hand-over.
+      if (last?.written && !last.out) press.current = last
+    }
     onReread()
   }
   function close() {
     made.current = null
     setAsking(null); setRefused('')
-    if (press.current?.unsure) onReread()
-    // Nothing takes it off the list again, so the page doesn't leave it unsaid.
-    else if (press.current?.written && !press.current.out) setSaid('It’s on the list below as given out, also if the file wasn’t sent.')
+    if (press.current?.unsure) { setSaid('We don’t know yet if it was written down. Look under “Handed over” on this page before you give it out again.'); onReread() }
+    else setSaid(leftOf(press.current))
   }
   const set = (change: Partial<Draft>) => { setProblem(null); setDraft(current => ({ ...current, ...change })) }
+  const stillUnknown = (form: HandOverForm, why = '') => `We don’t know yet if this was written down. ${why ? `${why} ` : ''}Press ${form === 'paper' ? PRINT_WORD : shareWord} again: it can’t be written down twice. To change something, press Start again.`
 
   function submit() {
-    if (busy || !open) return
+    if (!open) return
+    if (press.current?.unsure) { give(press.current); return }
     const lacks = missingIn(open, draft, asked, details.phone !== null)
     setProblem(lacks)
     if (lacks) {
@@ -149,42 +189,57 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
       document.getElementById(`${id}-${box}`)?.focus()
       return
     }
-    const body = handOverOf(open, draft, asked, results), sent = JSON.stringify(body)
-    const now: Press = press.current?.sent === sent ? press.current : { sent, body, key: crypto.randomUUID(), unsure: false, written: false, out: false }
-    press.current = now
-    void (open === 'paper' ? printNow(now) : shareNow(now))
+    const { body, sent } = sentAs(open, draft), last = press.current
+    if (last?.sent === sent) { give(last); return }
+    if (last) setBehind(leftOf(last))
+    press.current = { sent, body, draft, key: crypto.randomUUID(), unsure: false, written: false, out: false }
+    give(press.current)
   }
+  const give = (now: Press) => void (now.body.form === 'paper' ? printNow(now) : shareNow(now))
 
   async function send(now: Press) {
     setBusy(true); setRefused(''); setSaid('')
     const came = await walkInAnswer(staffApi.handOverLabResult(facilityId, request.request.id, now.body, now.key), HAND_OVER_WORDS)
     now.written ||= came.ok
     now.unsure = stillUnsure(now.key, came) && !now.written
+    if (press.current === now) setUnsure(now.unsure)
     return came
+  }
+  /** What was pressed isn't what the page stands for any more: nothing is printed or shared, and what is left of it is said. */
+  function drop(now: Press) {
+    const left = leftOf(now)
+    if (latest.current.open) setRefused([CHANGED, left].filter(Boolean).join(' '))
+    else setSaid(left)
   }
   /** Says why there is nothing to print or to make a file of. */
   function notGiven(came: CommerceResult<HandedOver>, now: Press) {
     const code = came.ok ? came.data.refusal ?? '' : came.notAvailable ? '' : came.code ?? ''
     const why = came.ok ? HAND_OVER_WORDS[code] ?? NOT_NOW : reasonOf(came)
-    if (now.unsure) { setRefused(`We don’t know yet if this was written down. ${isLostAnswer(came) ? '' : `${why} `}Press the same button again: it can’t be written down twice.`); return }
-    if (came.ok || ABOUT_THE_RESULT.has(code)) { setAsking(null); setPrinted(null); onRefused(now.body.results.length > 1 ? `About one of these results: ${why}` : why); return }
+    if (now.unsure) { setRefused(stillUnknown(now.body.form, isLostAnswer(came) ? '' : why)); return }
+    if (came.ok || ABOUT_THE_RESULT.has(code)) {
+      setAsking(null); setPrinted(null); press.current = null
+      const about = now.body.results.length > 1 ? `About one of these results: ${why}` : why
+      onRefused(now.written ? { title: now.body.form === 'paper' ? 'Not printed' : 'Not shared', text: `${about} ${now.out ? '' : `${LISTED}.`}`.trim() } : { title: 'Not given out', text: about })
+      return
+    }
     if (code === 'PRIVATE_TALK_NEEDED') setTalkAsked(true)
     setRefused(why)
   }
 
   async function printNow(now: Press) {
     // In the press: Safari opens the paper's own tab only then.
-    const job = start('slip')
+    const job = start('slip', () => setOnPaper(false))
     printing.current = job
     const came = await send(now)
     if (printing.current !== job) return
     printing.current = null
     setBusy(false)
+    if (press.current !== now) { job.cancel(); drop(now); return }
     if (!came.ok || !came.data.content) { job.cancel(); notGiven(came, now); return }
     print('slip', <HandOverPaper content={came.data.content} />, job)
     now.out = true
-    setAsking(null); setPrinted(now)
-    setSaid(`Written down at ${formatTime(came.data.handedOverAt)}. Hand the paper over now.`)
+    setAsking(null); setPrinted(now); setOnPaper(true)
+    setSaid(`Written down at ${formatTime(came.data.handedOverAt)}.`)
     onReread()
   }
 
@@ -197,6 +252,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
     if (!file) {
       const came = await send(now)
       if (gone.current) return
+      if (press.current !== now || (came.ok && latest.current.notAsFile)) { setBusy(false); drop(now); return }
       if (!came.ok || !came.data.content) { setBusy(false); notGiven(came, now); return }
       const { content } = came.data
       flushSync(() => setMaking(content))
@@ -204,8 +260,8 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
       if (gone.current) return
       setMaking(null); setBusy(false)
       onReread()
-      // The request was corrected meanwhile: the number read back to them may not be theirs any more.
-      if (press.current !== now) return
+      // Corrected meanwhile, so the number read back to them may not be theirs any more; or it may not leave as a file any more.
+      if (press.current !== now || latest.current.notAsFile) { drop(now); return }
       if (!file) { setRefused(`The file could not be made. Check your internet and press ${shareWord} again, or print the result.`); return }
     }
     // Not busy while the device's own list is open: a list that never answers would keep the sheet with it.
@@ -242,56 +298,59 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
       <Owing facilityId={facilityId} request={request} permissions={permissions} onPaid={onReread} />
       <div className="flex flex-col items-start gap-2">
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" icon={Printer} onClick={() => ask('paper')}>{PRINT_WORD}</Button>
-          {notAsFile ? null : <Button icon={canShare ? Share2 : Download} onClick={() => ask('file')}>{shareWord}</Button>}
+          <Button variant="primary" icon={Printer} aria-disabled={busy || undefined} onClick={() => ask('paper')}>{PRINT_WORD}</Button>
+          {notAsFile ? null : <Button icon={canShare ? Share2 : Download} aria-disabled={busy || undefined} onClick={() => ask('file')}>{shareWord}</Button>}
         </div>
         {notAsFile ? <p className="m-0 text-[15px] font-medium text-ink">{notAsFile}{critical && phone ? ` Their number: ${phone}.` : ''}</p> : null}
-        <Said>{said}</Said>
-        {printed ? <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="text-[14px] text-ink-2">Did the paper come out?</span>
+        <Said>{[said, printed && onPaper ? 'Hand the paper over now.' : '', open ? '' : behind].filter(Boolean).join(' ')}</Said>
+        {printed && sentAs('paper', printed.draft).sent === printed.sent ? <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="text-[14px] text-ink-2">Did the paper come out?</span>
           <Button size="sm" icon={Printer} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={() => { if (!busy) void printNow(printed) }}>Print it again</Button></div> : null}
         {notPrinted}
         {refused && !open ? <Refused text={refused} /> : null}
       </div>
-      {critical ? null : <TellReady laboratory={laboratory} given={details.phone} />}
+      {critical ? null : <TellReady key={details.phone} laboratory={laboratory} given={details.phone} />}
     </div>
     {making ? <div ref={paper} data-lab-print="slip" aria-hidden="true" className="hidden print:block"><HandOverPaper content={making} /></div> : null}
     {area}
     <ConfirmSheet open={open !== null} onClose={close} busy={busy} onConfirm={submit} title={open === 'paper' ? PRINT_WORD : canShare ? 'Share this result' : 'Save this result'}
       confirmLabel={!busy ? open === 'paper' ? PRINT_WORD : shareWord : open === 'paper' ? 'Getting the paper…' : 'Making the file…'}
-      subject={personBanner({ name: details.name, age: details.age ? ageText(details.age) : null, sex: sexWord(details.sex), dateOfBirth: details.dateOfBirth ?? null, hidText: 'No Health ID' }, true)}
+      subject={requestBanner(details, true)}
       effect={open === 'file' ? 'The file is a PDF with their name on it. Anyone who has the file can read it, and it can’t be taken back.'
         : asked.collector ? 'Only one of these two may take the paper.' : <>Give the paper only to <strong className="font-semibold">{asked.own.name}</strong>{asked.own.to === 'patient' ? ', the patient' : `, ${asked.own.is}`}.</>}
       undo="Health ID writes down who got it, when and how.">
-      {asked.notCollector ? <p className="m-0 text-[15px] text-ink">Not to {asked.notCollector.name}: they may collect other results, not this one.</p> : null}
-      {asked.collector ? part('Who is taking it?', <>{lacking('to')}{receivers.map((of, at) => choose('to', at === 0, of.to, draft.to === of.to, () => set({ to: of.to }), <>{of.name}<span className="text-ink-2">, {of.is}</span></>))}</>) : null}
-      {open === 'file' ? <>
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-            <span aria-hidden="true" className="text-[15px] font-semibold text-ink">Are they here?</span>
-            <Segmented id={`${id}-here`} ariaLabel="Are they here?" errorId={wrong('here')} value={draft.here} onChange={here => set({ here, readBack: false })} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
+      <fieldset disabled={busy || unsure} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-60">
+        {asked.notCollector ? <p className="m-0 text-[15px] text-ink">Not to {asked.notCollector.name}: they may collect other results, not this one.</p> : null}
+        {asked.collector ? part('Who is taking it?', <>{lacking('to')}{receivers.map((of, at) => choose('to', at === 0, of.to, draft.to === of.to, () => set({ to: of.to, ...NOT_ASKED }), <>{of.name}<span className="text-ink-2">, {of.is}</span></>))}</>) : null}
+        {open === 'file' ? <>
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+              <span aria-hidden="true" className="text-[15px] font-semibold text-ink">Are they here?</span>
+              <Segmented id={`${id}-here`} ariaLabel="Are they here?" errorId={wrong('here')} value={draft.here} onChange={here => set({ here, ...NOT_ASKED })} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
+            </div>
+            {lacking('here')}
+            {asked.away ? <p className="m-0 text-[15px] text-ink">{phone ? <>Ring <a href={`tel:${normalizePhone(details.phone!)}`} className="font-semibold whitespace-nowrap text-brand-ink underline underline-offset-2 tabular">{phone}</a>, the number on the request. The file goes there by WhatsApp,
+              and to no number that somebody gives you by phone. Do they want it another way? Then they must come.</> : 'There is no phone number on this request. Ask them to come.'}</p> : null}
           </div>
-          {lacking('here')}
-          {asked.away ? <p className="m-0 text-[15px] text-ink">{phone ? <>Ring <a href={`tel:${normalizePhone(details.phone!)}`} className="font-semibold whitespace-nowrap text-brand-ink underline underline-offset-2 tabular">{phone}</a>, the number on the request. The file goes there by WhatsApp,
-            and to no number that somebody gives you by phone. Do they want it another way? Then they must come.</> : 'There is no phone number on this request. Ask them to come.'}</p> : null}
-        </div>
-        {draft.here === 'yes' ? part('Where does it go?', <>{lacking('goes')}{places.map(({ key, text }, at) => choose('goes', at === 0, key, asked.goes === key, () => set({ goes: key, readBack: false }), text))}</>) : null}
-      </> : null}
-      {part(aboutPatient ? 'Ask them about the patient, and check two things' : 'Ask them, and check two things', <>
-        {lacking('two')}
-        {asked.checks.map(({ key, text }) => <Tick key={key} id={`${id}-${key}`} on={draft.checked.has(key)} describedBy={wrong('two')}
-          onTick={on => { const checked = new Set(draft.checked); if (on) checked.add(key); else checked.delete(key); set({ checked }) }}>{text}</Tick>)}
-      </>)}
-      {asked.others.length > 0 ? part('Other results for the same paper', asked.others.map(other => <Tick key={other.workItemId} id={`${id}-also-${other.workItemId}`} on={draft.also.has(other.workItemId)}
-        onTick={on => { const also = new Set(draft.also); if (on) also.add(other.workItemId); else also.delete(other.workItemId); set({ also }) }}>{other.testName}</Tick>)) : null}
-      {asked.talk ? <div className="flex flex-col gap-2">
-        {lacking('talk')}
-        <Tick id={`${id}-talk`} on={draft.talked} describedBy={wrong('talk')} onTick={talked => set({ talked })}>We talked in private</Tick>
-      </div> : null}
-      {asked.goes ? <div className="flex flex-col gap-2">
-        {lacking('back')}
-        <Tick id={`${id}-back`} on={draft.readBack} describedBy={wrong('back')} onTick={readBack => set({ readBack })}>{GOES_BACK[asked.goes]}</Tick>
-      </div> : null}
+          {draft.here === 'yes' ? part('Where does it go?', <>{lacking('goes')}{places.map(({ key, text }, at) => choose('goes', at === 0, key, asked.goes === key, () => set({ goes: key, readBack: false }), text))}</>) : null}
+        </> : null}
+        {part(aboutPatient ? 'Ask them about the patient, and check two things' : 'Ask them, and check two things', <>
+          {lacking('two')}
+          {asked.checks.map(({ key, text }) => <Tick key={key} id={`${id}-${key}`} on={draft.checked.has(key)} describedBy={wrong('two')}
+            onTick={on => { const checked = new Set(draft.checked); if (on) checked.add(key); else checked.delete(key); set({ checked }) }}>{text}</Tick>)}
+        </>)}
+        {asked.others.length > 0 ? part('Other results for the same paper', asked.others.map(other => <Tick key={other.workItemId} id={`${id}-also-${other.workItemId}`} on={draft.also.has(other.workItemId)}
+          onTick={on => { const also = new Set(draft.also); if (on) also.add(other.workItemId); else also.delete(other.workItemId); set({ also }) }}>{other.testName}</Tick>)) : null}
+        {asked.talk ? <div className="flex flex-col gap-2">
+          {lacking('talk')}
+          <Tick id={`${id}-talk`} on={draft.talked} describedBy={wrong('talk')} onTick={talked => set({ talked })}>We talked in private</Tick>
+        </div> : null}
+        {asked.goes ? <div className="flex flex-col gap-2">
+          {lacking('back')}
+          <Tick id={`${id}-back`} on={draft.readBack} describedBy={wrong('back')} onTick={readBack => set({ readBack })}>{GOES_BACK[asked.goes]}</Tick>
+        </div> : null}
+      </fieldset>
       {refused && open ? <Refused focused text={refused} /> : null}
+      {unsure && !busy ? <div><Button size="sm" icon={RotateCcw} onClick={() => { begin(leftOf(press.current)); onReread() }}>Start again</Button></div> : null}
     </ConfirmSheet>
   </Card>
 }

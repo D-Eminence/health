@@ -1,6 +1,7 @@
 import { formatDate, formatPhone } from '@hid/ui/display'
 import { ageText, type HandOver, type HandOverForm, type HandOverInput, type HandOverTo, type PersonCheck, type WalkInRequest, type WalkInRequestTest } from '../../../staff/labWalkIns'
-import { CRITICAL_ON_PAPER } from './asFile'
+import { CRITICAL_ON_PAPER, everydayTest } from './asFile'
+import { wholeYears } from './stage'
 import { WALK_IN_WORDS } from './walkInAnswer'
 
 /*
@@ -52,14 +53,14 @@ export const needsDoctor = (test: WalkInRequestTest) => test.giveOut?.file === '
 
 /** Somebody a result may be given to: `is` says who they are. */
 export interface Receiver { readonly to: HandOverTo; readonly name: string; readonly is: string }
-/** The patient, or the adult named with a child. */
-export const ownReceiver = ({ details }: WalkInRequest): Receiver => details.guardian
+/** The patient, or the adult named with a child. One still named with somebody who is 18 by now gets nothing of theirs. */
+export const ownReceiver = ({ details }: WalkInRequest): Receiver => details.guardian && !((wholeYears(details.age, details.dateOfBirth) ?? 0) >= 18)
   ? { to: 'guardian', name: details.guardian.name, is: details.guardian.relation } : { to: 'patient', name: details.name, is: 'the patient' }
 /** Who was named to collect the paper. */
 export const collectorOf = ({ details }: WalkInRequest): Receiver | null => details.collector
   ? { to: 'collector', name: details.collector.name, is: details.collector.relation } : null
-/** Whether whoever collects may have it: never a private result, and of a child only an ordinary one. */
-export const mayCollect = (test: WalkInRequestTest, child: boolean) => !test.private && !test.sensitive && !needsTalk(test) && !(child && needsDoctor(test))
+/** Whether whoever collects may have it: only an everyday result. What the server doesn't say of it is no. */
+export const mayCollect = (test: WalkInRequestTest) => !test.private && test.sensitive === false && !needsTalk(test) && !needsDoctor(test) && everydayTest(test.testName)
 
 /** The other tests of the request whose results can go on the same paper. */
 export const alsoOnPaper = (request: WalkInRequest, open: string) => request.tests.filter(test => test.workItemId !== open && test.resultId && test.resultVersion != null && whyNot(test, 'paper') === null)
@@ -98,13 +99,16 @@ export interface Draft {
 }
 export const EMPTY: Draft = { to: '', checked: new Set(), talked: false, also: new Set(), here: '', goes: '', readBack: false }
 
-/** What the sheet asks now, from the request and what is chosen so far. */
-export function askedFor(form: HandOverForm, request: WalkInRequest, test: WalkInRequestTest, draft: Draft, talkAsked: boolean) {
-  const own = ownReceiver(request), named = form === 'paper' ? collectorOf(request) : null, child = own.to === 'guardian'
-  const collector = named && mayCollect(test, child) ? named : null
+/**
+ * What the sheet asks now, from the request and what is chosen so far. `alone`: the page itself keeps the open result for the patient
+ * (forThemAlone). `talkAsked`: the server asked for the private talk.
+ */
+export function askedFor(form: HandOverForm, request: WalkInRequest, test: WalkInRequestTest, draft: Draft, { alone, talkAsked }: { readonly alone: boolean; readonly talkAsked: boolean }) {
+  const own = ownReceiver(request), named = form === 'paper' ? collectorOf(request) : null
+  const collector = named && !alone && !talkAsked && mayCollect(test) ? named : null
   /** Chosen, or the only one there is. */
   const to = collector ? draft.to : own.to
-  const others = form === 'paper' ? alsoOnPaper(request, test.workItemId).filter(other => to !== 'collector' || mayCollect(other, child)) : []
+  const others = form === 'paper' ? alsoOnPaper(request, test.workItemId).filter(other => to !== 'collector' || mayCollect(other)) : []
   const also = others.filter(other => draft.also.has(other.workItemId))
   // Somebody who isn't here gets it only at the number on the request.
   const away = form === 'file' && draft.here === 'no'

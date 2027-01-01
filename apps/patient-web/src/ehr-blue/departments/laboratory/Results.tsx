@@ -14,7 +14,7 @@ import { useTabReturn } from '../commerce/useTabReturn'
 import { useDeptAccess } from '../parts/access'
 import { matchesSearch } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
-import { personBanner } from './LabRequest'
+import { personBanner, requestBanner } from './LabRequest'
 import type { PrintJob } from '../../../print/printPaper'
 import { useLabRecord } from './labRecord'
 import { ResultSlip, usePrint, type SlipLine } from './labPrint'
@@ -195,8 +195,9 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
     focus('lab-record-title', true)
   }
   /** The server wouldn't give it out after all: the page shows it again as it is now. */
-  function refusedBecause(why: string) {
-    setNotGiven({ title: 'Not given out', text: why })
+  function refusedBecause(notice: { readonly title: string; readonly text: string } | null) {
+    setNotGiven(notice)
+    if (!notice) return
     record.reload(); request.reload()
     // Always, as the closing sheet gives the focus back to its button, and these words can be above the screen by then.
     focus('lab-record-title')
@@ -204,7 +205,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
 
   return <FormPage wide back={{ to: RESULTS_HREF, label: 'Back to results' }}
     title={<span id="lab-record-title" tabIndex={-1} className="outline-none">{item.testName ?? 'Lab test'}</span>}>
-    {personBanner(person)}
+    {request.data ? requestBanner(request.data.details) : personBanner(person)}
     <Card>
       <CardHeader as="h2" title="Result" actions={shown.givable && !walkIn ? <Button icon={Printer} aria-busy={checking || undefined} aria-disabled={checking || undefined}
         onClick={() => void printAsRead()}>Print</Button> : undefined} />

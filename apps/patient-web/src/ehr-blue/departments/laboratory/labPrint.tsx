@@ -34,8 +34,8 @@ export function usePrint() {
     if (!paper) return
     return paper.job.run(area.current, () => setPaper(current => current?.round === paper.round ? null : current), paper.job.tell)
   }, [paper])
-  /** For a paper that is ready only after a read: then `print` it, or `cancel` the job. */
-  const start = useCallback((kind: PaperKind): Started => ({ ...startPrint(PAPERS[kind]), tell: tell() }), [tell])
+  /** For a paper that is ready only after a read: then `print` it, or `cancel` the job. `onLost`: it wasn't printed after all. */
+  const start = useCallback((kind: PaperKind, onLost?: () => void): Started => ({ ...startPrint(PAPERS[kind]), tell: tell(onLost) }), [tell])
   /** Prints a paper from the press that asks for it, or with the job `start` made in that press. */
   const print = useCallback((kind: PaperKind, node: ReactNode, job: Started = start(kind)) => {
     setPaper(current => ({ kind, node, round: (current?.round ?? 0) + 1, job }))

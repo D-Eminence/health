@@ -35,7 +35,7 @@ const WORDS = new Set([...TESTS, `
   .flatMap(names => names.split(/[\s/]+/)).map(word => word.replace(/^\d+/, '')).filter(Boolean))
 
 /** "Full blood count (FBC)", "FBC and malaria parasite test": each name in it has to be on the list. */
-function everydayTest(test: string): boolean {
+export function everydayTest(test: string): boolean {
   const whole = test.trim().toLowerCase().replace(/\s+/g, ' ')
   if (TESTS.has(whole)) return true
   const names = whole.split(/[()[\],+&/]|\band\b/).map(name => name.trim()).filter(Boolean)
@@ -59,6 +59,13 @@ function everydayWords({ value, unit, range }: SlipLine): boolean {
 export const CRITICAL_ON_PAPER = 'Needs a doctor now: on paper, and call the patient.'
 export const CHILD_ON_PAPER = 'Under 18: on paper only. Hand it to their parent or guardian, in private.'
 export const PRIVATE_ON_PAPER = 'On paper only. Hand it to the patient, in private.'
+
+/**
+ * Whether these results are for the patient alone, or for the adult with a child: nobody else collects the paper. So is everything
+ * that isn't known to be an everyday result, and that of somebody whose age nobody knows.
+ */
+export const forThemAlone = (ageYears: number | null, lines: readonly SlipLine[], critical = false): boolean => critical || ageYears === null
+  || lines.some(line => line.flag === 'critical_candidate') || !lines.every(line => everydayTest(line.test) && everydayWords(line))
 
 /** Why these results don't leave as a file, in the words the page says it with; null where they may. An age nobody knows may be a child's. `critical`: there is a call to make about it. */
 export function onPaperOnly(ageYears: number | null, lines: readonly SlipLine[], critical = false): string | null {

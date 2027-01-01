@@ -6,6 +6,7 @@ import { ArrowRight, Ban, Check, Pencil, Phone, Printer, RotateCcw, Wallet } fro
 import { FormPage, PatientBanner } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, DescriptionList, cx } from '../../../kasuwa/ui'
 import { staffApi, type LabAccession, type LabExecution, type LabWorkItem } from '../../../staff/api'
+import { ageText, type WalkInRequest } from '../../../staff/labWalkIns'
 import { useFocusById } from '../../../staff/focus'
 import { isWithdrawn, savedOverWithdrawn, WITHDRAW_PERMISSION, type WithdrawReason } from '../../../staff/labWithdrawal'
 import { cannotCompleteOffered, licenceLine, routeClosedForWork, wrongPatientOffered } from '../../../staff/orderRoutes'
@@ -35,7 +36,7 @@ import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, Testing
 import { asShown, CHANGED_FIRST, changedMeanwhile, correctionWaiting, LAB_RESULTS_HIDDEN, labResultsReadDoubt, MOVED_ON, TYPED_BEFORE, stampText } from './labText'
 import {
   ageSex, clinicalIndicationOf, factsOfItem, factsOfRecord, personOf, requestOf, stageFrom, STAGE_LABEL, STAGES, stageText, waitedText, walkInOf, withdrawnItem,
-  type LabPerson, type LabStage,
+  type LabPerson, type LabStage, sexWord,
 } from './stage'
 import {
   criticalWarning, executionWithdrawn, isMixUp, WithdrawnCard, withdrawnTitleId, withdrawProblem, WithdrawWindow, type WithdrawnHere, type WithdrawProblem,
@@ -58,6 +59,10 @@ export function personBanner(person: LabPerson, compact = false): ReactNode {
   const hid = person.dateOfBirth && !born ? person.hidText : [person.hidText, born ?? person.age].filter(Boolean).join(' · ')
   return <PatientBanner compact={compact} name={person.name} hid={hid} dateOfBirth={born ? null : person.dateOfBirth} sex={person.sex} />
 }
+
+/** As the request itself has them: read again while a page is open, where the row on the list is not. */
+export const requestBanner = ({ name, age, sex, dateOfBirth }: WalkInRequest['details'], compact = false): ReactNode =>
+  personBanner({ name, age: age ? ageText(age) : null, sex: sexWord(sex), dateOfBirth: dateOfBirth ?? null, hidText: 'No Health ID' }, compact)
 
 export function subjectOf(item: LabWorkItem): LabSubject {
   const person = personOf(item)
