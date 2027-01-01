@@ -449,7 +449,7 @@ describe('on a test’s own page', () => {
   })
   it('goes to the warning too, where the sample may be someone else’s', async () => {
     await own({ swap: 'asked', call: { about: 'critical', state: 'needed' } })
-    expect(link('Call')).toBe('/provider/laboratory/calls/w-1/critical')
+    expect(link('Warn the patient')).toBe('/provider/laboratory/calls/w-1/critical')
   })
   it.each<[string, Partial<WalkInRow>, string[]]>([
     ['to be checked first', { call: { about: 'critical', state: 'check_first' } }, ALL],

@@ -12,7 +12,7 @@ import { isLostAnswer, type WorkItemBill } from '../commerce/api'
 import { isUrgent } from '../parts/WorkQueue'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { billOwing } from '../pharmacy/pocFields'
-import { callAddress, callNext } from './calls'
+import { callAddress, callNext, callWord } from './calls'
 import { Labels, usePrint } from './labPrint'
 import { takenMoment } from './labSteps'
 import { personBanner, RequestBill } from './LabRequest'
@@ -27,8 +27,8 @@ import { byTube, numberToCall, readSince, readsSoFar, readWalkInRequest, tubeLab
 /** What is ticked, chosen and typed before the samples are taken. Nobody is vouched for beforehand, and no question is answered. */
 interface Draft {
   readonly person: boolean; readonly slip: boolean; readonly paper: boolean
-  /** Tests whose sample isn't taken now: they stay in the list. */
-  readonly left: readonly string[]
+  /** Tests whose sample isn't taken now: they stay in the list. `boxes`: one was ticked off, so its box stays, even where it is the only one that still waits. */
+  readonly left: readonly string[]; readonly boxes: boolean
   /** The tube really used, where it wasn't the one listed, by the listed one's key. */
   readonly tubes: Readonly<Record<string, string>>
   /** The kind of sample, for the tests the server asks it of. */
@@ -38,7 +38,7 @@ interface Draft {
   readonly fasting: YesNo; readonly medicines: string; readonly pregnant: YesNo; readonly period: string
 }
 const EMPTY: Draft = {
-  person: false, slip: false, paper: false, left: [], tubes: {}, kinds: {}, by: 'me', drawer: '', taken: '', receivedAt: '', fasting: '', medicines: '', pregnant: '', period: '',
+  person: false, slip: false, paper: false, left: [], boxes: false, tubes: {}, kinds: {}, by: 'me', drawer: '', taken: '', receivedAt: '', fasting: '', medicines: '', pregnant: '', period: '',
 }
 /** The ids of its boxes: `lab-take-<box>`. */
 type Box = 'person' | 'slip' | 'paper' | 'tests' | 'drawer' | 'taken' | 'receivedAt' | 'period' | `kind-${string}`
@@ -55,6 +55,7 @@ const TIME_WRONG: Readonly<Record<string, Problem>> = {
   too_old: { box: 'taken', text: 'More than 7 days ago.' },
   before_collected: { box: 'receivedAt', text: 'Received before it was drawn?' },
 }
+const sampleOf = ({ tests }: WalkInRequest, id: string) => JSON.stringify(tests.find(test => test.workItemId === id)?.sample ?? null)
 
 const half = (box: Box) => (document.getElementById(`lab-take-${box}`) as HTMLInputElement | null)?.validity.badInput === true
 const words = (typed: string) => typed.trim().replace(/\s+/g, ' ')
@@ -141,6 +142,8 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
   /** What was sent and got no answer: the same press again goes as it went, with its key. `at` is when, by this device, to show until the request is read again. */
   const sent = useRef<{ readonly said: string; readonly key: string; readonly body: TakeSamplesInput; readonly at: string } | null>(null)
   const stillUnsure = useStillUnsure(WALK_IN_WORDS, WALK_IN_BEFORE_THE_KEY)
+  /** By test, the first press whose answer was lost, whatever was filled in since, until one is saved: when it was, and the sample there was. */
+  const lost = useRef(new Map<string, { readonly at: string; readonly sample: string }>())
   const gone = useRef(false)
   useLayoutEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
   // Also where this page takes another's place on the same request: its last sample was no good.
@@ -209,27 +212,49 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
       setSending(how)
       const answer = await walkInAnswer(staffApi.takeLabWalkInSamples(facilityId, row.requestId, now.body, now.key)), unsure = stillUnsure(now.key, answer)
       sent.current = unsure ? now : null
+      for (const { workItemId } of now.body.samples) {
+        if (answer.ok) lost.current.delete(workItemId)
+        else if (unsure && !lost.current.has(workItemId)) lost.current.set(workItemId, { at: now.at, sample: sampleOf(request, workItemId) })
+      }
       if (gone.current) return answer
       setSending(null)
       if (unsure) unknown(answer.ok || isLostAnswer(answer) ? '' : reasonOf(answer))
       return answer
     }
-    const waitsIn = ({ tests }: WalkInRequest) => tests.some(test => waitsForSample(test) && body.samples.some(({ workItemId }) => workItemId === test.workItemId))
-    // "Now" was when it was pressed first. Much later the server would write down another time, so it is typed, unless it was saved after all.
-    if (before && body.collectedAt === null && Date.now() - Date.parse(before.at) > NOW_MS) {
+    const pressed = () => body.samples.flatMap(({ workItemId }) => { const was = lost.current.get(workItemId); return was ? [{ workItemId, ...was }] : [] })
+    /** Those pressed before that have another sample now. A press is saved for all its tests or for none. */
+    const savedSince = (found: WalkInRequest) => pressed().filter(({ workItemId, sample }) => sample !== sampleOf(found, workItemId)).length
+    const earlier = pressed(), firstAt = earlier.map(({ at }) => at).sort()[0]
+    // "Now" was when it was pressed first. Much later the server would write down another time, so it is typed.
+    const isNow = body.collectedAt === null ? 'taken' : received && body.receivedAt === null ? 'receivedAt' : null
+    const late = firstAt !== undefined && isNow !== null && Date.now() - Date.parse(firstAt) > NOW_MS
+    if (firstAt && (late || !before)) {
       setSending(how)
       const found = await readWalkInRequest(facilityId, row.requestId)
       if (gone.current) return
       setSending(null)
       if (!found.ok) { unknown(''); return }
-      if (waitsIn(found.data)) { sent.current = null; read.replace(found.data); goTo({ box: 'taken', text: `You pressed this at ${formatTimeOrDateTime(before.at)}, and it wasn’t saved. Type when it was taken.` }); return }
+      const saved = savedSince(found.data), at = formatTimeOrDateTime(firstAt)
+      // That sample can be the one of then, and no good by now: what is filled in here may not become a second one.
+      if (!before && saved > 0) {
+        sent.current = null
+        for (const { workItemId } of earlier) lost.current.delete(workItemId)
+        setDraft(EMPTY); setKinds(new Set()); read.replace(found.data)
+        setRefused(`A sample was saved after you pressed this at ${at}. Look at it before you take another.`)
+        return
+      }
+      if (late && saved < earlier.length) {
+        sent.current = null; read.replace(found.data)
+        goTo({ box: isNow, text: `You pressed this at ${at}, and it wasn’t saved. Type when it was ${isNow === 'taken' ? 'taken' : 'received'}.` })
+        return
+      }
     }
     let result = await send(), there: WalkInRequest | null = null
     if (gone.current) return
     if (sent.current) {
       const found = await readWalkInRequest(facilityId, row.requestId)
       if (gone.current || sent.current !== now || !found.ok) return
-      if (waitsIn(found.data)) { read.replace(found.data); return }
+      if (savedSince(found.data) < body.samples.length) { read.replace(found.data); return }
       // There are samples, these or a colleague's: the same press again says which, and can't save anything twice.
       result = await send()
       if (gone.current || sent.current) return
@@ -284,7 +309,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     <div role="status" aria-live="polite">{did ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{did.text}</p> : null}</div>
     {did?.late ? <Alert intent="warning">Drawn more than 24 hours ago. Is the time right?</Alert> : null}
     {again.length > 0 ? <Alert intent="warning" live={false} title="A new sample is needed"
-      action={next ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: next.about })}>Call</Button> : undefined}>
+      action={next ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: next.about })}>{callWord(row)}</Button> : undefined}>
       {again.map(test => test.testName).join(', ')}: the last sample can’t be used. The new one costs nothing extra.{call ? <> If they have gone home, call them: <span className="whitespace-nowrap font-medium tabular">{call}</span>.</> : ' There is no phone number on this request.'}
     </Alert> : null}
     {tooYoung.length > 0 ? <Alert intent="warning" live={false}>{tooYoung.map(test => test.testName).join(', ')}: not taken at the counter at this age.</Alert> : null}
@@ -317,8 +342,8 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
                 <Input id={box} value={other} maxLength={120} autoComplete="off" className="h-11" aria-describedby={tube ? `${box}-hint` : undefined} onChange={event => set({ tubes: { ...draft.tubes, [listed]: event.target.value } })} />
               </Field> : null}
               {tests.map(test => <div key={test.workItemId} className="flex flex-col gap-2">
-                {waiting.length > 1 ? <Tick id={`lab-take-test-${test.workItemId}`} on={!draft.left.includes(test.workItemId)}
-                    onTick={on => set({ left: on ? draft.left.filter(id => id !== test.workItemId) : [...draft.left, test.workItemId] })}>{test.testName}</Tick>
+                {waiting.length > 1 || draft.boxes ? <Tick id={`lab-take-test-${test.workItemId}`} on={!draft.left.includes(test.workItemId)}
+                    onTick={on => set({ boxes: true, left: on ? draft.left.filter(id => id !== test.workItemId) : [...draft.left, test.workItemId] })}>{test.testName}</Tick>
                   : <p className="m-0 text-[15px] text-ink">{test.testName}</p>}
                 {kinds.has(test.workItemId) ? <Field label={`Kind of sample for ${test.testName}`} htmlFor={`lab-take-kind-${test.workItemId}`} error={errorAt(`kind-${test.workItemId}`)} errorId={`lab-take-kind-${test.workItemId}-wrong`}>
                   <Input id={`lab-take-kind-${test.workItemId}`} value={draft.kinds[test.workItemId] ?? ''} maxLength={120} autoComplete="off" className="h-11" placeholder="Blood, urine, swab…" {...marked(`kind-${test.workItemId}`)}

@@ -2701,13 +2701,13 @@ describe('a lab result that was withdrawn, on this page', () => {
     expect(document.body.textContent).not.toMatch(/still needs the test/)
   })
 
-  it('of a walk-in that no doctor asked for: the laboratory phones the patient, and makes the new request itself', async () => {
+  it.each([['an adult', 34, 'Phone them now'], ['a child', 6, 'Phone them, or the adult named for a child, now']])('of a walk-in that no doctor asked for, %s: the laboratory phones the patient, and makes the new request itself', async (_who, value, phone) => {
     const [first, ...rest] = releasedResult().revisions
     api.labExecutions.mockResolvedValue({ items: [execution({ result: { ...withdrawnResult(), revisions: [{ ...first!, abnormalFlag: 'critical_candidate' }, ...rest],
       withdrawal: { at: '2026-10-10T09:00:00.000Z', reason: 'sample_unusable', byYou: false } } })] })
-    const panel = await openExecutionPanel(EVERY, { ...accessionedItem, walkIn: walkInRow() })
+    const panel = await openExecutionPanel(EVERY, { ...accessionedItem, walkIn: walkInRow({ age: { value, unit: 'years' } }) })
     expect(await within(panel).findByText('The laboratory withdrew this result. This value was critical. It may still be true for this patient. '
-      + 'Phone them now: they should go to a hospital now if they feel unwell. Make a new request now, and take a new sample at once.')).toBeTruthy()
+      + `${phone}: they should go to a hospital now if they feel unwell. Make a new request now, and take a new sample at once.`)).toBeTruthy()
     expect(within(panel).queryByText(/doctor/)).toBeNull()
   })
 
