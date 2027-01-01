@@ -482,6 +482,15 @@ describe('a bill’s actions', () => {
 })
 
 describe('Take payment', () => {
+  it('lists how many of each thing are paid for, one of a thing too, and never cuts off that a quantity must be checked', async () => {
+    const lines = unpaidBill().lines.map(line => line.id === LINE_2 ? { ...line, checkQuantity: true } : line)
+    commerceApi.bill = async () => ok(unpaidBill({ lines }))
+    renderDept(<TakePayment open bill={unpaidBill({ lines })} onClose={() => undefined} />)
+    await screen.findByRole('radio', { name: /Cash/ })
+    const listed = within(screen.getByRole('dialog', { name: /Take payment/ })).getAllByRole('listitem')
+    expect(listed.map(line => line.textContent)).toEqual([`1 × Consultation${naira(500000)}`, `10 × Paracetamol 500 mg tablet · check quantity${naira(150000)}`])
+    for (const line of listed) expect(line.querySelector('.truncate')).toBeNull()
+  })
   it('records HMO cover as owed by the HMO, never paid, with no receipt', async () => {
     const bill = unpaidBill()
     commerceApi.bill = async () => ok(bill)

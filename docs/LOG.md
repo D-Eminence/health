@@ -4334,3 +4334,11 @@ coordinator's points of 29 December.
 - **An invitation to share** whose email isn't known to have gone out is headed "Invitation saved" and says to tell them
   oneself; in the list it is "Invited", not "Sent".
 - **Tests:** `CardHealthDetails.test.tsx`, `ShareRecords.test.tsx`.
+
+## 2027-01-01: what is paid for, and prices in kobo
+
+- **Take payment** lists how many of each thing are paid for, also where it is one ("1 × Consultation"). A long name goes on to
+  the next line, so "check quantity" beside it is never cut off on a phone.
+- **The admin's Pricing** shows naira ("₦12,500.00"), not "minor NGN units". The box asks for the amount in kobo and says under it
+  what that is in naira, so a slip of a hundredfold is seen before it is saved. What is sent is the same as before.
+- **Tests:** `BillingPayments.test.tsx`, `Pricing.test.tsx`.
