@@ -204,10 +204,10 @@ describe('whoever checks a walk-in’s result', () => {
   it('has the same words read out as stand at the top, where the sample is in doubt and nobody has checked it', async () => {
     api.labWalkInRequest.mockResolvedValue({ ...request(), swap: 'asked' })
     await open(entered(), item(walkInRow({ swap: 'asked', call: critical('check_first') })))
-    await window_(); answer('Yes'); why('Run again, the same'); api.verifyLabResult.mockRejectedValueOnce(refusal(412, 'VERSION_CONFLICT')); reads(NEXT)
+    await window_(); answer('Yes'); why('Run again, the same'); api.verifyLabResult.mockRejectedValueOnce(refusal(412, 'VERSION_CONFLICT')); reads(entered({ currentVersion: 2, revisions: [revision(), revision({ version: 2, numericValue: 8.4 })] }))
     await click(CHECK, screen.getByRole('dialog'))
-    await waitFor(() => expect(screen.getByText(/^This request changed|^A colleague/).textContent).toContain('Critical: check now.'))
-    expect(screen.getByText(/^This request changed|^A colleague/).textContent).not.toContain('Don’t say the value yet.')
+    await waitFor(() => expect(screen.getByText(/^This request was changed somewhere else first/).textContent).toContain('Critical: check now.'))
+    expect(screen.getByText(/^This request was changed somewhere else first/).textContent).not.toContain('Don’t say the value yet.')
   })
 
   it('has nothing else read out with it', async () => {
@@ -690,12 +690,13 @@ describe('whoever takes a walk-in’s result back', () => {
     expect(screen.getByText('This result was marked as needing a doctor now.').closest('[data-intent]')!.textContent).toContain('We don’t know if it was withdrawn.')
   })
 
-  it.each([['Yes', true], ['No', false]] as const)('hears that a “%s” may not be saved, where it was withdrawn before', async (said, words) => {
-    await open()
+  it.each([['Yes', 34, '.'], ['Yes', 9, ', or the adult named for a child.'], ['Yes', null, ', or the adult named for a child.'], ['No', 34, null]] as const)('hears that a “%s” may not be saved, where it was withdrawn before, at %s years', async (said, years, whom) => {
+    await open(entered(), item(walkInRow({ age: years === null ? null : { value: years, unit: 'years' } })))
     const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
     reason(); answer(said); api.withdrawLabResult.mockResolvedValueOnce({ ...answered(entered()), alreadyWithdrawn: true })
     await click(WITHDRAW, sheet)
-    expect(text().includes('Your “Yes” may not be saved, because the result was already withdrawn. Make sure that somebody calls the patient now.')).toBe(words)
+    const words = 'Your “Yes” may not be saved, because the result was already withdrawn. Make sure that somebody calls the patient now'
+    if (whom) expect(text()).toContain(`${words}${whom}`); else expect(text()).not.toContain(words)
   })
 
   it('can’t change the answer while it is sent', async () => {

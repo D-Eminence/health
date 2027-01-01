@@ -252,7 +252,7 @@ export function WithdrawnCard({ execution, here, routed, asked: by, needsDoctor 
         {routed ? null : released ? ` ${NO_LONGER_SHOWN}` : by.doctor ? ' The doctor will see that the lab can’t give this result.' : null}</p>
       {reason ? <p className="m-0">Reason: {REASON_WORDS[reason]}.</p> : null}
       {asked ? <p className="m-0">You chose: {REASON_WORDS[asked]}.</p> : null}
-      {again && here.critical ? <p className="m-0 font-medium">Your “Yes” may not be saved, because the result was already withdrawn. Make sure that somebody calls the patient now.</p> : null}
+      {again && here.critical ? <p className="m-0 font-medium">Your “Yes” may not be saved, because the result was already withdrawn. Make sure that somebody calls the patient now{by.adult ? '' : ', or the adult named for a child'}.</p> : null}
       {routed ? null : <>
         <h3 id={`${id}-steps`} className="m-0 text-[15px] font-semibold text-ink">What to do now</h3>
         <ol aria-labelledby={`${id}-steps`} className="m-0 flex list-decimal flex-col gap-2 pl-5">
