@@ -50,7 +50,7 @@ export interface CardData { name: string; hid: string; verified: boolean | null;
 function Face({ card, still }: { card: CardData; still?: boolean }) {
   const [allergiesOpen, setAllergiesOpen] = useState(false)
   const face = card.photoUrl ? <img src={card.photoUrl} alt="" className="size-full object-cover" />
-    : <span className="text-[5.4cqw] font-light tracking-[.12em] text-white/85" aria-hidden="true">{initialsOf({ fullName: card.name })}</span>
+    : <span className="text-[calc(var(--cq)*5.4)] font-light tracking-[.12em] text-white/85" aria-hidden="true">{initialsOf({ fullName: card.name })}</span>
   return <>
     <CardFace name={card.name} hid={card.hid} verified={card.verified} facts={cardFacts(card.bloodGroup, card.genotype)} factsNote={card.healthNote}
       allergies={card.allergies ? { text: card.allergies, onOpen: () => setAllergiesOpen(true) } : null} face={face} label="Shared with you" still={still} />
