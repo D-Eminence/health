@@ -6,7 +6,7 @@ import { billName, commerce, healthIdEnding, type Bill, type BillPatient, type C
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useDeptAccess } from '../parts/access'
 import { useAnswers } from '../parts/answers'
-import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, Refusal, useFocusAsAnswered, type Unfinished } from './newHealthId'
+import { MadeHealthIdPanel, MAYBE_ON_IT, NewHealthIdForm, notOnItYet, Refusal, useFocusAsAnswered, type Unfinished } from './newHealthId'
 import type { MadeHealthId } from './walkIn'
 
 /*
@@ -100,8 +100,8 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
   }
 
   // Their Health ID is made: until this sale is on it, or can't be, another sale in its place asks first. Told before the screen shows it, so a press finds it.
-  const adding = made !== null && (attach.kind === 'busy' || attach.kind === 'error')
-  useLayoutEffect(() => { if (made) onUnfinished?.({ question: adding ? notOnItYet('sale') : '' }) }, [made, adding, onUnfinished])
+  const adding = attach.kind === 'busy' ? 'waiting' : attach.kind !== 'error' ? null : attach.lost ? 'unknown' : 'refused'
+  useLayoutEffect(() => { if (made) onUnfinished?.({ question: adding ? notOnItYet('sale', adding) : '' }) }, [made, adding, onUnfinished])
 
   const close = () => { setClosed(true); focus(closeTo) }
   if (closed || (!made && !canGiveHealthId(bill, permissions))) return null
@@ -117,7 +117,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
       </> : null}
       {attach.kind === 'kept' ? <p role="status" className="m-0 text-[14px] text-ink-2">This sale stays on its receipt only.</p> : null}
       {attach.kind === 'taken' ? <OnOneAlready work="sale" patient={attach.patient} onClose={close} /> : null}
-      {attach.kind === 'error' ? <Refusal title={attach.lost ? 'We don’t know yet if this sale is under their name' : 'This sale is not under their name'}
+      {attach.kind === 'error' ? <Refusal title={attach.lost ? MAYBE_ON_IT.sale : 'This sale is not under their name'}
         action={<Button size="sm" onClick={() => { focus(`${idBase}-made`); void attachTo(made.hid) }}>Try again</Button>}>{attach.message}</Refusal> : null}
     </> : <NewHealthIdForm idBase={idBase} facilityId={facilityId} place="pharmacy" billId={bill.id} subject={`${billName(bill)} · Bill ${bill.number}`} subjectPerson={{ name: bill.displayName }} otcFallback={false} onUnfinished={onUnfinished}
       onMade={next => { setMade(next); focus(`${idBase}-made`); key.current = crypto.randomUUID(); void attachTo(next.hid) }} />}

@@ -2065,7 +2065,7 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
 
   it('while their Health ID couldn’t be added yet, and not once it is', async () => {
     identity('live', ['Ada'])
-    attachPatient.mockResolvedValueOnce({ ok: false, error: 'It couldn’t be added. Try again.' })
+    attachPatient.mockResolvedValueOnce({ ok: false, error: 'It couldn’t be added. Try again.', code: 'PATIENT_NOT_FOUND', status: 404 })
     await open()
     await start('Ada'); await decide('This is them: Ada Y Example')
     await screen.findByText('It couldn’t be added. Try again.')
@@ -2078,6 +2078,56 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     fireEvent.click(button(next))
     expect(await screen.findByRole('button', { name: first })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('after the answer to putting it there was lost: never that it isn’t, as it may be, and to press Try again first', async () => {
+    identity('live', ['Ada'])
+    attachPatient.mockResolvedValueOnce({ ok: false, error: 'Couldn’t reach Health ID. Check the connection and try again.', status: 0 })
+    const unknown = work === 'sale' ? 'We don’t know yet if this sale is under their name' : 'We don’t know yet if this request is on their Health ID'
+    await open()
+    await start('Ada'); await decide('This is them: Ada Y Example')
+    expect(await screen.findByText(unknown)).toBeTruthy()
+    fireEvent.click(button(next))
+    const asked = await dialog()
+    expect(asked.textContent).toContain(`${unknown}. Press Try again first.`)
+    expect(asked.textContent).not.toContain('isn’t')
+    fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }))
+    await press('Try again')
+    await screen.findByText(putOn(work))
+    fireEvent.click(button(next))
+    expect(await screen.findByRole('button', { name: first })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('and it stays unknown after an answer that says nothing of the one before it', async () => {
+    identity('live', ['Ada'])
+    attachPatient.mockResolvedValueOnce({ ok: false, error: 'x', status: 0 }).mockResolvedValueOnce({ ok: false, notAvailable: true, error: 'Not here.' })
+    const unknown = work === 'sale' ? 'We don’t know yet if this sale is under their name' : 'We don’t know yet if this request is on their Health ID'
+    await open()
+    await start('Ada'); await decide('This is them: Ada Y Example')
+    await screen.findByText(unknown)
+    await press('Try again')
+    await waitFor(() => expect(attachPatient).toHaveBeenCalledTimes(2)); await settled()
+    expect(screen.getByText(unknown)).toBeTruthy()
+    fireEvent.click(button(next))
+    expect((await dialog()).textContent).toContain(`${unknown}. Press Try again first.`)
+  })
+
+  it.each(['the first time', 'again, after a refusal'] as const)('while it is being put there, %s: to wait for the answer, never that it isn’t', async when => {
+    identity('live', ['Ada'])
+    if (when !== 'the first time') attachPatient.mockResolvedValueOnce({ ok: false, error: 'It couldn’t be added. Try again.', code: 'PATIENT_NOT_FOUND', status: 404 })
+    let answer: () => void = () => {}
+    attachPatient.mockReturnValueOnce(new Promise(resolve => { answer = () => resolve(ok({ ...bolas, patient: { patientId: PATIENT, displayName: 'Ada Example', healthIdLast4: 'EMAA' }, version: bolas.version + 1 })) }))
+    await open()
+    await start('Ada'); await decide('This is them: Ada Y Example')
+    if (when !== 'the first time') await press('Try again')
+    await waitFor(() => expect(attachPatient).toHaveBeenCalledTimes(when === 'the first time' ? 1 : 2))
+    fireEvent.click(button(next))
+    const asked = await dialog()
+    expect(asked.textContent).toContain('Health ID hasn’t answered yet. Wait for the answer first.')
+    expect(asked.textContent).not.toContain('isn’t')
+    await act(async () => { answer() }); await settled()
+    expect(asked.textContent).toContain('Everything here is finished.')
   })
 
   it('goes on at once from the very moment it is said to be on their Health ID', async () => {

@@ -258,9 +258,19 @@ export function useAskBeforeNext(next = LEAVE, onlyHere = '') {
     ask: (go: () => void, to = next) => { if (left) setGoing({ to, go }); else go() } }
 }
 
-/** What is asked before the next one while a Health ID that was made isn't on this sale or request yet. */
-export const notOnItYet = (work: 'sale' | 'request') => work === 'sale' ? 'This sale isn’t under their name yet. If you go on now, it may stay that way.'
-  : 'This request isn’t on their Health ID yet. If you go on now, it may stay without one.'
+const NO_ANSWER_YET = 'Health ID hasn’t answered yet. Wait for the answer first.'
+/** Said where the answer to putting a sale under their name, or a request on their Health ID, was lost. */
+export const MAYBE_ON_IT = { sale: 'We don’t know yet if this sale is under their name', request: 'We don’t know yet if this request is on their Health ID' } as const
+/**
+ * What is asked before the next one while a Health ID that was made isn't on this sale or request as far as this page knows:
+ * `waiting` for an answer, `unknown` as the answer was lost (it may be on it, so it is never said that it isn't), or `refused`.
+ */
+export function notOnItYet(work: 'sale' | 'request', how: 'waiting' | 'unknown' | 'refused'): string {
+  if (how === 'waiting') return NO_ANSWER_YET
+  if (how === 'unknown') return `${MAYBE_ON_IT[work]}. Press Try again first.`
+  return work === 'sale' ? 'This sale isn’t under their name yet. If you go on now, it may stay that way.'
+    : 'This request isn’t on their Health ID yet. If you go on now, it may stay without one.'
+}
 /** Moves the focus as Health ID answers, but not out of a question that is open over the form meanwhile. */
 export function useFocusAsAnswered() {
   const focus = useFocusById()
@@ -446,7 +456,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     question: phase.kind === 'made' ? phase.made.registered
       ? `You haven’t said whether ${phase.made.hid} is this ${customer}’s Health ID. If you go on, this ${work} stays without one.`
       : `You haven’t said whether this ${work} is for ${whose(phase.made.name, phase.born)}. If you go on, it stays without a Health ID.`
-      : busy ? 'Health ID hasn’t answered yet. Wait for the answer first.' : '',
+      : busy ? NO_ANSWER_YET : '',
     registrations: listed([...waiting, ...opened.filter(one => !waiting.some(other => other.registration.caseId === one.registration.caseId))]),
   }
   const heard = JSON.stringify(unfinished)
