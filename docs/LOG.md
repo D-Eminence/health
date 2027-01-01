@@ -4270,15 +4270,28 @@ coordinator's points on health#460.
   somewhere else, the other text stands under the box, whole, with what a save
   now does to it: "Saved somewhere else: “…”. If you save now, your text
   replaces it." The line is read with its box and goes once it isn't true any
-  more. A second quick press on Save, or Enter held down, replaces nothing.
+  more. A second quick press on Save, by mouse, finger or Enter, and Enter held
+  down replace nothing.
+- **A newer reading that no save asked for** is also said at Save first: where
+  the patient's text would replace what was saved somewhere else, the first
+  press sends nothing and says so, and the next one saves.
 - **"I have none" and an allergy saved somewhere else.** The box shows that
   allergy, and "An allergy was saved from another place. It is shown now."
-  stands at the heading, where the focus goes.
+  stands at the heading, where the focus goes. The page is scrolled there too.
+  The common ways to write that there is none ("I have no allergies") count as
+  none. Where the other text may say none in other words, the page says "An
+  answer about allergies was saved from another place. It is shown now."
 - **While a save is on its way** nothing in the form can be changed. After any
   answer, and after none, it can be again. Where no answer came, the page says
-  that it can't tell if this was saved.
+  that it can't tell if this was saved, and Save stays on until it is known.
+  "Your earlier changes were saved." is said only where what is saved is the
+  whole of such an earlier save.
 - **The latest is read after a refusal.** The boxes can be written in meanwhile,
-  and what is typed stays. If it can't be read, the page says so.
+  and what is typed stays. If it can't be read, the page says so. Until
+  it is read, another place is named only where every save of this page had an
+  answer.
+- **The old details** that arrive after the patient has saved change nothing in
+  the form.
 - **The question before a save that replaces an old text by nothing** says what
   happens to the old list, and **Go back** is the blue button.
 - **The tick "I have written every allergy I have."** has two messages: one for
