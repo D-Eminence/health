@@ -1183,6 +1183,18 @@ describe('a press whose answer was lost', () => {
     expect(said()).toMatch(/^The share list was opened/)
   })
 
+  it('of a file closes its sheet once it is shared, also where another was lost after it', async () => {
+    const share = device(async () => {})
+    const byEmail = () => { pick('Yes', 'Email'); two(); tick('I read the email address back to them') }
+    await open(); await forFile(); loseTheAnswer(); await confirm(FILE)
+    await press('Start again', sheet()); byEmail(); loseTheAnswer(); await confirm(FILE)
+    await press('Cancel', sheet()); await press(FILE)
+    await press('Start again', sheet())
+    pick('Yes', /^WhatsApp to 0803 123 4567/); two(); tick('I read the number back to them'); await confirm(FILE)
+    await waitFor(() => expect(closed()).toBe(true))
+    expect([share.mock.calls.length, kept.map(({ body }) => body.way), new Set(keys()).size, keys().at(-1) === keys()[0]]).toEqual([1, ['whatsapp', 'email'], 2, true])
+  })
+
   it('of a file is sent once', async () => {
     const share = device(async () => {})
     await open(); await forFile(); loseTheAnswer(); await confirm(FILE)
