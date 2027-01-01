@@ -22,21 +22,25 @@ export function kept(transaction: IDBTransaction, write: () => IDBRequest): Prom
   })
 }
 
+/** Thrown with `existingOnly` where this browser never kept the database: there is nothing in it to read. */
+export class NeverKept extends Error {}
+
 /**
  * Opens one of the queue's databases at version 1, creating its one store, or throws. With `existingOnly`, throws too
- * where this browser never kept it: opening it then creates nothing. A tab that holds it open lets it go as soon as
+ * (NeverKept) where this browser never kept it: opening it then creates nothing. A tab that holds it open lets it go as soon as
  * another tab needs a newer version, so an upgrade is never blocked by an old tab.
  */
 export async function openDatabase(factory: IDBFactory, name: string, storeName: string, keyPath: string, existingOnly: boolean): Promise<IDBDatabase> {
   const database = await new Promise<IDBDatabase>((resolve, reject) => {
     const opening = factory.open(name, 1)
+    let never = false
     opening.onupgradeneeded = event => {
       // Never kept here: a sweep leaves nothing behind (aborting the upgrade fails the open, and nothing is created).
-      if (existingOnly && event.oldVersion === 0) { opening.transaction?.abort(); return }
+      if (existingOnly && event.oldVersion === 0) { never = true; opening.transaction?.abort(); return }
       if (!opening.result.objectStoreNames.contains(storeName)) opening.result.createObjectStore(storeName, { keyPath })
     }
     opening.onsuccess = () => resolve(opening.result)
-    opening.onerror = () => reject(opening.error ?? new Error('IndexedDB could not be opened'))
+    opening.onerror = () => reject(never ? new NeverKept() : opening.error ?? new Error('IndexedDB could not be opened'))
     opening.onblocked = () => reject(new Error('IndexedDB is blocked'))
   })
   database.onversionchange = () => database.close()

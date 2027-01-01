@@ -332,7 +332,14 @@ describe('signing out while registrations wait on this device', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
+    // A dialog open under the question listens to the document: it never hears this Escape, and keeps what was typed in it.
+    const heard = vi.fn()
+    document.addEventListener('keydown', heard)
+    fireEvent.keyDown(prompt, { key: 'Tab' })
+    expect(heard).toHaveBeenCalledTimes(1)
     fireEvent.keyDown(prompt, { key: 'Escape' })
+    document.removeEventListener('keydown', heard)
+    expect(heard).toHaveBeenCalledTimes(1)
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(calls).not.toContain(LOGOUT)
