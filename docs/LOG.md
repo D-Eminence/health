@@ -4604,6 +4604,20 @@ coordinator's points on health#460.
   routes (`packages/contracts`), a refusal's `rule` (`packages/http`), the stand-in server.
 - **Tests:** `TakeSample.test.tsx` (new), and the neighbours that used the old form of a walk-in. Made-up people only.
 
+## 2027-01-01: the card prints the first allergy only where it knows the name
+
+- **The front of the Health ID card** prints the first allergy only where it starts with a name from a list: medicines, foods,
+  latex, stings, and what touches the skin or is breathed in. "Severe reaction to penicillin", "Ground nuts" and "Penicilin" are
+  found too. Anything else is "See list", with the whole text behind it, as before. A list of the words that say "none" can't
+  have them all, in every language, so until now a word it lacked could stand on the card beside an allergy (Lane D's advice).
+- A name that isn't on the list yet costs a tap and hides nothing. To add one: `knownAllergies.ts`, in one word.
+  "PAS" and "Nono" (cow's milk) stay off it: they read like a "no".
+- **The number** of further allergies isn't guessed where "&", "+", "/", "or", "plus", or "and" in French, Hausa, Yoruba or Igbo may
+  join two: "See list" there too. "Artemether/lumefantrine" on one line is still printed.
+- An answer that only says none ("No known allergies") is printed as before.
+- **Code:** `knownAllergies.ts` (new), `firstAllergy.ts` (new: moved out of `profileParity.ts`, unchanged but for `allergiesOnFront`).
+  **Tests:** `CardHealthDetails.test.tsx`, `ImportedHealthProfile.test.tsx`.
+
 ## 2027-01-01: The focus comes into view in Safari too
 
 - **What was wrong:** when a page gets longer or shorter in the same moment as the focus moves, Safari moves the focus and leaves
