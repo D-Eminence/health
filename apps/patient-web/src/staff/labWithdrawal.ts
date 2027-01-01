@@ -125,9 +125,13 @@ function criticalVersion(result: LabResult): 'released' | 'earlier' | 'waiting' 
   return result.revisions.some(isCritical) ? 'earlier' : null
 }
 
-/** For the laboratory, before a withdrawal and after: that it was critical, and which version, or null. It gives no value away. */
-export function wasCriticalWords(result: LabResult): string | null {
+/**
+ * For the laboratory, before a withdrawal and after: that it was critical, and which version, or null. It gives no value away. `said`: whoever is
+ * at the page answered that it needs a doctor now, which counts as much as a flag.
+ */
+export function wasCriticalWords(result: LabResult, said = false): string | null {
   const critical = criticalVersion(result)
+  if (!critical && said) return 'You said that this result needs a doctor now.'
   // Read from the versions, so that a correction that was waiting is still called that once the result is withdrawn.
   return critical && `${critical === 'earlier' ? 'An earlier version of this result'
     : critical === 'waiting' && result.revisions.some(revision => revision.releaseStatus === 'released') ? 'The waiting correction' : 'This value'} was critical.`
@@ -142,8 +146,8 @@ export interface AskedBy { readonly walkIn: boolean; /** Null while it isn't kno
  * What a critical value asks of its laboratory once it is withdrawn, first of all and by the reasons given, one line each; none where it wasn't
  * critical. `again` says whether they ask for the test again already.
  */
-export function criticalSteps(result: LabResult, reasons: readonly WithdrawReason[], asked: AskedBy): { readonly steps: readonly string[]; readonly again: boolean } {
-  const critical = wasCriticalWords(result)
+export function criticalSteps(result: LabResult, reasons: readonly WithdrawReason[], asked: AskedBy, said = false): { readonly steps: readonly string[]; readonly again: boolean } {
+  const critical = wasCriticalWords(result, said)
   if (!critical) return { steps: [], again: false }
   const again = reasons.length === 0 || reasons.some(mayStillBeTrue)
   const [first, ...rest] = [

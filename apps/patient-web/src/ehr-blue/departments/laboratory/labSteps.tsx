@@ -12,15 +12,14 @@ import {
 import { useFocusById } from '../../../staff/focus'
 import { sampleCheckText } from '../../../staff/orderRoutes'
 import { sameScientistCheck } from '../../../staff/labRevisions'
-import { isWithdrawn, WITHDRAWN, withdrawnVersion } from '../../../staff/labWithdrawal'
+import { isCritical, isWithdrawn, WITHDRAWN, withdrawnVersion } from '../../../staff/labWithdrawal'
 import { hasComma, typedNumber } from '../../../typedNumber'
 import { BILLING_WORDS } from '../commerce/api'
 import { errorText } from '../parts/errors'
 import { dateText } from '../parts/format'
 import { NEEDS_DOCTOR, NeedsDoctor } from './NeedsDoctor'
-import { callText } from './walkInRow'
 import {
-  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, noFlagBecause, reasonLength, reasonProblem,
+  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, labResultsReadDoubt, noFlagBecause, reasonLength, reasonProblem,
   RESULT_WORDS, revisionText, SPECIMEN_WORDS, typedResult,
 } from './labText'
 
@@ -35,8 +34,8 @@ import {
 /** Who the request is for: their name, their banner for the confirm before a save, and whether Lab sent who they are. */
 export interface LabSubject { readonly name: string; readonly banner: ReactNode; readonly named: boolean }
 
-/** A walk-in's request as its checker looks at it: the person, and the version of their details. */
-export interface CheckedFor { readonly name: string; readonly banner: ReactNode; readonly detailsVersion: number }
+/** A walk-in's request as its checker looks at it: the person, and the version of their details. `urgent`: said once it is checked, where it needs a doctor. */
+export interface CheckedFor { readonly name: string; readonly banner: ReactNode; readonly detailsVersion: number; readonly urgent: string }
 
 /** What a step was pressed on, as it was shown then: a sample, a test, or nothing yet (registering). */
 export type LabStepOn = LabSpecimen | LabExecution | null
@@ -63,7 +62,7 @@ const COUNTER_REFUSED: Readonly<Record<string, string>> = {
   SWAP_OPEN: 'The sample may be someone else’s. Settle that first.',
 }
 /** A refused step in the words every page shares, but for those. */
-const stepProblem = (caught: unknown, fallback: string, routed: boolean): string =>
+export const stepProblem = (caught: unknown, fallback: string, routed = false): string =>
   isHidApiError(caught) && Object.hasOwn(COUNTER_REFUSED, caught.code) ? COUNTER_REFUSED[caught.code]! : errorText(caught, fallback, routed)
 
 function Problem({ text }: { readonly text: string }) {
@@ -675,9 +674,12 @@ const DECISIONS = {
  * audit says why each was done; one press never does both. Confirmed against the patient first.
  *
  * A walk-in's result asks its checker one thing more, every time: whether it needs a doctor now. `counter` is the request as it
- * was read, null until it is: it is checked for the person as the request has them, and sent with the version they looked at.
+ * was read, null until it is: it is checked for the person as the request has them, and sent with the version they looked at. `onSaid`:
+ * whether it needs a doctor, by the answer or by its flag, once it is saved and also where no answer came.
  */
-export function CheckStep({ facilityId, permissions, subject, routed, onDone, onRefused, execution, counter }: StepBase & { readonly execution: LabExecution; readonly counter?: CheckedFor | null }) {
+export function CheckStep({ facilityId, permissions, subject, routed, onDone, onRefused, execution, counter, onSaid }: StepBase & {
+  readonly execution: LabExecution; readonly counter?: CheckedFor | null; readonly onSaid?: (result: LabResult, needsDoctor: boolean) => void
+}) {
   const result = execution.result!
   const needsVerify = result.status === 'entered_unverified'
   const current = result.revisions.find(revision => revision.version === result.currentVersion)
@@ -712,15 +714,19 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
       document.getElementById(noAnswer ? doctorId : reasonId)?.focus(); return
     }
     const checked = person && critical !== null ? { counter: { critical, detailsVersion: person.detailsVersion } } : null
+    // “No” leaves a critical flag as it is.
+    const needsDoctor = critical === true || isCritical(current)
     setBusy(true); setProblem('')
     try {
       // A self-check sends the reason exactly as typed (Lab counts it after trimming); the other two as today.
       if (decision === 'selfCheck') await staffApi.verifyLabResult(facilityId, result, reason, { selfCheck: true, ...checked })
       else if (decision === 'verify') await (checked ? staffApi.verifyLabResult(facilityId, result, reason.trim(), checked) : staffApi.verifyLabResult(facilityId, result, reason.trim()))
       else await staffApi.releaseLabResult(facilityId, result, reason.trim())
-      setAsking(false); onDone(checked && critical ? `${words.done} ${callText({ about: 'critical', state: 'release_first' })}` : words.done, execution)
+      if (checked) onSaid?.(result, needsDoctor)
+      setAsking(false); onDone(person && needsDoctor ? `${words.done} ${person.urgent}` : words.done, execution)
     } catch (caught) {
       const said = decisionProblem(caught, routed)
+      if (checked && labResultsReadDoubt(caught) === 'unverified') onSaid?.(result, needsDoctor)
       if (selfCheck && isHidApiError(caught) && REASON_REFUSED.has(caught.code)) {
         setReasonError(said); document.getElementById(reasonId)?.focus()
       } else { setAsking(false); setProblem(said) }
@@ -755,8 +761,8 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
         : needsVerify ? 'The person who entered it cannot verify it.' : undefined}
       confirmLabel={words.action} onConfirm={() => void run()}>
       {person ? <>
-        <div><p className="m-0 text-title-3 text-ink">{execution.test.name}</p><ResultValue result={result} /></div>
-        <NeedsDoctor id={doctorId} answer={critical} wrong={unanswered} result={result} onAnswer={answer => { setCritical(answer); setUnanswered(false) }} />
+        <div id={`${doctorId}-about`}><p className="m-0 text-title-3 text-ink">{execution.test.name}</p><ResultValue result={result} /></div>
+        <NeedsDoctor id={doctorId} about={`${doctorId}-about`} answer={critical} wrong={unanswered} busy={busy} result={result} onAnswer={answer => { setCritical(answer); setUnanswered(false) }} />
       </> : null}
       <Field label={words.reason} htmlFor={reasonId} error={reasonError} errorId={`${reasonId}-error`}
         hint={selfCheck ? `${SELF_CHECK_HINT} ${typed} of ${SELF_CHECK_MAX} characters; at least ${SELF_CHECK_MIN}.` : undefined}
