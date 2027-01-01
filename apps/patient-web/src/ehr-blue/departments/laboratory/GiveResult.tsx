@@ -1,9 +1,10 @@
 import { formatPhone, formatTime } from '@hid/ui/display'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Download, MessageSquare, Share2 } from 'lucide-react'
 import { ConfirmSheet } from '../../../kasuwa/parts'
 import { Button, Card, CardHeader, cx } from '../../../kasuwa/ui'
 import { canSharePdf, canShareWords, paperFile, shareFile, shareWords, type ShareOutcome } from '../../../print/sharePaper'
+import { CRITICAL_ON_PAPER, onPaperOnly } from './asFile'
 import { LAB_RESULT_PAPER, type SlipLine } from './labPrint'
 import { normalizePhone } from './labText'
 import type { LabPerson } from './stage'
@@ -14,40 +15,7 @@ import type { LabPerson } from './stage'
  * and keeps no record of who got it.
  */
 
-/**
- * The tests whose result may leave as a file, by each name a laboratory writes. Every other one goes on paper, handed over in
- * private: a file can be read by anyone who has it, and a test this list doesn't know may be one to talk about first.
- */
-const AS_FILE = new Set(['full blood count', 'fbc', 'cbc', 'complete blood count', 'packed cell volume', 'pcv', 'haematocrit', 'hematocrit', 'hct',
-  'haemoglobin', 'hemoglobin', 'hb', 'white cell count', 'white blood cell count', 'wbc', 'platelet count', 'platelets', 'esr', 'erythrocyte sedimentation rate',
-  'malaria parasite test', 'malaria parasite', 'malaria parasites', 'malaria test', 'malaria rapid test', 'malaria rapid diagnostic test', 'malaria rdt', 'mrdt', 'mp',
-  'fasting blood sugar', 'fbs', 'fasting blood glucose', 'fbg', 'fasting plasma glucose', 'random blood sugar', 'rbs', 'random blood glucose', 'rbg', 'blood sugar', 'blood glucose',
-  '2 hour postprandial blood sugar', '2hpp', 'hba1c', 'glycated haemoglobin', 'urinalysis', 'urine dipstick', 'electrolytes', 'serum electrolytes', 'urea', 'serum urea',
-  'creatinine', 'serum creatinine', 'eucr', 'e/u/cr', 'liver function test', 'liver function tests', 'lft', 'lipid profile', 'fasting lipid profile', 'uric acid', 'serum uric acid',
-  'widal test', 'widal'])
-/** Words in a result typed as text that keep it on paper, whatever the test is called. */
-const PRIVATE_WORDS = /\b(?:hiv|aids|rvs|rvd|retro ?vir\w*|hepatitis|hbs ?ag|hbv|hcv|syphil\w*|vdrl|gonorr\w*|chlamyd\w*|pregnan\w*|hcg|upt|genotyp\w*|sickl\w*|psa|cancer|carcinoma|malignan\w*|leuka?emi\w*)\b/i
-
-/** "Full blood count (FBC)", "FBC and malaria parasite test": each name in it has to be on the list. */
-function mayBeFile(test: string): boolean {
-  const whole = test.trim().toLowerCase().replace(/\s+/g, ' ')
-  if (AS_FILE.has(whole)) return true
-  const names = whole.split(/[()[\],+&/]|\band\b/).map(name => name.trim()).filter(Boolean)
-  return names.length > 0 && names.every(name => AS_FILE.has(name))
-}
-
-export const CRITICAL_ON_PAPER = 'Needs a doctor now: on paper, and call the patient.'
-export const CHILD_ON_PAPER = 'Under 18: on paper only. Hand it to their parent or guardian, in private.'
-export const PRIVATE_ON_PAPER = 'On paper only. Hand it to the patient, in private.'
-
-/** Why these results don't leave as a file, in the words the page says it with; null where they may. */
-export function onPaperOnly(ageYears: number, lines: readonly SlipLine[]): string | null {
-  if (lines.some(line => line.flag === 'critical_candidate')) return CRITICAL_ON_PAPER
-  if (!(ageYears >= 18)) return CHILD_ON_PAPER
-  return lines.every(line => mayBeFile(line.test) && !PRIVATE_WORDS.test(`${line.value} ${line.range ?? ''}`)) ? null : PRIVATE_ON_PAPER
-}
-
-/** How long a file that is ready is shared without reading the result again: the second press, where the device asks for one. */
+/** How long a file waits for the second press, where the device asks for one. After that, and after any other answer, the result is read again. */
 const READY_MS = 60_000
 const SHARE_WORD = 'Share the file'
 const SAVE_WORD = 'Save as PDF'
@@ -72,22 +40,27 @@ function Tick({ id, on, onTick, describedBy, children }: {
   </label>
 }
 
-const Said = ({ children }: { readonly children: string }) => <div role="status" className="empty:hidden">{children
+// On the page from the start, as an empty line read by nobody: a screen reader says what comes into it.
+const Said = ({ children }: { readonly children: string }) => <div role="status" className={children ? undefined : 'sr-only'}>{children
   ? <p className="m-0 text-[14px] font-medium text-ink">{children}</p> : null}</div>
 
 /**
  * "Give the result", for a result that may be given out. `readAgain` reads it once more before a file is made, and says on the
- * page what changed: the file is made only where it answers true. `slip` is the paper the file is made from.
+ * page what changed: the file is made only where it answers true. `slip` is the paper the file is made from. `changed`: the page
+ * shows something else than when the sheet was opened, so the sheet is closed and the page says it.
  */
-export function GiveResult({ laboratory, person, ageYears, requestNumber, fileNumber, lines, subject, slip, readAgain }: {
+export function GiveResult({ laboratory, person, ageYears, requestNumber, fileNumber, lines, released, subject, slip, readAgain, changed }: {
   readonly laboratory: string; readonly person: LabPerson; readonly ageYears: number
   /** The number on the patient's own slip, and the one on the result: the file is named by that. */
   readonly requestNumber: string; readonly fileNumber: string
   readonly lines: readonly SlipLine[]
+  /** When they were released, as the paper says it. */
+  readonly released: string
   /** Who the result is about, for the sheet. */
   readonly subject: ReactNode
   readonly slip: ReactNode
   readonly readAgain: (button: string) => Promise<boolean>
+  readonly changed: (button: string) => void
 }) {
   const id = useId()
   const [canShare] = useState(() => canSharePdf())
@@ -101,13 +74,25 @@ export function GiveResult({ laboratory, person, ageYears, requestNumber, fileNu
   const [said, setSaid] = useState('')
   const [told, setTold] = useState('')
   const paper = useRef<HTMLDivElement>(null)
-  /** The file made last, and the words of the paper it is of. It is dropped once it was shared or saved, or the sheet is closed. */
-  const made = useRef<{ of: string; file: File; at: number } | null>(null)
-  /** What came of a press, in the sheet: brought into view, as it can be longer than a phone's screen. */
+  /** The file that waits for the second press. */
+  const made = useRef<{ file: File; at: number } | null>(null)
+  /** What came of a press, in the sheet: brought into view and given the focus, as its button was off meanwhile and lost it. */
   const answer = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (notShared) answer.current?.scrollIntoView?.({ block: 'nearest' }) }, [notShared])
+  useLayoutEffect(() => { if (notShared) { answer.current?.scrollIntoView?.({ block: 'nearest' }); answer.current?.focus({ preventScroll: true }) } }, [notShared])
   const gone = useRef(false)
   useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
+  /** What the page shows of the result and the person, now and when the sheet was opened; and which opening it is. */
+  const shown = JSON.stringify([lines, released, person, ageYears, requestNumber, fileNumber])
+  const now = useRef(shown)
+  const asked = useRef({ of: '', turn: 0 })
+  useLayoutEffect(() => { now.current = shown })
+  useEffect(() => {
+    // Another read of the page (Print's, one that came late) brought something else under the open sheet: nobody has checked that.
+    if (!asking || asked.current.of === shown) return
+    made.current = null; setAsking(false); setBusy(false)
+    asked.current = { of: '', turn: asked.current.turn + 1 }
+    changed(button)
+  })
 
   const button = canShare ? SHARE_WORD : SAVE_WORD
   const phone = formatPhone(person.phone)
@@ -121,34 +106,45 @@ export function GiveResult({ laboratory, person, ageYears, requestNumber, fileNu
 
   function ask() {
     setChecked(new Set()); setReadBack(false); setMissing(''); setNotShared(''); setSaid(''); setAsking(true)
+    made.current = null
+    asked.current = { of: shown, turn: asked.current.turn + 1 }
   }
-  function close() { made.current = null; setAsking(false) }
+  function close() { made.current = null; asked.current = { of: '', turn: asked.current.turn + 1 }; setAsking(false); setBusy(false) }
 
   async function share() {
     if (busy) return
     const lacks = checked.size < 2 ? 'two' : readBack ? '' : 'back'
     setMissing(lacks); setNotShared('')
-    if (lacks) { document.getElementById(lacks === 'two' ? `${id}-name` : `${id}-back`)?.focus(); return }
+    if (lacks) { document.getElementById(lacks === 'two' ? `${id}-${checks.find(({ key }) => !checked.has(key))!.key}` : `${id}-back`)?.focus(); return }
     const root = paper.current
-    if (!root) return
-    const of = root.textContent ?? ''
-    const ready = made.current?.of === of && Date.now() - made.current.at < READY_MS ? made.current.file : null
+    const { of, turn } = asked.current
+    /** This sheet is still the one that asked, over the same result. */
+    const mine = () => !gone.current && asked.current.turn === turn && now.current === of
+    if (!root || onPaper || !mine()) return
+    const ready = made.current && Date.now() - made.current.at < READY_MS ? made.current.file : null
+    made.current = null
     let file = ready
-    setBusy(true)
     if (!file) {
+      setBusy(true)
       const asShown = await readAgain(button)
-      if (gone.current) return
-      if (!asShown) { setBusy(false); close(); return }
+      if (!mine()) return
+      if (!asShown) { close(); return }
       file = await paperFile(root, LAB_RESULT_PAPER, `Result-${fileNumber.replace(/[^A-Za-z0-9-]+/g, '-')}.pdf`).catch(() => null)
-      if (gone.current) return
-      if (!file) { setBusy(false); setNotShared(`The file could not be made. Check your internet and press ${button} again, or print the result.`); return }
-      made.current = { of, file, at: Date.now() }
+      if (!mine()) return
+      setBusy(false)
+      if (!file) { setNotShared(`The file could not be made. Check your internet and press ${button} again, or print the result.`); return }
     }
+    // Not busy while the device's own list is open: a list that never answers would keep the sheet with it.
     const outcome = await shareFile(file, ready !== null)
     if (gone.current) return
-    setBusy(false)
-    if (outcome !== 'shared' && outcome !== 'saved') { setNotShared(NOT_SHARED[outcome]); return }
-    close()
+    const left = outcome === 'shared' || outcome === 'saved'
+    if (!left) {
+      if (!mine()) return
+      if (outcome === 'press-again') made.current = { file, at: Date.now() }
+      setNotShared(NOT_SHARED[outcome])
+      return
+    }
+    if (mine()) close()
     setSaid(outcome === 'shared' ? sharedAt()
       : 'Look for the file in the Downloads on this device. To send it, attach it in WhatsApp or Gmail. Delete it from this device once it is sent.')
   }
@@ -205,7 +201,7 @@ export function GiveResult({ laboratory, person, ageYears, requestNumber, fileNu
         <Tick id={`${id}-back`} on={readBack} describedBy={missing === 'back' ? `${id}-missing` : undefined} onTick={on => { setMissing(''); setReadBack(on) }}>
           {phone ? 'I read the name and the number back to them' : 'I read the name back to them'}</Tick>
       </div>
-      <div ref={answer} role="alert" className="empty:hidden">{notShared ? <p className="m-0 text-[14px] font-medium text-danger-ink">{notShared}</p> : null}</div>
+      <div ref={answer} role="alert" tabIndex={-1} className="outline-none empty:hidden">{notShared ? <p className="m-0 text-[14px] font-medium text-danger-ink">{notShared}</p> : null}</div>
     </ConfirmSheet>
   </Card>
 }

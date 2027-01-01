@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LabExecution, LabResultRevision, LabWorkItem } from '../../../../staff/api'
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
-import { onPaperOnly } from '../../../../ehr-blue/departments/laboratory/GiveResult'
+import { onPaperOnly } from '../../../../ehr-blue/departments/laboratory/asFile'
 import type { SlipLine } from '../../../../ehr-blue/departments/laboratory/labPrint'
 import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 
@@ -48,9 +48,10 @@ const saves: string[] = []
 async function open(overrides: Record<string, unknown> = {}, facility: Partial<FakeFacility> = {}) {
   session.facility = fakeFacility(MAY, facility)
   api.labWorkItems.mockResolvedValue({ items: [item(overrides)] })
-  renderDept(<Results />, { route: '/provider/laboratory/results/work-item-1' })
+  const view = renderDept(<Results />, { route: '/provider/laboratory/results/work-item-1' })
   await screen.findByRole('heading', { level: 1, name: String(overrides.testName ?? 'Full blood count') })
   await screen.findByRole('button', { name: 'Print' })
+  return view
 }
 const press = async (name: string, where: HTMLElement = document.body) => { await act(async () => { fireEvent.click(within(where).getByRole('button', { name })) }) }
 const tick = (name: RegExp | string) => fireEvent.click(screen.getByRole('checkbox', { name }))
@@ -86,7 +87,11 @@ describe('the result as a file', () => {
     tick('Phone: 0803 123 4567')
     await press('Share the file', sheet())
     const said = () => document.getElementById(document.activeElement?.getAttribute('aria-describedby') ?? '')?.textContent
+    // To the first one that isn't ticked yet.
     expect([document.activeElement, said()]).toEqual([boxes[0], 'Check two things first.'])
+    tick('Phone: 0803 123 4567'); tick(/^Name/)
+    await press('Share the file', sheet())
+    expect([document.activeElement, said()]).toEqual([boxes[1], 'Check two things first.'])
     tick('Request number: LR-000121')
     expect(screen.queryByText('Check two things first.')).toBeNull()
     await press('Share the file', sheet())
@@ -149,12 +154,104 @@ describe('the result as a file', () => {
     await ready()
     await press('Share the file', sheet())
     expect(await within(sheet()).findByText('The file is ready. Press Share the file again.')).toBeTruthy()
+    // The button was off while the file was made: the focus is on the answer, just before the buttons.
+    expect(document.activeElement?.textContent).toBe('The file is ready. Press Share the file again.')
     answer = fails('AbortError')
     await press('Share the file', sheet())
     expect(await within(sheet()).findByText('Nothing was shared. Press Share the file to try again.')).toBeTruthy()
     // Neither read nor made again for the second press.
     expect([share.mock.calls.length, paperPdf.mock.calls.length, api.labExecutions.mock.calls.length]).toEqual([2, 1, 2])
     expect(screen.queryByText(/The share list was opened/)).toBeNull()
+    // A list closed without a pick may have been open for long: the next press reads again.
+    reads()
+    await press('Share the file', sheet())
+    expect(await screen.findByText('Not shared')).toBeTruthy()
+    expect([share.mock.calls.length, paperPdf.mock.calls.length, api.labExecutions.mock.calls.length]).toEqual([2, 1, 3])
+  })
+
+  it('reads the result again where the second press comes late, and where the sheet was closed between', async () => {
+    const share = device(fails('NotAllowedError'))
+    await open()
+    await ready()
+    await press('Share the file', sheet())
+    expect(await within(sheet()).findByText('The file is ready. Press Share the file again.')).toBeTruthy()
+    const later = Date.now() + 61_000
+    vi.spyOn(Date, 'now').mockImplementation(() => later)
+    await press('Share the file', sheet())
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(2))
+    expect([paperPdf.mock.calls.length, api.labExecutions.mock.calls.length]).toEqual([2, 3])
+    await press('Cancel', sheet())
+    await ready()
+    await press('Share the file', sheet())
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(3))
+    expect([paperPdf.mock.calls.length, api.labExecutions.mock.calls.length]).toEqual([3, 4])
+  })
+
+  it('closes the sheet where the page shows another result by then, and never shares what nobody looked at', async () => {
+    const share = device(async () => {})
+    vi.spyOn(window, 'print').mockImplementation(() => {})
+    await open()
+    let answer: (value: unknown) => void = () => {}
+    api.labExecutions.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    await press('Print')
+    await ready()
+    await act(async () => { answer({ items: [execution({ numericValue: 2.1, abnormalFlag: 'critical_candidate' })] }) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText(/^Needs a doctor now: on paper, and call the patient\./)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Share the file' })).toBeNull()
+    expect([share.mock.calls.length, paperPdf.mock.calls.length]).toEqual([0, 0])
+  })
+
+  it.each([
+    ['while it is read', () => { let go = () => {}; api.labExecutions.mockReturnValueOnce(new Promise(resolve => { go = () => resolve({ items: [execution()] }) })); return () => go() }],
+    ['while the file is made', () => { let go = () => {}; paperPdf.mockReturnValueOnce(new Promise(resolve => { go = () => resolve(new Blob(['%PDF-'])) })); return () => go() }],
+  ])('shares nothing where the page is left %s', async (_when, hold) => {
+    const share = device(async () => {})
+    const view = await open()
+    await ready()
+    const go = hold()
+    await press('Share the file', sheet())
+    view.unmount()
+    await act(async () => { go() })
+    expect(share).not.toHaveBeenCalled()
+  })
+
+  it('takes one press at a time, and lets the sheet be closed while the share list is open', async () => {
+    let shared = () => {}
+    const share = device(() => new Promise<void>(resolve => { shared = resolve }))
+    await open()
+    await ready()
+    const button = within(sheet()).getByRole('button', { name: 'Share the file' })
+    fireEvent.click(button); fireEvent.click(button)
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
+    expect(api.labExecutions).toHaveBeenCalledTimes(2)
+    await press('Cancel', sheet())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await ready()
+    await act(async () => { shared() })
+    // The first list's answer is said, and the sheet opened since stays.
+    expect(screen.getByText(/^The share list was opened at/)).toBeTruthy()
+    expect(sheet()).toBeTruthy()
+  })
+
+  it('offers the button again only where it is still there', async () => {
+    device(async () => {})
+    await open()
+    await ready()
+    reads(execution({ abnormalFlag: 'critical_candidate' }))
+    await press('Share the file', sheet())
+    expect(await screen.findByText('These results have changed since you opened them, so they were not shared. Check them.')).toBeTruthy()
+  })
+
+  it('says on the file where a letter of the result is missing', async () => {
+    device(async () => {})
+    let line: HTMLElement | null = null
+    paperPdf.mockImplementation(async root => { line = root.querySelector('[data-pdf-lost]'); return new Blob(['%PDF-']) })
+    await open()
+    await ready()
+    await press('Share the file', sheet())
+    await waitFor(() => expect(line?.dataset.pdfLost).toBe('Letters or signs that couldn’t be printed show as “?”. Ask the laboratory.'))
+    expect(line!.textContent).toBe('')
   })
 
   it('says when the file couldn’t be made', async () => {
@@ -200,10 +297,22 @@ describe('what stays on paper', () => {
     expect(onPaperOnly(34, [line({ test })])).toBe(PRIVATE)
   })
 
-  it('stays on paper for what the result itself says, and for any one of several tests', () => {
-    expect(onPaperOnly(34, [line({ text: true, value: 'No malaria parasites seen' })])).toBeNull()
-    expect(onPaperOnly(34, [line({ text: true, value: 'Hb 12.1 g/dL\nHBsAg: negative' })])).toBe(PRIVATE)
-    expect(onPaperOnly(34, [line({ text: true, value: 'Pregnancy test positive' })])).toBe(PRIVATE)
+  it.each(['No malaria parasites seen', 'Plasmodium falciparum seen ++, 2 to 5 per field', 'Hb 12.1g/dL\nWBC 5.6 x10^9/L\nNeutrophils 60%, lymphocytes 35%\nPlatelets 210 x 10⁹/L', 'PROTEIN: trace; glucose: nil; pH 6.0',
+    'Creatinine 80 µmol/L', 'Creatinine 80 μmol/l', '5.6 mmol/L', 'HbA1c 6.1%', 'Hypersegmented neutrophils', 'Salmonella typhi O 1:80', 'Target cells seen', 'Negative', '5.4'])('may leave as a file with these words: %s', value => {
+    expect(onPaperOnly(34, [line({ text: true, value })])).toBeNull()
+  })
+
+  // The clinical reader's words, and any word the list of everyday ones doesn't know.
+  it.each(['HIV1 reactive', 'HepB positive', 'RPR 1:8', 'HbAS', 'A/S', 'A A', 'Hb S present', 'Lymphoblasts 10%', 'MTB detected', 'HCVAb negative', 'R.V.S negative', 'O positive', 'Blood: A positive',
+    'Hb 12.1 g/dL\nHBsAg: negative', 'Pregnancy test positive', 'HIV1/2: negative', 'H.I.V negative', 'ＨＩＶ negative', 'RVST: negative', 'Hep B: negative', 'HBs-Ag negative', 'bHCG negative', 'RPR negative', 'TPHA negative',
+    'HbSS', 'Hb AS', 'Hb S: nil', 'AFB seen', 'CD4 count 400', 'Viral load low', 'Not fit for work', 'Négatif', 'Ba a gani ba'])('stays on paper with these words: %s', value => {
+    expect(onPaperOnly(34, [line({ text: true, value })])).toBe(PRIVATE)
+  })
+
+  it('stays on paper for a word in the range or the unit too, and for any one of several tests', () => {
+    expect(onPaperOnly(34, [line({ range: '12.0-15.5' }), line({ range: 'Up to 10', unit: 'mm/hr' })])).toBeNull()
+    expect(onPaperOnly(34, [line({ range: 'Non-reactive' })])).toBe(PRIVATE)
+    expect(onPaperOnly(34, [line({ unit: 'copies/mL' })])).toBe(PRIVATE)
     expect(onPaperOnly(34, [line(), line({ key: '2', test: 'Genotype' })])).toBe(PRIVATE)
   })
 

@@ -18,6 +18,7 @@ import type { PrintJob } from '../../../print/printPaper'
 import { useLabRecord } from './labRecord'
 import { ResultSlip, usePrint, type SlipLine } from './labPrint'
 import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
+import { onPaperOnly } from './asFile'
 import { GiveResult } from './GiveResult'
 import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem } from './stage'
 
@@ -145,16 +146,17 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   const slip = (hid: string | null) => <ResultSlip facility={facility?.name ?? 'Laboratory'} name={person.name} ageSex={ageSex(person)} hid={hid}
     requestNumber={number} released={stampText(shown.at ?? releasedAtOf(item))} lines={shown.lines} />
 
-  /** Reads the result again. Null where it is as shown; else what the page says now, `done` naming what wasn't done and `button` what to press. */
-  async function changedSince(done: string, button: string): Promise<string | null> {
+  const changedWords = (done: string, again: string | null) => `These results have changed since you opened them, so they were not ${done}. Check them${again ? `, then press ${again} again` : ''}.`
+  const mayShare = (now: typeof shown) => walkIn !== null && now.givable && onPaperOnly(walkIn.ageYears, now.lines) === null
+  /** Reads the result again. Null where it is as shown; else what the page says now: `done` names what wasn't done, `button` what to press where `may`. */
+  async function changedSince(done: string, button: string, may: (now: typeof shown) => boolean): Promise<string | null> {
     let timer: number | undefined
     const read = await Promise.race([record.readNow(), new Promise<'late'>(late => { timer = window.setTimeout(() => late('late'), READ_AGAIN_MS) })])
     window.clearTimeout(timer)
     const now = read && read !== 'late' && !read.error && !read.hidden ? givenOut(read.executions) : null
     const same = (given: typeof shown) => JSON.stringify([given.givable, given.lines, given.at])
     if (!now) return `The result could not be read again. Nothing was ${done}.`
-    return same(now) === same(shown) ? null
-      : `These results have changed since you opened them, so they were not ${done}. Check them${now.givable ? `, then press ${button} again` : ''}.`
+    return same(now) === same(shown) ? null : changedWords(done, may(now) ? button : null)
   }
 
   async function printAsRead() {
@@ -162,7 +164,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
     const job = start('slip')
     printing.current = job
     setNotGiven(null); setChecking(true)
-    const changed = await changedSince('printed', 'Print')
+    const changed = await changedSince('printed', 'Print', now => now.givable)
     if (printing.current !== job) return
     printing.current = null
     setChecking(false)
@@ -175,11 +177,15 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
 
   async function asShown(button: string): Promise<boolean> {
     setNotGiven(null)
-    const changed = await changedSince('shared', button)
+    const changed = await changedSince('shared', button, mayShare)
     if (changed === null) return true
-    setNotGiven({ title: 'Not shared', text: changed })
-    focus('lab-record-title', true)
+    notShared(changed)
     return false
+  }
+  function notShared(text: string) {
+    setNotGiven({ title: 'Not shared', text })
+    // Always, as the closing sheet gives the focus back to its button, and these words can be above the screen by then.
+    focus('lab-record-title')
   }
 
   return <FormPage wide back={{ to: RESULTS_HREF, label: 'Back to results' }}
@@ -214,7 +220,8 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
       </div>
     </Card>
     {walkIn && givable ? <GiveResult laboratory={facility?.name ?? 'the laboratory'} person={person} ageYears={walkIn.ageYears} requestNumber={requestOf(item)?.number ?? number}
-      fileNumber={number} lines={shown.lines} subject={subject.banner} slip={slip(null)} readAgain={asShown} /> : null}
+      fileNumber={number} lines={shown.lines} released={stampText(shown.at ?? releasedAtOf(item))}
+      subject={subject.banner} slip={slip(null)} readAgain={asShown} changed={button => notShared(changedWords('shared', mayShare(shown) ? button : null))} /> : null}
     {area}
   </FormPage>
 }

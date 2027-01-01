@@ -10,8 +10,8 @@ import { reportProbeFailure } from '../../../probeFailure'
  * Patient billing release 1 with pharmacy point-of-care stock (hid-system BILL-1, migrations 0157-0162, backend release
  * I; the contract is docs/EHR_PLANNED_CONTRACT.md "BILL-1", built on docs/POINT_OF_CARE_SPEC.md):
  * payment setup, the price list (the facility's one item master, BILL-7), bills and their payments and HMO cover,
- * receipts, outstanding balances, end of day, pharmacy stock and counter sales. The lab's walk-ins and results sent to
- * outside doctors (§4 and §6) are not in BILL-1 and stay proposed.
+ * receipts, outstanding balances, end of day, pharmacy stock and counter sales. The lab's walk-ins (§4) are not in
+ * BILL-1 and stay proposed; their results are given from the laboratory's own device (§6).
  *
  * Every call answers one of three shapes, and a 404 that is not a missing record (BILLING_NOT_AVAILABLE, or a backend
  * without these routes) is always `notAvailable`, "not switched on yet": nothing here pretends to save. Each answer at a

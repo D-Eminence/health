@@ -519,7 +519,6 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
       // The released value is still the one shown, but it is not given out.
       expect(screen.getByText('7.1')).toBeTruthy()
       expect(screen.queryByRole('button', { name: 'Print' })).toBeNull()
-      expect(screen.queryByRole('heading', { name: 'Give the result' })).toBeNull()
     })
   })
 })

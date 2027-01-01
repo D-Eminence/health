@@ -97,7 +97,7 @@ type WalkInOrder = {
   items: { catalogueItemId: string; quantity: number; dose?: string | null; frequency?: string | null; durationDays?: number | null }[] }
 
 // LAB. Name, age, sex and phone are required (owner decision: enough to label the sample, read results against the
-// right ranges and send them by SMS). A Health ID is optional.
+// right ranges). A Health ID is optional.
 type WalkInLabRequest = {
   patient: { name: string; ageYears: number; sex: 'female' | 'male'; phone: string /* E.164 */; healthId?: string | null }
   outside?: OutsideOrder | null

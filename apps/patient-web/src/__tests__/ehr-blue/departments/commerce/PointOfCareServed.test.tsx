@@ -11,8 +11,8 @@ import { DEMO_PHARMACY_ID } from '../harness'
 /*
  * The point-of-care pages (parity report 3.1 #20: Payments, Price list, End of day, Payment setup, the lab's New request,
  * Tests & prices, Till and Settings, the pharmacy's Sell, Sales & receipts, Stock, Products & prices, Till and Settings)
- * are patient billing release 1 (hid-system BILL-1), except the lab's New request and sending a result, which no release
- * serves yet. At a real facility the frame asks once whether billing answers there (GET commercial/bills/summary); while
+ * are patient billing release 1 (hid-system BILL-1), except the lab's New request, which no release serves yet, and
+ * giving a walk-in's result, which asks no server. At a real facility the frame asks once whether billing answers there (GET commercial/bills/summary); while
  * it answers 404 (BILLING_NOT_AVAILABLE: switched off there, or a backend before BILL-1) none of the pages is listed or
  * opens, each address says billing is not switched on there (to a role that holds the page's code; any other is told
  * the page is not open to its role), and opening an address sends nothing else; the pharmacy's work list opens without
@@ -26,7 +26,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetModules()
 
 /**
  * The point-of-care and BILL-1 routes, by their notes in the contract registry: BILL-1's are served (live, switched on
- * in production) and the lab's walk-ins and result shares are not, but none is sent where billing has not answered.
+ * in production) and the lab's walk-ins are not, but none is sent where billing has not answered.
  */
 const UNSERVED = HID_ENDPOINTS.filter(endpoint => endpoint.note?.startsWith('Point of care') || endpoint.note?.startsWith('BILL-1'))
   .map(endpoint => new RegExp(`^(${endpoint.methods.join('|')}) ${endpoint.path.replace(/:[A-Za-z]+/g, '[^/]+')}$`))

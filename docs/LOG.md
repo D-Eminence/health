@@ -4527,15 +4527,17 @@ coordinator's points on health#460.
   ("Save as PDF"). Health ID sends nothing, asks the server nothing for it and keeps no record of it, and the page says so.
 - **Before the file leaves:** two checks of the person (name, age, phone, request number) and the name and number read back,
   none of them ticked beforehand. The result is read again first, as for Print: one that changed since, or can't be read,
-  isn't shared. Afterwards the page says when the share list was opened, never "sent".
+  isn't shared, and the sheet closes where the page shows another result by then. Afterwards the page says when the share list was opened, never "sent".
 - **On paper only:** a result that may be critical ("Needs a doctor now: on paper, and call the patient."), a patient under
-  18, every test that isn't on the page's list of everyday ones, and a typed result that names a private one. The laboratory's
-  server will say this itself once its walk-in routes are there; then its answer takes the list's place.
+  18, every test that isn't on the page's list of everyday ones, and a typed result with a private word (the clinical reader's
+  list) or with any word that isn't an everyday one. The laboratory's server will say this itself once its walk-in routes are
+  there; then its answer takes the lists' place.
 - **"Tell the patient it's ready"** shares words alone: no name, test, value or link. Without a share list it opens WhatsApp.
-- The file has no Health ID on it. A paper of several tests names the last release.
+- The file has no Health ID on it. A paper of several tests names the last release. A result's PDF, in Safari's Print too, says
+  so where a letter of it couldn't be printed.
 - **Gone:** the sheet that was to send a link by SMS or email, with its address, which no server ever had. New request says
   "The laboratory calls this number about the result."
 - **Where:** the demo facilities, as the rest of the laboratory's counter (`labCounterOpen`). At every other facility only the
-  time on a paper of several tests changes.
-- **Code:** `laboratory/GiveResult.tsx` (new, for `ShareResult.tsx`), `laboratory/Results.tsx`, `print/sharePaper.ts`.
+  paper changes: the time where it has several tests, and the line about a missing letter.
+- **Code:** `laboratory/GiveResult.tsx` and `asFile.ts` (new, for `ShareResult.tsx`), `laboratory/Results.tsx`, `print/sharePaper.ts`.
 - **Tests:** `GiveResult.test.tsx` (new), `PointOfCareServed.test.tsx`, `LabLaunch.test.tsx`. Made-up people only.
