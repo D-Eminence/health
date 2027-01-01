@@ -965,6 +965,17 @@ describe('one call', () => {
     expect(screen.queryAllByRole('radio', { checked: true })).toEqual([])
   })
 
+  it('doesn’t open something else about the same test by itself after one was saved', async () => {
+    await open()
+    pick('Ada Example (fictional), the patient'); spoke(); await tell(...SAID)
+    await click('Save')
+    calls(call({ about: 'ended', state: null }))
+    await back()
+    expect(await screen.findByRole('heading', { name: 'Also about this patient' })).toBeTruthy()
+    expect(screen.getByText('Saved. Nothing more to call about here.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+  })
+
   it('says why, also where the newer result has to be checked first', async () => {
     await open()
     pick('Ada Example (fictional), the patient'); spoke(); await tell(...SAID)

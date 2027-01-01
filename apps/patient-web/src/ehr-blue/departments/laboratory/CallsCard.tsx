@@ -71,9 +71,8 @@ export function CallRow({ group, now }: { readonly group: CallGroup; readonly no
   </li>
 }
 
-/** One call as it was read: the same test with a newer result is another one. */
-const asRead = ({ workItemId, about, resultId, resultVersion }: LabCall) => JSON.stringify([workItemId, about, resultId, resultVersion])
-const isSame = (one: LabCall, other: LabCall) => one.workItemId === other.workItemId && one.about === other.about
+/** One call: what there is to tell about one test. */
+const keyOf = ({ workItemId, about }: LabCall) => `${workItemId}:${about}`
 
 /** Closing for the day: who goes on with the calls that are still open. They stay on the list. */
 function HandOn({ facilityId, groups, onList, onDone }: {
@@ -89,10 +88,10 @@ function HandOn({ facilityId, groups, onList, onDone }: {
   const [problem, setProblem] = useState('')
   const [failed, setFailed] = useState<{ readonly words: readonly string[]; readonly unsure: boolean; readonly others: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
-  /** What this sheet handed on, by call (asRead), and to whom. */
-  const handed = useRef(new Map<string, string>())
-  /** The key of each press of which it isn't known what became, for as long as nobody else was named since. */
-  const keys = useRef(new Map<string, string>()), named = useRef('')
+  /** The calls this sheet handed on. To whom is what the server says. */
+  const handed = useRef(new Set<string>())
+  /** The key of each press of which it isn't known what became. */
+  const keys = useRef(new Map<string, string>())
   const stillUnsure = useStillUnsure(WALK_IN_WORDS, WALK_IN_BEFORE_THE_KEY)
   const typed = name.trim().replace(/\s+/g, ' ')
   const count = groups.length === 1 ? 'this call' : `these ${groups.length} calls`
@@ -119,9 +118,9 @@ function HandOn({ facilityId, groups, onList, onDone }: {
     const not: string[] = []
     let items = list.flatMap(({ calls }) => calls), unsure = false, old = false
     for (const row of list) {
-      const calls = row.calls.filter(call => call.carriedOnBy !== typed || handed.current.get(asRead(call)) !== typed), group = { ...row, calls }
+      const calls = row.calls.filter(call => call.carriedOnBy !== typed || !handed.current.has(keyOf(call))), group = { ...row, calls }
       if (calls.length === 0) continue
-      const goesOn = (answer: readonly LabCall[]) => answer.filter(call => calls.some(ours => isSame(ours, call)))
+      const goesOn = (answer: readonly LabCall[]) => answer.filter(call => calls.some(ours => keyOf(ours) === keyOf(call)))
       let came = await handOne(group)
       // A press from before was saved after all, and a colleague has named somebody else since: this one is said again.
       if (came.result.ok && came.again && goesOn(came.result.data.calls).some(({ carriedOnBy }) => carriedOnBy !== typed)) came = await handOne(group)
@@ -129,7 +128,7 @@ function HandOn({ facilityId, groups, onList, onDone }: {
       const about = `${row.first.name}, ${calls.map(({ testName }) => testName).join(', ')}`
       if (result.ok) {
         const now = goesOn(result.data.calls)
-        for (const call of now) if (call.carriedOnBy === typed) handed.current.set(asRead(call), typed)
+        for (const call of now) handed.current.add(keyOf(call))
         if (now.some(({ carriedOnBy }) => carriedOnBy !== typed)) not.push(`${about}: not handed on yet.`)
         const at = Math.max(0, items.findIndex(({ requestId }) => requestId === row.first.requestId))
         items = [...items.slice(0, at), ...result.data.calls, ...items.slice(at).filter(({ requestId }) => requestId !== row.first.requestId)]
@@ -146,7 +145,6 @@ function HandOn({ facilityId, groups, onList, onDone }: {
     if (busy) return
     if (typed.length < 2) { setProblem('Type the name of who goes on.'); document.getElementById(`${id}-name`)?.focus(); return }
     setBusy(true); setProblem(''); setFailed(null)
-    if (named.current !== typed) { named.current = typed; keys.current.clear() }
     let came = await hand(groups)
     if (came.old) {
       // A colleague closed one, or there is a newer result: what is still open of the calls shown here is handed on as it is now.
@@ -160,7 +158,7 @@ function HandOn({ facilityId, groups, onList, onDone }: {
     }
     setBusy(false)
     onList(came.items)
-    const some = [...handed.current.values()].includes(typed)
+    const some = came.items.some(call => call.carriedOnBy === typed && handed.current.has(keyOf(call)))
     if (came.not.length > 0) { setFailed({ words: came.not, unsure: came.unsure, others: some }); return }
     setOpen(false)
     onDone(some ? typed : null)
