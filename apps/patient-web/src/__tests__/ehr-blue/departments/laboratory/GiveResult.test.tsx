@@ -1133,6 +1133,18 @@ describe('a press whose answer was lost', () => {
     expect(said()).not.toContain(TRY_BEFORE)
   })
 
+  it('is waited for where its answer is still to come, also after another was given out and the request corrected', async () => {
+    await open(); await forPaper()
+    const go = hold()
+    await confirm(); await backAndOpen()
+    change({ details: { ...atServer.details, name: 'Ada Corrected (fictional)' } }); await later(); await back()
+    await press(PAPER); tick('Name: Ada Corrected (fictional)', 'Age: 34 years'); await confirm()
+    await press(PAPER); await press('Cancel', sheet())
+    expect([papers.length, kept.length]).toEqual([1, 1])
+    await go()
+    expect([kept.length, said()]).toEqual([2, expect.stringContaining(NEVER_PRINTED)])
+  })
+
   it('of one paper for two results is said on the page of the other still, after the first was given out again', async () => {
     const SECOND = { id: 'work-item-2', testName: 'Malaria parasite test' }
     request({}, [ready(), ready('work-item-2', { testName: SECOND.testName })])
@@ -1358,6 +1370,19 @@ describe('what changes between the press and the paper or the file', () => {
     await waitFor(() => expect(share).toHaveBeenCalledTimes(2))
     await press('Cancel', sheet())
     expect(said()).not.toContain('wasn’t sent')
+    await act(async () => { closes() })
+    expect(said()).toContain(NEVER_SENT)
+  })
+
+  it('waits for that list also where a paper was given out meanwhile and another sheet opened', async () => {
+    let closes = () => {}
+    const share = device(() => new Promise<void>((_, reject) => { closes = () => reject(new DOMException('', 'AbortError')) }))
+    await open(); await forFile(); await confirm(FILE)
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
+    await press('Cancel', sheet())
+    await forPaper(); await confirm()
+    await press(PAPER); await press('Cancel', sheet())
+    expect([papers.length, said()]).toEqual([1, expect.not.stringContaining('wasn’t sent')])
     await act(async () => { closes() })
     expect(said()).toContain(NEVER_SENT)
   })
