@@ -287,6 +287,17 @@ describe('Correct the details', () => {
     expect(hint()).toBeUndefined()
   })
 
+  it.each([
+    ['born on a known day', { dateOfBirth: '2020-03-01' }],
+    ['older than they said then', { dateOfBirth: null, age: { value: 16, unit: 'years', saidOn: '2025-11-03' }, ageNow: { value: 17, unit: 'years' } }],
+  ] as const)('has the adult sign for a child, %s', async (_who, details) => {
+    await open({ ...details, guardian: { name: 'Bola Example', relation: 'Mother' } })
+    let slip = ''
+    vi.spyOn(window, 'print').mockImplementation(() => { slip = document.querySelector('[data-lab-print="request"]')?.textContent ?? '' })
+    type('Phone of the adult or the child', '0803 999 0000'); await press('Continue'); await press('Print the new slip')
+    expect(slip).toContain('Signature or thumbprint of Bola Example')
+  })
+
   it('has who was a child then, and is 18 by now, sign for themselves, and shows the age of today once it is saved', async () => {
     await open({ dateOfBirth: null, age: { value: 17, unit: 'years', saidOn: '2025-11-03' }, ageNow: { value: 18, unit: 'years' }, guardian: { name: 'Bola Example', relation: 'Mother' } })
     let slip = ''
