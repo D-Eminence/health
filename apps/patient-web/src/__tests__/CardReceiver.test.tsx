@@ -5,7 +5,8 @@ import { formatDateTime } from '@hid/ui/display'
 import { createCardReceiverApi, type CardReceiverApi } from '../cardReceiverApi'
 import { cardLinkSecret, forgetCardLinkSecret, isCardLinkPath, takeCardLinkSecret } from '../cardLinkSecret'
 import { CardPrivacyPage, CardReceiverPage, CardStopPage } from '../routes/CardReceiver'
-import { enterCode } from './codeBoxes'
+import { parseCardView } from '../cardView'
+import { codeValue, enterCode } from './codeBoxes'
 import { json, problem, shownText } from './portalHarness'
 
 /**
@@ -709,6 +710,95 @@ describe('the card', () => {
     window.dispatchEvent(new Event('pagehide'))
     expect(document.body.textContent).not.toMatch(/HID-CHI4821|Chiamaka/)
     await expectClosed()
+  })
+})
+
+// A browser keeps a page that is left and brings it back as it was on its Back and Forward: an answer that was on its way comes then.
+describe('leaving the page at the code', () => {
+  const firstBox = () => screen.getByRole('textbox', { name: /Digit 1 of 6/ })
+  const leave = () => { window.dispatchEvent(new Event('pagehide')) }
+  /** The code is sent and its answer waits for `answer`. */
+  async function sendCode() {
+    let answer: (response: Response) => void = () => undefined
+    const { seen } = await startToCode(served({ 'POST /card-share/verify': () => new Promise<Response>(resolve => { answer = resolve }) }))
+    await enterCode(firstBox(), '482913')
+    expect(seen.at(-1)?.path).toBe('/card-share/verify')
+    return { seen, answer: async (response: Response) => { await act(async () => { answer(response); await new Promise(resolve => setTimeout(resolve, 0)) }) } }
+  }
+  const expectLinkNeeded = () => {
+    expect(screen.getByRole('heading', { level: 1, name: 'Open the link in your email again' })).toBeTruthy()
+    expect(document.documentElement.outerHTML).not.toMatch(/Chiamaka|Obi|HID-|482913/)
+    expect(cardLinkSecret()).toBeNull()
+  }
+
+  it('while a right code is checked: no card comes up afterwards, nothing of it is asked for, and the view it opened is ended', async () => {
+    const { seen, answer } = await sendCode()
+    // Not in act(): the page is kept as it is once its listeners have run.
+    leave()
+    expectLinkNeeded()
+    await answer(json(card()))
+    expectLinkNeeded()
+    expect(seen.map(item => `${item.method} ${item.path}`).slice(2)).toEqual(['POST /card-share/verify', 'POST /card-share/end-view'])
+    expect(seen.at(-1)?.headers.get('X-Card-View')).toBe(VIEW)
+  })
+
+  it.each([['a wrong one', () => json({ code: 'CARD_SHARE_CODE_WRONG', status: 400, attemptsLeft: 4 }, 400)],
+    ['a link that has ended', () => problem(410, 'CARD_SHARE_ENDED', 'x')], ['no answer', () => problem(503, 'UPSTREAM_UNAVAILABLE', 'x')]])(
+    'while a code is checked: the link is needed again whatever the answer is, and nothing more is sent: %s', async (_how, refusal) => {
+      const { seen, answer } = await sendCode()
+      leave()
+      await answer(refusal())
+      expectLinkNeeded()
+      expect(seen.at(-1)?.path).toBe('/card-share/verify')
+    })
+
+  it('in the moment between the answer and the card: no card comes up', async () => {
+    window.history.replaceState(null, '', `/card#${TOKEN}`)
+    const { api, seen } = receiverApi(served())
+    let opened: () => void = () => undefined
+    const view = parseCardView(card())
+    render(<CardReceiverPage api={{ ...api, verify: () => new Promise(resolve => { opened = () => resolve(view) }) }} />)
+    await screen.findByRole('heading', { level: 1, name: 'Open a shared Health ID card' })
+    fireEvent.click(screen.getByRole('button', { name: 'Complete check' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Email me a code' })) })
+    await enterCode(firstBox(), '482913')
+    opened()
+    // The page has taken the answer (it forgets the secret with it), and has drawn nothing of it yet.
+    for (let turn = 0; turn < 50 && cardLinkSecret() !== null; turn += 1) await Promise.resolve()
+    expect(cardLinkSecret()).toBeNull()
+    expect(screen.getByRole('heading', { level: 1, name: 'Enter the code we emailed' })).toBeTruthy()
+    leave()
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expectLinkNeeded()
+    expect(seen.some(item => item.path === '/card-share/records')).toBe(false)
+  })
+
+  it('in the moment the card is drawn: it is cleared', async () => {
+    const { seen } = await startToCode()
+    const left = new Promise<void>(resolve => {
+      const drawn = new MutationObserver(() => {
+        if (!document.body.textContent?.includes('HID-CHI4821')) return
+        drawn.disconnect(); leave(); resolve()
+      })
+      drawn.observe(document.body, { childList: true, subtree: true, characterData: true })
+    })
+    fireEvent.change(firstBox(), { target: { value: '482913' } })
+    await left
+    expect(document.body.textContent).not.toMatch(/HID-CHI4821|Chiamaka/)
+    expect(await screen.findByRole('heading', { level: 1, name: 'This card has closed' })).toBeTruthy()
+    expect(seen.some(item => item.path === '/card-share/verify')).toBe(true)
+  })
+
+  it('with no code on its way, as to read it in the mail page: the step stays, without the digits typed, and the code still opens the card', async () => {
+    const { seen } = await startToCode()
+    await enterCode(firstBox(), '48')
+    expect(codeValue(firstBox())).toBe('48')
+    leave()
+    expect(codeValue(firstBox())).toBe('')
+    expect(screen.getByRole('heading', { level: 1, name: 'Enter the code we emailed' })).toBeTruthy()
+    await enterCode(firstBox(), '482913')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Chiamaka Obi’s Health ID card' })).toBeTruthy()
+    expect(seen.find(item => item.path === '/card-share/verify')?.body).toEqual({ token: TOKEN, code: '482913' })
   })
 })
 

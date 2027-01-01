@@ -32,7 +32,8 @@ import logoSrc from '../../../public-web/public/brand/logo.png'
  * - While shown, the view is checked every 30 seconds, and the card is cleared as soon as it is over, or when its 30
  *   minutes are up, with no answer needed.
  * - After 5 minutes without a touch, key or scroll, the card is covered (and taken off the page) until asked for.
- * - Leaving the page clears it before the browser keeps it, so its Back shows nothing of the card.
+ * - Leaving the page clears it before the browser keeps it, so its Back shows nothing of the card. Left while a code is being
+ *   checked, it needs the link again whatever the answer is, and a view that the code still opened is ended.
  * - Nothing is kept in the browser's storage or passed to another tab, and no answer signs anyone in or out (its own
  *   client: cardReceiverApi.ts).
  */
@@ -124,6 +125,8 @@ function Receiver({ api: given }: LinkPageProps) {
   // The link opens nothing now, or its code was right and every later read goes by the view: its secret is forgotten.
   const shut = useCallback(() => { forgetCardLinkSecret(); setPhase({ at: 'shut' }) }, [])
   const show = useCallback((view: CardView) => { forgetCardLinkSecret(); setPhase({ at: 'card', view }) }, [])
+  // Left while the code was being checked: the page is then as one opened without its link.
+  const left = useCallback(() => { forgetCardLinkSecret(); setPhase({ at: 'no-link' }) }, [])
   const over = useCallback(() => setPhase({ at: 'over' }), [])
   const close = useCallback((viewId: string) => setPhase({ at: 'closed', viewId }), [])
 
@@ -144,7 +147,7 @@ function Receiver({ api: given }: LinkPageProps) {
     case 'start': return <Shell><StartStep key={links} api={api} token={cardLinkSecret() ?? ''} headingRef={heading} onShut={shut}
       onSent={(sentTo, resendAfterSeconds) => setPhase({ at: 'code', sentTo, resendAfterSeconds })} /></Shell>
     case 'code': return <Shell><CodeStep key={links} api={api} token={cardLinkSecret() ?? ''} sentTo={phase.sentTo} resendAfterSeconds={phase.resendAfterSeconds} headingRef={heading}
-      onOpened={show} onShut={shut} onNewCode={() => setPhase({ at: 'start' })} /></Shell>
+      onOpened={show} onShut={shut} onLeft={left} onNewCode={() => setPhase({ at: 'start' })} /></Shell>
     case 'card': return <OpenCard key={phase.view.viewId} api={api} view={phase.view} onOver={over} onClose={close} />
     case 'over': return <Shell><Panel heading="This card has closed" headingRef={heading}>
       <p className="m-0 text-sm text-ink-2">If it’s still shared with you, open the link in your email again and we’ll send a new code.</p></Panel></Shell>
@@ -220,9 +223,9 @@ function StartStep({ api, token, headingRef, onSent, onShut }: { api: CardReceiv
   </Panel>
 }
 
-function CodeStep({ api, token, sentTo, resendAfterSeconds, headingRef, onOpened, onShut, onNewCode }: {
+function CodeStep({ api, token, sentTo, resendAfterSeconds, headingRef, onOpened, onShut, onLeft, onNewCode }: {
   api: CardReceiverApi; token: string; sentTo: string; resendAfterSeconds: number; headingRef: Ref<HTMLHeadingElement>
-  onOpened: (view: CardView) => void; onShut: () => void; onNewCode: () => void
+  onOpened: (view: CardView) => void; onShut: () => void; onLeft: () => void; onNewCode: () => void
 }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -230,8 +233,22 @@ function CodeStep({ api, token, sentTo, resendAfterSeconds, headingRef, onOpened
   const [canResend, setCanResend] = useState(resendAfterSeconds <= 0)
   /** The code they have works no more, so looking for its email doesn't help. */
   const [stopped, setStopped] = useState(false)
-  const controller = useRef<AbortController | null>(null)
-  useEffect(() => () => controller.current?.abort(), [])
+  /** The code on its way, until it is refused or its card is drawn. */
+  const check = useRef<{ controller: AbortController; left: boolean } | null>(null)
+  // A check whose page was left runs on: only its answer names the view to end.
+  useEffect(() => () => { if (!check.current?.left) check.current?.controller.abort() }, [])
+  // The page is left. The browser may keep it as it stands and bring it back with its Back or Forward, and an answer on its
+  // way comes then: with a code on its way, this step ends at once, and no card comes up after it. With none, as when
+  // someone goes back to the mail page to read the code, the step waits for it, without the digits typed so far.
+  useLayoutEffect(() => {
+    const leave = () => {
+      if (!check.current) { flushSync(() => setCode('')); return }
+      check.current.left = true
+      flushSync(onLeft)
+    }
+    window.addEventListener('pagehide', leave)
+    return () => window.removeEventListener('pagehide', leave)
+  }, [onLeft])
   useEffect(() => {
     if (resendAfterSeconds <= 0) return
     const timer = setTimeout(() => setCanResend(true), resendAfterSeconds * 1000)
@@ -243,12 +260,16 @@ function CodeStep({ api, token, sentTo, resendAfterSeconds, headingRef, onOpened
     if (busy) return
     if (!codeComplete(code)) { setProblem('Enter the 6-digit code from the email.'); return }
     setBusy(true); setProblem(null)
-    controller.current = new AbortController()
+    const own = { controller: new AbortController(), left: false }
+    check.current = own
     try {
-      const view = await api.verify(token, code, controller.current.signal)
-      if (!controller.current.signal.aborted) onOpened(view)
+      const view = await api.verify(token, code, own.controller.signal)
+      // Nobody is there to read it: the view this code opened is ended. Where that can't be said, it ends by itself.
+      if (own.left) { api.endView(view.viewId).catch(() => undefined); return }
+      if (!own.controller.signal.aborted) onOpened(view)
     } catch (error) {
-      if (controller.current?.signal.aborted) return
+      if (own.left || own.controller.signal.aborted) return
+      check.current = null
       if (saysLinkShut(error)) { onShut(); return }
       // A new code can be asked for once the wait since this one is over: until then the backend refuses it.
       setStopped(saysCodeStopped(error))
@@ -351,7 +372,8 @@ function OpenCard({ api, view: opened, onOver, onClose }: { api: CardReceiverApi
   useLayoutEffect(() => { (covered ? coverHeading : cardHeading).current?.focus() }, [covered])
 
   // Leaving the page clears it, at once and not at the browser's next turn: what the browser keeps for its Back then has nothing of the card.
-  useEffect(() => {
+  // Listening from the moment the card is drawn (a layout effect): no turn lies between in which it could be left.
+  useLayoutEffect(() => {
     const leave = () => flushSync(end)
     window.addEventListener('pagehide', leave)
     return () => window.removeEventListener('pagehide', leave)

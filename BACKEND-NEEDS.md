@@ -236,7 +236,7 @@ sends no `X-CSRF-Token`, and never retries.
 | `POST verify` | `{ token, code }`. 200 `CardView` and the view's cookie, for the browser's session; the backend ends the view after 30 minutes. |
 | `GET view` | `X-Card-View: <viewId>`. 200 `CardView`. The page asks every 30 seconds while the card is open. |
 | `GET records` (ehr-api) | `X-Card-View`. 200, every key present (below). |
-| `POST end-view` | `X-Card-View`, no body. 204, also when it had already ended. The page sends it on **Close**, once the card is off the page, and says so where no answer came, with Try again. |
+| `POST end-view` | `X-Card-View`, no body. 204, also when it had already ended. The page sends it on **Close**, once the card is off the page, and says so where no answer came, with Try again; and, without a word, where a code opened a view after its page had been left and the browser then brings that page back. |
 | `POST stop` | `{ stopToken }`: the separate stop token of `/card/stop#<stopToken>` (the link's id, a dot, 43 base64url characters), never the card's. 204 for any well-formed token, known or not. The website's `/card/stop` sends it only when the person presses **Stop these emails**. |
 
 `CardView = { viewId, card: { fullName, healthId, ninVerified }, scope, sharedByFirstName, recipientHint, reference,
