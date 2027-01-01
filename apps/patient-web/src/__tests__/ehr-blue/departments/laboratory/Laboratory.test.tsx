@@ -469,7 +469,7 @@ describe('the work list', () => {
     renderPage()
     await findCard('Haemoglobin')
     const search = screen.getByRole('searchbox', { name: 'Search the work list' })
-    expect(search.getAttribute('placeholder')).toBe('Name, phone, test or number')
+    expect(search.getAttribute('placeholder')).toBe('Name, test or number')
     fireEvent.change(search, { target: { value: 'ferr' } })
     expect(screen.queryByRole('button', { name: /, Haemoglobin$/ })).toBeNull()
     expect(cardButton('Serum ferritin')).toBeTruthy()

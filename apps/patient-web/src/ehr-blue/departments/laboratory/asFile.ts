@@ -60,9 +60,10 @@ export const CRITICAL_ON_PAPER = 'Needs a doctor now: on paper, and call the pat
 export const CHILD_ON_PAPER = 'Under 18: on paper only. Hand it to their parent or guardian, in private.'
 export const PRIVATE_ON_PAPER = 'On paper only. Hand it to the patient, in private.'
 
-/** Why these results don't leave as a file, in the words the page says it with; null where they may. */
-export function onPaperOnly(ageYears: number, lines: readonly SlipLine[]): string | null {
+/** Why these results don't leave as a file, in the words the page says it with; null where they may. An age nobody knows may be a child's. */
+export function onPaperOnly(ageYears: number | null, lines: readonly SlipLine[]): string | null {
   if (lines.some(line => line.flag === 'critical_candidate')) return CRITICAL_ON_PAPER
+  if (ageYears === null) return PRIVATE_ON_PAPER
   if (!(ageYears >= 18)) return CHILD_ON_PAPER
   return lines.every(line => everydayTest(line.test) && everydayWords(line)) ? null : PRIVATE_ON_PAPER
 }

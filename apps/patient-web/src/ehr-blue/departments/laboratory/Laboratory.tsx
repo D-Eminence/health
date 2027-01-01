@@ -34,8 +34,10 @@ import {
 import { usePaymentSettings } from '../pharmacy/pointOfCare'
 import { billHoldsWork, billNow, billOf, billOwing, counterTakesPayment, paysFirst, summaryOf, type TakenBill } from '../pharmacy/pocFields'
 import { LabRequest } from './LabRequest'
+import { TakeSample } from './TakeSample'
+import { walkInRank, walkInSays } from './walkInRow'
 import {
-  ageSex, askedTogether, byUrgencyThenWait, factsOfItem, listSaysStage, nextAction, personOf, requestOf, sentSameDay, stageOf, STAGE_LABEL, STAGES, waitedText, withdrawnItem,
+  ageSex, askedTogether, byUrgencyThenWait, factsOfItem, listSaysStage, nextAction, personOf, requestOf, sentSameDay, stageOf, STAGE_LABEL, STAGES, waitedText, walkInOf, withdrawnItem,
   type LabStage,
 } from './stage'
 
@@ -93,6 +95,11 @@ export function Laboratory() {
   // an old request's place on it. It stays open here until it is left.
   const [kept, setKept] = useState<{ readonly facilityId: string; readonly item: LabWorkItem } | null>(null)
   const chosen = workId ? list.items?.find(item => item.id === workId) ?? (kept?.facilityId === facilityId && kept?.item.id === workId ? kept!.item : null) : null
+  // Somebody who walked in, whose sample is still to be taken: a page of its own, for every test of the request at once. Once
+  // the last one is taken it stays, with its labels, until they go on or leave.
+  const [sampled, setSampled] = useState<string | null>(null)
+  const atCounter = chosen && labCounterOpen(facilityId) ? walkInOf(chosen) : null
+  const takesSample = chosen !== null && chosen !== undefined && atCounter !== null && !atCounter.ended && (stageOf(chosen) === 'collect' || sampled === chosen.id)
   const focus = useFocusById()
   const { mounted, probe, watch, holds, receives, onFound, onAnswer } = useReceiving(facility, 'lab', read)
   useLearnWrongPatientServed(list.items)
@@ -143,7 +150,7 @@ export function Laboratory() {
   const items = list.items ? notCompleted.shown(list.items) : []
   const searched = items.filter(item => {
     const person = personOf(item)
-    return matchesSearch(search, [item.testName, item.accessionNumber, person.name, person.phone, person.healthId, requestOf(item)?.number,
+    return matchesSearch(search, [item.testName, item.accessionNumber, person.name, requestOf(item)?.number,
       item.priority, item.orderRoute?.orderingFacilityName, item.orderRoute?.reference])
   })
   const sampleNumber = /^LAB-/i.test(search.trim()) ? search.trim().toUpperCase() : ''
@@ -154,10 +161,14 @@ export function Laboratory() {
   const asked = params.get(STAGE_PARAM)
   // With no stage in the address: the first with work waiting, else Waiting for sample.
   const stage: LabStage = isStage(asked) ? asked : STAGES.find(value => value !== 'done' && groupsOf(items).some(group => group.stage === value)) ?? 'collect'
-  const shown = byUrgencyThenWait(groups.filter(group => group.stage === stage),
+  const atStage = groups.filter(group => group.stage === stage)
+  /** What a walk-in's server puts first (a call, a sample to take again) stays first, in its order; then as ever. */
+  const rank = (group: Group) => Math.min(...group.items.map(item => walkInRank(walkInOf(item))))
+  const first = atStage.filter(group => rank(group) < 3).sort((one, other) => rank(one) - rank(other))
+  const shown = [...first, ...byUrgencyThenWait(atStage.filter(group => rank(group) === 3),
     // A request is as urgent as its most urgent test: stat, then as soon as possible, then urgent.
     group => group.items.map(item => item.priority).reduce((most, priority) => urgencyRank(priority) < urgencyRank(most) ? priority : most),
-    group => group.items[0]!.acceptedAt)
+    group => group.items[0]!.acceptedAt)]
   // The card each work item is reached from: focus goes back there from its record.
   const cardOf = new Map(groupsOf(items).flatMap(group => group.items.map(item => [item.id, `lab-${group.items[0]!.id}-record`] as const)))
 
@@ -168,6 +179,7 @@ export function Laboratory() {
   useLayoutEffect(() => {
     const was = lastWork.current
     lastWork.current = workId
+    if (was && was !== workId) setSampled(null)
     if (was && !workId) focus([cardOf.get(was) ?? `lab-${was}-record`, 'lab-work-title'], true)
     else if (workId && workId !== was) focus('lab-record-title')
   }, [workId, focus, cardOf])
@@ -228,7 +240,11 @@ export function Laboratory() {
         <CannotCompleteEnded id={`lab-not-completed-${ending.key}`} ending={ending} onClose={() => closeEnding(ending.key)} />
       </div>)}</div></DeptEmbedded>
     </div> : null}
-    {chosen ? <LabRequest key={chosen.id} facilityId={workFacility} item={chosen} siblings={askedTogether(chosen, items)} sameDay={sentSameDay(chosen, items)} permissions={permissions} settings={settings}
+    {chosen && takesSample ? <TakeSample key={atCounter!.requestId} facilityId={workFacility} item={chosen} permissions={permissions} backTo={listHref}
+      bill={billNow(billOf(chosen), taken)} onTakePayment={takes ? returnTo => { const listed = billOf(chosen); if (listed) takePayment(listed, returnTo) } : undefined}
+      onChanged={() => { setSampled(chosen.id); void list.refresh() }}
+      onGoOn={() => { setSampled(null); if (stageOf(chosen) === 'collect') void list.refresh(); focus('lab-record-title') }} />
+      : chosen ? <LabRequest key={chosen.id} facilityId={workFacility} item={chosen} siblings={askedTogether(chosen, items)} sameDay={sentSameDay(chosen, items)} permissions={permissions} settings={settings}
       taken={taken} onTakePayment={takes ? takePayment : undefined}
       ended={Boolean(chosen.orderRoute && endedByThisPage.has(chosen.orderRoute.id))}
       said={said.rowSaid(chosen.orderRoute?.id)} backTo={listHref} onListChanged={() => void list.refresh()}
@@ -267,7 +283,7 @@ export function Laboratory() {
       <div className="flex flex-col gap-3 @4xl:flex-row @4xl:items-center @4xl:justify-between">
         <FilterTabs<LabStage> label="Stage" value={stage} onChange={pick}
           options={STAGES.map(value => ({ value, label: STAGE_LABEL[value], count: list.items ? count(value) : undefined }))} />
-        <Input icon={Search} type="search" aria-label="Search the work list" placeholder="Name, phone, test or number" value={search}
+        <Input icon={Search} type="search" aria-label="Search the work list" placeholder="Name, test or number" value={search}
           onChange={event => setSearch(event.target.value)} className="@4xl:w-80" />
       </div>
       {sampleNumber && (list.items !== null || !list.loading) && searched.length === 0 ? <FindBySampleNumber key={`${workFacility}:${sampleNumber}`} facilityId={workFacility} number={sampleNumber}
@@ -352,7 +368,7 @@ function RequestCard({ group, settings, onOpen, below, taken, onTakePayment }: {
   const take = onTakePayment && listed && action !== 'Take payment' && billOwing(bill) && !routeClosedForWork(first.orderRoute)
   const billRow = `lab-${first.id}-bill`
   const waited = ended || group.stage === 'done' ? null : waitedText(first.acceptedAt)
-  const details = [ageSex(person), person.healthId ?? (person.hidText === 'No Health ID' ? null : person.hidText)].filter(Boolean).join(' · ')
+  const details = [ageSex(person), person.hidText === 'No Health ID' ? null : person.hidText].filter(Boolean).join(' · ')
   return <Card as="li" className="@container flex min-w-0 flex-col gap-3 p-4">
     <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
       <div className="min-w-0 flex-[1_1_10rem]">

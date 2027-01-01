@@ -317,7 +317,9 @@ export type CommerceResult<T> =
     /** The one request field a refusal names (400 VALIDATION_FAILED's `field`), when it names one. */
     field?: string
     /** The ids of what a laboratory walk-in's refusal is about (laboratory/walkInAnswer.ts). */
-    named?: readonly string[] }
+    named?: readonly string[]
+    /** Which of its rules was broken, where a refusal has several (a sample's time: `future`). */
+    rule?: string | null }
 
 /**
  * Whether a write's answer leaves it open if it was saved: no answer at all, a server error, or an answer that can't be

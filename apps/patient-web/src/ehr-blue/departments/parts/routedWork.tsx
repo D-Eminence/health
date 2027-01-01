@@ -25,7 +25,7 @@ import { dayText } from './format'
  */
 
 /** Who the patient is on a work row: named once an order from another facility is accepted, else said in words, never by id. */
-export function patientLabel(item: { patientId: string; patient?: LabWorkItem['patient'] }): string {
+export function patientLabel(item: { patient?: LabWorkItem['patient'] }): string {
   return item.patient ? patientCard(item.patient) : 'Patient (name not shown)'
 }
 
