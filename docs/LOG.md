@@ -4335,6 +4335,26 @@ coordinator's points of 29 December.
   oneself; in the list it is "Invited", not "Sent".
 - **Tests:** `CardHealthDetails.test.tsx`, `ShareRecords.test.tsx`.
 
+## 2027-01-01: the pharmacy's counter: true words, directions, and a Medicine list to print or share
+
+- A counter sale put under someone's name is the pharmacy's own record: the page, the questions and the receipt say so, and
+  that it doesn't show in their Health ID yet. A laboratory request that is on the record keeps its words. After a lost
+  answer both pages say that they don't know yet, also in the question before the next one.
+- Every medicine in the basket can have directions: how much each time, how often, anything else. All are optional and none
+  stops a sale. Health ID doesn't save them yet, and the page says so.
+- After the sale, "Print or share" has the receipt and a Medicine list (no prices, no customer's name), with the buttons over
+  the paper: a phone shows Print without a scroll. The list counts as the price list does ("1 × Strip of 10"), with the
+  number alone where stock is counted in something else, and says which medicine a prescription was for. Share makes the PDF
+  on the device and opens the device's own share list; where there is none for files, the PDF is saved on the device. What
+  went wrong is said in words: closed, press again, the PDF could not be made, not printed.
+- Before "New sale", and before the page is left, it asks while the Medicine list with directions was neither printed, shared
+  nor saved.
+- Sell says "Save Payment setup first" until it is saved, with a button for those who may save it, and "Ask your
+  administrator to save Payment setup" for the rest. While that isn't known, nothing is said. Sales go on as before.
+  At the payment it says where the sale stays, before the button leads away from it.
+- A registration that was started, though Create got no answer, is offered in Safari before 16 too.
+- **Code:** `printOrShare.tsx`, `Sell.tsx`, `saleAfter.tsx`, `newHealthId.tsx`, `NewRequest.tsx`, `sharePaper.ts`, `printPaper.ts`.
+
 ## 2027-01-01: what is paid for, and prices in kobo
 
 - **Take payment** lists how many of each thing are paid for, also where it is one ("1 × Consultation"). A long name goes on to

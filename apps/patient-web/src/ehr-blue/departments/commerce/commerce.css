@@ -3,6 +3,8 @@
  * printer, whatever the screen's theme. Everything else (the frame, the drawer, its buttons) is left off the paper. The
  * page has no margin (print.css: so the browser prints no web address round it), so the receipt's padding is its margin.
  */
+/* What a slip's PDF says where its font lacks a letter: filled by print/paperPdf.ts, and never an empty line before. */
+[data-receipt-print] [data-pdf-lost] { display: none; }
 @media print {
   body:has([data-receipt-print]) * { visibility: hidden !important; }
   /* As specific as the rule above, and after it, so the paper itself shows (a bare [data-receipt-print] is less specific
@@ -20,6 +22,9 @@
   body:has([data-receipt-print][data-print-chosen]) [data-receipt-print]:not([data-print-chosen]) { display: none !important; }
   /* Printed with the browser's own Print, no paper chosen: the receipt alone, never the slip over it. */
   body:has([data-receipt-print='']):not(:has([data-print-chosen])) [data-receipt-print='health-id'] { display: none !important; }
+  /* The same with a Medicine list: the receipt alone where both are there, and the list alone, never a slip over it. */
+  body:has([data-receipt-print='']):not(:has([data-print-chosen])) [data-receipt-print='medicine-list'],
+  body:has([data-receipt-print='medicine-list']):not(:has([data-print-chosen])) [data-receipt-print='health-id'] { display: none !important; }
   /* Whatever holds the receipt (a drawer's scrolling body) does not cut it short, and doesn't place it: what is fixed, as a
      drawer is, prints again on every page. Nothing beside it takes room, which would come out as empty pages. */
   *:has([data-receipt-print]) {
