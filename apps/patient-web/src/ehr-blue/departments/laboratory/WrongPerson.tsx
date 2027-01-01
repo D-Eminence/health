@@ -4,6 +4,7 @@ import { ConfirmSheet, FormActions, FormPage, PageState } from '../../../kasuwa/
 import { Alert, Button, Card, CardHeader, EmptyState, Field, Textarea } from '../../../kasuwa/ui'
 import { staffApi, type LabResult } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
+import { criticalSteps } from '../../../staff/labWithdrawal'
 import { ageOf, type WalkInRequest, type WalkInRequestTest, type WrongPersonEnded, type WrongPersonInput } from '../../../staff/labWalkIns'
 import { isLostAnswer, type CommerceResult } from '../commerce/api'
 import { useAttemptKey } from '../commerce/attemptKey'
@@ -222,11 +223,16 @@ function Ended({ answer, now: { request, results }, urgent }: {
   const of = (ids: readonly string[]) => namesOf(request.tests.filter(test => ids.includes(test.workItemId)))
   const asked = { walkIn: true, doctor: outside !== null, adult: (wholeYears(ageOf(details), details.dateOfBirth) ?? 0) >= 18 }
   const back = request.tests.filter(test => answer.withdrawn.includes(test.workItemId))
-  // As after any result that was another person's, once each; the new request is one for all, below.
-  const steps = [...new Set(back.flatMap(test => {
+  // As after any result that was another person's. What can't wait comes before all else, with its test; the rest once, and the new request is one for all.
+  const first: string[] = [], rest = new Set<string>()
+  for (const test of back) {
     const result = results.get(test.workItemId)
-    return result ? stepsFor(result, new Set(['other_person']), result.currentReleasedVersion != null, asked, urgent(test), false) : []
-  }))]
+    if (!result) continue
+    const now = criticalSteps(result, ['other_person'], asked, urgent(test)).steps
+    first.push(...now.map(step => back.length > 1 ? `${test.testName}: ${step}` : step))
+    for (const step of stepsFor(result, new Set(['other_person']), result.currentReleasedVersion != null, asked, urgent(test), false).slice(now.length)) rest.add(step)
+  }
+  const withButton = (words: string, button: ReactNode) => <li><div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="min-w-0 flex-[1_1_14rem]">{words}</span>{button}</div></li>
   const said: readonly (readonly [string, string])[] = [['Ended', of(answer.ended)], ['Taken back', namesOf(back)], ['Still on the bill', of(answer.linesStay)],
     ['Money to give back', answer.refundDueKobo > 0 ? naira(answer.refundDueKobo) : '']]
   return <Card aria-labelledby="lab-wrong-done">
@@ -235,10 +241,13 @@ function Ended({ answer, now: { request, results }, urgent }: {
       <div className="flex flex-col gap-1">{said.filter(([, what]) => what).map(([what, which]) => <p key={what} className="m-0 [overflow-wrap:anywhere]">{what}: {which}.</p>)}</div>
       <section aria-labelledby={`${id}-steps`} className="flex flex-col gap-3">
         <h3 id={`${id}-steps`} className="m-0 text-[15px] font-semibold text-ink">What to do now</h3>
-        {answer.swapQuestion ? <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-2"><span className="min-w-0 flex-[1_1_14rem]">Its sample may be someone else’s, and another request may have the wrong one too.</span><WhoseSampleLink requestId={requestId} variant="primary" /></p> : null}
-        {steps.length > 0 ? <ul className="m-0 flex flex-col gap-1.5 pl-5">{steps.map(step => <li key={step}>{step}</li>)}</ul> : null}
-        {back.length > 0 && calls ? <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-2"><span className="min-w-0 flex-[1_1_14rem]">Who is still to be called about it stands on the list of calls.</span><Button size="sm" to="/provider/laboratory" iconRight={ArrowRight}>Open the calls</Button></p> : null}
-        <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-2"><span className="min-w-0 flex-[1_1_14rem]">The right person needs a new request and a new sample.</span><Button size="sm" variant={answer.swapQuestion ? undefined : 'primary'} icon={Plus} to="/provider/laboratory/new">New request</Button></p>
+        <ol aria-labelledby={`${id}-steps`} className="m-0 flex list-decimal flex-col gap-3 pl-5">
+          {first.map(step => <li key={step} className="font-medium">{step}</li>)}
+          {answer.swapQuestion ? withButton('Its sample may be someone else’s, and another request may have the wrong one too.', <WhoseSampleLink requestId={requestId} variant="primary" />) : null}
+          {[...rest].map(step => <li key={step}>{step}</li>)}
+          {back.length > 0 && calls ? withButton('Who is still to be called about it stands on the list of calls.', <Button size="sm" to="/provider/laboratory" iconRight={ArrowRight}>Open the calls</Button>) : null}
+          {withButton('The right person needs a new request and a new sample.', <Button size="sm" variant={answer.swapQuestion ? undefined : 'primary'} icon={Plus} to="/provider/laboratory/new">New request</Button>)}
+        </ol>
       </section>
       <Button className="self-start" to={requestHref(requestId)}>Back to the request</Button>
     </div>

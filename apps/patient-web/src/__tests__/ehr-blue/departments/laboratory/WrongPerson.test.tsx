@@ -24,7 +24,7 @@ vi.mock('../../../../staff/App', async () => {
 const ENDS = ['lab.work-item.read', 'lab.walk-in.create', 'lab.result.entered-in-error']
 const ONE = '/provider/laboratory/requests/lr-1', WRONG = `${ONE}/wrong-person`
 const END = 'End the whole request', WHAT = 'What happened?', WHY = 'The form was given to another person'
-const QUESTION = 'Does this result need a doctor now?', URGENT = /^This result was marked as needing a doctor now\. Find out whose sample it was/
+const QUESTION = 'Does this result need a doctor now?', URGENT = /^(Potassium: )?This result was marked as needing a doctor now\. Find out whose sample it was/
 const sample = { collectedAt: '2027-01-01T08:30:00.000Z', drawnBy: 'Nurse Example', fasting: null, medicines: null, pregnant: null, lastPeriod: null }
 const FBC = walkInTest('w-1'), TAKEN = walkInTest('w-2', { testName: 'Malaria parasite test', sample })
 const POTASSIUM = walkInTest('w-3', { testName: 'Potassium', sample, resultId: 'result-3', giveOut: { paper: 'RESULT_NOT_RELEASED', file: 'RESULT_NOT_RELEASED' } })
@@ -144,7 +144,7 @@ describe('a request made for the wrong person', () => {
     expect(focused()).toBe('The request is ended')
     expect(done().textContent).toContain('Ended: Full blood count, Malaria parasite test.Still on the bill: Malaria parasite test.Money to give back: ₦2,500.00.')
     expect(done().textContent).not.toMatch(/Taken back|list of calls/)
-    expect(steps()).toEqual([])
+    expect(steps()).toEqual([expect.stringContaining('Its sample may be someone else’s'), 'The right person needs a new request and a new sample.New request'])
     expect(within(done()).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['Whose sample is it?', `${ONE}/whose-sample`], ['New request', '/provider/laboratory/new'], ['Back to the request', ONE]])
     expect(sessionStorage.length).toBe(0)
   })
@@ -185,18 +185,25 @@ describe('the results of a request made for the wrong person', () => {
     await open([POTASSIUM, SODIUM])
     say('Potassium', 'Yes'); why(); await press()
     expect(done().textContent).toContain('Taken back: Potassium, Sodium.')
-    expect(steps()[0]).toMatch(URGENT)
+    expect(steps()[0]).toMatch(/^Potassium: This result was marked as needing a doctor now\. Find out whose sample it was/)
     expect(steps().filter(step => URGENT.test(step!)).length).toBe(1)
+    expect(steps()[1]).toContain('Its sample may be someone else’s')
     expect(steps().join(' ')).toContain('Tell anyone who has a printed copy not to use it.')
     // One new request is made for all of them, and that stands by itself.
     expect(steps().join(' ')).not.toMatch(/make a new request/i)
     expect(within(done()).getByRole('link', { name: 'Open the calls' }).getAttribute('href')).toBe('/provider/laboratory')
   })
 
+  it('have each urgent one said, with its test', async () => {
+    await open([POTASSIUM, SODIUM]); say('Potassium', 'Yes'); say('Sodium', 'Yes'); why(); await press()
+    expect(steps().slice(0, 3).map(step => step!.slice(0, 24))).toEqual(['Potassium: This result w', 'Sodium: This result was ', 'Its sample may be someon'])
+    expect(steps().slice(2).join(' ')).not.toContain('needing a doctor now')
+  })
+
   it('have nothing urgent after a “No”', async () => {
     await open([POTASSIUM]); say('Potassium', 'No'); why(); await press()
     expect(steps().some(step => URGENT.test(step!))).toBe(false)
-    expect(steps().length).toBeGreaterThan(0)
+    expect(steps()).toContain('It was not released. If you phoned it to anyone, phone them again.')
     expect(within(done()).queryByRole('link', { name: 'Open the calls' })).toBeNull()
   })
 

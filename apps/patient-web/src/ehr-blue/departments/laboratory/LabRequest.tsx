@@ -433,7 +433,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {stands && !about && !withdrawing ? <Alert intent="error" live={false} title={stands.critical}>{stands.text}</Alert> : null}
     {movedOn || typedBefore.length > 0 ? <Alert intent="warning">{!movedOn ? TYPED_BEFORE : perhapsOwn ? MOVED_ON : CHANGED_FIRST}
       {/* It stands at the top too, where a screen reader isn't told of it. */}
-      {movedOn && row?.call?.about === 'critical' ? <span className="sr-only"> {callText(row.call, inDoubt)}</span> : null}
+      {movedOn && row?.call?.about === 'critical' ? <span className="sr-only"> {walkInSays(row)[0]!.text}</span> : null}
       {typedBefore.map(execution => <span key={execution.id} className="mt-1 block break-words whitespace-pre-line">
         {record.executions.length > 1 ? `${execution.test.name}\n` : ''}{lost.get(execution.id)?.join('\n')}</span>)}</Alert> : null}
     {listedWithdrawn ? <Alert intent="info" live={false}>The lab withdrew this result. If this patient still needs the test, {asked.walkIn ? 'make' : 'ask the doctor for'} a new request.</Alert> : null}

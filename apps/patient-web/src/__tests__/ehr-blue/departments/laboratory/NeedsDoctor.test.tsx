@@ -201,6 +201,15 @@ describe('whoever checks a walk-in’s result', () => {
     await waitFor(() => expect(screen.getByText(/^This request changed a moment ago/).textContent).toContain('Critical: release now.'))
   })
 
+  it('has the same words read out as stand at the top, where the sample is in doubt and nobody has checked it', async () => {
+    api.labWalkInRequest.mockResolvedValue({ ...request(), swap: 'asked' })
+    await open(entered(), item(walkInRow({ swap: 'asked', call: critical('check_first') })))
+    await window_(); answer('Yes'); why('Run again, the same'); api.verifyLabResult.mockRejectedValueOnce(refusal(412, 'VERSION_CONFLICT')); reads(NEXT)
+    await click(CHECK, screen.getByRole('dialog'))
+    await waitFor(() => expect(screen.getByText(/^This request changed|^A colleague/).textContent).toContain('Critical: check now.'))
+    expect(screen.getByText(/^This request changed|^A colleague/).textContent).not.toContain('Don’t say the value yet.')
+  })
+
   it('has nothing else read out with it', async () => {
     await open()
     await window_(); answer('No'); why('Run again, the same'); api.verifyLabResult.mockRejectedValueOnce(unreachable())
