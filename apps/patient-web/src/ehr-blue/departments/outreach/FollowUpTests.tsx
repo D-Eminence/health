@@ -52,8 +52,6 @@ export const FOLLOW_UP_ALREADY = 'This is already saved.'
 export const FOLLOW_UP_NEEDS_SIGNAL = 'No signal, so their results can’t be opened. Keep the follow-up on paper, then try again when there is signal.'
 export const FOLLOW_UP_READ_SLOW = 'Their results are taking too long to load. Keep the follow-up on paper, then try again in a moment.'
 export const FOLLOW_UP_UNAVAILABLE = 'Health ID isn’t available right now. Keep the follow-up on paper, then try again.'
-/** Under a refusal that gives its reason, while the follow-up is still to be recorded. */
-export const FOLLOW_UP_ON_PAPER = `Keep it on paper. ${FOLLOW_UP_STAYS}`
 /** Health ID took nothing of it, and gave no reason this page has words for. */
 export const FOLLOW_UP_NOT_SAVED = 'This follow-up wasn’t saved. Keep it on paper.'
 /** The same, where one sent before it got no answer: that one may be stored. */
@@ -61,8 +59,6 @@ export const FOLLOW_UP_MAYBE_NOT_SAVED = 'This follow-up may not have been saved
 export const FOLLOW_UP_NOT_SENT = 'No signal, so this may not have been saved. Keep the follow-up on paper, then save again when there is signal.'
 export const FOLLOW_UP_SLOW = 'Health ID took too long to answer, so this may not have been saved. Keep the follow-up on paper, then save again in a moment.'
 export const FOLLOW_UP_DOWN = 'Health ID isn’t available right now, so this may not have been saved. Keep the follow-up on paper, then save again.'
-/** Health ID has paused the outreach group, or Outreach is switched off for a time: nothing is wrong with the follow-up. */
-export const FOLLOW_UP_PAUSED = `${SENSITIVE_GROUP_PAUSED} ${FOLLOW_UP_STAYS}`
 /** Someone else saved between every try. */
 export const FOLLOW_UP_CLASH = 'Other people are saving for this person right now, so this wasn’t saved. What they saved is shown here. Check it, then save again.'
 /** What is there is as typed here, but a save before it, sent with no answer, may still get there and change it. */
@@ -108,8 +104,6 @@ export function resultChangedText(labels: readonly string[]): string {
 const referralStays = (held: OutreachSensitiveTests, gave: readonly OutreachSensitiveTestCode[]) =>
   savedRows(held).filter(row => gave.includes(row.test)).map(row => partsOf(row).referredTo).filter(Boolean).map(referralStaysText).join(' ')
 const labelsOf = (codes: readonly OutreachSensitiveTestCode[]) => codes.map(code => SENSITIVE_TESTS[code].label)
-/** Tests switched off while the page was open: they still wait for this follow-up. */
-export const followUpOffText = (labels: readonly string[]) => `${testOffText(...labels)} ${FOLLOW_UP_STAYS}`
 
 type Read =
   | { readonly kind: 'loading' }
@@ -187,7 +181,7 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
       // Everyone on the list has a result: none is left once their details are deleted.
       if (!answer?.sensitiveTests) latest.current.onGone(SENSITIVE_REDACTED)
       else {
-        own.read(answer.sensitiveTests.version, undefined)
+        own.read(answer.sensitiveTests.version)
         show(answer.sensitiveTests, Array.isArray(offers) ? offers.filter(code => typeof code === 'string') : undefined)
       }
     } catch (caught) {
@@ -244,9 +238,9 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
     setBusy(true)
     const result = await saveFollowUps({ typed, saved, offered: read.offered, ended: closed, own: own.maybe,
       read: () => staffApi.outreachSensitiveTests(facilityId, caseId),
-      put: (tests, write) => { own.sending(); return staffApi.saveOutreachSensitiveTests(facilityId, caseId, tests, write) } })
+      put: (tests, write) => { own.sending(write.version); return staffApi.saveOutreachSensitiveTests(facilityId, caseId, tests, write) } })
     setBusy(false)
-    own.read(result.saved.version, waitsOn(result.typed))
+    own.ended(result.saved.version, waitsOn(result.typed))
     sayResult(result)
   }
 
@@ -255,7 +249,9 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
     if (over) { noteCampaignEnded(campaignId); setEndedNow(true) }
     const unsure = unheard(left)
     const stays = !unsure && followUpOfAll(held).needed
-    const notSaved = unsure ? FOLLOW_UP_MAYBE_NOT_SAVED : stays ? `${FOLLOW_UP_NOT_SAVED} ${FOLLOW_UP_STAYS}` : FOLLOW_UP_NOT_SAVED
+    /** They still wait for a follow-up: said where it is so, and not where only a slip was to be put right. */
+    const andStays = (words: string) => (stays ? `${words} ${FOLLOW_UP_STAYS}` : words)
+    const notSaved = unsure ? FOLLOW_UP_MAYBE_NOT_SAVED : andStays(FOLLOW_UP_NOT_SAVED)
     if (stop?.kind === 'gone') { latest.current.onGone(stop.code === 'OUTREACH_REGISTRATION_REDACTED' ? SENSITIVE_REDACTED : `${SENSITIVE_NOT_FOUND} ${unsure ? FOLLOW_UP_MAYBE_NOT_SAVED : FOLLOW_UP_NOT_SAVED}`); return }
     if (stop?.kind === 'not-allowed') { latest.current.onNotAllowed(notSaved); return }
     setTyped(left)
@@ -266,15 +262,19 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
     const waiting = Object.keys(theirs) as OutreachSensitiveTestCode[]
     const why = stop === null ? '' : {
       unsure: () => ({ signal: FOLLOW_UP_NOT_SENT, slow: FOLLOW_UP_SLOW, unavailable: FOLLOW_UP_DOWN }[(stop as { why: 'signal' | 'slow' | 'unavailable' }).why]),
-      crowded: () => FOLLOW_UP_CLASH, paused: () => FOLLOW_UP_PAUSED, refused: () => {
+      crowded: () => FOLLOW_UP_CLASH, paused: () => andStays(SENSITIVE_GROUP_PAUSED), refused: () => {
         const { words } = stop as { words: string | null }
-        return words === null ? notSaved : `${words} ${stays ? FOLLOW_UP_ON_PAPER : 'Keep it on paper.'}`
+        return words === null ? notSaved : andStays(`${words} Keep it on paper.`)
       },
     }[stop.kind]()
+    const problem = [off.length ? andStays(testOffText(...labelsOf(off))) : '', kept.length ? CAMPAIGN_ENDED_REFUSED_PAGE : '', changed.length ? resultChangedText(labelsOf(changed)) : '', why].filter(Boolean).join(' ')
+    // All was settled by then, and nothing was left to save: that is said too.
+    const nothing = !recorded.length && !uncleared.length && !gave.length && !waiting.length && !late && !problem
     setSaid({
+      ...(nothing ? { note: savedHere ? FOLLOW_UP_ALREADY : SENSITIVE_UNCHANGED } : {}),
       ...(recorded.length ? { done: [followUpOfAll(held).needed ? FOLLOW_UP_PART_SAVED : FOLLOW_UP_DONE, beside].filter(Boolean).join(' ') } : uncleared.length || gave.length ? { note: beside } : {}),
       ...(waiting.length || late ? { look: [waiting.length ? lookFirstText(labelsOf(waiting)) : '', late ? FOLLOW_UP_LATE : ''].filter(Boolean).join(' ') } : {}),
-      problem: [off.length ? followUpOffText(labelsOf(off)) : '', kept.length ? CAMPAIGN_ENDED_REFUSED_PAGE : '', changed.length ? resultChangedText(labelsOf(changed)) : '', why].filter(Boolean).join(' '),
+      problem,
     })
     focus(id('said'))
   }

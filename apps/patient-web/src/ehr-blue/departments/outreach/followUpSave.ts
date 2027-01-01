@@ -296,6 +296,8 @@ export async function saveFollowUps({ typed, saved, offered: known, ended, own =
     for (const code of laid.changed) changed.add(code)
     for (const code of laid.uncleared) uncleared.add(code)
     for (const code of laid.gave) gave.add(code)
+    // One sent before has taken its place since: that is asked about, and it isn't said to stay.
+    for (const code of codesOf(work)) if (work[code]!.asks.referredTo) gave.delete(code)
   }
   const look = async () => {
     const answer = await read()

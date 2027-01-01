@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
@@ -7,23 +7,24 @@ import {
   agreedByText, FOLLOW_UP_CALL, FOLLOW_UP_GONE, FOLLOW_UP_LEAVE, FOLLOW_UP_NOT_ALLOWED, FOLLOW_UP_SCREEN, FOLLOW_UP_UNDER_18, FOLLOW_UPS_ABOUT, FOLLOW_UPS_ALL, FOLLOW_UPS_BUSY,
   FOLLOW_UPS_CHANGED, FOLLOW_UPS_CHECK_AGAIN, FOLLOW_UPS_END, FOLLOW_UPS_END_HERE, FOLLOW_UPS_FAILED, FOLLOW_UPS_NEED_SIGNAL, FOLLOW_UPS_NO_ONE, FOLLOW_UPS_NO_ONE_HERE, FOLLOW_UPS_NONE,
   FOLLOW_UPS_NONE_LEFT, FOLLOW_UPS_NONE_LEFT_HERE, FOLLOW_UPS_NOT_ALLOWED,
-  FOLLOW_UPS_NOT_SERVED, FOLLOW_UPS_ON_PHONE, FOLLOW_UPS_PHONE_UNREAD, FOLLOW_UPS_SCOPE, FOLLOW_UPS_SLOW, FOLLOW_UPS_TODAY, FOLLOW_UPS_UNAVAILABLE,
+  FOLLOW_UPS_NOT_SERVED, FOLLOW_UPS_ON_PHONE, FOLLOW_UPS_PHONE_UNREAD, FOLLOW_UPS_SCOPE, FOLLOW_UPS_SLOW, FOLLOW_UPS_TODAY, FOLLOW_UPS_UNAVAILABLE, usePhoneResults,
 } from '../../../../ehr-blue/departments/outreach/OutreachFollowUps'
 import {
-  FOLLOW_UP_ALREADY, FOLLOW_UP_CLASH, FOLLOW_UP_DONE, FOLLOW_UP_DOWN, FOLLOW_UP_GIVEN, FOLLOW_UP_GIVEN_CHILD, FOLLOW_UP_LATE, FOLLOW_UP_MAYBE_NOT_SAVED, FOLLOW_UP_NEEDS_SIGNAL, FOLLOW_UP_NOT_SAVED, FOLLOW_UP_NOT_SENT, FOLLOW_UP_NOTHING_LEFT, FOLLOW_UP_ON_PAPER, FOLLOW_UP_ON_PHONE, FOLLOW_UP_PART_SAVED,
-  FOLLOW_UP_PAUSED, FOLLOW_UP_READ_SLOW, FOLLOW_UP_REFERRED, FOLLOW_UP_SLOW, FOLLOW_UP_TICKS, FOLLOW_UP_UNAVAILABLE, FOLLOW_UP_WRONG_RESULT, followUpOffText, lookFirstText, nowReferralText,
+  FOLLOW_UP_ALREADY, FOLLOW_UP_CLASH, FOLLOW_UP_DONE, FOLLOW_UP_DOWN, FOLLOW_UP_GIVEN, FOLLOW_UP_GIVEN_CHILD, FOLLOW_UP_LATE, FOLLOW_UP_MAYBE_NOT_SAVED, FOLLOW_UP_NEEDS_SIGNAL, FOLLOW_UP_NOT_SAVED, FOLLOW_UP_NOT_SENT, FOLLOW_UP_NOTHING_LEFT, FOLLOW_UP_ON_PHONE, FOLLOW_UP_PART_SAVED,
+  FOLLOW_UP_READ_SLOW, FOLLOW_UP_REFERRED, FOLLOW_UP_SLOW, FOLLOW_UP_TICKS, FOLLOW_UP_UNAVAILABLE, FOLLOW_UP_WRONG_RESULT, lookFirstText, nowReferralText,
   nowTickText, resultChangedText, savedTogetherText, theirReferralText, referralStaysText,
 } from '../../../../ehr-blue/departments/outreach/FollowUpTests'
 import { FOLLOW_UP_HBSAG_PREGNANT, FOLLOW_UP_HIV_PREGNANT, FOLLOW_UP_OFF, FOLLOW_UP_PARTNERS, FOLLOW_UP_STAYS } from '../../../../ehr-blue/departments/outreach/followUpWords'
 import { forgetOwnFollowUps, OWN_AFTER_OPENING_MS, sinceOpening } from '../../../../ehr-blue/departments/outreach/followUpOwn'
 import { CAMPAIGN_ENDED_READ_ONLY, CAMPAIGN_ENDED_REFUSED_PAGE } from '../../../../ehr-blue/departments/outreach/screening'
-import { SENSITIVE_HINTS, SENSITIVE_NOT_OPENED, SENSITIVE_UNCHANGED } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
+import { SENSITIVE_GROUP_PAUSED, SENSITIVE_HINTS, SENSITIVE_NOT_OPENED, SENSITIVE_UNCHANGED, testOffText } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
 import { FOLLOW_UPS_AGAIN_MS, forgetOutreachServed, outreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
   memorySensitiveStore, SENSITIVE_INVALID, SENSITIVE_NOT_ALLOWED, SENSITIVE_NOT_FOUND, SENSITIVE_REDACTED, sensitiveChanged, sensitiveInputOf, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { unsavedSensitiveTests } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { fakeIndexedDb } from '../../../fakeIndexedDb'
 import { listenForReports } from '../../../reports'
 
 /*
@@ -145,8 +146,18 @@ function outreachHolding(...first: ReturnType<typeof row>[]) {
     })
     return () => arrive()
   }
+  /** The next save is taken and answered only once this is called: until then it is on its way. */
+  const slow = () => {
+    let arrive = () => undefined as void
+    const take = api.saveOutreachSensitiveTests.getMockImplementation()!
+    api.saveOutreachSensitiveTests.mockImplementationOnce((...sent: unknown[]) => new Promise((resolve, reject) => {
+      arrive = () => { (take(...sent) as Promise<unknown>).then(resolve, reject) }
+    }))
+    return () => arrive()
+  }
   return {
     late,
+    slow,
     lose: (how: 'stored' | 'never' | null) => { losing = how },
     /** Someone else's save. */
     colleague: (test: string, values: Record<string, unknown>) => { put(test, values); version += 1 },
@@ -183,6 +194,19 @@ async function openPerson(name = 'Patient One') {
 const tick = (name: string) => act(() => { fireEvent.click(within(region()).getByRole('checkbox', { name })) })
 const refer = (value: string) => fireEvent.change(within(region()).getByRole('textbox', { name: /Referred to/ }), { target: { value } })
 const save = () => press(within(region()).getByRole('button', { name: 'Save follow-up' }))
+
+describe('what this phone keeps', () => {
+  it('is never answered with another group’s answer, while its storage hasn’t answered for this one', async () => {
+    let answers = true
+    setOutreachSensitiveStore({ ...memorySensitiveStore(), durable: true, list: () => (answers ? Promise.resolve([]) : new Promise<never>(() => undefined)) })
+    const none: never[] = []
+    const { result, rerender } = renderHook(({ group }) => usePhoneResults('staff-demo-1', group, true, none), { initialProps: { group: 'group-1' } })
+    await waitFor(() => expect(result.current.held).toBe(false))
+    answers = false
+    rerender({ group: 'group-2' })
+    expect(result.current.held).toBeNull()
+  })
+})
 
 describe('the way in to “Follow-up needed”', () => {
   it('is not there without outreach.sensitive-test.read, and nothing is asked', async () => {
@@ -728,7 +752,7 @@ describe('a person opened from the list', () => {
       act(() => { fireEvent.click(block(name).getByRole('checkbox', { name: 'Post-test counselling given' })) })
     }
     await save()
-    expect(within(region()).getByText(followUpOffText(['HIV rapid test']))).toBeTruthy()
+    expect(within(region()).getByText(`${testOffText('HIV rapid test')} ${FOLLOW_UP_STAYS}`)).toBeTruthy()
     // What was typed for it is still there to copy; the other was saved with the same press.
     expect((block('HIV rapid test').getByRole('checkbox', { name: 'Post-test counselling given' }) as HTMLInputElement).checked).toBe(true)
     expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(2)
@@ -739,7 +763,7 @@ describe('a person opened from the list', () => {
     // Pressed again: whether it is on again is looked at first, and it isn't sent while it is off.
     api.outreachSensitiveTests.mockResolvedValue(held(2, [row('hiv'), row('syphilis', DONE)], ['syphilis']))
     await save()
-    expect(within(region()).getByText(followUpOffText(['HIV rapid test']))).toBeTruthy()
+    expect(within(region()).getByText(`${testOffText('HIV rapid test')} ${FOLLOW_UP_STAYS}`)).toBeTruthy()
     expect(block('HIV rapid test').getByText(FOLLOW_UP_OFF)).toBeTruthy()
     expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(2)
     // On again: what was typed for it goes with the next press.
@@ -756,8 +780,8 @@ describe('a person opened from the list', () => {
     await waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
     tick('Post-test counselling given')
     await save()
-    expect(within(region()).getByText(FOLLOW_UP_PAUSED)).toBeTruthy()
-    expect(FOLLOW_UP_PAUSED).toMatch(/Keep it on paper\. They stay on the “Follow-up needed” list/)
+    expect(`${SENSITIVE_GROUP_PAUSED} ${FOLLOW_UP_STAYS}`).toMatch(/Keep it on paper\. They stay on the “Follow-up needed” list/)
+    expect(within(region()).getByText(`${SENSITIVE_GROUP_PAUSED} ${FOLLOW_UP_STAYS}`)).toBeTruthy()
   })
 
   it('says nothing is left when someone else recorded it meanwhile, and takes them off the list', async () => {
@@ -947,6 +971,25 @@ describe('a person opened from the list', () => {
     await save()
     expect(outreach.holds('syphilis').referredTo).toBeNull()
     expect(unsavedSensitiveTests.current).toBe(false)
+  })
+
+  it('the same just after the site was opened, where it can’t know whose it is', async () => {
+    vi.mocked(sinceOpening.ms).mockReturnValue(60_000)
+    const outreach = await savedOverTheirs('never')
+    await save()
+    expect(outreach.holds('syphilis').referredTo).toBe('Clinic Theirs')
+    expect(referralBox().value).toBe('Clinic Theirs')
+    expect(region().textContent).toContain('This referral stays: Clinic Theirs. To remove it, empty it again, then save.')
+  })
+
+  it('never ends a save without a word: once somebody has saved since, nothing is left to save, and it says so', async () => {
+    const outreach = await savedOverTheirs('never')
+    await save()
+    outreach.colleague('syphilis', { testerName: 'Demo Tester Two' })
+    await save()
+    expect(within(region()).getByText(SENSITIVE_UNCHANGED)).toBeTruthy()
+    expect(unsavedSensitiveTests.current).toBe(false)
+    expect(outreach.holds('syphilis').referredTo).toBe('Clinic Theirs')
   })
 
   it('and where it did arrive, the emptied box is this person’s own: asked once, then cleared', async () => {
@@ -1375,11 +1418,14 @@ describe('a person opened from the list', () => {
     tick('Post-test counselling given')
     api.saveOutreachSensitiveTests.mockRejectedValueOnce(refusal)
     await save()
-    expect(FOLLOW_UP_ON_PAPER).toBe('Keep it on paper. They stay on the “Follow-up needed” list.')
-    expect(within(region()).getByText(`${words} ${FOLLOW_UP_ON_PAPER}`)).toBeTruthy()
+    expect(within(region()).getByText(`${words} Keep it on paper. They stay on the “Follow-up needed” list.`)).toBeTruthy()
   })
 
-  it('says only to keep it on paper where nothing is left to record for them', async () => {
+  it.each([
+    ['refused', new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }), `${SENSITIVE_INVALID} Keep it on paper.`],
+    ['the group is paused', new HidApiError(423, 'x', { code: 'OUTREACH_ORGANISER_SUSPENDED' }), SENSITIVE_GROUP_PAUSED],
+    ['the test is switched off', new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TEST_OFF', details: { test: 'syphilis' } }), testOffText('Syphilis rapid test')],
+  ])('%s: says only to keep it on paper where nothing is left to record for them', async (_why, refusal, words) => {
     outreachHolding(row('syphilis'))
     await opened()
     tick('Post-test counselling given')
@@ -1387,9 +1433,10 @@ describe('a person opened from the list', () => {
     fireEvent.change(referral(), { target: { value: 'Demo clinic' } })
     await save()
     tick('Post-test counselling given')
-    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(refusal)
     await save()
-    expect(within(region()).getByText(`${SENSITIVE_INVALID} Keep it on paper.`)).toBeTruthy()
+    expect(within(region()).getByText(words)).toBeTruthy()
+    expect(region().textContent).not.toContain(FOLLOW_UP_STAYS)
   })
 
   it('drops their name and the whole list once their results are refused (403)', async () => {
@@ -1806,6 +1853,49 @@ describe('a person opened from the list', () => {
       refer('Clinic Mine')
       await save()
       expect(within(region()).getByText(theirReferralText('Clinic Newer', 'Clinic Mine'))).toBeTruthy()
+    })
+    /** Left while it isn't saved, and opened again. */
+    const openAgain = async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      await press(screen.getAllByRole('button', { name: 'Back to Follow-up needed' })[0]!)
+      await press(person('Patient One'))
+      await waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
+    }
+    it('the person was opened again while a save wasn’t answered yet', async () => {
+      const outreach = outreachHolding(row('syphilis'))
+      await opened()
+      refer('Clinic Theirs')
+      const arrive = outreach.slow()
+      await save()
+      await openAgain()
+      refer('Demo clinic')
+      await act(async () => { arrive() })
+      await save()
+      neutral()
+    })
+    it('but not after a save that was refused: nothing of it is on its way', async () => {
+      const outreach = outreachHolding(row('syphilis'))
+      await opened()
+      refer('Clinic Mine')
+      api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
+      await save()
+      await openAgain()
+      await meet(outreach)
+      expect(within(region()).getByText(theirReferralText('Clinic Theirs', 'Demo clinic'))).toBeTruthy()
+    })
+    it('this phone keeps results that the page’s own list doesn’t have, as its storage couldn’t be opened at first', async () => {
+      vi.stubGlobal('location', { ...window.location, hostname: 'outreach.healthidentitydirectory.com', pathname: window.location.pathname, search: window.location.search })
+      const phone = fakeIndexedDb('entryId')
+      phone.rows.set('entry-1', { entryId: 'entry-1', accountId: 'staff-demo-1', facilityId: GROUP_ID, target: { caseId: ONE }, tests: [sensitiveInputOf(row('hiv') as never)], idempotencyKey: 'key-1',
+        baseVersion: 1, base: { hiv: null }, attempted: false, savedAt: '2026-12-31T09:00:00.000Z', keptAt: '2026-12-31T09:00:00.000Z', state: 'waiting' })
+      vi.stubGlobal('indexedDB', phone.factory)
+      setOutreachSensitiveStore(memorySensitiveStore())
+      const outreach = outreachHolding(row('syphilis'))
+      await opened()
+      await meet(outreach)
+      neutral()
+      expect(region().textContent).not.toMatch(/not kept on this device/)
+      vi.unstubAllGlobals()
     })
     it('they were saved in another tab meanwhile', async () => {
       const heard: ((event: { data: unknown }) => void)[] = []

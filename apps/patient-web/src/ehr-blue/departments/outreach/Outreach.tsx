@@ -614,7 +614,9 @@ export function Outreach() {
   } else if (view.kind === 'followUp' && canReadSensitive) {
     content = <OutreachFollowUpPerson key={view.item.caseId} facilityId={facilityId} item={view.item} sex={cases.value?.find(item => item.id === view.item.caseId)?.sex}
       campaign={campaignOf(view.item.campaignId ?? undefined)} canWrite={permissions.includes('outreach.sensitive-test.write')}
-      mayCorrectEnded={permissions.includes('outreach.campaign.write')} canOpenRegistration={canReadCases} unsent={sensitiveByCase.has(view.item.caseId)} unread={onThisPhone.held === null}
+      mayCorrectEnded={permissions.includes('outreach.campaign.write')} canOpenRegistration={canReadCases} unsent={sensitiveByCase.has(view.item.caseId)}
+      // Results are kept here that the page's own queue doesn't list: whether they are theirs isn't known.
+      unread={onThisPhone.held === null || (onThisPhone.held && queue.sensitive.length === 0)}
       onStanding={standing => followUps.settle(view.item, standing)} onNotAllowed={followUps.refuse} onBack={() => back()} leaveRef={leaveRef} />
   } else if (view.kind === 'newCampaign' && canManage) {
     content = <OutreachCampaignNew facilityId={facilityId} onBack={() => back('outreach-new-campaign')} leaveRef={leaveRef}

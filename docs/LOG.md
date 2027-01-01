@@ -4339,8 +4339,10 @@ coordinator's points of 29 December.
   it never arrived, emptying the box now leaves the colleague's referral, and the page says so. Where it did arrive, it is
   this person's own to clear. While such a save may still arrive and change what is recorded, the page says "An earlier save
   had no answer and may still arrive. …", and asks before it is left.
-- **Whose it is.** "Someone else recorded: …" is said only where the page can know it. Opened again, opened only minutes
-  ago, saved in another tab or from the phone itself: "Health ID now has: …".
+- **An emptied referral box** never clears a newer referral at once, also where it isn't known whose that is: "This referral
+  stays: …". Emptied again, it is cleared.
+- **Whose it is.** "Someone else recorded: …" is said only where the page can know it. Opened again before a save was answered,
+  opened only minutes ago, saved in another tab (here or at the registration) or from the phone itself: "Health ID now has: …".
 - **Pregnant.** A reactive HIV or hepatitis B test says so in its own block, first, also once the pregnancy's own follow-up
   is recorded. Syphilis did already.
 - **What needs care today** comes first on a person's page, and the list says to look at the newest ones too.
@@ -4349,4 +4351,5 @@ coordinator's points of 29 December.
 - **The phone.** Where its storage can't be read, or hasn't answered yet, the list says that it couldn't be checked, and never
   that no one is waiting.
 - **Code:** `followUpSave.ts`, `followUpOwn.ts`, `followUpWords.tsx`, `FollowUpTests.tsx`, `OutreachFollowUps.tsx`, `sensitiveQueue.ts`.
-- **Tests:** `OutreachFollowUps.test.tsx`, `followUpSave.test.ts` (any order of saves, now with some that arrive late), `sensitiveQueue.test.ts`.
+- **Tests:** `OutreachFollowUps.test.tsx`, `followUpSave.test.ts` (any order of saves, now with some that arrive late, and
+  with and without knowing whose a referral is), `sensitiveQueue.test.ts`.

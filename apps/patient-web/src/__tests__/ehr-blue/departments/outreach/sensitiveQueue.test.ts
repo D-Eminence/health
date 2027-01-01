@@ -111,6 +111,19 @@ describe('sensitive results kept on the phone', () => {
     expect(await store.list()).toEqual([])
   })
 
+  it('tells the pages that have this person open, in any tab, that it is on its way: only whom it is for', async () => {
+    const told: unknown[] = []
+    const closed = vi.fn()
+    vi.stubGlobal('BroadcastChannel', class { postMessage(data: unknown) { told.push(data) } close = closed })
+    const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, tests: [test('hiv')],
+      idempotencyKey: 'key-1', baseVersion: null, base: { hiv: null }, attempted: false })
+    api.saveOutreachSensitiveTests.mockImplementation(async () => { expect(told).toEqual(['case-1']); return { sensitiveTests: held(1, [test('hiv')]) } })
+    expect(await deliverSensitive(store, entry)).toMatchObject({ kind: 'sent' })
+    expect(told).toEqual(['case-1'])
+    expect(closed).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+
   it('typed with no read: read first, sent on its version when no test of these was saved by someone else, kept to check otherwise', async () => {
     const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, tests: [test('hiv')],
       idempotencyKey: 'key-1', baseVersion: 'unknown', base: null, attempted: false })

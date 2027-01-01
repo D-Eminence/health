@@ -251,18 +251,20 @@ export function useFollowUpList(facilityId: string | undefined, open: boolean, u
  * that hasn't answered, and where it can't be read. `waiting`: those the page knows of, a new list each time it is read.
  */
 export function usePhoneResults(accountId: string | undefined, facilityId: string | undefined, open: boolean, waiting: readonly PendingSensitiveTests[]): { readonly held: boolean | null; readonly check: () => void } {
-  const [held, setHeld] = useState<boolean | null>(null)
+  // With whose it was: another account's or group's answer says nothing about this one.
+  const [answered, setAnswered] = useState<{ readonly whose: string; readonly held: boolean | null } | null>(null)
+  const whose = `${accountId ?? ''} ${facilityId ?? ''}`
   const asked = useRef(0)
   const check = useCallback(() => {
     asked.current += 1
     const turn = asked.current
     if (!accountId || !facilityId) return
-    void keepsSensitiveHere(accountId, facilityId).then(answer => { if (turn === asked.current) setHeld(answer) })
-  }, [accountId, facilityId])
+    void keepsSensitiveHere(accountId, facilityId).then(held => { if (turn === asked.current) setAnswered({ whose, held }) })
+  }, [accountId, facilityId, whose])
   useEffect(() => { if (open) check() }, [open, waiting, check])
   useEffect(() => () => { asked.current += 1 }, [])
   // Nothing is kept here for a membership that only reads.
-  return { held: accountId && facilityId ? held : false, check }
+  return { held: accountId && facilityId ? (answered?.whose === whose ? answered.held : null) : false, check }
 }
 
 /** The way in, on Outreach's own page: it says nothing about anyone, and how many wait is not read until it is opened. */

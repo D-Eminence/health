@@ -568,6 +568,24 @@ describe('when Health ID refuses', () => {
   })
 })
 
+describe('one sent before that arrives between the look and the save of one press', () => {
+  it('is asked about, and nothing is said to stay that it has taken the place of', async () => {
+    const here = page(health)
+    here.type('syphilis', { referredTo: 'Demo clinic' })
+    health.colleague('syphilis', { referredTo: 'Clinic Theirs' })
+    await here.save()
+    health.next(NO_SIGNAL)
+    await here.save()
+    const [sent] = health.saves.slice(-1)
+    here.type('syphilis', { referredTo: '', posttestCounselled: true })
+    health.next(() => { health.store(sent!.tests, sent!.version) })
+    const result = await here.save()
+    expect(result.asks.syphilis?.referredTo).toMatchObject({ there: 'Demo clinic' })
+    expect(result.gave).toEqual([])
+    expect(health.now().tests[0]).toMatchObject({ referredTo: 'Demo clinic', posttestCounselled: true })
+  })
+})
+
 describe('in any order of saves, lost answers and colleagues', () => {
   const CODES = ['hiv', 'syphilis'] as const
   const CLINICS = ['', 'Clinic A', 'Clinic B']

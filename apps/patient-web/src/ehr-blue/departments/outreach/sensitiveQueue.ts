@@ -4,6 +4,7 @@ import {
   staffApi, type OutreachSensitiveTest, type OutreachSensitiveTestCode, type OutreachSensitiveTestInput, type OutreachSensitiveTests,
 } from '../../../staff/api'
 import { refusedNotInTeam } from '../../../outreachProblems'
+import { tellOfSave } from './followUpOwn'
 import { holdDatabase, NeverKept, openDatabase, request, type WithinStore } from './offlineDb'
 import { CAMPAIGN_ENDED_CODE, CAMPAIGN_ENDED_REFUSED, SENSITIVE_TEST_OFF } from './screening'
 import { caseMadeFor } from './sentRegistrations'
@@ -1217,6 +1218,7 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
       again = false
       const sending = toSend(now).map(row => adding.get(row.test) ?? named.get(row.test) ?? row)
       try {
+        tellOfSave(caseId)
         const answer = await staffApi.saveOutreachSensitiveTests(facilityId, caseId, sending, { idempotencyKey: now.idempotencyKey, version: on })
         const over = now.over ?? []
         if (adding.size && !await keepRefused(adding)) return { kind: 'waiting' }
