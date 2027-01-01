@@ -4717,10 +4717,11 @@ coordinator's points on health#460.
 - **What was searched for** can be a name or a phone number. It is never in the address and never stored: in memory only, until they sign out.
 - **"Not taken at the counter at this age"** now says where to cancel it.
 - **The keyboard's place** goes along when a test is opened from another page, and back to its card in the list afterwards. This holds at every
-  facility: before, it was lost on the page, or went to the list's heading.
+  facility: before, it was lost on the page, or went to the list's heading. If that card is gone once the list is read, it goes on to the heading;
+  and where an order was just ended, to what is said of it.
 - **Order:** after giving out a result. The laboratory's server doesn't have these routes yet. Real facilities see nothing else of it.
 - **Code:** `laboratory/Requests.tsx`, `OneRequest.tsx`, `CancelTests.tsx`, `Owing.tsx`, `RequestLinks.tsx`, `olderItem.tsx`,
-  `requestSearch.ts` (new), `GiveResult.tsx`, `LabRequest.tsx`, `Laboratory.tsx`, `Results.tsx`, `TakeSample.tsx`, `stage.ts`, `page.tsx`, `returnPaths.ts`,
+  `listFocus.ts`, `requestSearch.ts` (new), `GiveResult.tsx`, `LabRequest.tsx`, `Laboratory.tsx`, `Results.tsx`, `TakeSample.tsx`, `stage.ts`, `page.tsx`, `returnPaths.ts`,
   `kasuwa/parts.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`,
   the stand-in server.
-- **Tests:** `Requests.test.tsx` (new). Made-up people only.
+- **Tests:** `Requests.test.tsx` (new), `Laboratory.test.tsx`. Made-up people only.

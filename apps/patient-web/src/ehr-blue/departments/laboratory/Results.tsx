@@ -5,11 +5,9 @@ import { FormPage, PageState, Value } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, EmptyState, Input, PageHeader } from '../../../kasuwa/ui'
 import { staffApi, type LabExecution, type LabResultRevision, type LabWorkItem } from '../../../staff/api'
 import type { WalkInRow } from '../../../staff/labWalkIns'
-import { useFocusById } from '../../../staff/focus'
 import { SAME_SCIENTIST, replacesReleased, sameScientistCheck } from '../../../staff/labRevisions'
 import { isWithdrawn, withdrawnVersion } from '../../../staff/labWithdrawal'
 import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
-import { focusLost } from '../../../pageFocus'
 import { labCounterOpen } from '../commerce/served'
 import { useTabReturn } from '../commerce/useTabReturn'
 import { useDeptAccess } from '../parts/access'
@@ -24,7 +22,8 @@ import { useEveryMinute, useLasting } from './calls'
 import { NOT_NOW, whyNot } from './handOver'
 import { HandOvers } from './HandOvers'
 import { leftText, useTries } from './handOverTries'
-import { OlderItem, useFocusOnOpened, useOlderItem } from './olderItem'
+import { useFocusBack, useFocusOnOpened } from './listFocus'
+import { OlderItem, useOlderItem } from './olderItem'
 import { findAll, FindRequest, RequestLink } from './RequestLinks'
 import { useWalkInRequest } from './walkInRequest'
 import { GiveResult, Said } from './GiveResult'
@@ -54,7 +53,6 @@ export function Results() {
   const read = useFacilityRead(facilityId, canRead, useCallback((id: string) => staffApi.labWorkItems(id), []))
   const location = useLocation()
   const navigate = useNavigate()
-  const focus = useFocusById()
   const [search, setSearch] = useState('')
   const id = openId(location.pathname)
   const items = (read.value?.items ?? []).filter(item => stageOf(item) === 'done' && !withdrawnItem(item) && !item.walkIn?.ended)
@@ -63,13 +61,7 @@ export function Results() {
   const listed = id ? read.value?.items.find(item => item.id === id) ?? null : null
   const older = useOlderItem(facilityId, id, read.value ? listed !== null : undefined, read.value)
   const chosen = listed ?? older.item
-  const last = useRef(id)
-  useLayoutEffect(() => {
-    const was = last.current
-    last.current = id
-    // Lost with the page they leave: the frame gives it to the heading before this does.
-    if (was && !id) focus([`lab-result-${was}`, 'lab-results-title'], !focusLost())
-  }, [id, focus])
+  useFocusBack(id, read.value, was => [`lab-result-${was}`, 'lab-results-title'])
   const waits = older.looking || older.error !== null
   const listBox = useRef<HTMLDivElement>(null)
   useFocusOnOpened(chosen?.id ?? (waits ? 'waits' : undefined), listBox)

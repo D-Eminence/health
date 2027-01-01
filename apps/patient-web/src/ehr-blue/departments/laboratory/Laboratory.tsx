@@ -14,7 +14,6 @@ import { LateWrongPatient } from '../../../staff/routes/LateWrongPatient'
 import { CannotCompleteEnded, type CannotCompleteEnding } from '../../../staff/routes/CannotComplete'
 import type { WrongPatientEnding } from '../../../staff/routes/WrongPatient'
 import { useLateCorrectionServed } from '../../../lateCorrectionServed'
-import { focusLost } from '../../../pageFocus'
 import { useCannotCompleteServed } from '../../../cannotCompleteServed'
 import type { Bill, PaymentSettings, WorkItemBill } from '../commerce/api'
 import { BillBadge } from '../commerce/BillBadge'
@@ -37,7 +36,8 @@ import { billHoldsWork, billNow, billOf, billOwing, counterTakesPayment, paysFir
 import { CALLS_PERMISSION } from './calls'
 import { CallsCard } from './CallsCard'
 import { LabRequest } from './LabRequest'
-import { OlderItem, useFocusOnOpened, useOlderItem } from './olderItem'
+import { useFocusBack, useFocusOnOpened } from './listFocus'
+import { OlderItem, useOlderItem } from './olderItem'
 import { findAll, FindRequest } from './RequestLinks'
 import { TakeSample } from './TakeSample'
 import { walkInRank, walkInSays } from './walkInRow'
@@ -183,14 +183,17 @@ export function Laboratory() {
   // press): a request opened (from its card, or another test on it) puts it on the request's title; leaving one (its
   // Back, or the browser's) puts it back on its card, once the list shows again.
   const lastWork = useRef(workId)
+  /** Said above the list as its order ended: read before anything else, and its card goes with the next read. */
+  const saysEnded = useRef(false)
+  useFocusBack(workId, list.items, was => [...(saysEnded.current ? ['lab-wrong-patient-ended-title'] : []), cardOf.get(was) ?? `lab-${was}-record`, 'lab-work-title'])
   useLayoutEffect(() => {
     const was = lastWork.current
     lastWork.current = workId
-    if (was && was !== workId) setSampled(null)
-    // Lost with the page they leave: the frame gives it to the heading before this does.
-    if (was && !workId) focus([cardOf.get(was) ?? `lab-${was}-record`, 'lab-work-title'], !focusLost())
-    else if (workId && workId !== was) focus('lab-record-title')
-  }, [workId, focus, cardOf])
+    if (was === workId) return
+    saysEnded.current = false
+    if (was) setSampled(null)
+    if (workId) focus('lab-record-title')
+  }, [workId, focus])
   // A request named in the address that the list no longer holds (it ended, or the address is old): back to the list.
   const waits = older.looking || older.error !== null
   const listBox = useRef<HTMLDivElement>(null)
@@ -215,12 +218,12 @@ export function Laboratory() {
   function endedHere(item: LabWorkItem, ending: WrongPatientEnding) {
     setEnded({ facilityId: workFacility, ending })
     said.clear()
-    if (workId === item.id) closeRecord()
+    if (workId === item.id) { saysEnded.current = true; closeRecord() }
     void list.refresh()
   }
   function endedLate(ending: WrongPatientEnding) {
     setEnded({ facilityId: workFacility, ending })
-    if (chosen?.orderRoute?.id === ending.result.route.id) closeRecord()
+    if (chosen?.orderRoute?.id === ending.result.route.id) { saysEnded.current = true; closeRecord() }
     void list.refresh()
   }
   function notCompletedHere(ending: Omit<CannotCompleteEnding, 'key'>) {

@@ -1,5 +1,4 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { useRef, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
@@ -11,8 +10,8 @@ import { labPages } from '../../../../ehr-blue/departments/laboratory/page'
 import { Requests } from '../../../../ehr-blue/departments/laboratory/Requests'
 import { searchedFor } from '../../../../ehr-blue/departments/laboratory/requestSearch'
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
-import { useFocusOnPageChange } from '../../../../pageFocus'
 import { settingsOf } from '../commerce/billingFixtures'
+import { asBrowsersFocus, Frame } from '../framed'
 import { fakeFacility, renderDept, walkInRequest, walkInRow, walkInTest, type FakeFacility } from '../harness'
 
 /*
@@ -79,12 +78,6 @@ const links = (list: string) => within(screen.getByRole('list', { name: list }))
 /** Back from another tab: the page reads again what it shows. */
 const later = async () => { await act(async () => { await new Promise(resolve => { setTimeout(resolve, 550) }); fireEvent(document, new Event('visibilitychange')); await Promise.resolve() }) }
 
-/** As the frame does: a page that comes takes the focus to its heading, where the one before took it away. */
-function Frame({ children }: { readonly children: ReactNode }) {
-  const main = useRef<HTMLElement>(null)
-  useFocusOnPageChange(main)
-  return <main ref={main} tabIndex={-1}>{children}</main>
-}
 const site = (route: string) => renderDept(<><Frame><Routes>
   <Route path={`${REQUESTS}/*`} element={<Requests />} /><Route path={`${WORK}/*`} element={<Laboratory />} /><Route path={`${RESULTS}/*`} element={<Results />} />
 </Routes></Frame><Where /></>, { route })
@@ -310,6 +303,7 @@ describe('one request', () => {
     ['Open the test: Malaria parasite test', WORK, 'w-2', { ...MALARIA, sample }, { accessionId: 'accession-1', specimenStatuses: ['received'], executionStatuses: ['in_progress'] }, 'Malaria parasite test', 'Back to the work list', 'lab-w-2-record'],
     ['Give the result: Fasting blood sugar', RESULTS, 'w-3', READY, { accessionId: 'accession-1', releasedAt: '2027-01-01T08:50:00.000Z', specimenStatuses: ['received'], executionStatuses: ['completed'], resultStatuses: ['released'] }, 'Fasting blood sugar', 'Back to results', 'lab-result-w-3'],
   ] as const)('takes the focus along: %s, and from there to the list', async (go, list, id, test, row, title, back, card) => {
+    asBrowsersFocus()
     request([test])
     let answer: (came: { items: LabWorkItem[] }) => void = () => {}
     api.labWorkItems.mockImplementation(() => new Promise(resolve => { answer = resolve }))
@@ -321,6 +315,24 @@ describe('one request', () => {
     await waitFor(() => expect([where(), document.activeElement?.id, focused()]).toEqual([`${list}/${id}`, 'lab-record-title', title]))
     await follow(back)
     expect([where()?.split('?')[0], document.activeElement?.id]).toEqual([list, card])
+  })
+
+  it.each([[WORK, 'Back to the work list', 'lab-w-2-record', 'Work list', { specimenStatuses: ['received'], executionStatuses: ['in_progress'] }],
+    [RESULTS, 'Back to results', 'lab-result-w-2', 'Results', { releasedAt: '2027-01-01T08:50:00.000Z', specimenStatuses: ['received'], executionStatuses: ['completed'], resultStatuses: ['released'] }],
+  ] as const)('goes on to the heading of %s where the card they came back to is gone once the list is read', async (list, back, card, title, row) => {
+    asBrowsersFocus()
+    const one = item('w-2', { testName: 'Malaria parasite test', accessionId: 'accession-1', ...row })
+    api.labWorkItems.mockResolvedValueOnce({ items: [one] })
+    site(`${list}/w-2`)
+    await screen.findByRole('heading', { level: 1, name: 'Malaria parasite test' })
+    let answer: (came: { items: LabWorkItem[] }) => void = () => {}
+    api.labWorkItems.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    // Read again while the test is open, and not answered yet as they go back.
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh', hidden: true }))
+    await follow(back)
+    expect(document.activeElement?.id).toBe(card)
+    await act(async () => { answer({ items: [] }) })
+    await waitFor(() => expect([document.getElementById(card), focused()]).toEqual([null, title]))
   })
 
   it('leaves the focus as the browser has it where a test is opened straight from its address', async () => {
