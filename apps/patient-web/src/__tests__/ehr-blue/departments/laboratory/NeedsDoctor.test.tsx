@@ -50,9 +50,10 @@ const request = (details: Partial<WalkInRequest['details']> = {}, detailsVersion
   ({ ...walkInRequest({ name: 'Ada Example', sex: 'female', dateOfBirth: null, age: { value: 34, unit: 'years' }, ...details }), detailsVersion })
 
 const reads = (result: LabResult | null, overrides: Partial<LabExecution> = {}) => api.labExecutions.mockResolvedValue({ items: [execution(result, overrides)] })
-async function open(result: LabResult | null = entered(), of: LabWorkItem = item(walkInRow()), overrides: Partial<LabExecution> = {}) {
+async function open(result: LabResult | null | 'none' = entered(), of: LabWorkItem = item(walkInRow()), overrides: Partial<LabExecution> = {}) {
   api.labWorkItems.mockResolvedValue({ items: [of] })
-  reads(result, overrides)
+  if (result === 'none') api.labExecutions.mockResolvedValue({ items: [] })
+  else reads(result, overrides)
   renderDept(<Laboratory />, { route: '/provider/laboratory/work/work-item-1' })
   await screen.findByRole('heading', { level: 1, name: 'Potassium' })
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull())
@@ -108,10 +109,10 @@ describe('whoever checks a walk-in’s result', () => {
     await window_(); why('Run again, the same')
     await click(CHECK, screen.getByRole('dialog'))
     expect(wrong()).toEqual(['Yes', 'Answer this first.'])
-    answer('Yes'); await click('Cancel', screen.getByRole('dialog'))
-    await window_()
-    expect(chosen()).toEqual([false, false])
+    await click('Cancel', screen.getByRole('dialog')); await window_()
     expect(text()).not.toContain('Answer this first.')
+    answer('Yes'); await click('Cancel', screen.getByRole('dialog')); await window_()
+    expect(chosen()).toEqual([false, false])
   })
 
   it('is told to release it now where it does', async () => {
@@ -120,6 +121,21 @@ describe('whoever checks a walk-in’s result', () => {
     await click(CHECK, screen.getByRole('dialog'))
     expect(sent()[3]).toEqual({ counter: { critical: true, detailsVersion: 3 } })
     expect(await screen.findByText('This exact result version was verified. Critical: release now.')).toBeTruthy()
+  })
+
+  it('is told so in the words of the check where a call waited for it already', async () => {
+    await open(entered(), item(walkInRow({ call: { about: 'critical', state: 'check_first', dueAt: null, lateAt: null } })))
+    await window_(); answer('Yes'); why('Run again, the same')
+    await click(CHECK, screen.getByRole('dialog'))
+    expect(screen.getByText(/version was verified/).textContent).toBe('This exact result version was verified. Critical: release now.')
+  })
+
+  it('checks as before where the laboratory’s server has no requests yet', async () => {
+    api.labWalkInRequest.mockRejectedValue(refusal(404, 'API_ROUTE_NOT_FOUND'))
+    await open()
+    await screen.findByRole('button', { name: CHECK })
+    await window_(); why('Run again, the same'); await click(CHECK, screen.getByRole('dialog'))
+    expect(sent()).toEqual([DEMO_LABORATORY_ID, entered(), 'Run again, the same'])
   })
 
   it('looks at the person as the request has them, which the row on the list may not yet', async () => {
@@ -167,6 +183,8 @@ describe('whoever checks a walk-in’s result', () => {
     why('Too short'); await click(SELF_CHECK, sheet)
     expect(wrong()).toEqual(['Yes', 'Answer this first.'])
     expect(text()).toContain('Enter a reason of 10 to 500 characters.')
+    answer('Yes'); why('x'.repeat(501)); expect(text()).not.toContain('Enter a reason of'); await click(SELF_CHECK, sheet)
+    expect([text().includes('Enter a reason of 10 to 500 characters.'), api.verifyLabResult.mock.calls.length]).toEqual([true, 0])
     answer('Yes'); why('I work alone today')
     await click(SELF_CHECK, sheet)
     expect(sent()).toEqual([DEMO_LABORATORY_ID, own, 'I work alone today', { selfCheck: true, counter: { critical: true, detailsVersion: 3 } }])
@@ -231,11 +249,28 @@ describe('whoever checks a walk-in’s result', () => {
 })
 
 describe('whoever tests a sample that was replaced', () => {
-  it('hears to use the new one', async () => {
+  const SAVE = 'Record result, not yet verified', REPLACED = 'This sample was replaced. Use the new sample.'
+  beforeEach(() => { for (const step of [api.startLabExecution, api.completeLabExecution, api.enterLabResult]) step.mockRejectedValue(refusal(409, 'SAMPLE_REPLACED')) })
+
+  it('hears to use the new one as the test is finished', async () => {
     await open(null, item(walkInRow()), { status: 'in_progress', completedAt: null })
-    api.completeLabExecution.mockRejectedValue(refusal(409, 'SAMPLE_REPLACED'))
     await click(/^Finish|^Complete|^Record completion/)
-    expect(text()).toContain('This sample was replaced. Use the new sample.')
+    expect(text()).toContain(REPLACED)
+  })
+
+  it('and as the result is saved', async () => {
+    await open(null)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Numeric value' }), { target: { value: '4.1' } })
+    fireEvent.change(screen.getByLabelText(/^Unit/), { target: { value: 'mmol/L' } })
+    await click(SAVE); await click(SAVE, screen.getByRole('dialog'))
+    expect([api.enterLabResult.mock.calls.length, text().includes(REPLACED)]).toEqual([1, true])
+  })
+
+  it('and as the test is started', async () => {
+    await open('none')
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Reason' }), { target: { value: 'Routine' } })
+    await click('Start execution')
+    expect([api.startLabExecution.mock.calls.length, text().includes(REPLACED)]).toEqual([1, true])
   })
 })
 
@@ -260,6 +295,15 @@ describe('whoever takes a walk-in’s result back', () => {
     expect(first).toEqual([DEMO_LABORATORY_ID, entered(), 'result_not_reliable', expect.any(String), true])
     // The same press again, with the same key.
     expect(last()).toEqual(first)
+  })
+
+  it('sends another answer as another press', async () => {
+    await open()
+    const sheet = await window_(`${WITHDRAW}: Potassium`, 'Withdraw this result?')
+    api.withdrawLabResult.mockRejectedValue(new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' }))
+    reason(); answer('No'); await click(WITHDRAW, sheet); answer('Yes'); await click(WITHDRAW, sheet)
+    const calls = api.withdrawLabResult.mock.calls as unknown[][]
+    expect([calls.map(call => call[4]), new Set(calls.map(call => call[3])).size]).toEqual([[false, true], 2])
   })
 
   it.each([['checked', checked], ['released', released]])('says nothing of it where it was %s', async (_state, make) => {
