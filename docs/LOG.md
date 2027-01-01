@@ -4549,3 +4549,16 @@ coordinator's points on health#460.
   paper changes: the time where it has several tests, and the line about a missing letter.
 - **Code:** `laboratory/GiveResult.tsx` and `asFile.ts` (new, for `ShareResult.tsx`), `laboratory/Results.tsx`, `print/sharePaper.ts`.
 - **Tests:** `GiveResult.test.tsx` (new), `PointOfCareServed.test.tsx`, `LabLaunch.test.tsx`. Made-up people only.
+
+## 2027-01-01: the card prints the first allergy only where it knows the name
+
+- **The front of the Health ID card** prints the first allergy only where it starts with a name from a list: medicines, foods,
+  latex, stings, and what touches the skin or is breathed in. "Severe reaction to penicillin", "Ground nuts" and "Penicilin" are
+  found too. Anything else is "See list", with the whole text behind it, as before. A list of the words that say "none" can't
+  have them all, in every language, so until now a word it lacked could stand on the card beside an allergy (Lane D's advice).
+- A name that isn't on the list yet costs a tap and hides nothing. To add one: `knownAllergies.ts`, in one word.
+- **The number** of further allergies isn't guessed where "&", "+", "/", "or", "plus", or "and" in French, Hausa, Yoruba or Igbo may
+  join two: "See list" there too. "Artemether/lumefantrine" on one line is still printed.
+- An answer that only says none ("No known allergies") is printed as before.
+- **Code:** `knownAllergies.ts` (new), `firstAllergy.ts` (new: moved out of `profileParity.ts`, unchanged but for `allergiesOnFront`).
+  **Tests:** `CardHealthDetails.test.tsx`, `ImportedHealthProfile.test.tsx`.

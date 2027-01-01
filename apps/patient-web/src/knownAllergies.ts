@@ -6,56 +6,47 @@
  *
  * Medicines: the national list of essential medicines and the brands checked against the public register, as hid-system's
  * ocr-worker has them (drug-list.ts, brand-names.ts), the short names and classes of its allergy check, and others sold here.
+ * Those found by their ending aren't repeated but for the ones people write most, where a slip is looked for too.
  * In one word, as they are looked for: "sea food" and "sea-food" are "seafood". A plural is found by its singular.
  */
 const MEDICINES = `
-penicillin pcn betalactam cephalosporin cephalosporine carbapenem sulfonamide sulphonamide nonsteroidal antiinflammatory quinolone fluoroquinolone macrolide antibiotic antimalarial antifungal antihistamine antidepressant
-anticonvulsant anaesthetic anesthetic anaesthesia anesthesia multivitamin halothane isoflurane sevoflurane ketamine propofol bupivacaine lidocaine lignocaine prilocaine procaine novocaine xylocaine atropine clonidine diazepam
-midazolam morphine promethazine atracurium neostigmine pancuronium suxamethonium vecuronium dexamethasone epinephrine adrenaline hydrocortisone chlorpheniramine chlorphenamine loratadine cetirizine prednisolone prednisone
-cinnarizine diphenhydramine carbamazepine clonazepam ethosuximide phenytoin pregabalin gabapentin valproate topiramate phenobarbital phenobarbitone paraldehyde acetylcysteine nacetylcysteine flumazenil methionine naloxone
-phytomenadione desferrioxamine dimercaprol metronidazole tinidazole secnidazole diloxanide albendazole diethylcarbamazine ivermectin praziquantel mebendazole pyrantel levamisole ampicillin amoxicillin amoxycillin amoxicilin
-clavulanic clavulanate benzathine benzylpenicillin cefixime ceftriaxone cefuroxime cefpodoxime cephalexin cefalexin chloramphenicol ciprofloxacin clarithromycin clindamycin lincomycin cloxacillin flucloxacillin doxycycline
-erythromycin gentamicin gentamycin levofloxacin nitrofurantoin ofloxacin norfloxacin phenoxymethylpenicillin piperacillin tazobactam sulfamethoxazole sulphamethoxazole trimethoprim cotrimoxazole cotrim tetracycline
-oxytetracycline ceftazidime meropenem imipenem vancomycin azithromycin chlortetracycline neomycin bacitracin amphotericin griseofulvin clotrimazole ketoconazole fluconazole miconazole nystatin terbinafine natamycin dapsone
-clofazimine rifampicin rifampin nalidixic artemether lumefantrine artesunate amodiaquine pyronaridine dihydroartemisinin piperaquine quinine quinidine chloroquine atovaquone proguanil mefloquine halofantrine sulfadoxine
-sulphadoxine pyrimethamine primaquine hydroxychloroquine pentamidine suramin ethambutol isoniazid pyrazinamide rifabutin streptomycin amikacin bedaquiline capreomycin cycloserine ethionamide linezolid moxifloxacin kanamycin
-thioacetazone aciclovir acyclovir nevirapine efavirenz abacavir lamivudine zidovudine lopinavir ritonavir atazanavir darunavir dolutegravir tenofovir entecavir sofosbuvir ribavirin ergotamine ibuprofen paracetamol
-acetaminophen sumatriptan propranolol azathioprine bleomycin carboplatin cisplatin cyclophosphamide docetaxel doxorubicin fluorouracil hydroxyurea hydroxycarbamide imatinib methotrexate oxaliplatin paclitaxel rituximab
-tamoxifen trastuzumab vincristine tacrolimus erythropoietin heparin enoxaparin tranexamic warfarin dabigatran rivaroxaban bisoprolol diltiazem isosorbide amiodarone verapamil amiloride amlodipine atenolol bendrofluazide
-captopril enalapril hydrochlorothiazide hydralazine indapamide labetalol lisinopril ramipril losartan valsartan methyldopa nifedipine nimodipine telmisartan carvedilol digoxin dobutamine dopamine furosemide frusemide
-metoprolol spironolactone torasemide aspirin acetylsalicylic salicylate salicylic clopidogrel alteplase streptokinase atorvastatin simvastatin rosuvastatin mannitol acetazolamide triamcinolone tretinoin mupirocin betamethasone
-clobetasol calamine permethrin metoclopramide ondansetron domperidone omeprazole esomeprazole rabeprazole pantoprazole lansoprazole ranitidine cimetidine famotidine bisacodyl lactulose loperamide diphenoxylate hyoscine
-docusate cyclizine testosterone progesterone oestrogen estrogen levonorgestrel glibenclamide gliclazide glimepiride metformin vildagliptin sitagliptin pioglitazone carbimazole propylthiouracil levothyroxine thyroxine oxytocin
-ergometrine misoprostol mifepristone budesonide ipratropium salbutamol salmeterol beclometasone beclomethasone fluticasone montelukast aminophylline theophylline xylometazoline ketotifen bicarbonate benzhexol amitriptyline
-imipramine fluoxetine sertraline clomipramine chlorpromazine fluphenazine haloperidol risperidone olanzapine quetiapine levodopa buprenorphine methadone dihydrocodeine cocodamol fentanyl pethidine tramadol pentazocine
-oxycodone allopurinol colchicine diclofenac aceclofenac febuxostat ketoprofen naproxen piroxicam meloxicam celecoxib etoricoxib indomethacin indometacin mefenamic ketorolac metamizole dipyrone phenylbutazone leflunomide
-baclofen orphenadrine methocarbamol tizanidine tetracaine timolol pilocarpine sildenafil tadalafil tamsulosin finasteride riboflavin thiamine nicotinamide cyanocobalamin pyridoxine plasil flagyl augmentin rocephin zinnat
-amoxil ampiclox septrin septrine bactrim panadol coartem fansidar daraprim lasix voltaren voltarol glucophage norvasc adalat buscopan valium phenergan piriton ventolin postinor lonart amatem lumartem palaxin alaxin camosunate
-camoquin camoquine ciprotab tarivid tavanic zithromax meronem mixtard actrapid lantus novorapid humulin diamicron amaryl galvus aldomet zestril micardis lipitor plavix motilium zofran imodium dulcolax tegretol epilim lyrica
-risperdal largactil cataflam celebrex fortwin clarityne seretide pulmicort diflucan canesten daktarin lamisil zentel cytotec depoprovera proviron diprivan concor ospamox loxagyl nurofen olfen orelox dalacin dermovate pariet
-natrilix betaloc topamax lofnac clavulin amoksiklav amoxiclav coamoxiclav orbenin floxapen penbritin unasyn tazocin keflex brufen felvin feldene ponstan ponstel indocid toradol arcoxia naprosyn tramal maloxine amalar laridox
-novalgin analgin alabukun sudrex paludrine nivaquine resochin malarone emzor benylin actifed aboniki gestid gaviscon amoxi amox ampi cipro diclo pcm genta doxy erythro azithro xpen crystapen procainepen penv peng artemisinin
-ibuprophen flagil
+penicillin pcn betalactam nonsteroidal antiinflammatory macrolide antibiotic antimalarial antifungal antihistamine antidepressant anticonvulsant anaesthetic anesthetic anaesthesia anesthesia multivitamin ketamine propofol
+lidocaine procaine xylocaine atropine diazepam morphine promethazine neostigmine suxamethonium dexamethasone epinephrine adrenaline hydrocortisone chlorpheniramine chlorphenamine loratadine cetirizine prednisolone cinnarizine
+diphenhydramine carbamazepine phenytoin pregabalin gabapentin valproate topiramate acetylcysteine nacetylcysteine methionine naloxone phytomenadione metronidazole tinidazole ivermectin praziquantel pyrantel ampicillin
+amoxicillin clavulanic clavulanate benzathine benzylpenicillin cefixime ceftriaxone cefuroxime cephalexin chloramphenicol ciprofloxacin clarithromycin clindamycin cloxacillin flucloxacillin doxycycline erythromycin gentamicin
+levofloxacin nitrofurantoin ofloxacin tazobactam trimethoprim cotrimoxazole cotrim tetracycline vancomycin azithromycin bacitracin amphotericin ketoconazole fluconazole nystatin dapsone rifampicin rifampin nalidixic artemether
+lumefantrine artesunate amodiaquine dihydroartemisinin piperaquine quinine quinidine chloroquine atovaquone proguanil sulfadoxine pyrimethamine primaquine ethambutol isoniazid streptomycin linezolid nevirapine efavirenz
+sofosbuvir ergotamine ibuprofen paracetamol acetaminophen doxorubicin fluorouracil methotrexate tamoxifen vincristine erythropoietin heparin tranexamic warfarin amiloride amlodipine bendrofluazide labetalol lisinopril losartan
+methyldopa nifedipine carvedilol digoxin furosemide frusemide spironolactone aspirin acetylsalicylic salicylate salicylic clopidogrel tretinoin mupirocin clobetasol calamine permethrin domperidone omeprazole ranitidine
+cimetidine famotidine bisacodyl lactulose hyoscine cyclizine testosterone progesterone oestrogen estrogen levonorgestrel gliclazide glimepiride metformin propylthiouracil levothyroxine thyroxine oxytocin misoprostol
+mifepristone budesonide ipratropium salbutamol salmeterol montelukast aminophylline theophylline xylometazoline ketotifen bicarbonate amitriptyline imipramine fluoxetine sertraline clomipramine chlorpromazine levodopa
+dihydrocodeine cocodamol fentanyl pethidine tramadol pentazocine oxycodone allopurinol colchicine diclofenac aceclofenac naproxen piroxicam indomethacin indometacin mefenamic ketorolac metamizole dipyrone baclofen
+methocarbamol tizanidine sildenafil riboflavin thiamine cyanocobalamin pyridoxine plasil flagyl augmentin rocephin zinnat amoxil ampiclox septrin septrine bactrim panadol coartem fansidar daraprim lasix voltaren voltarol
+glucophage norvasc adalat buscopan valium phenergan piriton ventolin postinor lonart amatem lumartem palaxin alaxin camosunate ciprotab tarivid tavanic zithromax meronem mixtard actrapid lantus diamicron aldomet zestril
+micardis lipitor plavix motilium zofran imodium dulcolax tegretol epilim lyrica risperdal largactil cataflam celebrex fortwin clarityne seretide pulmicort diflucan canesten daktarin cytotec depoprovera diprivan ospamox loxagyl
+nurofen olfen orelox dalacin dermovate topamax lofnac clavulin amoksiklav amoxiclav coamoxiclav orbenin floxapen penbritin unasyn tazocin keflex brufen felvin feldene ponstan ponstel indocid toradol arcoxia naprosyn tramal
+maloxine amalar laridox novalgin analgin alabukun sudrex paludrine nivaquine resochin malarone emzor benylin actifed aboniki gestid gaviscon amoxi amox ampi cipro diclo pcm genta doxy erythro azithro xpen crystapen procainepen
+penv peng artemisinin ibuprophen flagil
 `.trim().split(/\s+/)
 /** The rest: groups of medicines, foods, and what touches the skin, stings or is breathed in. */
 const KNOWN = new Set([...MEDICINES, ...`
-antimalaria sulfa sulpha sulfur sulphur sulfate sulphate nsaid steroid opioid opiate statin painkiller analgesic contraceptive chemotherapy antiretroviral arv vaccine vaccination immunisation immunization injection infusion transfusion
-tablet capsule syrup suppository ointment cream lotion eyedrop herb herbal herbs agbo agbojedi vitamin mineral supplement magnesium charcoal gluconate methylene protamine ferrous iron folic dextran nitrate benzoyl gentian zinc
-aluminium paraffin senna glucose insulin iodine iodide potassium sodium calcium lithium codeine ascorbic retinol mobic boska procold vicks robb andrews hepatitisb tetanus antitetanus rabies antivenom antisnake serum contrast
-gadolinium dye henna laali haemaccel gelatin gelatine plasma bloodtransfusion seafood fish crayfish stockfish catfish mackerel titus tilapia tuna sardine salmon croaker cod prawn shrimp crab lobster shellfish periwinkle oyster
-squid octopus snail clam mussel calamari banda egg eggyolk eggwhite milk dairy lactose cheese wara yoghurt yogurt butter margarine icecream nono fura kunu whey casein soy soya soybean soyabean soymilk tofu awara peanut
-groundnut nut treenut cashew cashewnut almond walnut hazelnut pistachio pecan macadamia coconut kolanut bitterkola tigernut tigernuts sesame beniseed wheat gluten flour semovita semolina bread biscuit cake noodle spaghetti
-pasta macaroni indomie oat barley rye maize corn millet sorghum guineacorn ogi akamu pap rice beans bean cowpea akara kosai moimoi moinmoin ewa gbegiri lentil chickpea pea yam cocoyam cassava garri gari fufu eba amala tuwo
-pounded plantain potato potatoes okra okro egusi melon ogbono banga afang edikaikong oha onugbu bitterleaf ugu waterleaf spinach efo ewedu vegetable lettuce cabbage carrot cucumber tomato tomatoes onion garlic ginger pepper
-curry thyme nutmeg cinnamon maggi knorr seasoning msg monosodium ajinomoto spice salt sugar honey chocolate cocoa coffee caffeine tea zobo alcohol beer wine spirit gin malt maltina coke cola juice fruit orange lemon lime
-citrus mango pineapple pawpaw papaya banana apple grape strawberry strawberries berry berries kiwi avocado pear guava soursop watermelon udara agbalumo peach plum cherry cherries mustard celery mushroom vinegar yeast colouring
-coloring colour color colourant tartrazine preservative sulfite sulphite additive nutella custard suya meat beef goat goatmeat pork bacon ham chicken turkey duck mutton lamb liver kidney ponmo kpomo shaki nkwobi bushmeat
-redmeat palmoil palmwine oil okpa kulikuli nectarine nettle okazi dundun alligatorpepper latex rubber glove condom plaster adhesive bandage elastoplast tape micropore nickel metal jewellery jewelry gold silver copper chrome
-cobalt leather denim wool nylon polyester cotton perfume perfumes fragrance scent deodorant bodyspray cologne soap detergent bleach hypo jik omo disinfectant dettol izal chlorine ammonia chlorhexidine savlon povidone betadine
-lanolin paraben shampoo relaxer hairdye haircream nailpolish hairspray spray nivea listerine makeup cosmetic cosmetics lipstick sunscreen talc powder toothpaste formalin formaldehyde paint varnish petrol kerosene diesel
-solvent cement chemical insecticide pesticide sniper raid rambo mosquitocoil camphor mothball naphthalene incense smoke cigarette tobacco fume exhaust gas bee wasp hornet ant soldierant insect mosquito mosquitoes bedbug tick
-flea spider scorpion snake caterpillar sting bite venom dust harmattan housedust dustmite mite pollen grass weed flower flowers tree plant hay hayfever mould mold fungus fungi mildew damp cold heat sun sunlight sunshine water
-rain sweat weather cat dog cow horse rabbit rat mouse cockroach bird feather pigeon fowl animal pet fur dander hair gnut oralrehydration
+antimalaria sulfa sulpha sulfur sulphur sulfate sulphate nsaid steroid opioid opiate statin painkiller analgesic contraceptive chemotherapy antiretroviral arv vaccine vaccination immunisation immunization injection infusion
+transfusion tablet capsule syrup suppository ointment cream lotion eyedrop herb herbal herbs agbo agbojedi vitamin mineral supplement magnesium charcoal gluconate methylene protamine ferrous iron folic dextran nitrate benzoyl
+gentian zinc aluminium paraffin senna glucose insulin iodine iodide potassium sodium calcium lithium codeine ascorbic retinol mobic boska procold vicks robb andrews hepatitisb tetanus antitetanus rabies antivenom antisnake
+serum contrast gadolinium dye henna laali haemaccel gelatin gelatine plasma bloodtransfusion seafood fish crayfish stockfish catfish mackerel titus tilapia tuna sardine salmon croaker cod prawn shrimp crab lobster shellfish
+periwinkle oyster squid octopus snail clam mussel calamari banda egg eggyolk eggwhite milk dairy lactose cheese wara yoghurt yogurt butter margarine icecream nono fura kunu whey casein soy soya soybean soyabean soymilk tofu
+awara peanut groundnut nut treenut cashew cashewnut almond walnut hazelnut pistachio pecan macadamia coconut kolanut bitterkola tigernut tigernuts sesame beniseed wheat gluten flour semovita semolina bread biscuit cake noodle
+spaghetti pasta macaroni indomie oat barley rye maize corn millet sorghum guineacorn ogi akamu pap rice beans bean cowpea akara kosai moimoi moinmoin ewa gbegiri lentil chickpea pea yam cocoyam cassava garri gari fufu eba
+amala tuwo pounded plantain potato potatoes okra okro egusi melon ogbono banga afang edikaikong oha onugbu bitterleaf ugu waterleaf spinach efo ewedu vegetable lettuce cabbage carrot cucumber tomato tomatoes onion garlic
+ginger pepper curry thyme nutmeg cinnamon maggi knorr seasoning msg monosodium ajinomoto spice salt sugar honey chocolate cocoa coffee caffeine tea zobo alcohol beer wine spirit gin malt maltina coke cola juice fruit orange
+lemon lime citrus mango pineapple pawpaw papaya banana apple grape strawberry strawberries berry berries kiwi avocado pear guava soursop watermelon udara agbalumo peach plum cherry cherries mustard celery mushroom vinegar
+yeast colouring coloring colour color colourant tartrazine preservative sulfite sulphite additive nutella custard suya meat beef goat goatmeat pork bacon ham chicken turkey duck mutton lamb liver kidney ponmo kpomo shaki
+nkwobi bushmeat redmeat palmoil palmwine oil okpa kulikuli nectarine nettle okazi dundun alligatorpepper latex rubber glove condom plaster adhesive bandage elastoplast tape micropore nickel metal jewellery jewelry gold silver
+copper chrome cobalt leather denim wool nylon polyester cotton perfume perfumes fragrance scent deodorant bodyspray cologne soap detergent bleach hypo jik omo disinfectant dettol izal chlorine ammonia chlorhexidine savlon
+povidone betadine lanolin paraben shampoo relaxer hairdye haircream nailpolish hairspray spray nivea listerine makeup cosmetic cosmetics lipstick sunscreen talc powder toothpaste formalin formaldehyde paint varnish petrol
+kerosene diesel solvent cement chemical insecticide pesticide sniper raid rambo mosquitocoil camphor mothball naphthalene incense smoke cigarette tobacco fume exhaust gas bee wasp hornet ant soldierant insect mosquito
+mosquitoes bedbug tick flea spider scorpion snake caterpillar sting bite venom dust harmattan housedust dustmite mite pollen grass weed flower flowers tree plant hay hayfever mould mold fungus fungi mildew damp cold heat sun
+sunlight sunshine water rain sweat weather cat dog cow horse rabbit rat mouse cockroach bird feather pigeon fowl animal pet fur dander hair gnut oralrehydration
 `.trim().split(/\s+/)])
 
 /** How the names of many medicines end: "-cillin", "-floxacin", "-prazole". None of them ends a word for "no". */
