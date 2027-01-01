@@ -34,7 +34,6 @@ const tooMany = () => refused('RATE_LIMITED', 'Too many tries. Wait a minute, th
 const NEVER = /Not saved|Not opened|Not closed|wasn’t saved|wasn’t made|Not added|is not closed|nothing was saved/
 const DRUG: CatalogueItem = { id: 'cat-cipro', kind: 'drug', name: 'Ciprofloxacin', strength: '500 mg', form: 'tablet', prescriptionOnly: false,
   prices: { cashKobo: 20000, hmo: [] }, stockKept: true, active: true, version: 1 }
-const TEST: CatalogueItem = { ...DRUG, id: 'cat-fbc', kind: 'lab_test', name: 'Full blood count', strength: null, form: null, stockKept: false }
 const as = (id: string, permissions: string[]) => { session.facility = fakeFacility(permissions, { id, name: 'Demo Facility', roles: ['org_admin'] }) }
 const click = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })

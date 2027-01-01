@@ -363,7 +363,7 @@ function Made({ facilityId, facilityName, permissions, made, draft, onAgain }: {
         <Button variant={paying ? 'soft' : 'primary'} icon={Printer} className="self-start"
           onClick={() => print('request', <RequestSlip facility={facilityName} made={made} request={sent} age={ageOfDraft(draft)} />)}>Print the slip</Button>
         {notPrinted}
-        <p className="m-0 text-[14px] text-ink-2">They sign the laboratory’s part, which stays here, and take the other part home. No printer? Write {request.number} on a paper slip and let them sign that.</p>
+        <p className="m-0 text-[14px] text-ink-2">They sign the laboratory’s part, which stays here, and take the other part home. No printer? Write <span className="whitespace-nowrap">{request.number}</span> on a paper slip and let them sign that.</p>
         {sent.patient.phone ? <p className="m-0 text-[14px] text-ink-2">The laboratory calls {formatPhone(sent.patient.phone)} about the result.</p> : null}
       </div>
     </Card>
@@ -377,7 +377,7 @@ function Made({ facilityId, facilityName, permissions, made, draft, onAgain }: {
       <div className="flex flex-col items-center gap-3 px-5 py-8 text-center">
         <span className="inline-flex size-14 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>
         <h2 id="lab-new-next" tabIndex={-1} className="m-0 text-title-1 text-ink outline-none">Next: take the sample</h2>
-        <p className="m-0 text-body text-ink-2">{request.number} is in the work list, waiting for the sample.{cleared ? '' : ` Unpaid: ${naira(bill.dueKobo)}. This doesn’t hold the sample or the result.`}</p>
+        <p className="m-0 text-body text-ink-2"><span className="whitespace-nowrap">{request.number}</span> is in the work list, waiting for the sample.{cleared ? '' : ` Unpaid: ${naira(bill.dueKobo)}. This doesn’t hold the sample or the result.`}</p>
         <div className="mt-2 flex w-full max-w-sm flex-col gap-2">
           <Button block icon={Plus} onClick={onAgain}>New request</Button>
           <Button variant="primary" size="lg" block iconRight={ArrowRight} to={`${WORK}?stage=collect`}>Open work list</Button>

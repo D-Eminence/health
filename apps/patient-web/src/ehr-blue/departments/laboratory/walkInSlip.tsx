@@ -34,10 +34,10 @@ export function RequestSlip({ facility, made, request: { patient, guardian, noAd
         {noAdultReason ? <Row label="No adult, because">{noAdultReason}</Row> : null}
         {outside ? <Row label="Doctor’s paper">{[outside.prescriberName, outside.facilityName, outside.writtenOn ? formatDate(outside.writtenOn) : null].filter(Boolean).join(', ')}</Row> : null}
         <Row label="Tests">{slip.tests.join(', ')}</Row>
-        <Row label="Taken on">{formatDateTime(request.takenAt)} · Bill {bill.number}</Row>
+        <Row label="Made on">{formatDateTime(request.takenAt)} · Bill {bill.number}</Row>
         <Row label="I agree to these tests">{yesNo(agreed.tests)}</Row>
-        {slip.tellDoctor !== null && outside ? <Row label={`You may tell ${outside.prescriberName} about my result`}>{yesNo(slip.tellDoctor)}</Row> : null}
-        <Row label="Somebody else may collect my result">{slip.collector ? `Yes: ${slip.collector.name} (${slip.collector.relation})` : 'No'}</Row>
+        {slip.tellDoctor !== null && outside ? <Row label={`You may tell ${outside.prescriberName} about the result`}>{yesNo(slip.tellDoctor)}</Row> : null}
+        <Row label="Somebody else may collect the result">{slip.collector ? `Yes: ${slip.collector.name} (${slip.collector.relation})` : 'No'}</Row>
       </tbody></table>
       <p className="m-0 pt-8">Signature or thumbprint of {signer}: ______________________________</p>
     </section>

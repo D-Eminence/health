@@ -4560,10 +4560,13 @@ coordinator's points on health#460.
   the result on paper. None is answered beforehand, and they are asked again when the tests, or who answers, change.
 - **Then the slip:** the laboratory's part is signed and stays; the patient's part has the number and no test's name. The words on
   it wait for the clinical lead's signature. The payment is taken now or later, and never holds the sample or a result.
+- **Every laboratory paper** (labels, results and this slip) prints without an empty page after it: the page behind it kept its
+  height on the paper.
 - **Gone from this page:** the search for a Health ID, "Give them a Health ID" afterwards (the pharmacy keeps it), the photo of the
   paper, the doctor's email, and taking the samples in the same form: that is done from the work list.
 - **Order:** nothing to go before it. The laboratory's server doesn't have these routes yet, so the page says "New requests aren't
   open here yet" before anything is typed. Real facilities don't see the page at all.
 - **Code:** `laboratory/NewRequest.tsx`, `walkInForm.ts`, `walkInSlip.tsx`, `walkInAnswer.ts` (new), `staff/labWalkIns.ts` (new),
-  `pharmacy/pointOfCare.tsx` (`onLater`), `pharmacy/newHealthId.tsx`, the stand-in server's walk-in routes.
-- **Tests:** `NewRequest.test.tsx` (new), `LabLaunch.test.tsx`, `LostSaves.test.tsx`, `HealthIdForSale.test.tsx`. Made-up people only.
+  `pharmacy/pointOfCare.tsx` (`onLater`), `pharmacy/newHealthId.tsx`, `lab.css`, the stand-in server's walk-in routes.
+- **Tests:** `NewRequest.test.tsx` (new), `LabLaunch.test.tsx`, `LostSaves.test.tsx`, `HealthIdForSale.test.tsx`,
+  `print-css.test.ts`. Made-up people only.

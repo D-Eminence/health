@@ -323,7 +323,7 @@ describe('once it is made', () => {
     expect(screen.queryByText('Next: take the sample')).toBeNull()
     press('Pay later')
     expect(document.activeElement?.textContent).toBe('Next: take the sample')
-    expect(screen.getByText('L-000123 is in the work list, waiting for the sample. Unpaid: ₦5,000.00. This doesn’t hold the sample or the result.')).toBeTruthy()
+    expect(screen.getByText(/is in the work list/).textContent).toBe('L-000123 is in the work list, waiting for the sample. Unpaid: ₦5,000.00. This doesn’t hold the sample or the result.')
     expect(screen.getByRole('link', { name: 'Open work list' }).getAttribute('href')).toBe('/provider/laboratory/work?stage=collect')
     press('New request')
     expect(await screen.findByRole('searchbox')).toBeTruthy()
