@@ -776,6 +776,7 @@ describe('a press that did not withdraw it, said beside the buttons', () => {
     choose(sheet, 'other_person')
     // Asked of a walk-in's result that nobody has checked.
     const doctor = within(sheet).queryByRole('radiogroup', { name: 'Does this result need a doctor now?' })
+    expect(doctor !== null).toBe(items !== undefined && result.status === 'entered_unverified')
     if (doctor) fireEvent.click(within(doctor).getByRole('radio', { name: 'No' }))
     api.withdrawLabResult.mockRejectedValueOnce(error)
     await press(sheet)

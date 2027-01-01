@@ -4780,10 +4780,14 @@ coordinator's points on health#460.
 - **"No" doesn't take a critical flag away,** and the page says how a wrong flag is put right.
 - **Who was looked at** stands above the question as the window opened. Where the details were corrected since, nothing is checked, and they are read
   again first.
-- **A result nobody had checked** is asked about in the same way before it is withdrawn.
+- **A result nobody had checked** is asked about in the same way before it is withdrawn. After "Yes", or where somebody had said so at its check,
+  the first thing to do is to phone the patient, as for a critical flag.
+- **The answer belongs to the value that was looked at.** If the result changed meanwhile, it is asked again, and the answer can't be changed while it
+  is being saved. After a lost answer the page keeps saying that somebody must be called until the work list says so too.
+- **Where the sample may be someone else's,** a checked critical result says to settle that first, and not to release it.
 - **Why a step can't be done** is said in words of its own where the sample was replaced, the test ended, sex or age changed, or the sample may be
   someone else's.
 - **Order:** after the calls. The laboratory's server doesn't take the answer yet. Nothing changes for a hospital's orders or at real facilities.
-- **Code:** `laboratory/NeedsDoctor.tsx` (new), `labSteps.tsx`, `LabRequest.tsx`, `WithdrawResult.tsx`, `staff/api.ts`, `docs/POINT_OF_CARE_SPEC.md`, the
-  stand-in server.
-- **Tests:** `NeedsDoctor.test.tsx` (new), `onePersonLabApi.test.ts`, `labWithdrawApi.test.ts`. Made-up people only.
+- **Code:** `laboratory/NeedsDoctor.tsx` (new), `labSteps.tsx`, `LabRequest.tsx`, `WithdrawResult.tsx`, `Tick.tsx`, `staff/labWithdrawal.ts`,
+  `staff/api.ts`, `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `NeedsDoctor.test.tsx` (new), `LabWithdraw.test.tsx`, `onePersonLabApi.test.ts`, `labWithdrawApi.test.ts`. Made-up people only.

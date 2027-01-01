@@ -158,7 +158,8 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
     setSending(false)
   }
 
-  if (ended) return page(<Ended answer={ended} now={now} />)
+  // What its checker said is known by how it may be given out.
+  if (ended) return page(<Ended answer={ended} now={now} urgent={test => answers.get(keyOf(test)) === true || test.giveOut?.file === 'CRITICAL_PAPER_ONLY'} />)
   const toRequest = <Button variant="primary" className="self-start" to={requestHref(id)}>Back to the request</Button>
   if (tests.length === 0) return page(<>
     {requestBanner(request.details)}
@@ -187,11 +188,11 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
       <form className="flex flex-col gap-5 p-5" noValidate onSubmit={event => void save(event)}>
         <fieldset disabled={locked} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
           {asked.map(test => { const result = results.get(test.workItemId); return <section key={test.workItemId} aria-labelledby={`lab-wrong-${test.workItemId}-test`} className="flex flex-col gap-3">
-            <div>
+            <div id={`lab-wrong-${test.workItemId}-about`}>
               <h2 id={`lab-wrong-${test.workItemId}-test`} className="m-0 text-title-3 text-ink [overflow-wrap:anywhere]">{test.testName}</h2>
               {result ? <ResultValue result={result} /> : <p className="m-0 text-[14px] text-ink-2">The result can’t be shown just now. Open the test to see it.</p>}
             </div>
-            <NeedsDoctor id={`lab-wrong-${test.workItemId}`} test={test.testName} result={null} answer={answers.get(keyOf(test)) ?? null} wrong={lacks === test.workItemId}
+            <NeedsDoctor id={`lab-wrong-${test.workItemId}`} about={`lab-wrong-${test.workItemId}-about`} busy={locked} result={null} answer={answers.get(keyOf(test)) ?? null} wrong={lacks === test.workItemId}
               onAnswer={critical => change(() => setAnswers(before => new Map(before).set(keyOf(test), critical)))} />
           </section> })}
           <Field label="What happened?" htmlFor="lab-wrong-reason" error={lacks === 'reason' ? `Write at least ${REASON_MIN} characters.` : undefined} errorId="lab-wrong-reason-wrong">
@@ -210,7 +211,9 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
 }
 
 /** It is written down: what was ended and taken back, what it leaves on the bill, and what is to be done now. */
-function Ended({ answer, now: { request, results } }: { readonly answer: WrongPersonEnded; readonly now: Opened }) {
+function Ended({ answer, now: { request, results }, urgent }: {
+  readonly answer: WrongPersonEnded; readonly now: Opened; /** Somebody said that its result needs a doctor now. */ readonly urgent: (test: WalkInRequestTest) => boolean
+}) {
   const id = useId()
   const calls = useDeptAccess().permissions.includes(CALLS_PERMISSION)
   const { request: { id: requestId, outside }, details } = request
@@ -220,7 +223,7 @@ function Ended({ answer, now: { request, results } }: { readonly answer: WrongPe
   // As after any result that was another person's, once each; the new request is one for all, below.
   const steps = [...new Set(back.flatMap(test => {
     const result = results.get(test.workItemId)
-    return result ? stepsFor(result, new Set(['other_person']), result.currentReleasedVersion != null, asked, false) : []
+    return result ? stepsFor(result, new Set(['other_person']), result.currentReleasedVersion != null, asked, urgent(test), false) : []
   }))]
   const said: readonly (readonly [string, string])[] = [['Ended', of(answer.ended)], ['Taken back', namesOf(back)], ['Still on the bill', of(answer.linesStay)],
     ['Money to give back', answer.refundDueKobo > 0 ? naira(answer.refundDueKobo) : '']]

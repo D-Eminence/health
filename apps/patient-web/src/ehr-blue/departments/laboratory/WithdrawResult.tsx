@@ -6,9 +6,8 @@ import { Modal } from '../../../kasuwa/interactive'
 import { Alert, Button, Card, CardHeader } from '../../../kasuwa/ui'
 import type { LabExecution, LabResult, LabResultWithdrawal } from '../../../staff/api'
 import { criticalSteps, REASON_WORDS, wasCriticalWords, WITHDRAW_REASONS, WITHDRAWN, withdrawReason, type AskedBy, type LabWithdrawal, type WithdrawReason } from '../../../staff/labWithdrawal'
-import { errorText } from '../parts/errors'
 import { correctionWaiting, LAB_RESULTS_HIDDEN, type LabResultsHiddenReason } from './labText'
-import { ResultValue, type LabSubject } from './labSteps'
+import { ResultValue, stepProblem, type LabSubject } from './labSteps'
 import { NeedsDoctor } from './NeedsDoctor'
 
 /*
@@ -36,6 +35,7 @@ const first = (words: string) => words[0]!.toUpperCase() + words.slice(1)
 const IF_A_PAPER = 'If a doctor asked for this test, phone that doctor now.'
 
 const DONT_KNOW = 'We don’t know if it was withdrawn. Press again: it can’t be done twice.'
+const CHANGED = 'This result changed after you opened it. It was not withdrawn. Check it as it is now, then press again if it is still wrong.'
 /** Whom a withdrawal that was refused leaves to be told by phone: of a walk-in that no doctor asked for, whoever has a released result is the patient. */
 const phoneNow = ({ doctor, adult }: Asked, released: boolean) => doctor ? 'Phone the doctor and the clinical lead now.'
   : doctor === null ? `${IF_A_PAPER}${released ? ` If not, ${PATIENT(adult)}` : ''} Then phone the clinical lead now.`
@@ -53,13 +53,12 @@ export function withdrawProblem(caught: unknown, asked: Asked, released: boolean
   // A backend without this route answers 404 too, but not with this code: then nobody can do it yet.
   if (caught.status === 404) return { text: caught.code === 'LAB_RESULT_NOT_FOUND' ? `You can’t withdraw this result here. ${phoneNow(asked, released)}`
     : `This can’t be done yet. The result was not withdrawn. ${phoneNow(asked, released)}` }
-  if (caught.status === 412) return { changed: true,
-    text: 'This result changed after you opened it. It was not withdrawn. Check it as it is now, then press again if it is still wrong.' }
+  if (caught.status === 412) return { changed: true, text: CHANGED }
   if (caught.status === 403) return { text: `You can’t withdraw this result. ${phoneNow(asked, released)}` }
   if (caught.code === 'ORDER_FROM_ANOTHER_FACILITY') return { text: 'This order came from another facility, so its result can’t be withdrawn here. Phone that facility now.' }
   if (caught.code === 'USE_WRONG_PERSON') return { text: `The result was not withdrawn. ${WHOLE_REQUEST}` }
   if (caught.code === 'IDEMPOTENCY_CONFLICT') return { text: 'The result was not withdrawn. Press again.' }
-  return { text: `The result was not withdrawn. ${errorText(caught, 'Try again.')}` }
+  return { text: `The result was not withdrawn. ${stepProblem(caught, 'Try again.')}` }
 }
 
 /** The clinical lead's words (30 Dec 2026). The notices to clinicians are off, so the page has to say it. */
@@ -75,8 +74,8 @@ const whomToPhone = ({ doctor, adult }: Asked, released: boolean) => doctor ? PH
  * What a critical value asks for before it is withdrawn, or null: whom to phone now, and nothing of whose sample it was while the reason isn't
  * known. It gives no value away, so it stays also while the results are hidden.
  */
-export function criticalWarning(result: LabResult, asked: Asked): string | null {
-  const critical = wasCriticalWords(result)
+export function criticalWarning(result: LabResult, asked: Asked, said = false): string | null {
+  const critical = wasCriticalWords(result, said)
   const released = result.currentReleasedVersion != null
   const whom = asked.doctor ? [PHONE_WHO_ASKED_NOW] : asked.doctor === null ? [IF_A_PAPER, released && `If not, ${PATIENT_NOW(asked.adult)}`] : [released && `${NO_DOCTOR} ${first(PATIENT_NOW(asked.adult))}`]
   return critical && [critical, ...whom].filter(Boolean).join(' ')
@@ -92,7 +91,7 @@ const NO_LONGER_SHOWN = 'It is no longer shown to anyone who opens it. A page th
  * "Withdraw this result?": the test, its sample and the patient, why (nothing chosen for them), what happens, and Correct it instead
  * where only the number is wrong. Mounted while it is open, so it opens afresh each time. What a press that failed says is beside the buttons, so it is in view on a phone too.
  */
-export function WithdrawWindow({ execution, sample, hidden, subject, asked, problem, busy, checking, canCorrect, askCritical = false, wrongPerson, onCorrect, onClose, onWithdraw }: {
+export function WithdrawWindow({ execution, sample, hidden, subject, asked, problem, busy, checking, canCorrect, marked = false, askCritical = false, wrongPerson, onCorrect, onClose, onWithdraw }: {
   readonly execution: LabExecution
   readonly sample: string
   /** The results can't be shown just now (their read failed): neither can this one's value. */
@@ -104,6 +103,8 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
   /** The result is being read again after it changed: nothing is withdrawn before it shows. */
   readonly checking: boolean
   readonly canCorrect: boolean
+  /** Somebody answered of it that it needs a doctor now. */
+  readonly marked?: boolean
   /** Of a walk-in, and nobody had checked it: whoever takes it back says whether it needs a doctor now. */
   readonly askCritical?: boolean
   /** Of a walk-in: the way to end the whole request, where the result belongs to another person. */
@@ -115,24 +116,27 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
   const id = useId()
   const [reason, setReason] = useState<WithdrawReason | null>(null)
   const [missing, setMissing] = useState(false)
-  const [needsDoctor, setNeedsDoctor] = useState<boolean | null>(null)
+  // Said of one version: of the next nobody has said anything yet.
+  const [said, setSaid] = useState<{ readonly version: number; readonly critical: boolean } | null>(null)
+  const [pressed, setPressed] = useState<number | null>(null)
   const [unanswered, setUnanswered] = useState(false)
   const result = execution.result!
+  const needsDoctor = said?.version === result.currentVersion ? said.critical : null
   const released = result.currentReleasedVersion != null
   const correction = correctionWaiting(result)
-  const critical = criticalWarning(result, asked)
+  const critical = criticalWarning(result, asked, marked)
   const phone = whomToPhone(asked, released)
   const waiting = busy || checking
   const close = () => { if (!busy) onClose() }
   function press() {
     if (waiting) return
     const noAnswer = askCritical && needsDoctor === null
-    if (reason && !noAnswer) return askCritical ? onWithdraw(reason, needsDoctor!) : onWithdraw(reason)
+    if (reason && !noAnswer) { setPressed(result.currentVersion); return askCritical ? onWithdraw(reason, needsDoctor!) : onWithdraw(reason) }
     setMissing(!reason); setUnanswered(noAnswer)
     document.getElementById(reason ? `${id}-doctor` : `${id}-${WITHDRAW_REASONS[0]}`)?.focus()
   }
   return <Modal open onClose={close} title="Withdraw this result?" footer={<>
-    {problem ? <Alert intent="error" size="sm" className="sm:basis-full">{problem.text}</Alert> : null}
+    {problem ? <Alert intent="error" size="sm" className="sm:basis-full">{askCritical && problem.unknown && pressed !== null && pressed !== result.currentVersion ? CHANGED : problem.text}</Alert> : null}
     <div className="flex gap-2">
       <Button size="lg" className="flex-1 sm:flex-none" aria-disabled={busy || undefined} onClick={close}>{problem?.unknown ? 'Close' : 'Keep it'}</Button>
       <Button size="lg" className="flex-1 sm:flex-none" variant="destructive" icon={Ban} aria-busy={waiting || undefined} aria-disabled={waiting || undefined} onClick={press}>Withdraw result</Button>
@@ -164,7 +168,8 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
         </label>)}
       </div>
       {wrongPerson && reason === 'other_person' ? <div role="status"><Alert intent="warning" size="sm" live={false} action={wrongPerson}>{WHOLE_REQUEST}</Alert></div> : null}
-      {askCritical ? <NeedsDoctor id={`${id}-doctor`} answer={needsDoctor} wrong={unanswered} result={null} onAnswer={answer => { setNeedsDoctor(answer); setUnanswered(false) }} /> : null}
+      {askCritical ? <NeedsDoctor id={`${id}-doctor`} answer={needsDoctor} wrong={unanswered} busy={busy} result={null}
+        onAnswer={critical => { setSaid({ version: result.currentVersion, critical }); setUnanswered(false) }} /> : null}
       <p className="m-0 text-[14px] text-ink-2">{released ? ONCE_WITHDRAWN
         : `${NOT_RELEASED}${asked.doctor ? ' The doctor will see that the lab can’t give this result.' : ''}`} The lab keeps a record.</p>
     </div>
@@ -176,6 +181,8 @@ export interface WithdrawnHere {
   readonly execution: LabExecution
   readonly answer: LabResultWithdrawal
   readonly asked: WithdrawReason
+  /** What was answered here to whether it needs a doctor now, where that was asked. */
+  readonly critical?: boolean
 }
 
 /** The result as the answer has it: withdrawn, whatever a read made before, or one that fails after, says. */
@@ -188,8 +195,8 @@ const MIXED_UP: ReadonlySet<WithdrawReason | null> = new Set<WithdrawReason | nu
 export const isMixUp = (withdrawal: Pick<LabWithdrawal, 'reason'> | undefined, asked?: WithdrawReason) => MIXED_UP.has(withdrawReason(withdrawal?.reason)) || MIXED_UP.has(asked ?? null)
 
 /** What to do now, one line each. The software tells the doctor nothing, so the first is always to phone. `newRequest`: also that a new one is made. */
-export function stepsFor(result: LabResult, reasons: ReadonlySet<WithdrawReason>, released: boolean, asked: Asked, newRequest = true): string[] {
-  const critical = criticalSteps(result, [...reasons], asked)
+export function stepsFor(result: LabResult, reasons: ReadonlySet<WithdrawReason>, released: boolean, asked: Asked, said: boolean, newRequest = true): string[] {
+  const critical = criticalSteps(result, [...reasons], asked, said)
   const mixed = [...reasons].some(reason => MIXED_UP.has(reason))
   // The sample of another person's result is most likely that person's too.
   const again = reasons.has('sample_unusable') || reasons.has('sample_mix_up') ? ', and take a new sample.'
@@ -221,13 +228,15 @@ const wasReleased = (result: LabResult) => result.revisions.some(revision => rev
 export const withdrawnTitleId = (resultId: string) => `lab-withdrawn-${resultId}`
 
 /** A withdrawn result: when, by whom and why, and what to do now. Never its value. */
-export function WithdrawnCard({ execution, here, routed, asked: by }: {
+export function WithdrawnCard({ execution, here, routed, asked: by, needsDoctor = false }: {
   readonly execution: LabExecution
   /** Where this page withdrew it, or asked to. */
   readonly here?: WithdrawnHere
   /** On an order from another facility, which has its own steps. */
   readonly routed: boolean
   readonly asked: Asked
+  /** Somebody on this page said so of it, at its check or as it was taken back. */
+  readonly needsDoctor?: boolean
 }) {
   const id = useId()
   const result = execution.result!
@@ -244,10 +253,11 @@ export function WithdrawnCard({ execution, here, routed, asked: by }: {
         {routed ? null : released ? ` ${NO_LONGER_SHOWN}` : by.doctor ? ' The doctor will see that the lab can’t give this result.' : null}</p>
       {reason ? <p className="m-0">Reason: {REASON_WORDS[reason]}.</p> : null}
       {asked ? <p className="m-0">You chose: {REASON_WORDS[asked]}.</p> : null}
+      {again && here.critical ? <p className="m-0 font-medium">Your “Yes” may not be saved, as it was withdrawn before. Make sure that somebody calls them now.</p> : null}
       {routed ? null : <>
         <h3 id={`${id}-steps`} className="m-0 text-[15px] font-semibold text-ink">What to do now</h3>
         <ol aria-labelledby={`${id}-steps`} className="m-0 flex list-decimal flex-col gap-2 pl-5">
-          {stepsFor(result, new Set([reason, asked].filter(value => value !== null)), released, by).map(step => <li key={step}>{step}</li>)}
+          {stepsFor(result, new Set([reason, asked].filter(value => value !== null)), released, by, needsDoctor).map(step => <li key={step}>{step}</li>)}
         </ol>
       </>}
     </div>
