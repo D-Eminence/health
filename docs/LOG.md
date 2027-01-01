@@ -4557,7 +4557,11 @@ coordinator's points on health#460.
 - **An age is a number with its unit,** so a baby is "5 days" and never 0 years. Under 18, the adult is named, or, with a doctor's
   paper, why none came. Without a phone: why, and whom to call instead.
 - **Three questions, asked aloud:** do they agree to these tests, may the doctor on the paper be told, may somebody else collect
-  the result on paper. None is answered beforehand, and they are asked again when the tests, or who answers, change.
+  the result on paper. None is answered beforehand, and they are asked again when the tests, the patient's or the adult's name, or
+  who answers, change. A test that isn't taken at the counter at this age is said before they are asked.
+- **What is shown and printed is what was sent,** whatever is typed while it is saved. A lost answer is said until it is known what
+  became of it, in both steps: "Nothing was saved" never stands beside it, and a changed request, or leaving the page, asks first.
+  A refusal goes to its box. After "Pay later" the page says what is left to pay, or that a transfer isn't confirmed.
 - **Then the slip:** the laboratory's part is signed and stays; the patient's part has the number and no test's name. The words on
   it wait for the clinical lead's signature. The payment is taken now or later, and never holds the sample or a result.
 - **Every laboratory paper** (labels, results and this slip) prints without an empty page after it: the page behind it kept its
@@ -4567,6 +4571,7 @@ coordinator's points on health#460.
 - **Order:** nothing to go before it. The laboratory's server doesn't have these routes yet, so the page says "New requests aren't
   open here yet" before anything is typed. Real facilities don't see the page at all.
 - **Code:** `laboratory/NewRequest.tsx`, `walkInForm.ts`, `walkInSlip.tsx`, `walkInAnswer.ts` (new), `staff/labWalkIns.ts` (new),
-  `pharmacy/pointOfCare.tsx` (`onLater`), `pharmacy/newHealthId.tsx`, `lab.css`, the stand-in server's walk-in routes.
+  `pharmacy/pointOfCare.tsx` (`onLater`), `kasuwa/interactive.tsx` (a choice that a form can go to), one reading of phone numbers
+  for the laboratory and the pharmacy (`pharmacy/walkIn.tsx`), `pharmacy/newHealthId.tsx`, `lab.css`, the stand-in server's walk-in routes.
 - **Tests:** `NewRequest.test.tsx` (new), `LabLaunch.test.tsx`, `LostSaves.test.tsx`, `HealthIdForSale.test.tsx`,
   `print-css.test.ts`. Made-up people only.
