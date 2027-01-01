@@ -33,9 +33,9 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
   readonly subject: ReactNode
   /**
    * This sheet is closed, and what is shown is to be read again: those that are no good now, or none where it isn't known
-   * (the answer never came) or a colleague was there first.
+   * (the answer never came) or a colleague was there first. `swap`: it is to be settled now whose sample it is.
    */
-  readonly onSaved: (workItemIds: readonly string[]) => void
+  readonly onSaved: (workItemIds: readonly string[], swap: boolean) => void
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -50,6 +50,7 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
   const lost = useRef<{ said: string; key: string } | null>(null)
   /** What is no good now. Told once the sheet closes, as the page may have no place for it any more. */
   const saved = useRef<readonly string[]>([])
+  const swap = useRef(false)
   /** What the page shows may not be so any more: an answer never came, or the sample isn't as it was. */
   const doubt = useRef(false)
   const gone = useRef(false)
@@ -67,9 +68,9 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
   }
   function close() {
     setOpen(false)
-    const done = saved.current, unsure = doubt.current
-    saved.current = []; doubt.current = false
-    if (done.length > 0 || unsure) onSaved(done)
+    const done = saved.current, unsure = doubt.current, asked = swap.current
+    saved.current = []; doubt.current = false; swap.current = false
+    if (done.length > 0 || unsure) onSaved(done, asked)
   }
   const pick = (workItemId: string, on: boolean) => { setProblem(null); setChosen(current => { const next = new Set(current); if (on) next.add(workItemId); else next.delete(workItemId); return next }) }
   function missing(at: 'reason' | 'note' | 'tests', text: string, box: string) { setProblem({ at, text }); document.getElementById(box)?.focus() }
@@ -97,6 +98,7 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
     }
     const more = result.data.sameTube.flatMap(other => known.filter(test => test.workItemId === other))
     saved.current = [...saved.current, ...workItemIds]
+    if (result.data.swapQuestion) swap.current = true
     if (more.length === 0) { close(); return }
     setAlso(more); setChosen(new Set())
   }

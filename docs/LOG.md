@@ -4750,6 +4750,29 @@ coordinator's points on health#460.
   would have read as the health information that a patient entered. The server doesn't write this kind of entry yet.
 - **Code:** `audit/actionLabels.ts`, `actionLabels.spec-tables.md`. **Tests:** `auditRow.test.ts`.
 
+## 2027-01-01: Whose sample is it? (demo facilities only)
+
+- **"Whose sample is it?"** where a sample of a request may be someone else's. It opens by itself when a sample is marked as no good for that
+  reason, and from the request, each of its tests, its results and the list of calls. Until it is answered nothing of the request is given out,
+  and it can be left open.
+- **No, it is theirs:** with how they know. **Yes, it could be:** the other requests it could belong to are found by number, phone number or name, and
+  ticked. Nothing of those is given out either until it is settled there too, and the page leads to each of them.
+- **On a request that another one named,** "yes" isn't saved: the page says to mark its samples as no good, or to take new ones, and leads to the tests.
+- **Which sample it is about:** the one in doubt, never one that was taken since. With "yes", other tests from the same tube are to be marked first, and
+  the page names what is no longer held before it saves, and again after.
+- **After it is saved** the page says which new samples are still to be taken, and which samples of the same request to look at too.
+- **After a lost answer** the same press can't save twice, and the answer can't be changed until it is known. If a colleague answered first, or the
+  samples changed while the page was open, nothing is saved and the page says so, also which ticked requests are not held.
+- **The age of today** is shown where only an age was typed, and who may take a result goes by it. The box where details are corrected keeps what was
+  said, with the day it was said.
+- **From the calls** Back leads to the calls again. Who can't settle it is sent to a colleague.
+- **Ticked requests stay** while another is searched for; one unticked by mistake stays until the next search.
+- **Order:** after correcting the details. The laboratory's server doesn't have this route yet. Real facilities see none of it.
+- **Code:** `laboratory/WhoseSample.tsx`, `PickRequests.tsx`, `MaySwapped.tsx`, `requestFinder.ts` (new; the last was part of `Requests.tsx`), `Requests.tsx`,
+  `OneRequest.tsx`, `LabRequest.tsx`, `TakeSample.tsx`, `SampleNoGood.tsx`, `Results.tsx`, `CallPage.tsx`, `CallsCard.tsx`, `calls.ts`, `handOver.ts`, `walkInRow.ts`,
+  `requestSearch.ts`, `CorrectDetails.tsx`, `correctDetails.ts`, `personFields.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `WhoseSample.test.tsx` (new), `TakeSample.test.tsx`, `GiveResult.test.tsx`, `LabCalls.test.tsx`, `CorrectDetails.test.tsx`, `Requests.test.tsx`. Made-up people only.
+
 ## 2027-01-01: Does this result need a doctor now? (demo facilities only)
 
 - **Before a walk-in's result is checked** the page asks "Does this result need a doctor now?", each time, with nothing chosen. "Yes" makes it critical:
@@ -4757,10 +4780,14 @@ coordinator's points on health#460.
 - **"No" doesn't take a critical flag away,** and the page says how a wrong flag is put right.
 - **Who was looked at** stands above the question as the window opened. Where the details were corrected since, nothing is checked, and they are read
   again first.
-- **A result nobody had checked** is asked about in the same way before it is withdrawn.
+- **A result nobody had checked** is asked about in the same way before it is withdrawn. After "Yes", or where somebody had said so at its check,
+  the first thing to do is to phone the patient, as for a critical flag.
+- **The answer belongs to the value that was looked at.** If the result changed meanwhile, it is asked again, and the answer can't be changed while it
+  is being saved. After a lost answer the page keeps saying that somebody must be called until the work list says so too.
+- **Where the sample may be someone else's,** a checked critical result says to settle that first, and not to release it.
 - **Why a step can't be done** is said in words of its own where the sample was replaced, the test ended, sex or age changed, or the sample may be
   someone else's.
 - **Order:** after the calls. The laboratory's server doesn't take the answer yet. Nothing changes for a hospital's orders or at real facilities.
-- **Code:** `laboratory/NeedsDoctor.tsx` (new), `labSteps.tsx`, `LabRequest.tsx`, `WithdrawResult.tsx`, `staff/api.ts`, `docs/POINT_OF_CARE_SPEC.md`, the
-  stand-in server.
-- **Tests:** `NeedsDoctor.test.tsx` (new), `onePersonLabApi.test.ts`, `labWithdrawApi.test.ts`. Made-up people only.
+- **Code:** `laboratory/NeedsDoctor.tsx` (new), `labSteps.tsx`, `LabRequest.tsx`, `WithdrawResult.tsx`, `Tick.tsx`, `staff/labWithdrawal.ts`,
+  `staff/api.ts`, `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `NeedsDoctor.test.tsx` (new), `LabWithdraw.test.tsx`, `onePersonLabApi.test.ts`, `labWithdrawApi.test.ts`. Made-up people only.

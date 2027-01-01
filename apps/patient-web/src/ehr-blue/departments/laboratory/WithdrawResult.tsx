@@ -87,7 +87,7 @@ const NO_LONGER_SHOWN = 'It is no longer shown to anyone who opens it. A page th
  * "Withdraw this result?": the test, its sample and the patient, why (nothing chosen for them), what happens, and Correct it instead
  * where only the number is wrong. Mounted while it is open, so it opens afresh each time. What a press that failed says is beside the buttons, so it is in view on a phone too.
  */
-export function WithdrawWindow({ execution, sample, hidden, subject, asked, problem, busy, checking, canCorrect, askCritical = false, onCorrect, onClose, onWithdraw }: {
+export function WithdrawWindow({ execution, sample, hidden, subject, asked, problem, busy, checking, canCorrect, marked = false, askCritical = false, onCorrect, onClose, onWithdraw }: {
   readonly execution: LabExecution
   readonly sample: string
   /** The results can't be shown just now (their read failed): neither can this one's value. */
@@ -99,6 +99,8 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
   /** The result is being read again after it changed: nothing is withdrawn before it shows. */
   readonly checking: boolean
   readonly canCorrect: boolean
+  /** Somebody answered of it that it needs a doctor now. */
+  readonly marked?: boolean
   /** Of a walk-in, and nobody had checked it: whoever takes it back says whether it needs a doctor now. */
   readonly askCritical?: boolean
   readonly onCorrect: () => void
@@ -116,7 +118,7 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
   const needsDoctor = said?.version === result.currentVersion ? said.critical : null
   const released = result.currentReleasedVersion != null
   const correction = correctionWaiting(result)
-  const critical = criticalWarning(result, asked)
+  const critical = criticalWarning(result, asked, marked)
   const phone = whomToPhone(asked, released)
   const waiting = busy || checking
   const close = () => { if (!busy) onClose() }

@@ -6,7 +6,7 @@ import { ArrowRight, Ban, Check, Pencil, Phone, Printer, RotateCcw, Wallet } fro
 import { FormPage, PatientBanner } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, DescriptionList, cx } from '../../../kasuwa/ui'
 import { staffApi, type LabAccession, type LabExecution, type LabResult, type LabWorkItem } from '../../../staff/api'
-import { ageText, type WalkInRequest } from '../../../staff/labWalkIns'
+import { ageOf, ageText, type WalkInRequest } from '../../../staff/labWalkIns'
 import { useFocusById } from '../../../staff/focus'
 import { isWithdrawn, savedOverWithdrawn, WITHDRAW_PERMISSION, type WithdrawReason } from '../../../staff/labWithdrawal'
 import { cannotCompleteOffered, licenceLine, routeClosedForWork, wrongPatientOffered } from '../../../staff/orderRoutes'
@@ -29,9 +29,10 @@ import { billHoldsWork, billNow, billOf, billOwing, outsideOf, paysFirst, type T
 import { useLabRecord } from './labRecord'
 import { Labels, usePrint } from './labPrint'
 import { RequestLink } from './RequestLinks'
+import { useWhoseSample, WhoseSampleLink } from './MaySwapped'
 import { SampleNoGood } from './SampleNoGood'
 import { numberToCall, tubeLabels, tubeOf, useWalkInRequest } from './walkInRequest'
-import { callText, walkInSays } from './walkInRow'
+import { callText, MAY_BE_SWAPPED, walkInSays } from './walkInRow'
 import { callAddress, callNext, callWord } from './calls'
 import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabStepOn, type LabSubject } from './labSteps'
 import { asShown, CHANGED_FIRST, changedMeanwhile, correctionWaiting, LAB_RESULTS_HIDDEN, labResultsReadDoubt, MOVED_ON, TYPED_BEFORE, stampText } from './labText'
@@ -62,8 +63,10 @@ export function personBanner(person: LabPerson, compact = false): ReactNode {
 }
 
 /** As the request itself has them: read again while a page is open, where the row on the list is not. */
-export const requestBanner = ({ name, age, sex, dateOfBirth }: WalkInRequest['details'], compact = false): ReactNode =>
-  personBanner({ name, age: age ? ageText(age) : null, sex: sexWord(sex), dateOfBirth: dateOfBirth ?? null, hidText: 'No Health ID' }, compact)
+export function requestBanner(details: WalkInRequest['details'], compact = false): ReactNode {
+  const age = ageOf(details)
+  return personBanner({ name: details.name, age: age ? ageText(age) : null, sex: sexWord(details.sex), dateOfBirth: details.dateOfBirth ?? null, hidText: 'No Health ID' }, compact)
+}
 
 export function subjectOf(item: LabWorkItem): LabSubject {
   const person = personOf(item)
@@ -151,6 +154,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const outside = counter?.request.outside ?? outsideOf(item)
   // Only the request says that no doctor asked: until it is read, nobody is told so.
   const asked = { walkIn: atCounter, doctor: walkIn === null || outside !== null ? true : counter ? false : null, adult: (yearsOf(item) ?? 0) >= 18 }
+  const toWhoseSample = useWhoseSample()
   const test = item.testName ?? 'Lab test'
   // An accession made here before the list says so.
   const [made, setMade] = useState<LabAccession | null>(null)
@@ -264,12 +268,14 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     const request = `${result.id}:${result.currentVersion}:${reason}${critical === undefined ? '' : `:${String(critical)}`}`
     const key = keys.current.get(request) ?? crypto.randomUUID()
     keys.current.set(request, key)
+    // A colleague may have said so at its check, which only the list tells.
+    const marked = critical ?? (listSays || urgent.has(result.id))
     setSending(true); setProblem(null); setNotice(''); setRefused(''); setMovedFrom(null)
     try {
       const answer = await (critical === undefined ? staffApi.withdrawLabResult(facilityId, result, reason, key) : staffApi.withdrawLabResult(facilityId, result, reason, key, critical))
       onWithdrawn()
       if (!open.current) return
-      if (critical !== undefined) onSaid(result, critical)
+      onSaid(result, marked)
       own.current.add(asShown(execution))
       setWithdrawnHere(current => new Map(current).set(result.id, { execution, answer, asked: reason, critical }))
       setWithdrawing(null)
@@ -280,9 +286,9 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       if (!said.unknown) keys.current.delete(request)
       if (!open.current) return
       if (said.unknown) own.current.add(asShown(execution))
-      if (said.unknown && critical !== undefined) onSaid(result, critical)
+      if (said.unknown) onSaid(result, marked)
       if (asksAnew(caught)) counterRead.reload()
-      setProblem({ ...said, executionId: execution.id, critical: said.unknown ? criticalWarning(result, asked, critical) : null })
+      setProblem({ ...said, executionId: execution.id, critical: said.unknown ? criticalWarning(result, asked, marked) : null })
       // It may be withdrawn, or not what this page shows any more.
       if (said.unknown || said.changed) { record.reload(); onListChanged() }
     } finally { if (open.current) setSending(false) }
@@ -405,7 +411,8 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {/* Not announced while the page says the ending this page has just made, with focus on it. */}
     {closed ? <Alert intent="warning" live={!ended}>{walkIn?.ended ? 'This test was cancelled or ended' : 'This order from another facility has ended'}, so nothing more can be recorded on it. You can still read what was recorded.</Alert> : null}
     {walkInSays(row).filter(({ tone }) => tone !== 'neutral').map(({ text, tone }, at) => <Alert key={text} intent={tone === 'danger' ? 'error' : 'warning'} live={false}
-      action={at === 0 && call ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: call.about })}>{callWord(row!)}</Button> : undefined}>{text}</Alert>)}
+      action={text === MAY_BE_SWAPPED ? <WhoseSampleLink requestId={walkIn!.requestId} from="Back to the test" />
+        : at === 0 && call ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: call.about })}>{callWord(row!)}</Button> : undefined}>{text}</Alert>)}
     <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink">
       <Check className="size-4" aria-hidden />{notice}</p> : null}</div>
     {refused ? <Alert intent="error">{refused}</Alert> : null}
@@ -486,7 +493,8 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
         </div>) : null}
         {counter && (stage === 'testing' || stage === 'enter') && !closed && !record.hidden && granted.includes('lab.specimen.reject') && accession && executions.every(execution => !execution.result)
           ? <div className="flex flex-wrap border-t border-line pt-4"><SampleNoGood facilityId={facilityId} requestId={counter.request.id} tests={counter.tests.filter(other => other.workItemId === item.id)}
-            known={counter.tests} subject={subject.banner} onSaved={ids => {
+            known={counter.tests} subject={subject.banner} onSaved={(ids, swap) => {
+              if (swap && toWhoseSample(counter.request.id)) { onListChanged(); return }
               if (ids.length > 0) setNotice('Marked as no good. A new sample is needed.')
               focus('lab-record-title', true); counterRead.reload(); record.reload(); onListChanged()
             }} /></div> : null}
@@ -579,7 +587,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       checking={Boolean(stands?.changed) && record.loading} canCorrect={canCorrect(target) && !besideWork.some(execution => execution.id === target.id)}
       onCorrect={() => { setWithdrawing(null); setCorrecting(resultShown(target)); focus(`lab-value-${target.id}`) }}
       onClose={() => setWithdrawing(null)} onWithdraw={(reason, critical) => void withdraw(target, reason, critical)}
-      askCritical={checkedFor !== undefined && target.result.status === 'entered_unverified'} /> : null}
+      marked={listSays || urgent.has(target.result.id)} askCritical={checkedFor !== undefined && target.result.status === 'entered_unverified'} /> : null}
     {area}
   </FormPage>
 }

@@ -434,7 +434,7 @@ describe('whoever takes a walk-in’s result back', () => {
   })
 
   const steps = () => within(screen.getByRole('list', { name: 'What to do now' })).getAllByRole('listitem').map(step => step.textContent)
-  const URGENT = 'You said that this result needs a doctor now. It may still be true for this patient. Phone them, or the adult named for a child, now: they should go to a hospital now if they feel unwell. Make a new request now, and take a new sample at once.'
+  const URGENT = 'This result was marked as needing a doctor now. It may still be true for this patient. Phone them, or the adult named for a child, now: they should go to a hospital now if they feel unwell. Make a new request now, and take a new sample at once.'
   it.each([['Yes', URGENT], ['No', 'It was not released. If you phoned it to anyone, phone them again.']] as const)('hears after a “%s” what to do first', async (said, first) => {
     await open()
     const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
@@ -461,7 +461,7 @@ describe('whoever takes a walk-in’s result back', () => {
     reason(); answer('Yes'); api.withdrawLabResult.mockRejectedValueOnce(unreachable())
     await click(WITHDRAW, sheet)
     await act(async () => { fireEvent.click(within(sheet).getAllByRole('button', { name: 'Close' }).at(-1)!) })
-    expect(screen.getByText('You said that this result needs a doctor now.').closest('[data-intent]')!.textContent).toContain('We don’t know if it was withdrawn.')
+    expect(screen.getByText('This result was marked as needing a doctor now.').closest('[data-intent]')!.textContent).toContain('We don’t know if it was withdrawn.')
   })
 
   it.each([['Yes', true], ['No', false]] as const)('hears that a “%s” may not be saved, where it was withdrawn before', async (said, words) => {
@@ -502,6 +502,29 @@ describe('whoever takes a walk-in’s result back', () => {
     api.withdrawLabResult.mockResolvedValueOnce(answered(entered()))
     answer('Yes'); await click(WITHDRAW, sheet)
     expect(last()[4]).toBe(true)
+  })
+
+  it('is warned where a colleague had said so at its check, and hears what to do first', async () => {
+    await open(checked(), item(walkInRow({ call: critical('release_first') })))
+    const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
+    expect(within(sheet).getByText(/^This result was marked as needing a doctor now\./)).toBeTruthy()
+    reason(); api.withdrawLabResult.mockResolvedValueOnce(answered(checked())); reads(answered(checked()).result as LabResult)
+    api.labWorkItems.mockResolvedValue({ items: [item(walkInRow())] })
+    await click(WITHDRAW, sheet)
+    expect(steps()[0]).toBe(URGENT)
+  })
+
+  it('hears what to do first of one that a colleague took back', async () => {
+    const gone = answered(checked())
+    await open({ ...gone.result, withdrawal: { ...gone.withdrawal, byYou: false, wasCritical: true } } as LabResult)
+    await screen.findByRole('heading', { name: /^Withdrawn/ })
+    expect(steps()[0]).toBe(URGENT)
+  })
+
+  it('isn’t warned where nobody said so', async () => {
+    await open(checked())
+    const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
+    expect(within(sheet).queryByText(/needing a doctor now/)).toBeNull()
   })
 
   it.each([['checked', checked], ['released', released]])('says nothing of it where it was %s', async (_state, make) => {

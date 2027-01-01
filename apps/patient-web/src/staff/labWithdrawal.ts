@@ -126,12 +126,12 @@ function criticalVersion(result: LabResult): 'released' | 'earlier' | 'waiting' 
 }
 
 /**
- * For the laboratory, before a withdrawal and after: that it was critical, and which version, or null. It gives no value away. `said`: whoever is
- * at the page answered that it needs a doctor now, which counts as much as a flag.
+ * For the laboratory, before a withdrawal and after: that it was critical, and which version, or null. It gives no value away. `said`: whoever
+ * checked it, or takes it back, answered that it needs a doctor now, which counts as much as a flag.
  */
 export function wasCriticalWords(result: LabResult, said = false): string | null {
   const critical = criticalVersion(result)
-  if (!critical && said) return 'You said that this result needs a doctor now.'
+  if (!critical && (said || result.withdrawal?.wasCritical)) return 'This result was marked as needing a doctor now.'
   // Read from the versions, so that a correction that was waiting is still called that once the result is withdrawn.
   return critical && `${critical === 'earlier' ? 'An earlier version of this result'
     : critical === 'waiting' && result.revisions.some(revision => revision.releaseStatus === 'released') ? 'The waiting correction' : 'This value'} was critical.`

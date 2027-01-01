@@ -405,7 +405,7 @@ describe('one request', () => {
   it('says that the sample may be someone else’s', async () => {
     change({ swap: 'asked' })
     await openRequest()
-    expect(document.body.textContent).toContain('The sample may be someone else’s.')
+    expect(document.body.textContent).toContain('The sample may be someone else’sNothing of this request is given out until that is settled.')
   })
 
   it('reads again every minute', async () => {

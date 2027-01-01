@@ -9,7 +9,7 @@ import type { PrintJob } from '../../../print/printPaper'
 import { canSharePdf, canShareWords, paperFile, shareFile, shareWords, type ShareOutcome } from '../../../print/sharePaper'
 import { staffApi } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
-import { type HandedOver, type HandOverContent, type HandOverForm, type HandOverInput, type WalkInRequest, type WalkInRequestTest, type WalkInRow } from '../../../staff/labWalkIns'
+import { ageOf, type HandedOver, type HandOverContent, type HandOverForm, type HandOverInput, type WalkInRequest, type WalkInRequestTest, type WalkInRow } from '../../../staff/labWalkIns'
 import { isLostAnswer, type CommerceResult } from '../commerce/api'
 import { reasonOf } from '../commerce/stillUnsure'
 import { normalizePhone } from '../pharmacy/walkIn'
@@ -125,14 +125,14 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   const shareWord = canShare ? SHARE_WORD : SAVE_WORD
   const phone = formatPhone(details.phone)
   const critical = needsDoctor(test) || row.call?.about === 'critical'
-  const years = wholeYears(details.age, details.dateOfBirth)
+  const age = ageOf(details), years = wholeYears(age, details.dateOfBirth)
   const notAsFile = onPaperOnly(years, lines, critical) ?? whyNot(test, 'file') ?? (talkAsked ? PRIVATE_ON_PAPER : null)
   const open = asking === 'file' && notAsFile ? null : asking
   const now = { alone: forThemAlone(years, lines, critical), talkAsked }
   const asked = askedFor(open ?? 'paper', request, test, draft, now)
 
   // What was ticked was about what the request said then (it is read again while the page is open), and about who was to take it.
-  const identity = JSON.stringify([details.name, details.phone, details.dateOfBirth, details.age, details.guardian, details.collector, results])
+  const identity = JSON.stringify([details.name, details.phone, details.dateOfBirth, age, details.guardian, details.collector, results])
   const sentAs = (form: HandOverForm, ticked: Draft) => {
     const body = handOverOf(form, ticked, askedFor(form, request, test, ticked, now), results)
     return { body, sent: JSON.stringify([identity, body]) }

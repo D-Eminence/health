@@ -7,6 +7,7 @@ import { useFocusById } from '../../../staff/focus'
 import type { LabCall } from '../../../staff/labWalkIns'
 import { useStillUnsure } from '../commerce/stillUnsure'
 import { callAddress, callGroups, dueWords, mayWarn, STEP_WORDS, stepOf, triedWords, useLabCalls, useNow, useSlow, warnAddress, withAnswer, type CallGroup } from './calls'
+import { ASK_WHO_SETTLES, useSettlesSwaps, WhoseSampleLink } from './MaySwapped'
 import { WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS, walkInAnswer } from './walkInAnswer'
 import { callText } from './walkInRow'
 
@@ -62,6 +63,7 @@ export function CallsCard({ facilityId, again }: {
 
 export function CallRow({ group, now }: { readonly group: CallGroup; readonly now: number }) {
   const { first } = group
+  const settles = useSettlesSwaps()
   const due = dueWords(first, now), tried = triedWords(first, now), warn = mayWarn(first, now), step = stepOf(first)
   const whom = <span className="sr-only">: {first.name}, {testsOf(group)}</span>
   const own = `/provider/laboratory/work/${encodeURIComponent(first.workItemId)}`
@@ -74,14 +76,15 @@ export function CallRow({ group, now }: { readonly group: CallGroup; readonly no
       {first.carriedOnBy ? <p className="m-0 break-words text-[14px] text-ink-2">{first.carriedOnBy} goes on with this.</p> : null}
       {first.warned ? <p className="m-0 text-[14px] text-ink-2">The patient was warned.</p> : null}
       {warn && step === 'check' ? <p className="m-0 text-[14px] font-medium text-ink">Not checked. You may warn the patient.</p> : null}
-      {step === 'settle' ? <p className="m-0 text-[14px] font-medium text-ink">{warn ? WALK_IN_WORDS.SWAP_OPEN : 'Settle first whose sample it is.'}</p> : null}
+      {step === 'settle' ? <p className="m-0 text-[14px] font-medium text-ink">{warn ? WALK_IN_WORDS.SWAP_OPEN : 'Settle first whose sample it is.'}{settles ? '' : ` ${ASK_WHO_SETTLES}`}</p> : null}
       {first.about === 'ended' ? <p className="m-0 max-w-prose text-[14px] text-ink-2">Still here? If a new sample can be tested and checked within 30 minutes, do that first and ask them to stay.</p> : null}
     </div>
     <div className="flex flex-wrap gap-2">
       {/* To settle whose sample it is can take long: where they may be warned, that is what to do now. */}
       {warn ? <Button variant={step === 'settle' ? 'primary' : undefined} icon={Phone} to={warnAddress(first)}>Warn the patient{whom}</Button> : null}
       {step === 'call' ? <Button variant="primary" icon={Phone} to={callAddress(first)}>Call{whom}</Button>
-        : <Button variant={warn && step === 'settle' ? undefined : 'primary'} iconRight={ArrowRight} to={own}>{STEP_WORDS[step]}{whom}</Button>}
+        : step === 'settle' ? <WhoseSampleLink requestId={first.requestId} from="Back to the calls" variant={warn ? undefined : 'primary'} size="md">{whom}</WhoseSampleLink>
+          : <Button variant="primary" iconRight={ArrowRight} to={own}>{STEP_WORDS[step]}{whom}</Button>}
     </div>
   </li>
 }
