@@ -157,6 +157,8 @@ describe('the launch build check refuses a build staging refuses', () => {
       /names a service worker/],
     ['a manifest icon from outside the build', { 'health-id.webmanifest': JSON.stringify({ ...JSON.parse(manifest), icons: [{ src: 'https://cdn.example.test/i.png' }] }) },
       /names an icon/],
+    ['a size rule older Safari leaves out', { [STYLE]: 'body{margin:0}@media (pointer:coarse) and (width<=768px){body{margin:1px}}\n' },
+      /index-GhIjKl34\.css has a size rule older Safari leaves out/],
     ['a service worker', { 'service-worker.js': 'self.skipWaiting()' }, /service-worker\.js is a service worker/],
     ['a Workbox worker', { 'workbox-1a2b3c4d.js': 'self.skipWaiting()' }, /workbox-1a2b3c4d\.js is a service worker/],
     ['a regular expression older Safari can\'t read', { [ENTRY]: 'const y=/(?<!x)y/g;document.title=document.title.replace(y,"")\n' },

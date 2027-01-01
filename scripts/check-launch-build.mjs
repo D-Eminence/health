@@ -107,6 +107,8 @@ const SHELL_REFUSALS = Object.freeze([
   [/\.on[a-z]+\s*=(?!=)/, 'assigns an event handler property'],
   [/caches\.open\s*\((?!SHELL_CACHE\))/, 'opens a cache other than its own'],
 ])
+// A size rule in its newer form, "@media (width<=768px)", which Safari before 16.4 leaves out (vite.config.ts, cssTarget).
+const NEWER_SIZE_RULE = /@media[^{;]*\([^)]*[<>]/
 const SHELL_EVENTS = new Set(['install', 'activate', 'fetch', 'message'])
 const TEXT_FILE = /\.(?:html|js|css|svg)$/
 const LOOKBEHIND = /\(\?<[=!]/
@@ -368,6 +370,9 @@ for (const path of paths) {
   if (path.endsWith('.js') && /\bserviceWorker\b/.test(source)) {
     if (PUSH_DEVICE_CHUNK.test(path)) inspectPushDeviceChunk(path, source, failures)
     else failures.push(`${path} registers a service worker`)
+  }
+  if (path.endsWith('.css') && NEWER_SIZE_RULE.test(source)) {
+    failures.push(`${path} has a size rule older Safari leaves out (${NEWER_SIZE_RULE.exec(source)[0]}…); write it as min-width or max-width (build.cssTarget)`)
   }
   if (path === 'sw.js') inspectServiceWorker(source, failures)
   if (path === 'sw-outreach.js') inspectOutreachShell(source, failures)

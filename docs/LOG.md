@@ -4199,3 +4199,11 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   libraries' code included.
 - **Tests:** `replaceWhere.test.ts`, `RecordAnswer.test.tsx`, `outreachExport.test.ts`, `PharmacyLaunch.test.tsx`,
   `EhrBlueSupportChat.test.tsx`, `launchBuildShell.test.ts`.
+
+## 2027-01-01: older Safari follows the size rules
+
+- The styles are built with their size rules in the form every browser reads, `(max-width: 768px)`. Before, the build wrote
+  `(width <= 768px)`, which Safari before 16.4 leaves out. The numbers are the same, and nothing else in the styles changes:
+  72 rules, compared file by file (`build.cssTarget` in `vite.config.ts`).
+- `npm run audit:launch-build` refuses a build that has one in the newer form.
+- **Tests:** `launchBuildShell.test.ts`.
