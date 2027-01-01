@@ -5,6 +5,7 @@ import { ArrowRight, Camera, Check, CircleCheck, Droplet, FlaskConical, IdCard, 
 import { Segmented } from '../../../kasuwa/interactive'
 import { ConfirmSheet, FormActions, FormPage, PatientBanner, Step } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Textarea, cx } from '../../../kasuwa/ui'
+import { isHidApiError } from '@hid/http'
 import { isAllowedPatientLookup, staffApi, type LabAccession } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { LAB_WORK, refusedWorkText, type RefusedWork } from '../../../staff/refusedWork'
@@ -28,7 +29,7 @@ import { onOneAlready, OnOneAlready } from '../pharmacy/saleAfter'
 // One Idempotency-Key per request as typed (a resend reuses it); `next()` gives the next request its own.
 import { useAttemptKey, type MadeHealthId } from '../pharmacy/walkIn'
 import { Labels, usePrint, type SampleLabel } from './labPrint'
-import { TakenField, takenMoment, takenProblem } from './labSteps'
+import { TIME_NOT_ALLOWED, TIME_REFUSED, TakenField, takenMoment, takenProblem, timeNotAllowedFor } from './labSteps'
 import { normalizeHealthId, normalizePhone, reasonProblem, stampText } from './labText'
 
 const WORK = '/provider/laboratory/work'
@@ -530,8 +531,10 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
   async function collect() {
     if (busy) return
     setBusy(true); setProblem('')
+    let test = ''
     try {
       for (const row of rows) {
+        test = row.test?.name ?? 'the test'
         let accession = made.current.get(row.workItemId)
         if (!accession) { accession = await staffApi.createLabAccession(facilityId, row.workItemId, types[row.workItemId]!.trim(), reason.trim()); made.current.set(row.workItemId, accession) }
         for (const specimen of accession.specimens.filter(entry => entry.status === 'required')) {
@@ -545,7 +548,8 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
       setDone([...made.current.values()])
     } catch (caught) {
       setAsking(false)
-      setProblem(errorText(caught, 'The samples could not be recorded. Try again: nothing is made twice.'))
+      setProblem(isHidApiError(caught) && caught.code === TIME_REFUSED ? rows.length > 1 ? timeNotAllowedFor(test) : TIME_NOT_ALLOWED
+        : errorText(caught, 'The samples could not be recorded. Try again: nothing is made twice.'))
     } finally { setBusy(false) }
   }
   const labels: SampleLabel[] = (done ?? []).flatMap((accession, index) => accession.specimens.map(specimen => ({
