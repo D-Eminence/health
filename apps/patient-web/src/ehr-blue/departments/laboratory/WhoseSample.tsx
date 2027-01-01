@@ -13,6 +13,7 @@ import { reasonOf, settles } from '../commerce/stillUnsure'
 import { useDeptAccess } from '../parts/access'
 import { useAskBeforeLeaving } from '../parts/askBeforeLeaving'
 import { requestBanner } from './LabRequest'
+import { useStaysInView } from './listFocus'
 import { SWAP_PERMISSION, WHOSE_SAMPLE } from './MaySwapped'
 import { PickRequests } from './PickRequests'
 import { Refused } from './Refused'
@@ -70,6 +71,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
   useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
   // This page stands in another place than the one that said it was loading, and the focus went with that one.
   useLayoutEffect(() => focus('lab-whose-title', true), [focus])
+  useStaysInView(unsure && !sending)
   useAskBeforeLeaving(sending || unsure, go => setLeaving(() => go))
 
   const { request: { id, number }, details, tests } = request
