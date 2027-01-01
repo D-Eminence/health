@@ -216,6 +216,20 @@ describe('the results of a request made for the wrong person', () => {
       expect(steps()[0]).toMatch(URGENT)
     })
 
+  it.each([['was put on it while the page was open', [], ['w-3']], ['went off it then', ['w-3'], []]] as const)('are urgent too where the call about them %s', async (_what, before, after) => {
+    critical = [...before]; results['w-3'] = checked('result-3')
+    await open([POTASSIUM]); why(); critical = [...after]; await press()
+    expect(steps()[0]).toMatch(URGENT)
+  })
+
+  // The page would otherwise have nothing to answer, and no press could ever be taken.
+  it('are asked about where the server asks, whatever the page makes of them', async () => {
+    results['w-3'] = entered('result-3', { status: 'entered_in_error' })
+    api.endLabWalkInForWrongPerson.mockRejectedValueOnce(refusal(422, 'CRITICAL_ANSWER_NEEDED', { details: [{ field: 'tests', messages: ['w-3'] }] }))
+    await open([POTASSIUM]); why(); await press(); say('Potassium', 'No'); await press()
+    expect(kept.map(({ body }) => body.criticalAnswers)).toEqual([[{ workItemId: 'w-3', critical: false }]])
+  })
+
   it('are asked about where they can’t be read either, and says so', async () => {
     results['w-3'] = refusal(503, 'UNAVAILABLE')
     await open([POTASSIUM, { ...SODIUM, giveOut: { paper: null, file: null } }])
@@ -324,8 +338,9 @@ describe('a result that can’t be shown', () => {
   })
 
   it('doesn’t hold back one that was checked', async () => {
-    results['w-3'] = released('result-3'); await open([{ ...POTASSIUM, giveOut: { paper: null, file: null } }]); why(); unread(); await press()
-    expect([sent(), steps().includes('Tell anyone who has a printed copy not to use it.')]).toEqual([[[]], true])
+    reads(8.4, { status: 'released', currentReleasedVersion: 1 }, { abnormalFlag: 'critical_candidate', releaseStatus: 'released' })
+    await open([{ ...POTASSIUM, giveOut: { paper: null, file: null } }]); why(); unread(); await press()
+    expect([sent(), /^This value was critical\./.test(steps()[0]!)]).toEqual([[[]], true])
   })
 
   it('has to be answered again where the request says that it is another version', async () => {

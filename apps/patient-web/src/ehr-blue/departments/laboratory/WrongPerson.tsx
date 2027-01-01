@@ -78,8 +78,8 @@ const hasResult = ({ results }: Opened, test: WalkInRequestTest) => {
   return Boolean(test.resultId) && (result ? !isWithdrawn(result) : test.giveOut?.paper !== 'RESULT_WITHDRAWN')
 }
 /** Nobody had checked these, or the laboratory's server asks about them too (`also`). Of one that can't be read the request says at least that it, or its correction, wasn't released. */
-const askedOf = (opened: Opened, also: readonly string[]) => open(opened.request).filter(test => hasResult(opened, test) && (also.includes(test.workItemId)
-  || (opened.results.has(test.workItemId) ? opened.results.get(test.workItemId)!.status === 'entered_unverified' : test.giveOut?.paper === 'RESULT_NOT_RELEASED' || test.giveOut?.paper === 'CORRECTION_WAITING')))
+const askedOf = (opened: Opened, also: readonly string[]) => open(opened.request).filter(test => also.includes(test.workItemId) || (hasResult(opened, test)
+  && (opened.results.has(test.workItemId) ? opened.results.get(test.workItemId)!.status === 'entered_unverified' : test.giveOut?.paper === 'RESULT_NOT_RELEASED' || test.giveOut?.paper === 'CORRECTION_WAITING')))
 /** What of a result says what to do about it, for one that couldn't be read: nothing but what was answered, or flagged elsewhere. */
 const NOT_READ = { currentVersion: 0, revisions: [] as LabResult['revisions'] } as Pick<LabResult, 'currentVersion' | 'revisions'> as LabResult
 
