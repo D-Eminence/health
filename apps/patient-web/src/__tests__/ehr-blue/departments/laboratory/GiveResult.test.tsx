@@ -790,6 +790,7 @@ describe('what was asked of one says nothing of another', () => {
     ['somebody else is named to collect it', () => change({ details: { ...atServer.details, collector: { name: 'Kemi Example', relation: 'aunt' } } }), 'Kemi Example, aunt'],
     ['the name was corrected', () => change({ details: { ...atServer.details, name: 'Ada Corrected (fictional)' } }), 'Name: Ada Corrected (fictional)'],
     ['the age was corrected', () => change({ details: { ...atServer.details, age: { value: 35, unit: 'years' } } }), 'Age: 35 years'],
+    ['they got older', () => change({ details: { ...atServer.details, ageNow: { value: 35, unit: 'years' } } }), 'Age: 35 years'],
   ])('starts again where %s', async (_what, correct, words) => {
     request(SISTER)
     await open(); await press(PAPER)
@@ -821,6 +822,12 @@ describe('what was asked of one says nothing of another', () => {
 
   it('gives somebody who is 18 by now their own result, though an adult is still named with them', async () => {
     request({ guardian: { name: 'Kemi Example', relation: 'mother' } })
+    await open(); await press(PAPER)
+    expect(sheet().textContent).toContain('Give the paper only to Ada Example (fictional), the patient.')
+  })
+
+  it('counts an age that was typed on to today', async () => {
+    request({ age: { value: 17, unit: 'years' }, ageNow: { value: 18, unit: 'years' }, guardian: { name: 'Kemi Example', relation: 'mother' } })
     await open(); await press(PAPER)
     expect(sheet().textContent).toContain('Give the paper only to Ada Example (fictional), the patient.')
   })
@@ -1902,7 +1909,7 @@ describe('where it isn’t offered', () => {
   })
 
   it('leads to whose sample it is, as the request says it stands', async () => {
-    const held = [ready('work-item-1', { giveOut: { paper: 'SWAP_OPEN', file: 'SWAP_OPEN' } })], may = { permissions: [...MAY, 'lab.specimen.reject'] }
+    const held = [ready('work-item-1', { giveOut: { paper: 'SWAP_OPEN', file: 'SWAP_OPEN' } })], may = { permissions: [...MAY, 'lab.walk-in.create'] }
     request({}, held, { swap: 'named' })
     await show({}, may)
     const link = await screen.findByRole('link', { name: 'Whose sample is it?' })

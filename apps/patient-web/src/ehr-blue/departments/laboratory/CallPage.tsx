@@ -7,7 +7,7 @@ import { FormActions, FormPage } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, Field, Input, Textarea, cx } from '../../../kasuwa/ui'
 import { staffApi, type LabResult } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
-import { ageText, type CalledPerson, type CallHow, type LabCall, type LabCallInput, type WalkInRequest } from '../../../staff/labWalkIns'
+import { ageOf, ageText, type CalledPerson, type CallHow, type LabCall, type LabCallInput, type WalkInRequest } from '../../../staff/labWalkIns'
 import { isLostAnswer } from '../commerce/api'
 import { labCounterOpen } from '../commerce/served'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
@@ -19,7 +19,7 @@ import { CallRow } from './CallsCard'
 import { ResultValue, takenMoment } from './labSteps'
 import { personBanner } from './LabRequest'
 import { Refused } from './Refused'
-import { whoseSampleHref } from './requestSearch'
+import { ASK_WHO_SETTLES, useSettlesSwaps, WhoseSampleLink } from './MaySwapped'
 import { sexWord } from './stage'
 import { Tick } from './Tick'
 import { WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS, walkInAnswer } from './walkInAnswer'
@@ -184,14 +184,16 @@ function OneCall({ facilityId, workItemId, about, early }: {
   const warn = early || swap, repeat = warn && first !== null && repeatFirst(first), step = first ? stepOf(first) : 'call'
   // Checked or released meanwhile, or not yet, or warned: what is to be done is another thing than this page's.
   const callable = first !== null && (warn ? mayWarn(first, now) : step === 'call')
+  const settles = useSettlesSwaps()
   const people = first ? peopleOf(first, shows.request) : []
   const who = people.find(({ key }) => key === draft.who)
   const facts = { sensitive: first?.sensitive === true, critical: first?.about === 'critical', swap }
   const call = callOf(draft, who, facts)
   const warnFrom = first?.about === 'critical' && !first.warned && !mayWarn(first, now) && (step === 'check' || step === 'settle') ? warnableFrom(first) : null
   const due = first && dueWords(first, now), tried = first && triedWords(first, now)
-  const born = details?.dateOfBirth ? formatDate(details.dateOfBirth) : details?.age ? ageText(details.age) : null
-  const birth = details?.dateOfBirth ? 'date of birth' : details?.age ? 'age' : 'date of birth or age'
+  const age = details && ageOf(details)
+  const born = details?.dateOfBirth ? formatDate(details.dateOfBirth) : age ? ageText(age) : null
+  const birth = details?.dateOfBirth ? 'date of birth' : age ? 'age' : 'date of birth or age'
 
   const shown = group !== null && callable
   const stands: Stands | null = first ? { about: first.about, tests: group!.calls.map(call => ({ id: call.workItemId, name: call.testName, value: valueOf(call) })),
@@ -311,7 +313,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
 
   return <FormPage wide back={{ to: WORK_LIST, label: 'Back to the work list' }} title={<span id="lab-call-title" tabIndex={-1} className="outline-none">{warn ? 'Warn the patient' : 'Call the patient'}</span>}
     description={first ? `${first.number} · ${tests}` : undefined}>
-    {first ? personBanner({ name: first.name, age: details?.age ? ageText(details.age) : null, sex: sexWord(details?.sex), dateOfBirth: details?.dateOfBirth ?? null, hidText: 'No Health ID' }) : null}
+    {first ? personBanner({ name: first.name, age: age ? ageText(age) : null, sex: sexWord(details?.sex), dateOfBirth: details?.dateOfBirth ?? null, hidText: 'No Health ID' }) : null}
     {read.error ? <Alert intent="error" title="Couldn’t load the calls" action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>{read.error}</Alert> : null}
     {request.error ? <Alert intent="error" title="Couldn’t load this request" action={<Button size="sm" icon={RotateCcw} onClick={request.reload}>Try again</Button>}>{request.error}</Alert> : null}
     {read.status === 'off' ? <Alert intent="warning">Calls can’t be opened here yet.</Alert> : null}
@@ -330,10 +332,11 @@ function OneCall({ facilityId, workItemId, about, early }: {
       <p className="m-0 text-[15px] text-ink-2">{swap && first.warned ? 'The patient was warned. Say no value until it is clear whose sample it is.'
         : step === 'check' && first.warned ? 'Check the result as soon as you can, then make the full call.' : step === 'check' ? 'Check the result first.'
           : step === 'settle' ? 'Settle first whose sample it is.' : step === 'release' ? 'Release the result first, then call.'
-            : first.about !== 'critical' ? 'There is something else to tell the patient now.' : 'The result is checked: make the full call.'}{warnFrom ? ` A warning is possible from ${formatTimeOrDateTime(warnFrom, now)}.` : ''}</p>
+            : first.about !== 'critical' ? 'There is something else to tell the patient now.' : 'The result is checked: make the full call.'}{warnFrom ? ` A warning is possible from ${formatTimeOrDateTime(warnFrom, now)}.` : ''}{step === 'settle' && !settles ? ` ${ASK_WHO_SETTLES}` : ''}</p>
       <div className="flex flex-wrap gap-2">
         {mayWarn(first, now) ? <Button icon={Phone} to={warnAddress(first)}>Warn the patient</Button> : null}
-        <Button variant="primary" to={step === 'call' ? callAddress(first) : step === 'settle' ? whoseSampleHref(first.requestId) : `${WORK_LIST}/${encodeURIComponent(first.workItemId)}`}>{step === 'call' ? 'Go to the call' : STEP_WORDS[step]}</Button>
+        {step === 'settle' ? <WhoseSampleLink requestId={first.requestId} from="Back to the call" variant="primary" size="md" />
+          : <Button variant="primary" to={step === 'call' ? callAddress(first) : `${WORK_LIST}/${encodeURIComponent(first.workItemId)}`}>{step === 'call' ? 'Go to the call' : STEP_WORDS[step]}</Button>}
       </div>
     </div></Card> : null}
 

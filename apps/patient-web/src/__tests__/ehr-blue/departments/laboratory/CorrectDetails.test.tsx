@@ -274,6 +274,19 @@ describe('Correct the details', () => {
     expect(kept.map(({ body }) => body.reason)).toEqual(['Married since'])
   })
 
+  it('says when an age was said, and how old they are today, until another is typed', async () => {
+    const said = { dateOfBirth: null, age: { value: 42, unit: 'years', saidOn: '2025-11-03' }, ageNow: { value: 43, unit: 'years' } } as const
+    await open(said)
+    const hint = () => document.getElementById(box('Age in years').getAttribute('aria-describedby') ?? '')?.textContent
+    expect([box('Age in years').value, hint(), document.body.textContent?.includes('43 years')]).toEqual(['42', 'As said on 3 Nov 2025. Today: 43 years.', true])
+    let slip = ''
+    vi.spyOn(window, 'print').mockImplementation(() => { slip = document.querySelector('[data-lab-print="request"]')?.textContent ?? '' })
+    type('Phone', '0803 999 0000'); await press('Continue'); await press('Print the new slip')
+    expect([slip.includes('43 years'), slip.includes('42 years')]).toEqual([true, false])
+    await press('Back'); type('Age in years', '44')
+    expect(hint()).toBeUndefined()
+  })
+
   it('has a new slip signed where the doctor may be told now, and says who signs what', async () => {
     await open({}, { outside: DOCTOR }, { tests: [FBC, MALARIA, walkInTest('w-3', { testName: 'Widal test', ended: { at: 'x' } })] })
     pick('May we tell Dr Demo Outside about the result?', 'Yes'); await press('Continue')

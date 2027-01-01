@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, FlaskConical, Printer } from 'lucide-react'
-import { formatDateTime } from '@hid/ui/display'
+import { formatDate, formatDateTime } from '@hid/ui/display'
 import { ConfirmSheet, FormActions, FormPage, PageState } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, EmptyState, Field, Input } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
-import type { DetailsCorrected, WalkInRequest } from '../../../staff/labWalkIns'
+import { ageText, type DetailsCorrected, type WalkInRequest } from '../../../staff/labWalkIns'
 import { refusedWorkText } from '../../../staff/refusedWork'
 import { isLostAnswer } from '../commerce/api'
 import { useAttemptKey } from '../commerce/attemptKey'
@@ -14,7 +14,7 @@ import { reasonOf, settles } from '../commerce/stillUnsure'
 import { useDeptAccess } from '../parts/access'
 import { useAskBeforeLeaving } from '../parts/askBeforeLeaving'
 import { StepCard } from '../pharmacy/walkIn'
-import { changesOf, correctionOf, DETAIL_BOXES, detailsProblems, DETAILS_WORDS, draftOf, newPhone, onPage, onto, saysSo, signsAgain, type Change } from './correctDetails'
+import { changesOf, correctionOf, DETAIL_BOXES, detailsProblems, DETAILS_WORDS, draftOf, newPhone, olderNow, onPage, onto, saysSo, signsAgain, type Change } from './correctDetails'
 import { usePrint } from './labPrint'
 import { requestBanner } from './LabRequest'
 import { useStaysInView } from './listFocus'
@@ -191,9 +191,10 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
   }
 
   if (done) return page(<Corrected done={done} request={base} />)
+  const older = olderNow(base, draft)
   const printSlip = () => {
     const { patient, guardian, noAdultReason, agreed } = requestOf(draft)
-    print('request', <RequestSlip corrected facility={facilityName} request={{ patient, guardian, noAdultReason, agreed, outside: request.outside }}
+    print('request', <RequestSlip corrected facility={facilityName} request={{ patient: older ? { ...patient, age: older.now } : patient, guardian, noAdultReason, agreed, outside: request.outside }}
       made={{ request, bill: base.bill?.number ? { number: base.bill.number } : null, slip: { tests: base.tests.filter(test => !test.ended).map(test => test.testName), tellDoctor: agreed.tellDoctor, collector: agreed.collector } }} />)
   }
   const wrong = (at: Asked) => problem?.at === at ? `lab-details-${at}-wrong` : undefined
@@ -207,7 +208,7 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
     <StepCard anchor="lab-details-step-1" n={1} title="What is right?" hint="Change only what is wrong." current={step === 1} done={false}>
       <form className="flex flex-col gap-5" noValidate onSubmit={check}>
         <Alert intent="info" live={false}>Only for the same person. If the request was made for somebody else, don’t change the name here.</Alert>
-        <PatientFields form={form} child={child} />
+        <PatientFields form={form} child={child} ageHint={older ? `As said${older.said.saidOn ? ` on ${formatDate(older.said.saidOn)}` : ' then'}. Today: ${ageText(older.now)}.` : undefined} />
         {draft.paper === 'yes' ? <TextField form={form} box="doctorPhone" label={`Phone of ${draft.doctor}`} optional type="tel" inputMode="tel" maxLength={32} /> : null}
         <Questions form={form} child={child} corrected />
         {failed}

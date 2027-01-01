@@ -1272,6 +1272,8 @@ const labRelease = result => {
   Object.assign(result, { status: 'released', verificationStatus: 'verified', currentReleasedVersion: result.currentVersion })
 }
 const labPaid = n => ({ billId: `bill-lab-paid-${n}`, status: 'paid', dueKobo: 0, receiptNumber: `R-000${370 + n}` })
+/** An age that was typed then, as old as they are today. */
+const labAgeNow = (age, saidOn) => age && { value: age.value + Math.floor((Date.now() - Date.parse(saidOn)) / (MIN * 60 * 24 * { days: 1, months: 30.44, years: 365.25 }[age.unit])), unit: age.unit }
 /** The requests of people who walked in, by their id: what was asked, and how to reach them. */
 const walkIns = new Map()
 /** The tests of one person who walked in, each `[id, test, tube, more]`: one row on the work list for each. */
@@ -1613,7 +1615,8 @@ function labRoute(method, path, { body, query, headers } = {}) {
     const resultOf = labResultOf
     if (method === 'GET' && !counter[2]) {
       const bill = pocBills.find(entry => entry.lines.some(line => rows.some(work => work.id === line.workItemId)))
-      return [200, { ...made, swap: rows.find(work => work.walkIn.swap)?.walkIn.swap ?? null, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, sensitive: work.walkIn.private, tube: work.walkIn.tube, sample: work.sample,
+      return [200, { ...made, details: { ...made.details, age: made.details.age && { ...made.details.age, saidOn: made.request.takenAt }, ageNow: labAgeNow(made.details.age, made.request.takenAt) },
+        swap: rows.find(work => work.walkIn.swap)?.walkIn.swap ?? null, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, sensitive: work.walkIn.private, tube: work.walkIn.tube, sample: work.sample,
         takeAgain: work.walkIn.takeAgain, checkAgain: work.walkIn.checkAgain, notForAge: work.walkIn.notForAge, ended: work.walkIn.ended, resultId: resultOf(work)?.id ?? null, resultVersion: resultOf(work)?.currentReleasedVersion ?? null,
         giveOut: labGiveOut(work), privateTalkNeeded: work.walkIn.private || labNeedsDoctor(work) })),
       handOvers: made.handOvers, bill: bill ? { id: bill.id, number: bill.number, status: bill.status, totalKobo: bill.totalKobo, dueKobo: bill.dueKobo, refundDueKobo: Math.max(0, bill.paidKobo - bill.totalKobo) } : rows[0]?.bill ? { id: rows[0].bill.billId, status: rows[0].bill.status, dueKobo: 0, refundDueKobo: 0 } : null }]

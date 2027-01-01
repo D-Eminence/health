@@ -6,7 +6,7 @@ import { ArrowRight, Ban, Check, Pencil, Phone, Printer, RotateCcw, Wallet } fro
 import { FormPage, PatientBanner } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, DescriptionList, cx } from '../../../kasuwa/ui'
 import { staffApi, type LabAccession, type LabExecution, type LabWorkItem } from '../../../staff/api'
-import { ageText, type WalkInRequest } from '../../../staff/labWalkIns'
+import { ageOf, ageText, type WalkInRequest } from '../../../staff/labWalkIns'
 import { useFocusById } from '../../../staff/focus'
 import { isWithdrawn, savedOverWithdrawn, WITHDRAW_PERMISSION, type WithdrawReason } from '../../../staff/labWithdrawal'
 import { cannotCompleteOffered, licenceLine, routeClosedForWork, wrongPatientOffered } from '../../../staff/orderRoutes'
@@ -63,8 +63,10 @@ export function personBanner(person: LabPerson, compact = false): ReactNode {
 }
 
 /** As the request itself has them: read again while a page is open, where the row on the list is not. */
-export const requestBanner = ({ name, age, sex, dateOfBirth }: WalkInRequest['details'], compact = false): ReactNode =>
-  personBanner({ name, age: age ? ageText(age) : null, sex: sexWord(sex), dateOfBirth: dateOfBirth ?? null, hidText: 'No Health ID' }, compact)
+export function requestBanner(details: WalkInRequest['details'], compact = false): ReactNode {
+  const age = ageOf(details)
+  return personBanner({ name: details.name, age: age ? ageText(age) : null, sex: sexWord(details.sex), dateOfBirth: details.dateOfBirth ?? null, hidText: 'No Health ID' }, compact)
+}
 
 export function subjectOf(item: LabWorkItem): LabSubject {
   const person = personOf(item)

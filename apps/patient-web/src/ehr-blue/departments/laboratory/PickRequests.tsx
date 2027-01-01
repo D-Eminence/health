@@ -40,7 +40,7 @@ export function PickRequests({ facilityId, own, picked, onPick, problem }: {
     <form role="search" noValidate className="flex flex-col gap-2" onSubmit={search}>
       <div className="flex flex-wrap items-center gap-2">
         <Input id="lab-pick" icon={Search} type="search" aria-label="The other request’s number, phone number or name" placeholder="Number, phone or name" value={typed} maxLength={SEARCH_MAX} autoComplete="off"
-          aria-invalid={wrong || undefined} aria-describedby={wrong ? 'lab-pick-wrong' : problem?.id} onChange={event => { setTyped(event.target.value); setWrong(false) }} className="min-w-0 flex-[1_1_14rem] @3xl:max-w-md" />
+          aria-invalid={wrong || problem !== null || undefined} aria-describedby={wrong ? 'lab-pick-wrong' : problem?.id} onChange={event => { setTyped(event.target.value); setWrong(false) }} className="min-w-0 flex-[1_1_14rem] @3xl:max-w-md" />
         <Button type="submit">Search</Button>
       </div>
       {wrong ? <p id="lab-pick-wrong" className="m-0 text-[14px] font-medium text-danger-ink">{SEARCH_BY}</p> : null}

@@ -25,7 +25,8 @@ export interface WalkInTest {
 export interface WalkInTests { readonly items: readonly WalkInTest[]; readonly nextPage: number | null; readonly listVersion: number }
 
 export type AgeUnit = 'days' | 'months' | 'years'
-export interface WalkInAge { readonly value: number; readonly unit: AgeUnit }
+/** `saidOn`: when it was typed, where the server says so. */
+export interface WalkInAge { readonly value: number; readonly unit: AgeUnit; readonly saidOn?: string }
 /** Somebody else named on a request: the adult with a child, or who may fetch the paper. */
 export interface WalkInPerson { readonly name: string; readonly relation: string }
 
@@ -114,6 +115,8 @@ export interface WalkInRequest {
   readonly details: {
     readonly name: string; readonly phone: string | null
     readonly sex?: string | null; readonly dateOfBirth?: string | null; readonly age?: WalkInAge | null
+    /** As old as they are today, where an age was typed: `age` stays what was said then. */
+    readonly ageNow?: WalkInAge | null
     readonly secondContact?: { readonly name: string; readonly phone: string } | null
     readonly guardian: WalkInPerson | null
     /** Who may fetch the paper for them. */
@@ -211,6 +214,8 @@ export interface SampleNoGoodAnswer {
 
 /** "Could this sample be someone else's?" With yes, whose: the results of those requests are held too, until it is settled there. */
 export interface SwapAnswerInput { readonly answer: 'no' | 'yes'; readonly otherRequestIds: readonly string[]; readonly reason: string }
+/** How the request stands now: asked once more where another of its samples was marked since. */
+export type SwapAnswered = { readonly swap?: WalkInRequest['swap'] } | undefined
 
 export type CalledPerson = 'patient' | 'guardian' | 'outside_doctor' | 'hospital_doctor' | 'second_contact' | 'other'
 export type CallHow = 'phone' | 'in_person' | 'message' | 'handed_on'
@@ -321,4 +326,6 @@ export interface HandOver {
 }
 
 /** "5 days", "1 month", "34 years". */
+/** How old they are today, where no date of birth is known. What was typed then is for the box it is corrected in. */
+export const ageOf = ({ age, ageNow }: WalkInRequest['details']): WalkInAge | null => ageNow ?? age ?? null
 export const ageText = ({ value, unit }: WalkInAge): string => `${value} ${value === 1 ? unit.slice(0, -1) : unit}`

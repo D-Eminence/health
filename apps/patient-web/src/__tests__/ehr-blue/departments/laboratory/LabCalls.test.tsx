@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useLocation } from 'react-router-dom'
+import { Route, Routes, useLocation } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import type { LabWorkItem } from '../../../../staff/api'
 import type { LabCall, LabCallInput, WalkInRow } from '../../../../staff/labWalkIns'
@@ -30,7 +30,7 @@ vi.mock('../../../../staff/App', async () => {
 })
 
 const REAL_LAB = 'f7000000-0000-4000-8000-0000000000aa'
-const ALL = ['lab.work-item.read', 'lab.accession.read', 'lab.execution.read', 'lab.result.enter', 'lab.specimen.collect', 'lab.specimen.receive']
+const ALL = ['lab.work-item.read', 'lab.walk-in.create', 'lab.accession.read', 'lab.execution.read', 'lab.result.enter', 'lab.specimen.collect', 'lab.specimen.receive']
 /** Nigeria's clock says 10:00 on Friday 1 January 2027. */
 const NOW = Date.parse('2027-01-01T09:00:00.000Z')
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
@@ -67,7 +67,9 @@ const loseTheAnswer = () => api.saveLabCall.mockImplementationOnce(async (...ask
 /** The next press never arrives. */
 const neverArrives = () => api.saveLabCall.mockRejectedValueOnce(lost())
 
-const Where = () => <output data-testid="where" hidden>{useLocation().pathname}</output>
+const Where = () => { const { pathname, state } = useLocation(); return <output data-testid="where" data-from={JSON.stringify(state)} hidden>{pathname}</output> }
+/** What Back says on the page that was opened. */
+const backSays = () => screen.getByTestId('where').dataset.from
 const where = () => screen.getByTestId('where').textContent
 function as(permissions: readonly string[] = ALL, overrides: Partial<FakeFacility> = {}) { session.facility = fakeFacility([...permissions], overrides) }
 const click = async (name: string | RegExp, place: HTMLElement = document.body) => { await act(async () => { const button = within(place).getByRole('button', { name }); button.focus(); fireEvent.click(button) }) }
@@ -366,6 +368,17 @@ describe('a call about a sample that may be someone else’s, on the list', () =
     await waitFor(() => expect(here().textContent).toContain('The patient was warned.'))
     expect(here().textContent).toContain('Settle first whose sample it is.')
     expect(buttons()).toEqual([['Whose sample is it?', WHOSE]])
+  })
+  it('leads there with the way back to the calls', async () => {
+    await list(call({ swapOpen: true }))
+    fireEvent.click(within(here()).getByRole('link', { name: /^Whose sample is it/ }))
+    expect([where(), backSays()]).toEqual([WHOSE, expect.stringContaining('"Back to the calls"')])
+  })
+  it('sends who can’t settle it to a colleague', async () => {
+    as(ALL.filter(name => name !== 'lab.walk-in.create'))
+    await list(call({ swapOpen: true }))
+    expect(here().textContent).toContain('It may be someone else’s sample. Warn them without the value. Ask a colleague in the laboratory who can.')
+    expect(buttons()).toEqual([['Warn the patient', '/provider/laboratory/calls/w-1/critical']])
   })
   it('changes nothing for one that was taken back, or a new sample', async () => {
     await list(call({ swapOpen: true, about: 'ended', state: null }))
@@ -2149,6 +2162,24 @@ describe('warning somebody before the check', () => {
     expect(await screen.findByText('There is something else to tell the patient now.')).toBeTruthy()
     expect(screen.queryByText(/The result is checked/)).toBeNull()
     expect(link('Go to the call')).toBe('/provider/laboratory/calls/w-1/ended')
+  })
+
+  it('leads to whose sample it is with the way back to the call, or to a colleague', async () => {
+    calls(call({ about: 'correction', state: null, swapOpen: true })); api.labWalkInRequest.mockResolvedValue(walkInRequest())
+    const view = renderDept(<><Routes><Route path="/provider/laboratory/calls/*" element={<Calls />} /><Route path="*" element={null} /></Routes><Where /></>, { route: '/provider/laboratory/calls/w-1/correction' })
+    fireEvent.click(await screen.findByRole('link', { name: 'Whose sample is it?' }))
+    expect([where(), backSays()]).toEqual([WHOSE, expect.stringContaining('"Back to the call"')])
+    view.unmount(); as(ALL.filter(name => name !== 'lab.walk-in.create'))
+    renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/correction' })
+    expect(await screen.findByText('Settle first whose sample it is. Ask a colleague in the laboratory who can.')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Whose sample is it?' })).toBeNull()
+  })
+
+  it('asks for the age they are today, not the one that was typed', async () => {
+    calls(call()); api.labWalkInRequest.mockResolvedValue(walkInRequest({ dateOfBirth: null, age: { value: 5, unit: 'days', saidOn: '2026-12-01' }, ageNow: { value: 36, unit: 'days' } }))
+    renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/critical' })
+    await waitFor(() => expect(document.body.textContent).toContain('36 days'))
+    expect(document.body.textContent).not.toMatch(/\b5 days/)
   })
 
   it('says what comes next once they were warned of a sample that may be someone else’s', async () => {

@@ -340,6 +340,7 @@ describe('Take the sample', () => {
   })
 
   it('says that the sample may be swapped', async () => {
+    session.facility = fakeFacility([...ALL, 'lab.walk-in.create'])
     await open([FBC], { row: { swap: 'asked' } })
     expect(screen.getByText('The sample may be someone else’s').closest('[role]')?.textContent ?? document.body.textContent).toContain('Nothing of this request is given out until that is settled.')
     fireEvent.click(screen.getByRole('link', { name: 'Whose sample is it?' }))
@@ -1242,6 +1243,7 @@ describe('the same request while it is tested', () => {
   })
 
   it('leads to whose sample it is, and goes there once the sample is marked for that', async () => {
+    session.facility = fakeFacility([...ALL, 'lab.walk-in.create'])
     await testing({}, { swap: 'asked' })
     expect(screen.getByRole('link', { name: 'Whose sample is it?' }).closest('[data-intent]')!.textContent).toContain('The sample may be someone else’s.')
     api.labWalkInSampleNoGood.mockResolvedValueOnce({ takeAgain: ['w-1'], sameTube: [], swapQuestion: true })

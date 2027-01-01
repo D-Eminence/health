@@ -4,7 +4,7 @@ import { formatDate } from '@hid/ui/display'
 import { ChevronRight, RotateCcw, Search } from 'lucide-react'
 import { Alert, Badge, Button, Input, PageHeader } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
-import type { WalkInRequest } from '../../../staff/labWalkIns'
+import { ageOf, type WalkInRequest } from '../../../staff/labWalkIns'
 import { focusLost } from '../../../pageFocus'
 import { useDeptAccess } from '../parts/access'
 import { CorrectDetails } from './CorrectDetails'
@@ -61,7 +61,7 @@ function Find({ facilityId, permissions }: { readonly facilityId: string; readon
   }, [id, part, focus])
   /** The list says what the request itself says by now. */
   const [readNow] = useState(() => ({ request: { id: requestId }, details, tests }: WalkInRequest) => setFound(current => current && { ...current,
-    items: current.items.map(item => item.id !== requestId ? item : { ...item, name: details.name, sex: details.sex ?? null, dateOfBirth: details.dateOfBirth ?? null, age: details.age ?? null,
+    items: current.items.map(item => item.id !== requestId ? item : { ...item, name: details.name, sex: details.sex ?? null, dateOfBirth: details.dateOfBirth ?? null, age: ageOf(details),
       ended: tests.every(({ ended }) => ended) }) }))
 
   const count = found?.items.length ?? 0

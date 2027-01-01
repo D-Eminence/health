@@ -1,6 +1,6 @@
 import { formatDate, formatPhone } from '@hid/ui/display'
-import { ageText, type CorrectDetailsInput, type WalkInPerson, type WalkInRequest } from '../../../staff/labWalkIns'
-import { typedText } from '../../../typedNumber'
+import { ageText, type CorrectDetailsInput, type WalkInAge, type WalkInPerson, type WalkInRequest } from '../../../staff/labWalkIns'
+import { typedText, wholeNumber } from '../../../typedNumber'
 import { sexWord } from './stage'
 import { WALK_IN_WORDS } from './walkInAnswer'
 import { babysAge, doctorPhoneProblem, EMPTY_DRAFT, isAlone, isChild, patientProblems, requestOf, type Box, type Draft, type Problems, type YesNo } from './walkInForm'
@@ -37,6 +37,12 @@ export function draftOf({ request: { outside }, details }: WalkInRequest): Draft
     agreed: 'yes', tellDoctor: answered(details.tellDoctor),
     collect: collector === undefined ? '' : collector ? 'yes' : 'no', collector: collector?.name ?? '', collectorIs: collector?.relation ?? '',
   }
+}
+
+/** An age that was typed some time ago, with how old that makes them today: the box keeps what was said. Null once something else is typed. */
+export function olderNow({ details: { dateOfBirth, age, ageNow } }: WalkInRequest, draft: Draft): { readonly said: WalkInAge; readonly now: WalkInAge } | null {
+  return !dateOfBirth && age && ageNow && ageText(age) !== ageText(ageNow) && draft.by === 'age' && draft.unit === age.unit && wholeNumber(draft.age) === age.value
+    ? { said: age, now: ageNow } : null
 }
 
 /** The boxes in the order they stand on the page: the first one with something missing gets the focus. */
