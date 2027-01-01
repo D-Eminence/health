@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import type { LabWorkItem } from '../../../../staff/api'
@@ -263,8 +263,9 @@ describe('Find a request', () => {
       await screen.findByRole('button', { name: 'Find a request' })
       type(box, ' lab-2027-000001')
       expect(screen.queryByRole('button', { name: 'Search all requests' })).toBeNull()
+      api.findLabWalkIns.mockClear()
       await press('Find a request')
-      expect([where(), api.findLabWalkIns.mock.lastCall?.[1]]).toEqual([REQUESTS, 'ada'])
+      expect([where(), api.findLabWalkIns.mock.calls.map(([, q]) => q)]).toEqual([REQUESTS, ['ada']])
       list.unmount()
     }
   })
@@ -409,10 +410,14 @@ describe('Cancel tests', () => {
 
   it('asks for another reason in words, long enough for the server', async () => {
     await ready(FBC)
+    const seen: (string | null)[] = []
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value(this: Element) { seen.push(this.textContent) } })
+    onTestFinished(() => { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') })
     await press('Cancel this test'); pick('Another reason')
     type('What is the reason?', '  moved  ')
     await press('Cancel the test', sheet())
     expect([document.activeElement?.tagName, within(sheet()).getByText('Write at least 8 characters.').id]).toEqual(['TEXTAREA', document.activeElement?.getAttribute('aria-describedby')])
+    expect(seen).toEqual(['Write at least 8 characters.'])
     type('What is the reason?', '  Moved to   another town ')
     await press('Cancel the test', sheet())
     expect(kept.map(({ body }) => body.reason)).toEqual(['Moved to another town'])
@@ -456,6 +461,16 @@ describe('Cancel tests', () => {
     await press('Cancel the test', sheet())
     const keys = api.cancelLabWalkInTests.mock.calls.map(asked => asked[3] as string)
     expect(new Set(keys).size).toBe(2)
+  })
+
+  it('says that nothing was cancelled, of the press it speaks of', async () => {
+    await ready(FBC, MALARIA)
+    api.cancelLabWalkInTests.mockRejectedValueOnce(lost()).mockRejectedValueOnce(refusal(409, 'RESULT_ENTERED'))
+    await press('Cancel tests'); tick(/^Full blood count/); pick('Asked for by mistake')
+    await press('Cancel the test', sheet()); await press('Go back', sheet())
+    await press('Cancel tests'); tick(/^Malaria/); pick('Asked for by mistake')
+    await press('Cancel the test', sheet())
+    await waitFor(() => expect(focused()).toContain('Nothing was cancelled.'))
   })
 
   it('says why where it moved on meanwhile, and shows it as it is now', async () => {
