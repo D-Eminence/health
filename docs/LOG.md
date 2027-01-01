@@ -4716,7 +4716,9 @@ coordinator's points on health#460.
 - **A test that has left the lists** opens from its request all the same: it is read by itself.
 - **What was searched for** can be a name or a phone number. It is never in the address and never stored: in memory only, until they sign out.
 - **"Not taken at the counter at this age"** now says where to cancel it.
-- **Order:** after giving out a result. The laboratory's server doesn't have these routes yet. Real facilities don't see any of it.
+- **The keyboard's place** goes along when a test is opened from another page, and back to its card in the list afterwards. This holds at every
+  facility: before, it was lost on the page, or went to the list's heading.
+- **Order:** after giving out a result. The laboratory's server doesn't have these routes yet. Real facilities see nothing else of it.
 - **Code:** `laboratory/Requests.tsx`, `OneRequest.tsx`, `CancelTests.tsx`, `Owing.tsx`, `RequestLinks.tsx`, `olderItem.tsx`,
   `requestSearch.ts` (new), `GiveResult.tsx`, `LabRequest.tsx`, `Laboratory.tsx`, `Results.tsx`, `TakeSample.tsx`, `stage.ts`, `page.tsx`, `returnPaths.ts`,
   `kasuwa/parts.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`,

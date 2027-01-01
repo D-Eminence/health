@@ -323,6 +323,13 @@ describe('one request', () => {
     expect([where()?.split('?')[0], document.activeElement?.id]).toEqual([list, card])
   })
 
+  it('leaves the focus as the browser has it where a test is opened straight from its address', async () => {
+    api.labWorkItems.mockResolvedValue({ items: [item('w-2', { testName: 'Malaria parasite test', accessionId: 'accession-1', specimenStatuses: ['received'], executionStatuses: ['in_progress'] })] })
+    site(`${WORK}/w-2`)
+    await screen.findByRole('heading', { level: 1, name: 'Malaria parasite test' })
+    expect(document.activeElement).toBe(document.body)
+  })
+
   it('never calls a result ready that needs a doctor, or that was given out before', async () => {
     const CRITICAL = walkInTest('w-7', { testName: 'Potassium', sample, resultId: 'result-7', resultVersion: 1, giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } })
     request([READY, CRITICAL], { handOvers: [{ id: 'h-1', at: '2027-01-01T08:50:00.000Z', recordedAt: '2027-01-01T08:50:00.000Z', typedLater: false, by: null, form: 'paper', to: 'patient', way: null, sentTo: null,
