@@ -1668,6 +1668,18 @@ function labRoute(method, path, { body, query, headers } = {}) {
       }
       return keep(answer)
     }
+    if (counter[2] === '/swap-answers') {
+      const reason = String(body.reason ?? '').trim(), others = body.otherRequestIds, asked = rows.find(work => work.walkIn.swap)?.walkIn.swap
+      if (!['no', 'yes'].includes(body.answer) || !Array.isArray(others) || (body.answer === 'yes') !== others.length > 0 || others.includes(made.request.id) || reason.length < 8 || reason.length > 500) {
+        return pocProblem(400, 'VALIDATION_FAILED', 'A field is missing or wrong.')
+      }
+      if (others.some(id => !walkIns.has(id))) return pocProblem(404, 'WALK_IN_REQUEST_NOT_FOUND', 'No such request.')
+      if (!asked) return pocProblem(409, 'NOT_ASKED', 'Nobody asks that.')
+      if (asked === 'named' && body.answer === 'yes') return pocProblem(409, 'USE_WRONG_PERSON', 'Another request named this one.')
+      for (const work of rows) work.walkIn.swap = null
+      for (const work of labWork.filter(entry => others.includes(entry.walkIn?.requestId))) work.walkIn.swap ??= 'named'
+      return keep({ swap: null })
+    }
     const about = (status, code, works) => [status, { ...pocProblem(status, code, 'These tests.')[1], errors: [{ field: 'tests', messages: works.map(work => work.id) }] }]
     const asked = counter[2] === '/collect' ? body.samples?.map(sample => sample.workItemId) : counter[2] === '/contacts' ? body.tests?.map(test => test.workItemId) : counter[2] === '/hand-overs' ? body.results?.map(result => result.workItemId) : body.workItemIds
     const works = (asked ?? []).map(id => rows.find(work => work.id === id))
@@ -1738,18 +1750,6 @@ function labRoute(method, path, { body, query, headers } = {}) {
         return { workItemId: work.id, accessionId: accession.id, accessionNumber: accession.accessionNumber, specimen: accession.specimens[0].id, tube: work.walkIn.tube }
       })
       return keep({ tests, lateSample: drawn < Date.now() - DAY })
-    }
-    if (counter[2] === '/swap-answers') {
-      const reason = String(body.reason ?? '').trim(), others = body.otherRequestIds, asked = rows.find(work => work.walkIn.swap)?.walkIn.swap
-      if (!['no', 'yes'].includes(body.answer) || !Array.isArray(others) || (body.answer === 'yes') !== others.length > 0 || others.includes(made.request.id) || reason.length < 8 || reason.length > 500) {
-        return pocProblem(400, 'VALIDATION_FAILED', 'A field is missing or wrong.')
-      }
-      if (others.some(id => !walkIns.has(id))) return pocProblem(404, 'WALK_IN_REQUEST_NOT_FOUND', 'No such request.')
-      if (!asked) return pocProblem(409, 'NOT_ASKED', 'Nobody asks that.')
-      if (asked === 'named' && body.answer === 'yes') return pocProblem(409, 'USE_WRONG_PERSON', 'Another request named this one.')
-      for (const work of rows) work.walkIn.swap = null
-      for (const work of labWork.filter(entry => others.includes(entry.walkIn?.requestId))) work.walkIn.swap ??= 'named'
-      return keep({ swap: null })
     }
     if (counter[2] === '/cancel') {
       const reason = String(body.reason ?? '').trim()
