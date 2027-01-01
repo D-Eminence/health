@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import type { PatientProfile } from '../api'
-import { allergiesOnFront, mayReadAsNone, type HealthProfile } from '../profileParity'
+import { MEDICINES } from '../ehr-blue/clinical/parts/vocabulary'
+import { allergiesOnFront, mayReadAsNone } from '../firstAllergy'
+import type { HealthProfile } from '../profileParity'
 import { createPatientResourceCache, PatientResourcesContext } from '../resourceCache'
 import { createTestSessionValue, SessionContext } from '../session'
 import { Overview } from '../routes/Overview'
@@ -317,7 +319,7 @@ describe('the first allergy on the front of the card', () => {
     'Okey, beans', 'Kk, beans', 'Fyn, only beans', 'Cleared, beans', 'Fals, beans',
     // "Without", "don’t", "can’t".
     'W/o drug allergies. Fish gives rash', 'W/out allergies, beans', 'Witout allergy, beans', 'With out allergies, beans', 'Widout allergy, beans', 'Don have any, only latex', 'Dun have any, only latex', 'I didn react to any, latex', 'Cannt think of any, beans', 'Cnt think of any, beans',
-  ])('is “See list” also where they shorten it, misspell it or write it as they speak: %j', text => { expect(allergiesOnFront(text)).toBeNull() })
+  ])('is “See list” also where they shorten it, misspell it or write it as they speak: %j', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, true]) })
 
   it('is “See list” for every one-letter slip after the first letter of the longer words', () => {
     const slips = (word: string) => [...word].slice(1).flatMap((letter, index) => {
@@ -325,7 +327,7 @@ describe('the first allergy on the front of the card', () => {
       return [start + end, `${start}${letter}${letter}${end}`, `${start}e${end}`, `${start}i${end}`, ...(end ? [start + end.charAt(0) + letter + end.slice(1)] : [])]
     })
     for (const [word, rest] of [['nothing', ' to food'], ['never', ' had any'], ['negative', ''], ['without', ' allergies'], ['cannot', ' think of any'], ['nobody', ''], ['nkda', '']] as const)
-      for (const slip of slips(word)) expect([slip, allergiesOnFront(`${slip}${rest}, latex`)]).toEqual([slip, null])
+      for (const slip of slips(word)) expect([slip, allergiesOnFront(`${slip}${rest}, latex`), mayReadAsNone(`${slip}${rest}, latex`)]).toEqual([slip, null, true])
   })
 
   it.each([
@@ -333,7 +335,7 @@ describe('the first allergy on the front of the card', () => {
     'I eat everything. Only snails', 'Anything is fine. Prawns only', 'I tolerate most food. Snails', 'Everything agrees with me. Snails', 'By the grace of God. Only latex', 'Thanks be to God. Latex', 'Thank you Jesus. Only latex', 'Alhamdulillah. Only latex', 'Alhamdulilahi, latex',
     'Insha Allah I am OK. Latex', 'Inshallah. Latex', 'Masha\u2019Allah. Latex', 'Mashallah. Latex', 'Praise the Lord. Latex', 'Glory. Latex', 'Hallelujah. Latex', 'Alleluia. Latex', 'Amen. Latex', 'Blessed. Latex', 'Jehovah did it. Latex', 'Ol\u00faw\u00e0 \u1e63\u00e9. Latex', 'Olorun. Latex',
     'Chukwu daalu. Latex', 'Chineke. Latex', 'Nagode. Latex', 'Imela. Latex', 'Dieu merci. Latex', 'I am fit. Latex only', 'Sound health. Latex', 'Perfect health, only latex', 'Immune to all. Latex', 'Body dey kampe. Latex', 'Gidigba. Latex', 'Hale and hearty, latex', 'Stable, latex', 'Excellent. Latex',
-    'Lafiya lau. Latex', 'Alaafia ni. Latex', 'I am strong', 'I am strong, only latex', 'I am very strong. Only latex', 'Strong body, latex',
+    'Lafiya lau. Latex', 'Alaafia ni. Latex', 'I am strong', 'I am very strong. Only latex', 'Strong body, latex',
     // "None", "not", "except" and "I don't know" in Hausa, Yoruba, Igbo and French.
     'Babu, sai kifi', 'Ba ni da shi. Kifi', 'Ba wani. Kifi', 'Ba komai. Kifi', 'A\u2019a. Kifi', 'Ban sani ba. Kifi', 'Sai kifi', 'K\u00f2 s\u00ed. \u1eb8ja', 'R\u00e1r\u00e1. \u1eb8ja', 'B\u1eb9\u0301\u1eb9\u0300 k\u1ecd\u0301. \u1eb8ja', 'K\u00ec\u00ed \u1e63e \u1eb9ja', 'K\u00ec \u00ed \u1e63e \u1eb9ja', 'L\u00e1\u00ecs\u00ed. \u1eb8ja', 'Lai si. Eja', '\u00c0fi \u1eb9ja', 'Ay\u00e0fi \u1eb9ja',
     'Mba, az\u1ee5', 'Enwegh\u1ecb m. Az\u1ee5', 'Onwegh\u1ecb. Az\u1ee5', '\u1ecc d\u1ecbgh\u1ecb. Az\u1ee5', 'Amagh\u1ecb m. Az\u1ee5', 'Ewezuga az\u1ee5', 'Aucune allergie. Latex', 'Aucun. Latex', 'Pas d\u2019allergie. Latex', 'Pas de souci. Latex', 'Pas une. Latex', 'Rien. Latex', 'Jamais. Latex', 'N\u00e9ant. Latex', 'Sans allergie. Latex',
@@ -342,16 +344,34 @@ describe('the first allergy on the front of the card', () => {
     '0 allergies. Only latex', 'O allergy only latex', '00 allergies. Latex', '0 reactions, latex', '0 problem. Latex', '0 drug allergies. Latex', 'O known food allergies. Latex',
     // That it isn't known.
     'Unsure. Maybe latex', 'Uncertain, latex', 'Untested. Latex', 'Undiagnosed. Latex', 'Unknown antibiotic', 'Unknown. Latex',
-  ])('is \u201cSee list\u201d where they say that all is well, give thanks, or say none in their own language: %s', text => { expect(allergiesOnFront(text)).toBeNull() })
+  ])('is \u201cSee list\u201d where they say that all is well, give thanks, or say none in their own language: %s', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, true]) })
 
-  it.each(['Strong perfume', 'Strong soap', 'Fits after chloroquine', 'Kosai', 'Banda', 'Baby oil', 'PAS', 'I dey react to Septrin', 'Saisai leaf', 'Sansevieria', 'Gracilaria', 'Gloriosa lily', 'Lordship cream', 'Hales milk', 'Afang soup', 'Mbanga soup', 'Babul gum', 'Group O plasma', 'Penicillin unknown',
-    'Vitamin B 100 reaction', 'Agrimony', 'Stables dust', 'Perfume'])('is still printed where those words are only part of another: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
+  it.each(['Strong perfume', 'Strong soap', 'Fits after chloroquine', 'Kosai', 'Banda', 'Baby oil', 'I dey react to Septrin', 'Afang soup', 'Penicillin unknown', 'Vitamin B 100 reaction', 'Perfume'])(
+    'is still printed where those words are only part of another: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
 
   // Each begins like one of those words, or has one of them inside another.
-  it.each(['Nut allergy', 'Nutmeg', 'Nutella', 'Noodles', 'Noni juice', 'Nono (fresh milk)', 'Neem leaves', 'Nan milk', 'Naan bread', 'Nettle', 'Nectarine', 'Neomycin', 'Nystatin', 'Nitrofurantoin', 'Nifedipine', 'Nadolol', 'Nalidixic acid', 'Negram', 'NSAIDs',
-    'N-acetylcysteine', 'N95 mask', 'X-ray dye', 'X ray dye', 'Nkwobi', 'Nivea cream', 'Nail polish', 'Nasal spray', 'Nonsteroidal drugs', 'Zerodol', 'Okra soup', 'Okpa', 'Okazi', 'Dundun', 'Wheat flour w/ oil', 'Denim', 'Dental paste', 'Alligator pepper',
-    'Wonton', 'Cantu cream', 'Absinthe', 'Kiwi', 'Mosquito bites', 'Bone meal', 'Nose drops', 'Hepatitis B vaccine', 'Listerine', 'Vitamin D', 'Ibuprofen/diclofenac', 'Ẹ̀wà', 'Goodies biscuit', 'Wellness tea', 'Clearasil', 'Bathing soap', 'Clothing dye', 'Hay fever', 'Hot pepper', 'Cow dung smoke', 'Fish bone', 'Honey', 'Kola nut', 'Mothballs', 'Goat meat', 'Allegra', 'Foods with milk', 'Drugs like penicillin', 'Allergic to penicillin'])(
+  it.each(['Nut allergy', 'Nutmeg', 'Nutella', 'Noodles', 'Nono (fresh milk)', 'Nettle', 'Nectarine', 'Neomycin', 'Nystatin', 'Nitrofurantoin', 'Nifedipine', 'Nadolol', 'Nalidixic acid', 'NSAIDs',
+    'N-acetylcysteine', 'X-ray dye', 'X ray dye', 'Nkwobi', 'Nivea cream', 'Nail polish', 'Nonsteroidal drugs', 'Okra soup', 'Okpa', 'Okazi', 'Dundun', 'Wheat flour w/ oil', 'Denim', 'Alligator pepper',
+    'Kiwi', 'Mosquito bites', 'Hepatitis B vaccine', 'Listerine', 'Vitamin D', 'Ibuprofen/diclofenac', 'Ẹ̀wà', 'Bathing soap', 'Clothing dye', 'Hay fever', 'Hot pepper', 'Cow dung smoke', 'Fish bone', 'Honey', 'Kola nut', 'Mothballs', 'Goat meat', 'Foods with milk', 'Drugs like penicillin', 'Allergic to penicillin'])(
     'is still printed where it only looks like one of those words: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
+
+  // The words above can't be all there are, so only a name from the list is printed (Lane D's advice): one that is missing costs a tap.
+  it.each(['PAS', 'Saisai leaf', 'Sansevieria', 'Gracilaria', 'Gloriosa lily', 'Lordship cream', 'Hales milk', 'Mbanga soup', 'Babul gum', 'Group O plasma', 'Agrimony', 'Stables dust',
+    'Noni juice', 'Neem leaves', 'Nan milk', 'Naan bread', 'Negram', 'N95 mask', 'Absinthe', 'Wonton', 'Cantu cream', 'Bone meal', 'Nose drops', 'Goodies biscuit', 'Wellness tea', 'Clearasil', 'Allegra', 'Dental paste', 'Nasal spray', 'Zerodol'])(
+    'is \u201cSee list\u201d where the list doesn\u2019t have the name, though nothing in it says none: %s', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, false]) })
+
+  it.each(['Nenhuma, latex', 'Hakuna, latex', 'Keine bekannt. Latex', 'Ninguna. Solo latex', 'Wala po, latex', 'Yok. Latex', 'Zip. Latex', 'I eat what I like, latex', 'Same as last time, latex', 'Ask my doctor, latex', 'See my old card. Latex', 'Father: latex',
+    'Infection, latex', 'Pas penicilline', '0 penicillin', 'O penicillin', 'Blood group O, latex', 'Date: 2 May, latex', 'Yes, latex', 'Asdf'])(
+    'is \u201cSee list\u201d where it starts with a word the list doesn\u2019t have, also in front of a name: %s', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, false]) })
+
+  it.each(['Penicillin no reaction', 'Penicillin: not allergic', 'Eggs are fine', 'Milk never worries me', 'Latex-free gloves', 'Eggs: can eat them baked', 'Penicillin:\nrash'])(
+    'is \u201cSee list\u201d where what follows the name turns it round, or is on the next line: %j', text => { expect(allergiesOnFront(text)).toBeNull() })
+
+  it.each([...MEDICINES, 'Raw eggs', 'Severe reaction to penicillin', 'Ground nuts', 'Sea food', 'Sea-food', 'P-Alaxin', 'Moi moi', 'Cow\u2019s milk', 'Bee stings', 'Hair dye', 'Anti-malaria drugs', '1. Latex', 'ANTIBIOTICS', 'P\u00e9nicilline',
+    'Artemether/lumefantrine', 'Cefpirome', 'Sulfacetamide eye drops', 'Lumiracoxib'])('is printed where it starts with a name from the list: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
+
+  it.each(['Penicilin', 'Penecillin', 'Pencillin', 'Penicillln', 'Peniclilin', 'Paracetemol', 'Ampliclox', 'Cloroquine', 'Chloroquin', 'Ciprofloxacine', 'Septrine', 'Ibuprophen', 'Flagil', 'Augumentin'])(
+    'is printed with a slip in the name of a medicine: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
 
   it.each(['None', 'No known allergies', 'Unknown', 'NKDA.', 'no  known  allergy'])('stays as written where that is all they wrote: %s', text => { expect(mayReadAsNone(text)).toBe(false) })
 
@@ -368,7 +388,7 @@ describe('the first allergy on the front of the card', () => {
     // What says none comes first, or later, or is all there is.
     'No allergies, thank God', 'Thank God, no allergies', 'NKDA, peanuts', 'Unknown, latex', 'None\nlatex', 'No\nallergies', 'None, none', 'By His grace, I have no allergies', 'Penicillin\nNone', 'Penicillin, Drug allergy: none',
     // It says that all is well, before an allergy.
-    'I am fine, only latex', 'I’m OK, but latex', 'Healthy; reacts to eggs', 'Thank God, only peanuts', 'Good health, latex', 'I am well, only eggs', 'Normal\nlatex', 'All clear, latex', 'Safe with drugs, latex', 'False, latex',
+    'I am fine, only latex', 'I am strong, only latex', 'I’m OK, but latex', 'Healthy; reacts to eggs', 'Thank God, only peanuts', 'Good health, latex', 'I am well, only eggs', 'Normal\nlatex', 'All clear, latex', 'Safe with drugs, latex', 'False, latex',
     // Nothing to read in it, or what an old account kept in a form of its own.
     '102', '????', ';,', '\u200b', '🥜', '{}', '{"name":""}', '{"drug":["Penicillin"],"food":"None"}', 'Dust, {"drug":"Latex"}', 'Eggs, ["Latex","Dust"]',
     '[null,"Penicillin"]', '[true,"Penicillin"]', '[null]', '[7,"Latex"]', '[[],"Latex"]', 'true, Penicillin', 'False, Penicillin', 'null, Penicillin',
@@ -382,6 +402,12 @@ describe('the first allergy on the front of the card', () => {
 
   // One line may then hold two of them, or one and what it does: how many there are isn't known (Lane D).
   it.each(['Penicillin, Septrin\nLatex', 'Latex\nPenicillin and Septrin', 'Latex\nEggs; milk', 'Penicillin, rash and swelling\nLatex, itching', '- eggs\r\n- nuts, all\r- milk', 'eggs,\nmilk;\nfish.',
+    // Other ways to join two (Lane D's list), on a line among others.
+    'Penicillin & Septrin\nLatex', 'Latex\nPenicillin + Septrin', 'Latex\nPenicillin/Septrin', 'Latex\nPenicillin | Septrin', 'Latex\nPenicillin. Septrin', 'Latex\nPenicillin\u060c Septrin', 'Latex\nPenicillin or Septrin', 'Latex\nPenicillin plus Septrin',
+    'Latex\nPenicillin also Septrin', 'Latex\nPenicillin with Septrin', 'Latex\nPenicillin et Septrin', 'Latex\nPenicillin da Septrin', 'Latex\nPenicillin ati Septrin', 'Latex\nPenicillin \u00e0ti Septrin', 'Latex\nPenicillin na Septrin',
+    // The same where all of it is on one line, which isn't split there.
+    'Penicillin & Septrin', 'Penicillin + Septrin', 'Penicillin | Septrin', 'Penicillin or Septrin', 'Penicillin plus Septrin', 'Penicillin also Septrin', 'Penicillin et Septrin', 'Penicillin da Septrin', 'Penicillin ati Septrin', 'Penicillin \u00e0ti Septrin',
+    'Penicillin na Septrin', 'Penicillin & Septrin, latex',
     Array.from({ length: 24 }, (_, at) => `Medicine ${at + 1}, a rash and a fever`).join('\n')])('is \u201cSee list\u201d, never a number too low, where a line may hold more than one: %j', text => { expect(allergiesOnFront(text)).toBeNull() })
 })
 
