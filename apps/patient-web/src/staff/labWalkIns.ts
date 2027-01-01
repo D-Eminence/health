@@ -104,17 +104,22 @@ export interface WalkInRequest {
   readonly detailsVersion: number
   readonly details: {
     readonly name: string; readonly phone: string | null
+    readonly sex?: string | null; readonly dateOfBirth?: string | null; readonly age?: WalkInAge | null
     readonly secondContact?: { readonly name: string; readonly phone: string } | null
     readonly guardian: WalkInPerson | null
   }
   readonly tests: readonly WalkInRequestTest[]
+  readonly laboratory?: { readonly name: string; readonly phone: string | null } | null
+  /** The sample may be someone else's. */
+  readonly swap?: string | null
 }
 
 /** The samples of the ticked tests, taken in one press: all saved, or none. */
 export interface TakeSamplesInput {
   /** `tube` only where another tube was used than the one listed; `specimenType` only where the server asks for it. */
   readonly samples: readonly { readonly workItemId: string; readonly specimenType: string | null; readonly tube: string | null }[]
-  readonly collectedAt: string
+  /** Only a time that somebody typed. Null is now, by the server's clock: never this device's. */
+  readonly collectedAt: string | null
   readonly received: boolean; readonly receivedAt: string | null
   /** Each its own answer. `paperCompared` is null without a doctor's paper. */
   readonly personChecked: boolean; readonly slipSigned: boolean; readonly paperCompared: boolean | null
@@ -139,6 +144,52 @@ export interface SampleNoGoodAnswer {
   readonly swapQuestion: boolean
   readonly replayed?: boolean
 }
+
+export type CalledPerson = 'patient' | 'guardian' | 'outside_doctor' | 'hospital_doctor' | 'second_contact' | 'other'
+export type CallHow = 'phone' | 'in_person' | 'message' | 'handed_on'
+/** Somebody who must be told something of a test, until they are reached. The server writes the list in the order to work through it. */
+export interface LabCall {
+  readonly requestId: string; readonly number: string
+  readonly workItemId: string; readonly testName: string
+  /** `critical`, `correction`, `ended` or `new_sample`; a critical one may have to be checked or released first (`state`). */
+  readonly about: string; readonly state?: string | null
+  /** The patient was warned before the check. */
+  readonly warned: boolean
+  /** The sample may be somebody else's: a critical result is a warning then, and of a changed one nothing is said yet. */
+  readonly swapOpen: boolean
+  /** Neither the test nor its result is said by phone. */
+  readonly sensitive: boolean
+  readonly since: string | null; readonly dueAt: string | null; readonly lateAt: string | null; readonly late: boolean
+  readonly name: string
+  readonly resultId: string | null; readonly resultVersion: number | null
+  /** Whom to try, in this order. */
+  readonly people: readonly { readonly person: CalledPerson; readonly name: string | null; readonly phone: string | null }[]
+  /** What to say, word for word. `{phone}` stands for the laboratory's own number. */
+  readonly say: readonly string[]
+  readonly tries: number
+  readonly lastTry: { readonly at: string; readonly person: string | null; readonly how: string } | null
+  /** Who goes on with it, where it was handed on. */
+  readonly carriedOnBy: string | null
+}
+export interface LabCalls { readonly items: readonly LabCall[] }
+/** One call, try or message, or a call handed on. */
+export interface LabCallInput {
+  readonly about: string
+  readonly tests: readonly { readonly workItemId: string; readonly resultId: string | null; readonly resultVersion: number | null }[]
+  readonly how: CallHow
+  /** Null for a call handed on. */
+  readonly person: CalledPerson | null
+  /** The patient, the adult with a child, or a doctor was spoken to. */
+  readonly reached: boolean
+  readonly identityChecked: boolean; readonly valueSaid: boolean; readonly readBack: boolean
+  /** Null where it isn't asked. */
+  readonly doctorIsContactingPatient: boolean | null; readonly testRepeated: boolean | null
+  readonly carriedOnBy: string | null; readonly note: string | null
+  /** Only where it is typed in later. */
+  readonly happenedAt: string | null
+}
+/** What is still open on the request. */
+export interface LabCallSaved { readonly calls: readonly LabCall[]; readonly replayed?: boolean }
 
 /** "5 days", "1 month", "34 years". */
 export const ageText = ({ value, unit }: WalkInAge): string => `${value} ${value === 1 ? unit.slice(0, -1) : unit}`

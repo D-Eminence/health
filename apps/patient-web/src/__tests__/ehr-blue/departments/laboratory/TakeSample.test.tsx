@@ -14,6 +14,8 @@ import { DEMO_LABORATORY_ID, fakeFacility, renderDept, walkInRequest, walkInRow,
  * all their tests, and "Sample no good" for one that can't be used. Every person, number and facility here is made up.
  */
 const api = vi.hoisted(() => ({
+  // The calls to make have their own tests (LabCalls.test.tsx): here they are never answered.
+  labCalls: vi.fn(() => new Promise(() => undefined)),
   labWorkItems: vi.fn(), labWalkInRequest: vi.fn(), takeLabWalkInSamples: vi.fn(), labWalkInSampleNoGood: vi.fn(), labAccession: vi.fn(), labExecutions: vi.fn(),
 }))
 const session = vi.hoisted(() => ({ facility: undefined as FakeFacility | undefined }))
@@ -217,7 +219,7 @@ describe('Take the sample', () => {
     expect(api.takeLabWalkInSamples).toHaveBeenCalledTimes(1)
     expect(sent().slice(0, 3)).toEqual([DEMO_LABORATORY_ID, 'lr-1', {
       samples: ['w-1', 'w-2', 'w-3'].map(workItemId => ({ workItemId, specimenType: null, tube: null })),
-      collectedAt: '2027-01-01T09:00:00.000Z', received: true, receivedAt: null, personChecked: true, slipSigned: true, paperCompared: null,
+      collectedAt: null, received: true, receivedAt: null, personChecked: true, slipSigned: true, paperCompared: null,
       drawnBy: null, fasting: null, medicines: null, pregnant: null, lastPeriod: null }])
     expect(sent()[3]).toMatch(/^[0-9a-f-]{36}$/)
   })
@@ -592,7 +594,7 @@ describe('a sample that is refused, or whose answer is lost', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Print label' })))
   })
 
-  it('sends the same press again as it went, with its key and its time, when the answer is lost', async () => {
+  it('sends the same press again as it went, with its key, when the answer is lost', async () => {
     await open()
     api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
     tick(...CHECKS)
@@ -623,16 +625,32 @@ describe('a sample that is refused, or whose answer is lost', () => {
   it('finds by itself that it was saved, and asks for no second press', async () => {
     await open()
     api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
-    api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample({ collectedAt: '2027-01-01T09:00:00.000Z' }) }]))
+    // The server's clock, not this device's.
+    api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample({ collectedAt: '2027-01-01T08:04:00.000Z' }) }]))
     tick(...CHECKS)
     const lists = api.labWorkItems.mock.calls.length
     await click('Drawn and received')
-    expect(await screen.findByText('This was saved. Print the labels now, beside the patient.')).toBeTruthy()
+    expect(await screen.findByText('Drawn and received. Print the labels now, beside the patient.')).toBeTruthy()
+    expect(screen.getByText(/09:04/)).toBeTruthy()
     expect(api.labWorkItems.mock.calls.length).toBe(lists + 1)
     expect(screen.queryByText(/taken already/)).toBeNull()
     expect(screen.queryByText(/^We don’t know yet/)).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Print label' }))
-    expect(api.takeLabWalkInSamples).toHaveBeenCalledTimes(1)
+    // The same press again tells it from a colleague's.
+    expect(api.takeLabWalkInSamples).toHaveBeenCalledTimes(2)
+    expect(sent(1)).toEqual(sent(0))
+  })
+
+  it('can be pressed again where that answer is lost too', async () => {
+    await open()
+    api.takeLabWalkInSamples.mockRejectedValueOnce(lost()).mockRejectedValueOnce(lost())
+    api.labWalkInRequest.mockResolvedValueOnce(walkInRequest({}, [{ ...FBC, sample: sample() }]))
+    tick(...CHECKS)
+    await click('Drawn and received')
+    expect(screen.getByText(/^We don’t know yet/)).toBeTruthy()
+    await click('Drawn and received')
+    expect(await screen.findByText('Drawn and received. Print the labels now, beside the patient.')).toBeTruthy()
+    expect([sent(1), sent(2)]).toEqual([sent(0), sent(0)])
   })
 })
 
@@ -742,7 +760,7 @@ describe('on a slow or broken connection', () => {
     api.labWalkInRequest.mockResolvedValueOnce(walkInRequest({}, [blood, { ...SUGAR, sample: sample({ collectedAt: SAVED }) }]))
     broken()
     await click('Drawn and received')
-    expect(await screen.findByText('This was saved. Print the labels now, beside the patient.')).toBeTruthy()
+    expect(await screen.findByText('Drawn and received. Print the labels now, beside the patient.')).toBeTruthy()
     await first(blood, SUGAR)
     expect(notAsked()).toEqual(['Sample taken', null, null])
   })
@@ -797,12 +815,180 @@ describe('what a colleague did meanwhile', () => {
 describe('a lost answer, and a sample that is there', () => {
   it('doesn’t take a colleague’s sample for the one that was sent', async () => {
     await open()
-    api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
-    api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample({ collectedAt: '2027-01-01T08:58:00.000Z' }) }]))
+    api.takeLabWalkInSamples.mockRejectedValueOnce(lost()).mockRejectedValueOnce(refusal(409, 'SAMPLE_ALREADY_TAKEN', { details: [{ field: 'tests', messages: ['w-1'] }] }))
+    api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample({ collectedAt: '2027-01-01T09:00:00.000Z' }) }]))
     tick(...CHECKS)
     await click('Drawn and received')
     expect(await screen.findByText('This sample was taken already. Can’t it be used? Press Sample no good. Full blood count.')).toBeTruthy()
-    expect(screen.queryByText(/^This was saved/)).toBeNull()
+    expect(screen.queryByText(/^Drawn and received\./)).toBeNull()
+    expect(screen.queryByText(/^We don’t know yet/)).toBeNull()
+  })
+
+  describe.each([['too many tries', 429, 'RATE_LIMITED'], ['signed out', 401, 'UNAUTHORIZED'], ['no access', 403, 'WALK_IN_ACCESS_DENIED']])('and then an answer that says nothing of it: %s', (_what, status, code) => {
+    it('goes as the same press all the same', async () => {
+      await open()
+      api.takeLabWalkInSamples.mockRejectedValueOnce(lost()).mockRejectedValueOnce(refusal(status, code))
+      api.labWalkInRequest.mockRejectedValueOnce(lost()).mockRejectedValueOnce(lost())
+      tick(...CHECKS)
+      await click('Drawn and received'); await click('Drawn and received')
+      expect(screen.getByText(/^We don’t know yet if this was saved\. .+ Press the same button again: it can’t be saved twice\.$/)).toBeTruthy()
+      api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample() }]))
+      await click('Drawn and received')
+      expect(await screen.findByText('Drawn and received. Print the labels now, beside the patient.')).toBeTruthy()
+      expect([sent(1), sent(2)]).toEqual([sent(0), sent(0)])
+    })
+    it('leaves the button there where the page asked by itself', async () => {
+      await open()
+      api.takeLabWalkInSamples.mockRejectedValueOnce(lost()).mockRejectedValueOnce(refusal(status, code))
+      api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample() }]))
+      tick(...CHECKS)
+      await click('Drawn and received')
+      expect(screen.getByText(/^We don’t know yet if this was saved/)).toBeTruthy()
+      await click('Drawn and received')
+      expect(await screen.findByText('Drawn and received. Print the labels now, beside the patient.')).toBeTruthy()
+      expect(sent(2)).toEqual(sent(0))
+    })
+  })
+
+  describe('pressed again much later', () => {
+    const lateAgain = async () => {
+      await open()
+      api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
+      tick(...CHECKS)
+      await click('Drawn and received')
+      vi.setSystemTime(NOW + 40 * 60_000)
+    }
+    it('asks when it was taken, where it wasn’t saved', async () => {
+      await lateAgain()
+      await click('Drawn and received')
+      expect(api.takeLabWalkInSamples).toHaveBeenCalledTimes(1)
+      expect(wrong()).toEqual(['lab-take-taken', 'You pressed this at 10:00, and it wasn’t saved. Type when it was taken.'])
+      expect(screen.queryByText(/^We don’t know yet/)).toBeNull()
+      type(/^When it was taken/, '2027-01-01T09:58'); type(/^When it was received/, '2027-01-01T10:00')
+      await click('Drawn and received')
+      expect([sent(1)[2].collectedAt, sent(1)[2].receivedAt]).toEqual(['2027-01-01T08:58:00.000Z', '2027-01-01T09:00:00.000Z'])
+      expect(sent(1)[3]).not.toBe(sent(0)[3])
+    })
+    it('asks each time until it is typed, also where something else was filled in since', async () => {
+      await lateAgain()
+      await click('Drawn and received'); await click('Drawn and received')
+      type(/^Medicines they take/, 'Iron tablets')
+      await click('Drawn and received')
+      expect(api.takeLabWalkInSamples).toHaveBeenCalledTimes(1)
+      expect(wrong()).toEqual(['lab-take-taken', 'You pressed this at 10:00, and it wasn’t saved. Type when it was taken.'])
+    })
+    it('asks when it was received, where only that was left as now', async () => {
+      await open()
+      api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
+      tick(...CHECKS); type(/^When it was taken/, '2027-01-01T09:30')
+      await click('Drawn and received')
+      vi.setSystemTime(NOW + 40 * 60_000)
+      await click('Drawn and received')
+      expect(api.takeLabWalkInSamples).toHaveBeenCalledTimes(1)
+      expect(wrong()).toEqual(['lab-take-receivedAt', 'You pressed this at 10:00, and it wasn’t saved. Type when it was received.'])
+    })
+    describe('once it was saved after all, and a colleague marked it as no good', () => {
+      const noGood = async () => {
+        await open()
+        api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
+        api.labWalkInRequest.mockRejectedValueOnce(lost())
+        tick(...CHECKS)
+        await click('Drawn and received')
+        vi.setSystemTime(NOW + 40 * 60_000)
+        api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample(), takeAgain: true }]))
+      }
+      it('goes as it went, and never says that it wasn’t saved', async () => {
+        await noGood()
+        await click('Drawn and received')
+        expect(sent(1)).toEqual(sent(0))
+        expect(document.body.textContent).not.toMatch(/it wasn’t saved/)
+        expect(await screen.findByText('A new sample is needed')).toBeTruthy()
+      })
+      it('makes no second sample of it where something else was filled in since', async () => {
+        await noGood()
+        type(/^Medicines they take/, 'Iron tablets')
+        await click('Drawn and received')
+        expect(api.takeLabWalkInSamples).toHaveBeenCalledTimes(1)
+        expect(await screen.findByText('A sample was saved after you pressed this at 10:00. Look at it before you take another.')).toBeTruthy()
+        expect(screen.getAllByRole<HTMLInputElement>('checkbox').filter(box => box.checked && CHECKS.some(check => check === box.labels![0]!.textContent))).toEqual([])
+        // Looked at, and drawn anew with the same ticks: that is another sample.
+        tick(...CHECKS)
+        await click('Drawn and received')
+        expect(api.takeLabWalkInSamples).toHaveBeenCalledTimes(2)
+        expect(sent(1)[3]).not.toBe(sent(0)[3])
+      })
+      it('makes none a minute later either', async () => {
+        await noGood()
+        vi.setSystemTime(NOW + 60_000)
+        type(/^Medicines they take/, 'Iron tablets')
+        await click('Drawn and received')
+        expect(api.takeLabWalkInSamples).toHaveBeenCalledTimes(1)
+        expect(await screen.findByText('A sample was saved after you pressed this at 10:00. Look at it before you take another.')).toBeTruthy()
+      })
+      it('goes as it went at once, where that was one of two', async () => {
+        await open([FBC, MALARIA])
+        api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
+        api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample() }, { ...MALARIA, sample: sample(), takeAgain: true }]))
+        tick(...CHECKS)
+        await click('Drawn and received')
+        expect(api.takeLabWalkInSamples).toHaveBeenCalledTimes(2)
+        expect(sent(1)).toEqual(sent(0))
+        expect(screen.queryByText(/Press the same button again/)).toBeNull()
+      })
+    })
+    it('says of no test that it was pressed where only another was', async () => {
+      await open([FBC, SUGAR])
+      api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
+      tick(...CHECKS, 'Fasting blood sugar')
+      await click('Drawn and received')
+      expect(sent(0)[2].samples.map(({ workItemId }) => workItemId)).toEqual(['w-1'])
+      // A colleague took that one since.
+      api.takeLabWalkInSamples.mockRejectedValueOnce(refusal(409, 'SAMPLE_ALREADY_TAKEN', { details: [{ field: 'workItemIds', messages: ['w-1'] }] }))
+      api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample() }, SUGAR]))
+      await click('Drawn and received')
+      vi.setSystemTime(NOW + 40 * 60_000)
+      for (const name of CHECKS) if (!box(name).checked) tick(name)
+      await click('Drawn and received')
+      expect(wrong()[0]).toBe('lab-take-tests')
+      tick('Fasting blood sugar')
+      await click('Drawn and received')
+      expect(sent(2)[2].samples.map(({ workItemId }) => workItemId)).toEqual(['w-3'])
+    })
+    it('sends nothing while it can’t be read whether it was saved', async () => {
+      await lateAgain()
+      api.labWalkInRequest.mockRejectedValueOnce(lost())
+      await click('Drawn and received')
+      expect(api.takeLabWalkInSamples).toHaveBeenCalledTimes(1)
+      expect(screen.getByText(/^We don’t know yet/)).toBeTruthy()
+    })
+    it('goes as it went where it was saved after all', async () => {
+      await lateAgain()
+      api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample() }]))
+      await click('Drawn and received')
+      expect(sent(1)).toEqual(sent(0))
+      expect(await screen.findByText('Drawn and received. Print the labels now, beside the patient.')).toBeTruthy()
+    })
+    it('goes as it went where its time was typed', async () => {
+      await open()
+      api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
+      tick(...CHECKS); type(/^When it was taken/, '2027-01-01T09:30'); type(/^When it was received/, '2027-01-01T09:40')
+      await click('Drawn and received')
+      vi.setSystemTime(NOW + 40 * 60_000)
+      await click('Drawn and received')
+      expect(sent(1)).toEqual(sent(0))
+    })
+  })
+
+  it('asks for no labels of one that a colleague marked as no good since', async () => {
+    await open()
+    api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
+    api.labWalkInRequest.mockRejectedValueOnce(lost())
+    tick(...CHECKS)
+    await click('Drawn and received')
+    api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample(), takeAgain: true }]))
+    await click('Drawn and received')
+    expect(await screen.findByText('A new sample is needed')).toBeTruthy()
+    expect(screen.queryByText(/Print the labels now/)).toBeNull()
   })
 
   it('keeps the form, as it was filled, while one of those sent still waits', async () => {

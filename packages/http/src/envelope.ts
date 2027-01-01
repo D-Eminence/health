@@ -72,6 +72,8 @@ export interface ParsedErrorEnvelope {
   readonly limit: string | null
   /** The problem's `rule` member: which of a refusal's rules was broken, as a code (a sample's time: `future`); else null. */
   readonly rule: string | null
+  /** The problem's `allowedAt` member: from when what was refused is possible, an ISO UTC time; else null. */
+  readonly allowedAt: string | null
 }
 
 /**
@@ -200,6 +202,7 @@ export function parseErrorEnvelope(
     field: readField(record?.field),
     limit: readCode(record?.limit),
     rule: readCode(record?.rule),
+    allowedAt: readRetryAfter(record?.allowedAt),
   }
 }
 

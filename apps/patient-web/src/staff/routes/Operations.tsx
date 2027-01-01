@@ -35,7 +35,7 @@ import { QUANTITY_AND_UNIT, quantityProblem } from '../../ehr-blue/departments/p
 import { campaignStatusLabel, createdText, memberRoleLabel, sexText, statusLabel } from '../../ehr-blue/departments/outreach/outreachParts'
 import { notAnOcrId } from '../ocrIdWords'
 import { jobStatusWords } from '../../ehr-blue/departments/migrate/ocrSteps'
-import { walkInOf } from '../../ehr-blue/departments/laboratory/stage'
+import { walkInOf, yearsOf } from '../../ehr-blue/departments/laboratory/stage'
 import { outsideOf } from '../../ehr-blue/departments/pharmacy/pocFields'
 
 /**
@@ -76,7 +76,7 @@ const LAB_NOT_FOUND_FOR_WRITING = /^LAB_[A-Z_]+_NOT_FOUND$/
 const RoutedAccession = createContext(false)
 /** Whom the accession's tests were asked for by: for a walk-in there may be no doctor to phone or to ask. */
 const AskedAccession = createContext<AskedBy>({ walkIn: false, doctor: true })
-const askedBy = (item: LabWorkItem): AskedBy => ({ walkIn: walkInOf(item) !== null, doctor: walkInOf(item) === null || outsideOf(item) !== null })
+const askedBy = (item: LabWorkItem): AskedBy => ({ walkIn: walkInOf(item) !== null, doctor: walkInOf(item) === null || outsideOf(item) !== null, adult: (yearsOf(item) ?? 0) >= 18 })
 
 // A refusal's message, with each field a 400 VALIDATION_FAILED names. `routed`: a Lab write on work from an order another
 // facility sent, whose 404 for writing means the order closed (ROUTED_WRITE_CLOSED).

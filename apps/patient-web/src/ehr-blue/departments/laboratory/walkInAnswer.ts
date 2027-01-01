@@ -22,6 +22,19 @@ export const WALK_IN_WORDS: Readonly<Record<string, string>> = {
   SAMPLE_ALREADY_TAKEN: 'This sample was taken already. Can’t it be used? Press Sample no good.',
   SAMPLE_NOT_TAKEN: 'No sample was taken for this test yet.',
   RESULT_ENTERED: 'A result is saved. Correct it, or withdraw it first.',
+  RESULT_CHANGED: 'There is a newer result. Look at it before you call.',
+  CALL_NOT_OPEN: 'Nothing to call about any more.',
+  RECEIVER_NOT_ALLOWED: 'Speak to the adult named on the request.',
+  DOCTOR_NOT_AGREED: 'The patient didn’t agree that you tell the doctor.',
+  WARNING_TOO_EARLY: 'Check it first.',
+  REPEAT_THE_TEST: 'Repeat the test first.',
+  RESULT_RELEASED: 'The result is released: make the full call.',
+  RESULT_NOT_RELEASED: 'Check and release it first.',
+  RESULT_WITHDRAWN: 'This result was taken back.',
+  SWAP_OPEN: 'It may be someone else’s sample. Warn them without the value.',
+  VALUE_NOT_BY_PHONE: 'This result isn’t told by phone.',
+  READ_BACK_NEEDED: 'Say the result and ask them to read it back.',
+  TIME_NOT_ALLOWED: 'This time can’t be right. Check it, and the date and time of this device.',
 }
 /** Said before the server looks for the key, so these say nothing of what became of a press before. */
 export const WALK_IN_BEFORE_THE_KEY: ReadonlySet<string> = new Set(['WALK_IN_ACCESS_DENIED'])
@@ -43,7 +56,7 @@ export async function walkInAnswer<T>(asked: Promise<T>): Promise<CommerceResult
   } catch (caught) {
     if (!isHidApiError(caught)) return commerceRefusal(caught)
     if (Object.hasOwn(WALK_IN_WORDS, caught.code)) {
-      return { ok: false, error: WALK_IN_WORDS[caught.code]!, code: caught.code, status: caught.status, named: namedIn(caught.details, caught.code === 'VALIDATION_FAILED'), rule: caught.rule }
+      return { ok: false, error: WALK_IN_WORDS[caught.code]!, code: caught.code, status: caught.status, named: namedIn(caught.details, caught.code === 'VALIDATION_FAILED'), rule: caught.rule, allowedAt: caught.allowedAt }
     }
     return caught.status === 404 || caught.status === 501 ? { ok: false, notAvailable: true } : commerceRefusal(caught)
   }

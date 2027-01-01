@@ -118,6 +118,10 @@ is refused. The types are in `apps/patient-web/src/staff/labWalkIns.ts`.
   Refused with the tests named: `SAMPLE_ALREADY_TAKEN`, `SPECIMEN_TYPE_NEEDED`, `TEST_NOT_FOR_AGE`; and `SAMPLE_TIME_NOT_ALLOWED` with the `rule`.
 - `POST /api/v1/lab/walk-in-requests/:id/sample-no-good` with an `Idempotency-Key` → `{ takeAgain, sameTube, swapQuestion }`: a
   sample that was taken can't be used. Refused once a result is saved (`RESULT_ENTERED`).
+- `GET /api/v1/lab/critical-calls` → `{ items }`: whom the laboratory must still call about a test, in the order to work through,
+  each with whom to try, by when, and what to say. Nobody is alarmed by it, and the page says so.
+- `POST /api/v1/lab/walk-in-requests/:id/contacts` with an `Idempotency-Key` → `{ calls }`, what is still open on the request: one
+  call, try or message, or a call handed on to a colleague. A try doesn't close a call. Only what was asked is sent as done.
 - **An unpaid bill never holds the sample or a result** here: the page offers "Pay later" beside the payment.
 
 **Counter hand-over (pharmacy):** `POST /api/v1/pharmacy/sales/:billId/hand-over` (`pharmacy.dispensing.create`) →

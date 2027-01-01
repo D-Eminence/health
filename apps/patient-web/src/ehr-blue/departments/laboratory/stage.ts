@@ -197,7 +197,7 @@ function ageOf(item: LabWorkItem): string | null {
   return said && said.unit !== 'years' ? ageText(said) : babysAge(item.patient?.dateOfBirth ?? null) ?? (years === null ? null : `${years} y`)
 }
 
-const sexWord = (sex: string | null | undefined) => sex ? sex.replace(/^./, letter => letter.toUpperCase()) : null
+export const sexWord = (sex: string | null | undefined) => sex ? sex.replace(/^./, letter => letter.toUpperCase()) : null
 
 export function personOf(item: LabWorkItem): LabPerson {
   const patient = item.patient

@@ -1,6 +1,6 @@
-import { ageInYears, formatDate, formatDateTime, formatTime, lagosDay } from '@hid/ui/display'
+import { ageInYears, formatDate, formatDateTime, formatTime, formatTimeOrDateTime, lagosDay } from '@hid/ui/display'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowRight, Check, Droplet, PackageCheck, Printer, RotateCcw } from 'lucide-react'
+import { ArrowRight, Check, Droplet, PackageCheck, Phone, Printer, RotateCcw } from 'lucide-react'
 import { Segmented } from '../../../kasuwa/interactive'
 import { FormActions, FormPage } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, DescriptionList, Field, Input } from '../../../kasuwa/ui'
@@ -10,7 +10,9 @@ import { useFocusById } from '../../../staff/focus'
 import { isDay } from '../pharmacy/walkIn'
 import { isLostAnswer, type WorkItemBill } from '../commerce/api'
 import { isUrgent } from '../parts/WorkQueue'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { billOwing } from '../pharmacy/pocFields'
+import { callAddress, callNext, callWord } from './calls'
 import { Labels, usePrint } from './labPrint'
 import { takenMoment } from './labSteps'
 import { personBanner, RequestBill } from './LabRequest'
@@ -18,15 +20,15 @@ import { Refused } from './Refused'
 import { SampleNoGood } from './SampleNoGood'
 import { personOf, walkInOf, waitedText } from './stage'
 import { Tick } from './Tick'
-import { walkInAnswer, WALK_IN_WORDS } from './walkInAnswer'
+import { WALK_IN_BEFORE_THE_KEY, walkInAnswer, WALK_IN_WORDS } from './walkInAnswer'
 import type { YesNo } from './walkInForm'
 import { byTube, numberToCall, readSince, readsSoFar, readWalkInRequest, tubeLabels, useWalkInRequest, waitsForSample } from './walkInRequest'
 
 /** What is ticked, chosen and typed before the samples are taken. Nobody is vouched for beforehand, and no question is answered. */
 interface Draft {
   readonly person: boolean; readonly slip: boolean; readonly paper: boolean
-  /** Tests whose sample isn't taken now: they stay in the list. */
-  readonly left: readonly string[]
+  /** Tests whose sample isn't taken now: they stay in the list. `boxes`: one was ticked off, so its box stays, even where it is the only one that still waits. */
+  readonly left: readonly string[]; readonly boxes: boolean
   /** The tube really used, where it wasn't the one listed, by the listed one's key. */
   readonly tubes: Readonly<Record<string, string>>
   /** The kind of sample, for the tests the server asks it of. */
@@ -36,7 +38,7 @@ interface Draft {
   readonly fasting: YesNo; readonly medicines: string; readonly pregnant: YesNo; readonly period: string
 }
 const EMPTY: Draft = {
-  person: false, slip: false, paper: false, left: [], tubes: {}, kinds: {}, by: 'me', drawer: '', taken: '', receivedAt: '', fasting: '', medicines: '', pregnant: '', period: '',
+  person: false, slip: false, paper: false, left: [], boxes: false, tubes: {}, kinds: {}, by: 'me', drawer: '', taken: '', receivedAt: '', fasting: '', medicines: '', pregnant: '', period: '',
 }
 /** The ids of its boxes: `lab-take-<box>`. */
 type Box = 'person' | 'slip' | 'paper' | 'tests' | 'drawer' | 'taken' | 'receivedAt' | 'period' | `kind-${string}`
@@ -46,11 +48,15 @@ type Done = { readonly sample: WalkInSample; readonly tube: string | null } | 'n
 
 const HOUR = 60 * 60_000
 const DAYS_BACK = 7
+/** How long after a press the same one may still say that the sample was taken now. */
+const NOW_MS = 5 * 60_000
 const TIME_WRONG: Readonly<Record<string, Problem>> = {
   future: { box: 'taken', text: 'This time hasn’t come yet. Check it, and the date and time of this device.' },
   too_old: { box: 'taken', text: 'More than 7 days ago.' },
   before_collected: { box: 'receivedAt', text: 'Received before it was drawn?' },
 }
+const sampleOf = ({ tests }: WalkInRequest, id: string) => JSON.stringify(tests.find(test => test.workItemId === id)?.sample ?? null)
+
 /** Whom pregnancy and the last period are asked of. */
 const mayBePregnant = (sex: string | null, years: number | null) => sex?.toLowerCase() === 'female' && (years === null || (years >= 10 && years <= 55))
 
@@ -78,7 +84,7 @@ function wrongWith(draft: Draft, { paper, tests, kinds }: { paper: boolean; test
   return draft.period > lagosDay() ? { box: 'period', text: 'The date can’t be after today.' } : null
 }
 
-/** What is sent. A time typed is Nigeria's; without one it is the time of this press. */
+/** What is sent. A time typed is Nigeria's; without one it is now, by the server's clock. */
 function samplesOf(draft: Draft, { paper, tests, kinds, asksPregnancy }: { paper: boolean; tests: readonly WalkInRequestTest[]; kinds: ReadonlySet<string>; asksPregnancy: boolean }, received: boolean): TakeSamplesInput {
   const at = (typed: string) => new Date(takenMoment(typed)).toISOString()
   return {
@@ -86,7 +92,7 @@ function samplesOf(draft: Draft, { paper, tests, kinds, asksPregnancy }: { paper
       workItemId: test.workItemId, specimenType: kinds.has(test.workItemId) ? words(draft.kinds[test.workItemId] ?? '') : null,
       tube: words(draft.tubes[test.tube ?? test.workItemId] ?? '') || null,
     })),
-    collectedAt: draft.taken ? at(draft.taken) : new Date().toISOString(),
+    collectedAt: draft.taken ? at(draft.taken) : null,
     received, receivedAt: received && draft.taken && draft.receivedAt ? at(draft.receivedAt) : null,
     personChecked: draft.person, slipSigned: draft.slip, paperCompared: paper ? draft.paper : null,
     drawnBy: draft.by === 'other' ? words(draft.drawer) : null,
@@ -128,16 +134,19 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
   const [kinds, setKinds] = useState<ReadonlySet<string>>(new Set())
   const [problem, setProblem] = useState<Problem | null>(null)
   const [refused, setRefused] = useState('')
-  const [notice, setNotice] = useState('')
-  const [late, setLate] = useState(false)
+  /** What a press did. Samples it saved (`of`) are said until all of them are no good. */
+  const [notice, setNotice] = useState<{ readonly text: string; readonly of?: readonly string[]; readonly late?: boolean } | null>(null)
   const [sending, setSending] = useState<'only' | 'received' | null>(null)
   /**
    * What was done here, by test, and when among the reads of the request. A read asked for since says it itself, and what a
    * colleague did after it; one that was on its way may not know it yet.
    */
   const [here, setHere] = useState<ReadonlyMap<string, { readonly done: Done; readonly at: number }>>(new Map())
-  /** What was sent and got no answer: the same press again goes as it went, with its key and its time. */
-  const sent = useRef<{ said: string; key: string; body: TakeSamplesInput } | null>(null)
+  /** What was sent and got no answer: the same press again goes as it went, with its key. `at` is when, by this device, to show until the request is read again. */
+  const sent = useRef<{ readonly said: string; readonly key: string; readonly body: TakeSamplesInput; readonly at: string } | null>(null)
+  const stillUnsure = useStillUnsure(WALK_IN_WORDS, WALK_IN_BEFORE_THE_KEY)
+  /** By test, the first press whose answer was lost, whatever was filled in since, until one is saved: when it was, and the sample there was. */
+  const lost = useRef(new Map<string, { readonly at: string; readonly sample: string }>())
   const gone = useRef(false)
   useLayoutEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
   // Also where this page takes another's place on the same request: its last sample was no good.
@@ -160,12 +169,13 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
   const ticked = waiting.filter(test => !draft.left.includes(test.workItemId))
   const taken = request?.tests.filter(test => test.sample && !test.ended && !waitsForSample(test)) ?? []
   const again = waiting.filter(test => test.takeAgain)
+  const did = notice?.of?.every(id => again.some(test => test.workItemId === id)) ? null : notice
   const paper = request?.request.outside ?? null
   const years = person.dateOfBirth ? ageInYears(person.dateOfBirth) : row.age ? (row.age.unit === 'years' ? row.age.value : 0) : null
   const facts = { paper: paper !== null, tests: ticked, kinds, asksPregnancy: mayBePregnant(person.sex, years) }
   const collects = permissions.includes('lab.specimen.collect')
   const receives = permissions.includes('lab.specimen.receive')
-  const call = request && numberToCall(request)
+  const call = request && numberToCall(request), next = callNext(row, permissions)
   const subject = personBanner(person, true)
 
   // Once the last sample is taken the form goes, and the focus with it: on to the labels.
@@ -193,49 +203,77 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
 
   async function take(how: 'only' | 'received') {
     if (sending || !request) return
-    setRefused(''); setNotice(''); setLate(false)
+    setRefused(''); setNotice(null)
     const received = how === 'received'
     const wrong = wrongWith(draft, facts, received)
     if (wrong) { goTo(wrong); return }
     setProblem(null)
-    const { collectedAt, ...rest } = samplesOf(draft, facts, received)
-    const said = JSON.stringify([rest, draft.taken])
-    const now = sent.current?.said === said ? sent.current : { said, key: crypto.randomUUID(), body: { ...rest, collectedAt } }
-    setSending(how)
-    const result = await walkInAnswer(staffApi.takeLabWalkInSamples(facilityId, row.requestId, now.body, now.key))
-    sent.current = isLostAnswer(result) ? now : null
-    if (gone.current) return
-    setSending(null)
-    if (result.ok) {
-      const answered = new Map(result.data.tests.map(test => [test.workItemId, test]))
-      const { body } = now
-      addHere(body.samples.filter(({ workItemId }) => answered.has(workItemId)).map(({ workItemId, tube }) => [workItemId, {
-        tube: answered.get(workItemId)!.tube ?? tube ?? request.tests.find(test => test.workItemId === workItemId)?.tube ?? null,
-        sample: { collectedAt: body.collectedAt, drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod },
-      }]))
-      setNotice(received ? 'Drawn and received. Print the labels now, beside the patient.' : 'Drawn. Print the labels now, beside the patient.')
-      setLate(result.data.lateSample); setDraft(EMPTY); setKinds(new Set())
-      read.reload(); onChanged()
-      focus('lab-take-labels')
-      return
+    const body = samplesOf(draft, facts, received), said = JSON.stringify(body)
+    const before = sent.current?.said === said ? sent.current : null, now = before ?? { said, key: crypto.randomUUID(), body, at: new Date().toISOString() }
+    const unknown = (why: string) => setRefused(`We don’t know yet if this was saved. ${why ? `${why} ` : ''}Press the same button again: it can’t be saved twice.`)
+    const send = async () => {
+      setSending(how)
+      const answer = await walkInAnswer(staffApi.takeLabWalkInSamples(facilityId, row.requestId, now.body, now.key)), unsure = stillUnsure(now.key, answer)
+      sent.current = unsure ? now : null
+      for (const { workItemId } of now.body.samples) {
+        if (answer.ok) lost.current.delete(workItemId)
+        else if (unsure && !lost.current.has(workItemId)) lost.current.set(workItemId, { at: now.at, sample: sampleOf(request, workItemId) })
+      }
+      if (gone.current) return answer
+      setSending(null)
+      if (unsure) unknown(answer.ok || isLostAnswer(answer) ? '' : reasonOf(answer))
+      return answer
     }
+    const pressed = () => body.samples.flatMap(({ workItemId }) => { const was = lost.current.get(workItemId); return was ? [{ workItemId, ...was }] : [] })
+    /** Those pressed before that have another sample now. A press is saved for all its tests or for none. */
+    const savedSince = (found: WalkInRequest) => pressed().filter(({ workItemId, sample }) => sample !== sampleOf(found, workItemId)).length
+    const earlier = pressed(), firstAt = earlier.map(({ at }) => at).sort()[0]
+    // "Now" was when it was pressed first. Much later the server would write down another time, so it is typed.
+    const isNow = body.collectedAt === null ? 'taken' : received && body.receivedAt === null ? 'receivedAt' : null
+    const late = firstAt !== undefined && isNow !== null && Date.now() - Date.parse(firstAt) > NOW_MS
+    if (firstAt && (late || !before)) {
+      setSending(how)
+      const found = await readWalkInRequest(facilityId, row.requestId)
+      if (gone.current) return
+      setSending(null)
+      if (!found.ok) { unknown(''); return }
+      const saved = savedSince(found.data), at = formatTimeOrDateTime(firstAt)
+      // That sample can be the one of then, and no good by now: what is filled in here may not become a second one.
+      if (!before && saved > 0) {
+        sent.current = null
+        for (const { workItemId } of earlier) lost.current.delete(workItemId)
+        setDraft(EMPTY); setKinds(new Set()); read.replace(found.data)
+        setRefused(`A sample was saved after you pressed this at ${at}. Look at it before you take another.`)
+        return
+      }
+      if (late && saved < earlier.length) {
+        sent.current = null; read.replace(found.data)
+        goTo({ box: isNow, text: `You pressed this at ${at}, and it wasn’t saved. Type when it was ${isNow === 'taken' ? 'taken' : 'received'}.` })
+        return
+      }
+    }
+    let result = await send(), there: WalkInRequest | null = null
+    if (gone.current) return
     if (sent.current) {
-      setRefused('We don’t know yet if this was saved. Press the same button again: it can’t be saved twice.')
-      // It may be there already: then there is nothing to press again.
       const found = await readWalkInRequest(facilityId, row.requestId)
       if (gone.current || sent.current !== now || !found.ok) return
-      read.replace(found.data)
-      const theirs = found.data.tests.filter(test => now.body.samples.some(({ workItemId }) => workItemId === test.workItemId))
-      if (theirs.some(waitsForSample)) return
-      sent.current = null
-      // An earlier read still on its way doesn't know of it.
-      addHere(theirs.flatMap(({ workItemId, sample, tube }) => sample ? [[workItemId, { sample, tube }] as const] : []))
-      // Taken at another time than was sent: it is a colleague's sample that is there, not this one.
-      const others = theirs.filter(test => !test.sample || Date.parse(test.sample.collectedAt) !== Date.parse(now.body.collectedAt))
-      setRefused(others.length > 0 ? `${WALK_IN_WORDS.SAMPLE_ALREADY_TAKEN!} ${others.map(test => test.testName).join(', ')}.` : '')
-      setNotice(others.length > 0 ? '' : 'This was saved. Print the labels now, beside the patient.'); setDraft(EMPTY); setKinds(new Set())
+      if (savedSince(found.data) < body.samples.length) { read.replace(found.data); return }
+      // There are samples, these or a colleague's: the same press again says which, and can't save anything twice.
+      result = await send()
+      if (gone.current || sent.current) return
+      there = found.data
+      setRefused(''); setDraft(EMPTY); setKinds(new Set()); read.replace(there)
+    }
+    if (result.ok) {
+      const answered = new Map(result.data.tests.map(test => [test.workItemId, test]))
+      addHere(body.samples.filter(({ workItemId }) => answered.has(workItemId)).map(({ workItemId, tube }) => [workItemId, {
+        tube: answered.get(workItemId)!.tube ?? tube ?? request.tests.find(test => test.workItemId === workItemId)?.tube ?? null,
+        sample: there?.tests.find(test => test.workItemId === workItemId)?.sample ?? { collectedAt: body.collectedAt ?? now.at, drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod },
+      }]))
+      setNotice({ text: received ? 'Drawn and received. Print the labels now, beside the patient.' : 'Drawn. Print the labels now, beside the patient.', of: [...answered.keys()], late: result.data.lateSample })
+      setDraft(EMPTY); setKinds(new Set())
       read.reload(); onChanged()
-      focus('lab-take-labels')
+      focus(['lab-take-labels', 'lab-record-title'])
       return
     }
     if (result.notAvailable) { setRefused('Samples of people who walk in can’t be saved here yet.'); return }
@@ -271,9 +309,10 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     {read.error ? <Alert intent="error" title="Couldn’t load this request" action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>{read.error}</Alert> : null}
     {read.status === 'off' ? <Alert intent="warning">Requests of people who walk in can’t be opened here yet.</Alert> : null}
     {read.status === 'loading' && !request ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
-    <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{notice}</p> : null}</div>
-    {late ? <Alert intent="warning">Drawn more than 24 hours ago. Is the time right?</Alert> : null}
-    {again.length > 0 ? <Alert intent="warning" live={false} title="A new sample is needed">
+    <div role="status" aria-live="polite">{did ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{did.text}</p> : null}</div>
+    {did?.late ? <Alert intent="warning">Drawn more than 24 hours ago. Is the time right?</Alert> : null}
+    {again.length > 0 ? <Alert intent="warning" live={false} title="A new sample is needed"
+      action={next ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: next.about })}>{callWord(row)}</Button> : undefined}>
       {again.map(test => test.testName).join(', ')}: the last sample can’t be used. The new one costs nothing extra.{call ? <> If they have gone home, call them: <span className="whitespace-nowrap font-medium tabular">{call}</span>.</> : ' There is no phone number on this request.'}
     </Alert> : null}
     {tooYoung.length > 0 ? <Alert intent="warning" live={false}>{tooYoung.map(test => test.testName).join(', ')}: not taken at the counter at this age.</Alert> : null}
@@ -306,8 +345,8 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
                 <Input id={box} value={other} maxLength={120} autoComplete="off" className="h-11" aria-describedby={tube ? `${box}-hint` : undefined} onChange={event => set({ tubes: { ...draft.tubes, [listed]: event.target.value } })} />
               </Field> : null}
               {tests.map(test => <div key={test.workItemId} className="flex flex-col gap-2">
-                {waiting.length > 1 ? <Tick id={`lab-take-test-${test.workItemId}`} on={!draft.left.includes(test.workItemId)}
-                    onTick={on => set({ left: on ? draft.left.filter(id => id !== test.workItemId) : [...draft.left, test.workItemId] })}>{test.testName}</Tick>
+                {waiting.length > 1 || draft.boxes ? <Tick id={`lab-take-test-${test.workItemId}`} on={!draft.left.includes(test.workItemId)}
+                    onTick={on => set({ boxes: true, left: on ? draft.left.filter(id => id !== test.workItemId) : [...draft.left, test.workItemId] })}>{test.testName}</Tick>
                   : <p className="m-0 text-[15px] text-ink">{test.testName}</p>}
                 {kinds.has(test.workItemId) ? <Field label={`Kind of sample for ${test.testName}`} htmlFor={`lab-take-kind-${test.workItemId}`} error={errorAt(`kind-${test.workItemId}`)} errorId={`lab-take-kind-${test.workItemId}-wrong`}>
                   <Input id={`lab-take-kind-${test.workItemId}`} value={draft.kinds[test.workItemId] ?? ''} maxLength={120} autoComplete="off" className="h-11" placeholder="Blood, urine, swab…" {...marked(`kind-${test.workItemId}`)}
@@ -373,10 +412,10 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
           </div>
           {permissions.includes('lab.specimen.reject') && tests.every(test => !test.resultId) ? <SampleNoGood facilityId={facilityId} requestId={row.requestId} tests={tests} known={request.tests} subject={subject}
             onSaved={ids => {
-              read.reload(); onChanged(); setRefused(''); setLate(false)
+              read.reload(); onChanged(); setRefused('')
               if (ids.length === 0) { unsure.current = true; return }
               addHere(ids.map(id => [id, 'no good']))
-              setNotice('Marked as no good. A new sample is needed.'); focus('lab-record-title')
+              setNotice({ text: 'Marked as no good. A new sample is needed.' }); focus('lab-record-title')
             }} /> : null}
         </div>)}
       </div>

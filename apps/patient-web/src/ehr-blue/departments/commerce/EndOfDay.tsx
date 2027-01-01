@@ -1,5 +1,5 @@
 import { formatDateTime, lagosDay } from '@hid/ui/display'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Banknote, BadgeCheck, CreditCard, Globe, Landmark, Store } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader, SectionHeader, StatCard, StatGroup, Textarea, cx, type Icon } from '../../../kasuwa/ui'
 import { ConfirmSheet, FormActions, LoadingRows } from '../../../kasuwa/parts'
@@ -67,7 +67,10 @@ const dayName = (of: DayOf) => of.kind === 'till' ? `${of.till.name}’s day` : 
  * count is confirmed and after any refusal. When what is expected in the drawer changed, the page says so with the new
  * amount and keeps what was typed.
  */
-export function EndOfDay() {
+export function EndOfDay({ before }: {
+  /** What a department must still do before its day is closed. */
+  readonly before?: ReactNode
+} = {}) {
   const { facilityId, permissions } = useDeptAccess()
   const settings = useCommerceRead<PaymentSettings>(facilityId ? `settings:${facilityId}` : null, signal => commerce.paymentSettings(facilityId!, signal))
   // A setup saved before this was asked has no `dayCloseBy`: one day for the whole facility, as before.
@@ -82,6 +85,7 @@ export function EndOfDay() {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader title="End of day" description={settings.status === 'loading' ? undefined : description} />
+      {before}
       {settings.status === 'off' ? <NotSwitchedOn message={BILLING_OFF} />
         : settings.status === 'loading' && settings.data === null ? <LoadingRows rows={3} label="Loading today" />
         : settings.status === 'error' && settings.data === null

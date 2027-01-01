@@ -33,6 +33,8 @@ import {
 } from '../parts/routedWork'
 import { usePaymentSettings } from '../pharmacy/pointOfCare'
 import { billHoldsWork, billNow, billOf, billOwing, counterTakesPayment, paysFirst, summaryOf, type TakenBill } from '../pharmacy/pocFields'
+import { CALLS_PERMISSION } from './calls'
+import { CallsCard } from './CallsCard'
 import { LabRequest } from './LabRequest'
 import { TakeSample } from './TakeSample'
 import { walkInRank, walkInSays } from './walkInRow'
@@ -285,6 +287,7 @@ export function Laboratory() {
       <WorkListCap count={list.items?.length ?? 0}>{cannotServed === true && lateCorrection ? <DeptNotice>{CAP_CANNOT_COMPLETE}</DeptNotice> : null}</WorkListCap>
       <SaidAboveList id="lab-said" text={said.listSaid} />
       <WorkListSince since={read.value?.since} />
+      {labCounterOpen(facilityId) && permissions.includes(CALLS_PERMISSION) ? <CallsCard facilityId={workFacility} again={list.items} /> : null}
 
       <div className="flex flex-col gap-3 @4xl:flex-row @4xl:items-center @4xl:justify-between">
         <FilterTabs<LabStage> label="Stage" value={stage} onChange={pick}

@@ -4628,3 +4628,45 @@ coordinator's points on health#460.
 - **Measured** with a plain page in Chromium, WebKit 26, 16 and 15.4, with two long forms of the laboratory, and with about 75 pages of the
   site: 35 places on the pharmacy's prescription pages were off the screen before, none after.
 - **Code:** `apps/patient-web/src/focusInView.ts` (new), started in `main.tsx`. **Tests:** `focusInView.test.ts` (new).
+
+## 2027-01-01: The laboratory's calls to make (demo facilities only)
+
+- **"Calls to make" stands above the work list,** and before End of day: a critical result, a critical one that isn't checked
+  yet, a result that changed or was taken back, and a new sample that is needed. The most urgent first, each with the time it
+  is due and never later than. It reads itself again every minute, as nobody gets an alarm. A list that can't be read says so,
+  keeps what it showed, and never says that there is nobody to call.
+- **One page for a call:** whom (the patient, who came with them, a second contact, the doctor on the paper, a hospital's doctor
+  who rings), how, who is speaking, what to say, and what happened. Nothing is chosen or ticked beforehand. The result is said
+  only after they gave their name and date of birth, and only where the test may be told by phone. Until the request is loaded,
+  nothing to say is shown, and nobody can tick that they said a result that isn't on the page.
+- **What there is to tell can change while the page is open** (a newer result, another test, another name). The ticks go, the
+  page says so, and the note stays. Of two tests in one call, it names the one that changed or needs no call any more.
+- **If it may be someone else's sample** (the server says so of each call, `swapOpen`), a critical result becomes a warning,
+  without the value: at once where the result is released, else after the half hour and once the test was repeated. Of a
+  changed result nothing is said before it is settled whose sample it is: the call stays on the list. What was ticked before
+  that question came up doesn't count after it.
+- **Nobody reached:** it stays on the list, with how often and when it was tried. Only a call in which the right person was told
+  takes it off, and the server decides that.
+- **Before the check** the patient may be warned, once the test was repeated. The full call is made after the check.
+- **"Hand on for the night"** writes down who goes on with the calls. They stay on the list until somebody is reached. The page
+  says that a call is handed on only as long as the server's list has that name on it, and names a call that came in meanwhile.
+- **A "Call" button** also on the test's own page and where a new sample is needed.
+- **A save whose answer is lost** says so. The page stays as it was sent and the same press sends the same call again; whatever
+  is changed after it is another call, about what is true by then. A call that a colleague closed meanwhile counts as done.
+- **One of two tests closed, or a new call about the same one:** the page goes on with what is still to be told, and says so.
+- **What the page says stands only for what it was said about:** a refusal goes when the result moves on. A save's answer takes
+  away only the calls it was asked about, so one that came in meanwhile stays on the list.
+- **A sample taken "now" is sent without a time:** the server's clock counts, not this device's. After a lost answer, where the
+  request has a sample, the same press goes once more by itself: the server says whether it is this one or a colleague's. An
+  answer that says nothing of it (too many tries, signed out) leaves that open, and the same press stays the same. Pressed again
+  more than 5 minutes later, and not saved, "now" would be wrong: the page asks for the time it was taken, or received, until it
+  is typed. If a sample was saved meanwhile, it never says that it wasn't.
+- **A result that was taken back, of a child or of somebody whose age isn't known:** the page says to phone the patient, or the
+  adult named for a child.
+- **Order:** nothing before it. The laboratory's server doesn't have these routes yet; until then no list shows. Real
+  facilities don't see any of it.
+- **Code:** `laboratory/calls.ts`, `CallsCard.tsx`, `CallPage.tsx` (new), `LabRequest.tsx`, `TakeSample.tsx`, `WithdrawResult.tsx`,
+  `walkInRow.ts`, `Laboratory.tsx`, `page.tsx`, `commerce/EndOfDay.tsx`, `staff/labWalkIns.ts`, `staff/labWithdrawal.ts`,
+  `staff/routes/Operations.tsx`, `staff/api.ts`, the browser's list of routes
+  (`packages/contracts`), a refusal's `allowedAt` (`packages/http`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `LabCalls.test.tsx` (new). Made-up people only.

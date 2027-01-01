@@ -27,7 +27,7 @@ import {
   DOCUMENT_TYPES_NOT_SERVED, DOCUMENT_TYPES_NOT_SERVED_MESSAGE, documentTypesServed, isDocumentType, type DocumentType,
 } from '../documentTypes'
 import type { LabWithdrawal, WithdrawReason } from './labWithdrawal'
-import type { SampleNoGoodAnswer, SampleNoGoodInput, SamplesTaken, TakeSamplesInput, WalkInMade, WalkInRequest, WalkInRequestInput, WalkInRow, WalkInTests } from './labWalkIns'
+import type { LabCallInput, LabCalls, LabCallSaved, SampleNoGoodAnswer, SampleNoGoodInput, SamplesTaken, TakeSamplesInput, WalkInMade, WalkInRequest, WalkInRequestInput, WalkInRow, WalkInTests } from './labWalkIns'
 import { SOURCE_DELETED, isSourceDeletedRefusal, type DocumentDownload, type DocumentLink } from '../documentSource'
 import {
   emergencySearchBody, parsePatientSearchAnswer, patientSearchBody,
@@ -3382,6 +3382,12 @@ export const staffApi = {
   /** A walk-in's sample can't be used: from now on nothing can be entered on it, and a new one is needed. */
   labWalkInSampleNoGood: (facilityId: string, requestId: string, input: SampleNoGoodInput, key: string) =>
     client.post<SampleNoGoodAnswer>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/sample-no-good`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
+  /** Who must be called about a test: a critical result, one that changed or was taken back, a new sample. */
+  labCalls: (facilityId: string, signal?: AbortSignal) =>
+    client.get<LabCalls>('/api/v1/lab/critical-calls', { headers: facilityHeaders(facilityId), signal, dedupe: false }),
+  /** One call, try or message about a request, or a call handed on. The same key again answers how things stand now. */
+  saveLabCall: (facilityId: string, requestId: string, input: LabCallInput, key: string) =>
+    client.post<LabCallSaved>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/contacts`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
   createLabAccession: (facilityId: string, workItemId: string, specimenType: string, reason: string) =>
     client.post<LabAccession>(`/api/v1/lab/work-items/${encodeURIComponent(workItemId)}/accession`,
       { requirements: [{ specimenType }], reason },

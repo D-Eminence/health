@@ -1277,7 +1277,8 @@ const walkIns = new Map()
 /** The tests of one person who walked in, each `[id, test, tube, more]`: one row on the work list for each. */
 function labWalkIn(number, [fullName, sex, dateOfBirth, age, phone], tests, { ago, priority = 'routine', outside = null, clinicalNote = null, guardian = null, secondContact = null, noPhoneReason = null } = {}) {
   const id = `lr-${number.replace(/\D+0*/g, '')}`, acceptedAt = iso(-ago * MIN)
-  walkIns.set(id, { request: { id, number, takenAt: acceptedAt, priority, outside, clinicalNote }, detailsVersion: 1, details: { name: fullName, phone, noPhoneReason, secondContact, guardian } })
+  walkIns.set(id, { request: { id, number, takenAt: acceptedAt, priority, outside, clinicalNote }, detailsVersion: 1, details: { name: fullName, sex, dateOfBirth, age, phone, noPhoneReason, secondContact, guardian },
+    laboratory: { name: 'Demo Laboratory', phone: '+2348030000000' }, swap: null })
   const rows = tests.map(([workItemId, testName, tube, more = {}]) => ({ id: workItemId, origin: 'counter', patientId: null, testName, acceptedAt, priority,
     patient: { fullName, sex, dateOfBirth, healthIdLast4: null }, request: { id, number }, outside, sample: null, ...more,
     walkIn: { requestId: id, number, age, tube, private: false, takeAgain: false, checkAgain: false, notForAge: false, swap: null, ended: null, call: null, ...more.walkIn } }))
@@ -1309,6 +1310,14 @@ labWalkIn('L-000112', ['Ngozi Eze', 'female', '1985-02-17', null, '+234802345678
 labWalkIn('L-000109', ['Funke Adebayo', 'female', '1993-08-30', null, '+2348031112222'], [['lw-7', 'Fasting blood sugar', GREY, { bill: labPaid(4), sample: walkInSample(115, { fasting: 'yes' }) }]], { ago: 120 })
 labWalkIn('L-000104', ['Emeka Nwosu', 'male', '1966-01-25', null, '+2348057654321'], [['lw-8', 'Malaria parasite test', PURPLE, { bill: labPaid(5), sample: walkInSample(175) }]],
   { ago: 180, outside: { prescriberName: 'Dr Bello Sani', facilityName: 'Unity Clinic, Yaba', writtenOn: null, prescriberEmail: 'b.sani@unityclinic.example', prescriberPhone: null, photoFileId: null } })
+// Three who must be called: a critical result that is released, one that waits for its check, and a private one that changed.
+labWalkIn('L-000103', ['Rekiya Sule', 'female', '1988-11-09', null, '+2348035551103'],
+  [['lw-11', 'Potassium', 'Yellow top, 1 tube', { bill: labPaid(8), sample: walkInSample(80), walkIn: { call: { about: 'critical', state: 'needed', dueAt: iso(12 * MIN), lateAt: iso(42 * MIN) } } }]],
+  { ago: 100, outside: { prescriberName: 'Dr Ifeanyi Obi', facilityName: 'Hope Clinic, Surulere', writtenOn: null, prescriberEmail: null, prescriberPhone: '+2348021114455', photoFileId: null } })
+labWalkIn('L-000106', ['Garba Danjuma', 'male', null, { value: 61, unit: 'years' }, '+2348035551106'],
+  [['lw-12', 'Fasting blood sugar', GREY, { bill: labPaid(9), sample: walkInSample(75), walkIn: { call: { about: 'critical', state: 'check_first', dueAt: iso(-5 * MIN), lateAt: iso(25 * MIN) } } }]], { ago: 90 })
+labWalkIn('L-000099', ['Ifeoma Nwankwo', 'female', '1997-03-15', null, '+2348035551099'],
+  [['lw-13', 'Hepatitis B screening', 'Red top, 1 tube', { bill: labPaid(10), sample: walkInSample(300), walkIn: { private: true, call: { about: 'correction', state: null, dueAt: iso(90 * MIN), lateAt: null } } }]], { ago: 320 })
 labAccession('lw-10', 'Blood, EDTA tube', 'rejected')
 labAccession('lw-4', 'Urine, clean catch', 'collected')
 labExecution(labAccession('lw-5', 'Blood film', 'received').specimens[0], 'in_progress')
@@ -1317,6 +1326,39 @@ labExecution(labAccession('lw-7', 'Blood, fluoride tube', 'received').specimens[
   { resultType: 'numeric', numericValue: 6.8, unit: 'mmol/L', referenceRange: '3.9-5.5', abnormalFlag: 'high' })
 labRelease(labExecution(labAccession('lw-8', 'Blood film', 'received').specimens[0], 'completed',
   { resultType: 'text', textValue: 'No malaria parasites seen', referenceRange: 'Not seen', abnormalFlag: 'normal' }).result)
+
+labRelease(labExecution(labAccession('lw-11', 'Blood, serum tube', 'received').specimens[0], 'completed',
+  { resultType: 'numeric', numericValue: 6.9, unit: 'mmol/L', referenceRange: '3.5-5.1', abnormalFlag: 'critical_candidate' }).result)
+Object.assign(labExecution(labAccession('lw-12', 'Blood, fluoride tube', 'received').specimens[0], 'completed',
+  { resultType: 'numeric', numericValue: 1.9, unit: 'mmol/L', referenceRange: '3.9-5.5', abnormalFlag: 'critical_candidate' }).result.revisions[0], { enteredAt: iso(-35 * MIN) })
+labRelease(labExecution(labAccession('lw-13', 'Blood, serum tube', 'received').specimens[0], 'completed',
+  { resultType: 'text', textValue: 'Not reactive', referenceRange: 'Not reactive', abnormalFlag: 'normal', reason: 'The wrong line was read.' }).result)
+
+const labResultOf = work => [...labExecutionsById.values()].find(execution => execution.accessionId === work.accessionId && execution.result)?.result ?? null
+const LAB_CALL_SAYS = {
+  critical: ['This result is dangerous. Go to the nearest hospital emergency department now.', 'If you have questions, call us on {phone}.'],
+  correction: ['A result we gave you has changed. Please come to the laboratory, or call us on {phone}.'],
+  ended: ['We took back a result we gave you. Please don’t use it.'],
+  new_sample: ['We need a new sample from you. Please come back to the laboratory. You pay nothing again.'],
+  warning: ['A test may show something dangerous. We are checking it. Go to the nearest hospital emergency department now.'],
+}
+/** One open call as GET /lab/critical-calls sends it; null where the row asks for none. A critical one moves on with its result. */
+function labCall(work) {
+  const { call, requestId, number, private: sensitive } = work.walkIn
+  if (!call) return null
+  const { request, details } = walkIns.get(requestId), result = labResultOf(work)
+  const state = call.about !== 'critical' ? null : result?.status === 'released' ? 'needed' : result?.status === 'verified_not_released' ? 'release_first' : 'check_first'
+  return { requestId, number, workItemId: work.id, testName: work.testName, about: call.about, state, warned: call.warned ?? false, swapOpen: Boolean(work.walkIn.swap), sensitive,
+    since: result?.revisions.at(-1).enteredAt ?? null, dueAt: call.dueAt, lateAt: call.lateAt, late: call.lateAt !== null && Date.parse(call.lateAt) < Date.now(), name: details.name,
+    resultId: call.about === 'new_sample' ? null : result?.id ?? null, resultVersion: call.about === 'new_sample' ? null : result?.currentVersion ?? null,
+    people: [details.guardian ? { person: 'guardian', name: details.guardian.name, phone: details.guardian.phone } : details.phone ? { person: 'patient', name: details.name, phone: details.phone } : null,
+      request.outside?.prescriberPhone ? { person: 'outside_doctor', name: request.outside.prescriberName, phone: request.outside.prescriberPhone } : null,
+      details.secondContact ? { person: 'second_contact', name: details.secondContact.name, phone: details.secondContact.phone } : null].filter(Boolean),
+    say: LAB_CALL_SAYS[state === 'check_first' || (call.about === 'critical' && work.walkIn.swap) ? 'warning' : call.about], tries: call.tries ?? 0, lastTry: call.lastTry ?? null, carriedOnBy: call.carriedOnBy ?? null }
+}
+const LAB_CALL_ORDER = ['critical', 'ended', 'correction', 'new_sample']
+const labCallsOf = works => works.map(work => work.walkIn && labCall(work)).filter(Boolean)
+  .sort((a, b) => LAB_CALL_ORDER.indexOf(a.about) - LAB_CALL_ORDER.indexOf(b.about) || String(a.dueAt ?? '9').localeCompare(String(b.dueAt ?? '9')))
 
 /** A work item as GET /lab/work-items sends it, with the proposed fields: its bill, stage facts and what a walk-in's row asks for. */
 function labWorkView(work) {
@@ -1330,7 +1372,7 @@ function labWorkView(work) {
   return { ...rest, version: 1, status: 'accepted', accessionNumber: accession?.accessionNumber ?? null,
     specimenStatuses: accession?.specimens.map(specimen => specimen.status) ?? [], executionStatuses: executions.map(execution => execution.status),
     resultStatuses: executions.flatMap(execution => execution.result ? [execution.result.status] : []), releasedAt: released,
-    walkIn: work.walkIn ? { ...work.walkIn, flagNotSet: Boolean(noFlag), waitingCheckSince: (noFlag ?? unchecked[0])?.revisions.at(-1).enteredAt ?? null } : undefined,
+    walkIn: work.walkIn ? { ...work.walkIn, call: work.walkIn.call && { ...work.walkIn.call, state: labCall(work).state }, flagNotSet: Boolean(noFlag), waitingCheckSince: (noFlag ?? unchecked[0])?.revisions.at(-1).enteredAt ?? null } : undefined,
     bill: bill ? { billId: bill.id, status: bill.status, dueKobo: bill.dueKobo, receiptNumber: bill.receiptNumber } : fixedBill ?? null }
 }
 const labVersionConflict = () => pocProblem(409, 'LAB_VERSION_CONFLICT', 'This changed since it was read. Refresh and try again.')
@@ -1354,6 +1396,7 @@ const walkInsMade = new Map()
 
 function labRoute(method, path, { body, query, headers } = {}) {
   if (!path.startsWith('/lab/')) return null
+  if (method === 'GET' && path === '/lab/critical-calls') return [200, { items: labCallsOf(labWork) }]
   if (method === 'GET' && path === '/lab/work-items') return [200, { items: labWork.map(labWorkView) }]
   const workItem = /^\/lab\/work-items\/([^/]+)(\/accession)?$/.exec(path)
   if (workItem) {
@@ -1499,33 +1542,62 @@ function labRoute(method, path, { body, query, headers } = {}) {
     if (key) walkInsMade.set(key, { sent: JSON.stringify(body), answer })
     return [201, answer]
   }
-  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/collect|\/sample-no-good)?$/.exec(path)
+  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/collect|\/sample-no-good|\/contacts)?$/.exec(path)
   if (counter) {
     const made = walkIns.get(decodeURIComponent(counter[1]))
     if (!made) return pocProblem(404, 'WALK_IN_REQUEST_NOT_FOUND', 'No such request.')
     const rows = labWork.filter(work => work.walkIn?.requestId === made.request.id)
-    const resultOf = work => [...labExecutionsById.values()].find(execution => execution.accessionId === work.accessionId && execution.result)?.result ?? null
+    const resultOf = labResultOf
     if (method === 'GET' && !counter[2]) {
-      return [200, { ...made, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, tube: work.walkIn.tube, sample: work.sample,
+      return [200, { ...made, swap: rows.find(work => work.walkIn.swap)?.walkIn.swap ?? null, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, tube: work.walkIn.tube, sample: work.sample,
         takeAgain: work.walkIn.takeAgain, checkAgain: work.walkIn.checkAgain, notForAge: work.walkIn.notForAge, ended: work.walkIn.ended, resultId: resultOf(work)?.id ?? null })) }]
     }
     if (method !== 'POST' || !counter[2]) return null
     if (!body) return NO_BODY()
     const key = headers?.['idempotency-key']
     const before = key && walkInsMade.get(key)
-    if (before) return before.sent === JSON.stringify(body) ? [200, { ...before.answer, replayed: true }] : pocProblem(409, 'IDEMPOTENCY_CONFLICT', 'The same key with another body.')
+    if (before) return before.sent === JSON.stringify(body) ? [200, { ...before.answer, ...(counter[2] === '/contacts' ? { calls: labCallsOf(rows) } : {}), replayed: true }] : pocProblem(409, 'IDEMPOTENCY_CONFLICT', 'The same key with another body.')
     const keep = answer => { if (key) walkInsMade.set(key, { sent: JSON.stringify(body), answer }); return [200, answer] }
     const about = (status, code, works) => [status, { ...pocProblem(status, code, 'These tests.')[1], errors: [{ field: 'tests', messages: works.map(work => work.id) }] }]
-    const asked = counter[2] === '/collect' ? body.samples?.map(sample => sample.workItemId) : body.workItemIds
+    const asked = counter[2] === '/collect' ? body.samples?.map(sample => sample.workItemId) : counter[2] === '/contacts' ? body.tests?.map(test => test.workItemId) : body.workItemIds
     const works = (asked ?? []).map(id => rows.find(work => work.id === id))
     if (works.length === 0 || works.some(work => !work)) return pocProblem(400, 'VALIDATION_FAILED', 'Name the tests.')
     if (works.some(work => work.walkIn.ended)) return about(409, 'WORK_ENDED', works.filter(work => work.walkIn.ended))
+    if (counter[2] === '/contacts') {
+      const warning = body.about === 'warning', calls = works.map(labCall)
+      if (calls.some(call => !call || (call.about !== body.about && !(warning && call.about === 'critical')))) return about(409, 'CALL_NOT_OPEN', works)
+      if (calls.some((call, at) => call.resultVersion !== body.tests[at].resultVersion)) return about(409, 'RESULT_CHANGED', works)
+      const handedOn = body.how === 'handed_on'
+      if (handedOn ? !body.carriedOnBy || body.person !== null : !body.person) return pocProblem(400, 'VALIDATION_FAILED', 'Say who.')
+      const swap = works.some(work => work.walkIn.swap)
+      if ((body.about === 'critical' || body.about === 'correction') && swap && !handedOn) return about(409, 'SWAP_OPEN', works)
+      if (warning && !swap && calls.some(call => call.state !== 'check_first')) return about(409, 'RESULT_RELEASED', works)
+      // One that is released already can be warned of at once; the others wait, and the test is repeated first, a mix-up or not.
+      const open = calls.filter(call => call.state !== 'needed')
+      if (warning && open.some(call => Date.now() - Date.parse(call.since) < 30 * MIN)) {
+        return [409, { ...pocProblem(409, 'WARNING_TOO_EARLY', 'Check it first.')[1], allowedAt: new Date(Math.max(...open.map(call => Date.parse(call.since))) + 30 * MIN).toISOString() }]
+      }
+      if (warning && open.length && body.testRepeated !== true) return pocProblem(422, 'REPEAT_THE_TEST', 'Repeat the test first.')
+      if (!handedOn && !warning && calls.some(call => call.state && call.state !== 'needed')) return about(409, 'RESULT_NOT_RELEASED', works)
+      if (body.reached && body.about === 'critical' && !calls[0].sensitive && !(body.valueSaid && body.readBack)) return pocProblem(422, 'READ_BACK_NEEDED', 'Say the result.')
+      if (body.valueSaid && calls[0].sensitive && body.how !== 'in_person') return pocProblem(422, 'VALUE_NOT_BY_PHONE', 'Not by phone.')
+      const when = body.happenedAt ? Date.parse(body.happenedAt) : Date.now()
+      if (!(when <= Date.now() + 2 * MIN && when > Date.now() - 7 * DAY)) return pocProblem(422, 'TIME_NOT_ALLOWED', 'This time is not possible.')
+      const closes = !warning && body.reached && (body.person === 'patient' || body.person === 'guardian' || (body.person === 'outside_doctor' && body.doctorIsContactingPatient === true))
+      for (const work of works) {
+        const { call } = work.walkIn
+        if (closes) work.walkIn.call = null
+        else if (handedOn) call.carriedOnBy = body.carriedOnBy
+        else Object.assign(call, { tries: (call.tries ?? 0) + 1, lastTry: { at: new Date(when).toISOString(), person: body.person, how: body.how }, warned: (call.warned ?? false) || (warning && body.reached && (body.person === 'patient' || body.person === 'guardian')) })
+      }
+      return keep({ calls: labCallsOf(rows) })
+    }
     if (counter[2] === '/collect') {
       if (!body.personChecked || !body.slipSigned || (made.request.outside ? body.paperCompared !== true : body.paperCompared !== null)) return pocProblem(422, 'SAMPLE_CHECKS_NEEDED', 'Answer each check.')
       if (works.some(work => work.walkIn.notForAge)) return about(422, 'TEST_NOT_FOR_AGE', works.filter(work => work.walkIn.notForAge))
       const taken = works.filter(work => work.sample && !work.walkIn.takeAgain)
       if (taken.length) return about(409, 'SAMPLE_ALREADY_TAKEN', taken)
-      const drawn = Date.parse(body.collectedAt), got = body.receivedAt ? Date.parse(body.receivedAt) : Date.now()
+      const drawn = body.collectedAt ? Date.parse(body.collectedAt) : Date.now(), got = body.receivedAt ? Date.parse(body.receivedAt) : Date.now()
       const rule = !(drawn <= Date.now() + 2 * MIN) || !(got <= Date.now() + 2 * MIN) ? 'future' : drawn < Date.now() - 7 * DAY ? 'too_old' : body.received && got < drawn - 1000 ? 'before_collected' : null
       if (rule) return [422, { ...pocProblem(422, 'SAMPLE_TIME_NOT_ALLOWED', 'This time is not possible.')[1], rule }]
       const kindless = works.filter((work, index) => !work.walkIn.tube && !body.samples[index].specimenType)
@@ -1533,7 +1605,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
       const tests = works.map((work, index) => {
         const { specimenType, tube } = body.samples[index]
         const accession = labAccession(work.id, specimenType ?? (work.walkIn.tube.startsWith('Urine') ? 'Urine' : 'Blood'), body.received ? 'received' : 'collected')
-        work.sample = { collectedAt: body.collectedAt, drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod }
+        work.sample = { collectedAt: new Date(drawn).toISOString(), drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod }
         Object.assign(work.walkIn, { takeAgain: false, call: null, tube: tube ?? work.walkIn.tube })
         return { workItemId: work.id, accessionId: accession.id, accessionNumber: accession.accessionNumber, specimen: accession.specimens[0].id, tube: work.walkIn.tube }
       })
