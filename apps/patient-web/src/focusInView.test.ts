@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { keepFocusInView } from './focusInView'
 
@@ -41,5 +44,11 @@ describe('the focus comes into view', () => {
     title().focus()
     expect(order).toEqual(['focus title'])
     expect(HTMLElement.prototype.focus).toBe(focused)
+  })
+
+  it('main.tsx starts it before the first page is drawn', () => {
+    const main = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'main.tsx'), 'utf8')
+    expect(main.indexOf('keepFocusInView(window)')).toBeGreaterThan(0)
+    expect(main.indexOf('keepFocusInView(window)')).toBeLessThan(main.indexOf('createRoot(container'))
   })
 })

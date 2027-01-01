@@ -4582,6 +4582,7 @@ coordinator's points on health#460.
   the screen where it was. After a save at the end of a long form, or a refusal at its top, the person looked at the wrong part
   of the page. A screen reader was always right; the eye wasn't.
 - **Now** the site settles the new layout before each `focus()`, in one place, so the title or the box comes into view. A call
-  that asks for no scrolling is left alone. Chromium did this by itself already.
-- **Measured** with a plain page in Chromium, WebKit 26, 16 and 15.4, and with two long forms of the laboratory.
+  that asks for no scrolling is left alone. Chromium did this by itself already. A focus moved before the page is drawn again is as it was.
+- **Measured** with a plain page in Chromium, WebKit 26, 16 and 15.4, with two long forms of the laboratory, and with about 75 pages of the
+  site: 35 places on the pharmacy's prescription pages were off the screen before, none after.
 - **Code:** `apps/patient-web/src/focusInView.ts` (new), started in `main.tsx`. **Tests:** `focusInView.test.ts` (new).
