@@ -142,7 +142,8 @@ const staffFacility = () => {
     return {
       id: OUTREACH_GROUP_ID, membershipId: 'member-demo-1', organizationId: 'org-outreach-demo', name: 'Ajegunle Health Volunteers',
       code: 'OUT-DEMO', roles: ['outreach_organiser'], isPrimary: true,
-      permissions: ['outreach.registration.read', 'outreach.registration.write', 'outreach.campaign.read', 'outreach.campaign.write'],
+      permissions: ['outreach.registration.read', 'outreach.registration.write', 'outreach.campaign.read', 'outreach.campaign.write',
+        'outreach.sensitive-test.read', 'outreach.sensitive-test.write'],
     }
   }
   return {
@@ -436,7 +437,62 @@ const outreachCases = () => [
   { id: 'oc-4', fullName: 'Segun Adewale', ageYears: 45, sex: 'unknown', temporaryPatientId: 'tmp_4e6f0b77', phone: null, operationalNotes: null, createdAt: iso(-2 * DAY), rowVersion: 1 },
 ].map(item => ({ ...item, status: outreachLinked.has(item.id) ? 'identity_resolved' : 'identity_resolution_pending', rowVersion: item.rowVersion + (outreachLinked.has(item.id) && item.id !== 'oc-3' ? 1 : 0) }))
 
+// "Follow-up needed" (hid-system#447): fictional results saved with their follow-up unfinished. What is recorded lasts
+// until the mock restarts.
+const FOLLOW_UP_RESULTS = ['reactive', 'positive']
+const FOLLOW_UP_PARTS = ['resultGivenInPerson', 'posttestCounselled', 'referredTo']
+const outreachSensitiveEntry = (test, result, ago, values = {}) => ({ test, result, consented: true, consentMethod: 'self', guardianName: null,
+  hivPretestCounselled: test === 'hiv' ? true : null, repeatedAfterInvalid: false, resultGivenInPerson: null, posttestCounselled: null, referredTo: null,
+  testerName: 'Musa Ibrahim', counsellorName: 'Nurse Bisi Adeyemi', testerTrained: null, consentNoticeVersion: 'outreach-sensitive-notice-2026-12-17c',
+  version: 1, recordedAt: iso(ago), updatedAt: iso(ago), recordedByMembershipId: 'member-demo-8', ...values })
+const outreachSensitiveStore = new Map([
+  ['oc-2', { version: 1, tests: [outreachSensitiveEntry('syphilis', 'reactive', -3 * DAY), outreachSensitiveEntry('hbsag', 'non_reactive', -3 * DAY)] }],
+  ['oc-1', { version: 1, tests: [outreachSensitiveEntry('hiv', 'reactive', -2 * DAY, { resultGivenInPerson: true, posttestCounselled: true })] }],
+  ['oc-4', { version: 1, tests: [outreachSensitiveEntry('hbsag', 'reactive', -1 * DAY, { posttestCounselled: true }), outreachSensitiveEntry('anti_hcv', 'reactive', -1 * DAY)] }],
+])
+const outreachFollowUpMissing = (entry) => (FOLLOW_UP_RESULTS.includes(entry.result) ? FOLLOW_UP_PARTS.filter(part => !entry[part]) : [])
+const outreachSensitiveAnswer = (caseId) => {
+  const held = outreachSensitiveStore.get(caseId)
+  return held ? { caseId, version: held.version, tests: held.tests.map(entry => ({ ...entry, followUpNeeded: outreachFollowUpMissing(entry).length > 0, followUpMissing: outreachFollowUpMissing(entry) })) } : null
+}
+/** Outreach's sensitive tests and "Follow-up needed", for the demo outreach group. */
+function outreachSensitiveRoute(method, path, { body, headers, query } = {}) {
+  if (method === 'GET' && path === '/outreach/sensitive-follow-ups') {
+    const campaignId = query?.get?.('campaignId')
+    const items = outreachCases().filter(item => !campaignId || item.campaignId === campaignId).flatMap(item => {
+      const waiting = (outreachSensitiveAnswer(item.id)?.tests ?? []).filter(entry => entry.followUpNeeded)
+      return waiting.length === 0 ? [] : [{ caseId: item.id, fullName: item.fullName, ageYears: item.ageYears ?? null, phone: item.phone ?? null, campaignId: item.campaignId ?? null,
+        waitingSince: waiting.map(entry => entry.recordedAt).sort()[0], missing: FOLLOW_UP_PARTS.filter(part => waiting.some(entry => entry.followUpMissing.includes(part))) }]
+    }).sort((a, b) => a.waitingSince.localeCompare(b.waitingSince))
+    return [200, { items, total: items.length }]
+  }
+  const match = /^\/outreach\/registration-cases\/([^/]+)\/sensitive-tests$/.exec(path)
+  if (!match) return null
+  const caseId = decodeURIComponent(match[1])
+  if (!outreachCases().some(item => item.id === caseId)) return outreachProblem(404, 'OUTREACH_REGISTRATION_NOT_FOUND', 'That registration was not found.')
+  if (method === 'GET') return [200, { sensitiveTests: outreachSensitiveAnswer(caseId), offers: { sensitiveTests: ['hiv', 'syphilis', 'hbsag', 'anti_hcv', 'pregnancy'] } }]
+  if (method !== 'PUT') return null
+  if (!Array.isArray(body?.tests)) return outreachProblem(400, 'VALIDATION_FAILED', 'Send the results to save.')
+  const held = outreachSensitiveStore.get(caseId) ?? { version: 0, tests: [] }
+  const expected = String(headers?.get?.('if-match') ?? '').replace(/^"|"$/g, '')
+  if (held.version > 0 && expected !== String(held.version)) return outreachProblem(412, 'VERSION_CONFLICT', 'Someone else saved results for this registration. Reload them.')
+  const tests = [...held.tests]
+  for (const entry of body.tests) {
+    const at = tests.findIndex(other => other.test === entry.test)
+    const before = tests[at]
+    const next = { ...outreachSensitiveEntry(entry.test, entry.result, 0), ...entry, version: (before?.version ?? 0) + 1, recordedAt: before?.recordedAt ?? iso(), updatedAt: iso() }
+    if (at < 0) tests.push(next)
+    else tests[at] = next
+  }
+  outreachSensitiveStore.set(caseId, { version: held.version + 1, tests })
+  return [200, { sensitiveTests: outreachSensitiveAnswer(caseId) }]
+}
+
 function staffRoute(method, path, request = {}) {
+  if (path.startsWith('/outreach/')) {
+    const sensitive = outreachSensitiveRoute(method, path, request)
+    if (sensitive) return sensitive
+  }
   if (method === 'POST' && path === '/auth/facility') return [200, staffSession()]
   const dispense = method === 'POST' && /^\/pharmacy\/work-items\/([^/]+)\/dispensings$/.exec(path)
   if (dispense) {
