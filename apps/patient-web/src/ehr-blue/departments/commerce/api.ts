@@ -438,7 +438,7 @@ export const BILLING_WORDS: Readonly<Record<string, string>> = {
   BILL_VOID: 'This bill was cancelled.',
   BILL_HAS_PAYMENTS: 'This bill has payments. Cancel them first.',
   LINE_CANCEL_BELOW_PAID: 'More has been paid than the bill would total. Cancel a payment first.',
-  BILL_NOT_A_COUNTER_SALE: 'Only a counter sale can be put on a Health ID or handed over here.',
+  BILL_NOT_A_COUNTER_SALE: 'Only a counter sale can be put under a person’s name or handed over here.',
   TILL_DAY_NOT_OPEN: 'Open your day first.',
   SHIFT_ALREADY_OPEN: 'A day is already open here.',
   TILL_DAY_OPEN: 'Close the open day first.',

@@ -33,6 +33,20 @@ function open(permissions: string[]) {
 /** The form inside the disclosure whose summary reads `title`. */
 const form = (title: string) => within(screen.getByText(title).closest('details')!)
 
+/** Nothing but plain digits is an amount: what else is typed stays in the box, the page says how to write it, and nothing is sent. */
+function refusesAmounts(editor: ReturnType<typeof form>, button: string) {
+  const amount = editor.getByLabelText('Amount in minor NGN units') as HTMLInputElement
+  expect(amount.inputMode).toBe('numeric')
+  for (const typed of ['2,5', '12,50', '12.5', '1,250,000', '1 250 000', '1e6', '-1', '+5', '012', '½']) {
+    fireEvent.change(amount, { target: { value: typed } })
+    fireEvent.click(editor.getByRole('button', { name: button }))
+    expect(amount.value, typed).toBe(typed)
+    expect(editor.getByRole('alert').textContent, typed)
+      .toBe('Enter the amount as a whole number of minor NGN units, with no comma, point or space, like 1250000.')
+  }
+  expect(mocks.api.command).not.toHaveBeenCalled()
+}
+
 beforeEach(() => {
   vi.resetAllMocks(); mocks.keys = 0
   mocks.api.priceProposals.mockRejectedValue(new HidApiError(404, 'Not found', { code: 'NOT_FOUND' }))
@@ -61,16 +75,8 @@ describe('pricing catalogue', () => {
     fireEvent.change(editor.getByLabelText('Visibility'), { target: { value: 'fixed' } })
     fireEvent.change(editor.getByLabelText('Reason for this change'), { target: { value: 'Launch price approved' } })
 
-    // A fraction is refused by the field itself (step 1); an exponent passes the
-    // field, so the console refuses anything but plain digits.
-    const amount = editor.getByLabelText('Amount in minor NGN units') as HTMLInputElement
-    fireEvent.change(amount, { target: { value: '12.5' } })
-    expect(amount.validity.valid).toBe(false)
-    fireEvent.change(amount, { target: { value: '1e6' } })
-    expect(amount.validity.valid).toBe(true)
-    fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
-    expect((await editor.findByRole('alert')).textContent).toBe('Enter a valid whole number of minor currency units.')
-    expect(mocks.api.command).not.toHaveBeenCalled()
+    // The box keeps what was typed ("2,5" never becomes 25), and only plain digits are a price.
+    refusesAmounts(editor, 'Save price')
 
     fireEvent.change(editor.getByLabelText('Amount in minor NGN units'), { target: { value: '1250000' } })
     fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
@@ -158,8 +164,9 @@ describe('price proposals (GROWTH_DASHBOARD_SPEC.md §4)', () => {
     await screen.findByText('No price changes are waiting.')
     const editor = form('Propose a change')
     fireEvent.change(editor.getByLabelText('Visibility'), { target: { value: 'fixed' } })
-    fireEvent.change(editor.getByLabelText('Amount in minor NGN units'), { target: { value: '1250000' } })
     fireEvent.change(editor.getByLabelText('Why this change'), { target: { value: 'Launch price for January' } })
+    refusesAmounts(editor, 'Send for approval')
+    fireEvent.change(editor.getByLabelText('Amount in minor NGN units'), { target: { value: '1250000' } })
     fireEvent.click(editor.getByRole('button', { name: 'Send for approval' }))
     expect(await screen.findByText('Sent for approval. The price stays as it is until someone approves it.')).toBeTruthy()
     expect(mocks.api.command).toHaveBeenCalledWith('/api/v1/admin/pricing/proposals', { productSlug: 'ehr', context: 'core',

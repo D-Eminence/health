@@ -4180,6 +4180,28 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   words, and that the Health ID alone still finds a patient who has been there.
 - The pin of identity-api moves to its live commit, 2c7bf2ae.
 
+## 2027-01-01: number and date boxes left over, and the comma
+
+- **A comma is read only as what it is.** In a money box a comma or a space is for thousands, with three digits after it
+  ("1,250", "1,250.00", "1 250"). Anything else stays as it was typed and is refused, with how to write it: "Write
+  thousands like 1,250 and kobo after a point, like 1,250.50." (`parseNaira` and `amountWords` in `commerce/money.ts`).
+  In the price list's form, Save goes back to the price that is wrong.
+- **More number boxes are text boxes with the number keyboard:** the quantity between minus and plus at a counter sale,
+  the age at the laboratory's New request and on the older Outreach page, the amounts on the admin's Pricing page, and the
+  sample pages. In the counter's box only a whole number becomes the quantity; with anything else the one from before
+  stays, and the page says so. Every other press works at once, but Take payment waits until those words have been on the
+  screen for a moment: before that, a press on it goes back to the box, by hand, by keyboard or with a screen reader.
+- **A box keeps what is typed or pasted,** and says what to write where it is no number it can take: "The reading missed…"
+  (0 to 200), a campaign's version on the admin pages, a clinic's minutes, the estimated age at the emergency department.
+- **Dates** (`typedDate.ts`). A date typed by half, and a year of two digits, are said at the box, and nothing is sent: the date of birth in the patient searches, with a NIN check and at an
+  incoming order, the arrival time at the emergency department, the date on a paper prescription, the day of a record a
+  patient adds, and From and To on the admin's Audit page. A date of birth can't be after today in Lagos.
+  Where a browser doesn't tell the page that a date is half typed, it still reads as empty.
+- The limits are the same as before.
+- **Tests:** `money.test.ts`, `Stepper.test.tsx`, `typedDate.test.ts`, and the tests of each page. The changed pages were
+  looked at in Chromium and WebKit at 320, 390 and 1280 px, but for incoming orders and the pages no longer shown.
+  Made-up people only.
+
 ## 2026-12-31: the first allergy on the front of the Health ID card, or "See list"
 
 - The front has room for about ten letters of the first allergy. Where that
@@ -4312,6 +4334,26 @@ coordinator's points of 29 December.
 - **An invitation to share** whose email isn't known to have gone out is headed "Invitation saved" and says to tell them
   oneself; in the list it is "Invited", not "Sent".
 - **Tests:** `CardHealthDetails.test.tsx`, `ShareRecords.test.tsx`.
+
+## 2027-01-01: the pharmacy's counter: true words, directions, and a Medicine list to print or share
+
+- A counter sale put under someone's name is the pharmacy's own record: the page, the questions and the receipt say so, and
+  that it doesn't show in their Health ID yet. A laboratory request that is on the record keeps its words. After a lost
+  answer both pages say that they don't know yet, also in the question before the next one.
+- Every medicine in the basket can have directions: how much each time, how often, anything else. All are optional and none
+  stops a sale. Health ID doesn't save them yet, and the page says so.
+- After the sale, "Print or share" has the receipt and a Medicine list (no prices, no customer's name), with the buttons over
+  the paper: a phone shows Print without a scroll. The list counts as the price list does ("1 × Strip of 10"), with the
+  number alone where stock is counted in something else, and says which medicine a prescription was for. Share makes the PDF
+  on the device and opens the device's own share list; where there is none for files, the PDF is saved on the device. What
+  went wrong is said in words: closed, press again, the PDF could not be made, not printed.
+- Before "New sale", and before the page is left, it asks while the Medicine list with directions was neither printed, shared
+  nor saved.
+- Sell says "Save Payment setup first" until it is saved, with a button for those who may save it, and "Ask your
+  administrator to save Payment setup" for the rest. While that isn't known, nothing is said. Sales go on as before.
+  At the payment it says where the sale stays, before the button leads away from it.
+- A registration that was started, though Create got no answer, is offered in Safari before 16 too.
+- **Code:** `printOrShare.tsx`, `Sell.tsx`, `saleAfter.tsx`, `newHealthId.tsx`, `NewRequest.tsx`, `sharePaper.ts`, `printPaper.ts`.
 
 ## 2027-01-01: small points of the dialogs
 

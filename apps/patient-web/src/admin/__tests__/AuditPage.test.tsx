@@ -27,6 +27,31 @@ describe('platform audit page', () => {
     expect(screen.queryByRole('button', { name: 'Load older events' })).toBeNull()
   })
 
+  it('keeps From and To as typed, and says it when To is before From or a date is typed by half', async () => {
+    mocks.audit.mockResolvedValue({ items: [event('60', 'admin.overview')], nextBeforeSequenceId: null })
+    render(<MemoryRouter><AuditPage /></MemoryRouter>)
+    await screen.findByRole('cell', { name: 'Health ID support activity' })
+    const from = screen.getByLabelText('From') as HTMLInputElement
+    const to = screen.getByLabelText('To') as HTMLInputElement
+    fireEvent.change(from, { target: { value: '2026-10-08T09:00' } })
+    fireEvent.change(to, { target: { value: '2026-10-01T09:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
+    expect(screen.getByText('To can’t be before From.')).toBeTruthy()
+    expect(document.activeElement).toBe(to)
+    expect(to.getAttribute('aria-invalid')).toBe('true')
+    expect([from.value, to.value]).toEqual(['2026-10-08T09:00', '2026-10-01T09:00'])
+    fireEvent.change(to, { target: { value: '' } })
+    Object.defineProperty(to, 'validity', { configurable: true, value: { badInput: true } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
+    expect(screen.getByText('Enter the date and the time, or clear both.')).toBeTruthy()
+    expect(mocks.audit).toHaveBeenCalledTimes(1)
+    Object.defineProperty(to, 'validity', { configurable: true, value: { badInput: false } })
+    fireEvent.change(to, { target: { value: '2026-10-08T09:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
+    await waitFor(() => expect(mocks.audit).toHaveBeenCalledTimes(2))
+    expect(screen.queryByText('To can’t be before From.')).toBeNull()
+  })
+
   it('surfaces an audit failure with its reference and a retry', async () => {
     mocks.audit.mockRejectedValueOnce(new HidApiError(503, 'unavailable', { code: 'SERVICE_UNAVAILABLE', requestId: 'corr-503' }))
     mocks.audit.mockResolvedValueOnce({ items: [event('60', 'admin.overview')], nextBeforeSequenceId: null })
