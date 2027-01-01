@@ -613,12 +613,45 @@ describe('after a save with no answer', () => {
     write('Allergies', '')
     await save()
     await waitFor(() => expect(said()).toBe(EARLIER))
-    expect(lines()).toEqual([])
+    expect(lines()).toEqual(['Saved now: “Latex, eggs”. If you save now, it is removed.'])
     expect(news()).toBeNull()
     expect(box('Allergies').value).toBe('')
     await save()
     expect(await shown.findByText(SAVED)).toBeTruthy()
     expect(at.row.allergies).toBeNull()
+  })
+
+  describe('the same text, once from here with no answer and once perhaps from another place, is named before it goes', () => {
+    const cases = [
+      ['allergies', 'it arrived', ''], ['allergies', 'it arrived', 'Something else'], ['allergies', 'another place saved it', ''], ['allergies', 'another place saved it', 'Something else'],
+      ['medicines', 'it arrived', ''], ['medicines', 'it arrived', 'Something else'], ['medicines', 'another place saved it', ''], ['medicines', 'another place saved it', 'Something else'],
+    ] as const
+    it.each(cases)('%s: %s, and the box now says “%s”', async (what, whose, then) => {
+      const [label, field, text] = what === 'allergies' ? ['Allergies', 'allergies', 'Penicillin'] as const : ['Current medications', 'currentMedications', 'Warfarin'] as const
+      const { shown, box, write, save, said, lose, unsent, elsewhere, at } = await opened(saved({ bloodGroup: 'A+' }))
+      write(label, text)
+      if (whose === 'it arrived') lose('PUT')
+      else unsent()
+      await save()
+      await waitFor(() => expect(said()).toMatch(/^We couldn’t tell/))
+      write(label, then)
+      if (whose !== 'it arrived') elsewhere({ [field]: text })
+      await save()
+      await waitFor(() => expect(said()).toBe(EARLIER))
+      const line = `Saved now: “${text}”. If you save now, ${then ? 'your text replaces it' : 'it is removed'}.`
+      expect(lines()).toEqual([line])
+      expect(described(box(label))).toContain(line)
+      expect(at.row[field]).toBe(text)
+      // Something else is changed elsewhere before the next press: the line stays for as long as the text is there.
+      elsewhere({ bloodGroup: 'B+' })
+      await save()
+      await waitFor(() => expect(said()).toBe(CONFLICT))
+      expect(lines()).toEqual([line])
+      expect(at.row[field]).toBe(text)
+      await save()
+      expect(await shown.findByText(SAVED)).toBeTruthy()
+      expect(at.row[field]).toBe(then || null)
+    })
   })
 
   it.each([
@@ -652,7 +685,8 @@ describe('after a save with no answer', () => {
     await save()
     await waitFor(() => expect(said()).toBe(EARLIER))
     expect(box('Allergies').value).toBe(then)
-    expect([...lines(), news()]).toEqual([null])
+    expect(lines()).toEqual(then ? [] : [`Saved now: “${first}”. If you save now, it is removed.`])
+    expect(news()).toBeNull()
     await save()
     expect(await shown.findByText(SAVED)).toBeTruthy()
     expect(at.row.allergies).toBe(then || null)

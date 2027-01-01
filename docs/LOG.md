@@ -4380,6 +4380,10 @@ coordinator's points on health#460.
   that it can't tell if this was saved, and Save stays on until it is known.
   "Your earlier changes were saved." is said only where what is saved is the
   whole of such an earlier save.
+- **The same text, once from a save here with no answer and perhaps once from
+  another place,** is named under its box before it goes, for as long as it is
+  saved: "Saved now: “…”. If you save now, it is removed.", or "your text
+  replaces it." It costs no extra press.
 - **The latest is read after a refusal.** The boxes can be written in meanwhile,
   and what is typed stays. If it can't be read, the page says so. Until
   it is read, another place is named only where every save of this page had an

@@ -173,17 +173,20 @@ const saysAllergy = (text: string) => saysSomething(text) && !saysNoAllergy(text
  * says was not changed elsewhere, and what was written since then is a change too, also back to what was saved `before`.
  * Where the patient's allergies say none, and one was saved elsewhere, that one is shown: the none was said without it.
  */
-function withLatest(draft: Draft, latest: Draft, known: { before: Draft; started: Draft; none: readonly HealthTextField[]; unsure: readonly Draft[] }) {
+function withLatest(draft: Draft, latest: Draft, known: { before: Draft; started: Draft; none: readonly HealthTextField[]; unsure: readonly Draft[]; maybeHere: readonly (keyof Draft)[] }) {
   const next: Record<keyof Draft, string> = { ...latest }, started: Record<keyof Draft, string> = { ...known.started }
+  const maybeHere: Array<keyof Draft> = []
   let allergy = false
   for (const field of ANSWERS) {
     const typed = says(draft, field), before = says(known.before, field), now = says(latest, field)
     const sent = known.unsure.map(save => says(save, field)), fromHere = sent.includes(now)
     if (fromHere) started[field] = now
+    // The same may have been written elsewhere: it is said before it goes, and for as long as it is there.
+    if (now !== '' && (now === before ? known.maybeHere.includes(field) : fromHere)) maybeHere.push(field)
     if (field === 'allergies' && now !== before && !fromHere && !saysAllergy(typed) && saysAllergy(now)) allergy = true
     else if (typed !== before || sent.some(text => text !== typed) || (typed === '' && known.none.some(said => said === field))) next[field] = typed === now ? latest[field] : draft[field]
   }
-  return { draft: next as unknown as Draft, started: started as unknown as Draft, allergy }
+  return { draft: next as unknown as Draft, started: started as unknown as Draft, allergy, maybeHere }
 }
 
 const CHANGED_ELSEWHERE = 'Your health information was changed somewhere else, so this wasn’t saved. '
@@ -292,6 +295,8 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   const [none, setNone] = useState<readonly HealthTextField[]>([])
   const [unsure, setUnsure] = useState<readonly Draft[]>([])
   const [own, setOwn] = useState<HealthProfile | null>(null)
+  // The boxes whose saved text may be from a save of this page that had no answer, or from another place.
+  const [maybeHere, setMaybeHere] = useState<readonly (keyof Draft)[]>([])
   // A save refused as changed elsewhere, until a newer version than the one it was made against is shown.
   const [refused, setRefused] = useState<{ version: number; sent: Draft; reading: boolean } | null>(null)
   const [news, setNews] = useState<News>(NO_NEWS)
@@ -315,10 +320,10 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
       const untouched = before !== null && draft !== null && sameAnswers(draft, before) && none.length === 0 && unsure.length === 0 && !busy && !refused
       let settled: string | null = null
       if (!draft || !before || !started || untouched || answered) {
-        setDraft(latest); setStarted(beganWith(saved, fromHid1)); setNews(NO_NEWS); setTold(null)
+        setDraft(latest); setStarted(beganWith(saved, fromHid1)); setNews(NO_NEWS); setTold(null); setMaybeHere([])
       } else if (newer) {
-        const merged = withLatest(draft, latest, { before, started, none, unsure }), earlier = unsure.some(sent => sameAnswers(sent, latest))
-        setDraft(merged.draft); setStarted(merged.started)
+        const merged = withLatest(draft, latest, { before, started, none, unsure, maybeHere }), earlier = unsure.some(sent => sameAnswers(sent, latest))
+        setDraft(merged.draft); setStarted(merged.started); setMaybeHere(merged.maybeHere)
         setNews({ allergy: merged.allergy ? 'shown' : null, latest: false, earlier })
         if (earlier && error === UNSURE) {
           if (sameAnswers(merged.draft, latest)) setNotice(SAVED)
@@ -466,10 +471,11 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   const other = (field: keyof Draft): string | null => {
     if (!saved || neverSaved(saved) || !draft || !started) return null
     const now = says(draftOf(saved), field), typed = says(draft, field)
-    if (now === typed || now === says(started, field)) return null
+    const maybe = maybeHere.includes(field)
+    if (now === typed || (now === says(started, field) && !maybe)) return null
     const yours = field === 'bloodGroup' || field === 'genotype' ? 'your choice' : 'your text'
     if (now === '') return `This was left empty somewhere else. If you save now, ${yours} is saved.`
-    return `Saved somewhere else: “${now}”. If you save now, ${typed === '' ? 'it is removed' : `${yours} replaces it`}.`
+    return `${maybe ? 'Saved now' : 'Saved somewhere else'}: “${now}”. If you save now, ${typed === '' ? 'it is removed' : `${yours} replaces it`}.`
   }
   const otherLine = (field: keyof Draft) => {
     const text = other(field)
