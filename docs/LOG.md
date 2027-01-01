@@ -4659,7 +4659,8 @@ coordinator's points on health#460.
 - **A sample taken "now" is sent without a time:** the server's clock counts, not this device's. After a lost answer, where the
   request has a sample, the same press goes once more by itself: the server says whether it is this one or a colleague's. An
   answer that says nothing of it (too many tries, signed out) leaves that open, and the same press stays the same. Pressed again
-  more than 5 minutes later, and not saved, "now" would be wrong: the page asks for the time it was taken.
+  more than 5 minutes later, and not saved, "now" would be wrong: the page asks for the time it was taken, or received, until it
+  is typed. If a sample was saved meanwhile, it never says that it wasn't.
 - **A result that was taken back, of a child or of somebody whose age isn't known:** the page says to phone the patient, or the
   adult named for a child.
 - **Order:** nothing before it. The laboratory's server doesn't have these routes yet; until then no list shows. Real

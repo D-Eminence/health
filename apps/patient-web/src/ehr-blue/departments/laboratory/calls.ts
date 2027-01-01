@@ -182,4 +182,6 @@ export const callNext = ({ call, swap }: Pick<WalkInRow, 'call' | 'swap'>, permi
   call !== null && isReleased(call) && !(call.about === 'correction' && swap !== null) && permissions.includes(CALLS_PERMISSION) ? call : null
 
 /** The address of a call's own page: a test can have two, one about its result and one about a new sample. `warn` before the check. */
+/** What its button says. A critical result whose sample may be someone else's is a warning, without the value. */
+export const callWord = ({ call, swap }: Pick<WalkInRow, 'call' | 'swap'>) => swap && call?.about === 'critical' ? 'Warn the patient' : 'Call'
 export const callAddress = ({ workItemId, about }: Pick<LabCall, 'workItemId' | 'about'>, warn = false) => `/provider/laboratory/calls/${encodeURIComponent(workItemId)}/${warn ? 'warn' : encodeURIComponent(about)}`
