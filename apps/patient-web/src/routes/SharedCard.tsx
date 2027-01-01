@@ -1,5 +1,5 @@
 import { formatDate } from '@hid/ui/display'
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import { ClipboardList, Clock, Eye, FileText, FlaskConical, HeartPulse, Lock, Mail, NotebookPen, Pill, Stethoscope } from 'lucide-react'
 import type { PatientRecords } from '../api'
@@ -14,7 +14,7 @@ import { foundTarget, useRetryOnce } from './actionFocus'
 import { ItemName } from '../ItemName'
 import { publicSiteHref } from '../productSites'
 import { initialsOf, usePatientPhoto } from './ProfilePhoto'
-import { CardFace, allergyItems, cardFacts } from './HealthIdCard'
+import { AllergyList, CardFace, cardFacts } from './HealthIdCard'
 import { ninVerifiedOf } from './NinVerificationCard'
 import { fileTypeLabel, visitClassLabel, visitStatusLabel } from '../plainLabels'
 import logoSrc from '../../../public-web/public/brand/logo.png'
@@ -47,10 +47,14 @@ export const CARD_LINK_OPENS = false
 export interface CardData { name: string; hid: string; verified: boolean | null; bloodGroup: string | null; genotype: string | null; allergies: string | null; healthNote: string | null; photoUrl: string | null }
 
 function Face({ card, still }: { card: CardData; still?: boolean }) {
+  const [allergiesOpen, setAllergiesOpen] = useState(false)
   const face = card.photoUrl ? <img src={card.photoUrl} alt="" className="size-full object-cover" />
     : <span className="text-[5.4cqw] font-light tracking-[.12em] text-white/85" aria-hidden="true">{initialsOf({ fullName: card.name })}</span>
-  return <CardFace name={card.name} hid={card.hid} verified={card.verified} facts={cardFacts(card.bloodGroup, card.genotype)}
-    allergies={allergyItems(card.allergies)} factsNote={card.healthNote} face={face} label="Shared with you" still={still} />
+  return <>
+    <CardFace name={card.name} hid={card.hid} verified={card.verified} facts={cardFacts(card.bloodGroup, card.genotype)} factsNote={card.healthNote}
+      allergies={card.allergies ? { text: card.allergies, onOpen: () => setAllergiesOpen(true) } : null} face={face} label="Shared with you" still={still} />
+    {card.allergies && <AllergyList text={card.allergies} open={allergiesOpen} onClose={() => setAllergiesOpen(false)} />}
+  </>
 }
 
 const until = (iso: string) => formatDate(iso)

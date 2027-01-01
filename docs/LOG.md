@@ -3642,10 +3642,10 @@ Branch `feature/patient-card-old-details`. Website only. Words agreed with Lane 
 
 - **One rule for the card, wherever it is shown** (`cardHealth` in `routes/profileSources.ts`; Home, Profile and the preview of a provider's page): what the patient saved here, or the details from their old Health ID account until they first save, also where Health ID keeps none of their own. Only Home did so before. Old details kept as a list of texts are shown too; they were left out.
 - **An empty place means that it was read and there is nothing to print.** Until then the card says "Loading health details…". It says "Health details unavailable" when what the patient saved can't be read, or when they have saved nothing yet and the old details can't be read. On Home, "Try again" under the card reads what failed, both where neither could be read; so does the one in Health information.
-- **An old answer that says there is nothing isn't printed**: "None", "NKDA", "N/A", "Unknown", "-" and the like (`saysSomething` in `profileParity.ts`). It would read as an answer of today. What the patient saved here stays as they wrote it: "None" or "No known allergies" is printed now too where that is all they wrote; beside an allergy it isn't, as the card prints only the first.
-- **An old blood group or genotype is printed as the form has it** ("O positive", "O-positive" and "Group O Rhesus positive" are "O+", "HbSS" is "SS"; with two signs, or none, it is left as written), and no answer takes the place of the allergies beside it: a longer one is smaller, over two lines. The list of allergies that the card opens says when they come from the old account, and to save them.
-- **Health information waits for the old details until the first save.** The form starts from them, and a save counts as all the patient has to say from then on. An old answer longer than the 1,000 characters that fit is no longer cut: its box starts empty, the whole old text is shown under it, and the patient writes it again. Where that is the allergies nothing is saved until the patient ticks that every one is written, and a box left empty is asked about first. While they are being read, or can't be, there is no form and no Save: it is shown as loading, or "Couldn't load your health information" with "Try again", also when what the patient saved can't be read again either. The emergency contacts under it go on working. Once read, they stay for as long as the portal is open, also when a later read fails. A save is no longer undone on that page by a read it had asked for before (`usePatientResource.ts` `replace`).
-- **Sharing says what the email holds.** The picture of an email with the patient's card is taken out, and so is "Your card is on its way": the email Health ID sends names no patient and holds no card and no health details. The page says that before sharing, and after it who is emailed and that they sign in to see the record; both times "If you have an allergy, tell them yourself too." The email with the card is still to be built (`BACKEND-NEEDS.md` §2, `docs/email/share-card.html`).
+- **An old answer that says there is nothing isn't printed**: "None", "NKDA", "N/A", "-" and the like. It would read as an answer of today. For the old allergies hid-system's list decides, on the whole text (`oldTextsThatSayNone.ts`), so "Unknown" is printed there; for an old blood group or genotype it is `saysFact` in `profileParity.ts`, and "Unknown" isn't. What the patient saved here stays as they wrote it: "None" or "No known allergies" is printed now too where that is all they wrote; beside an allergy the front says "See list".
+- **An old blood group or genotype is printed as the form has it** ("O positive", "O-positive" and "Group O Rhesus positive" are "O+", "HbSS" is "SS"; with two signs, or none, it is left as written; "0+", with a zero, too), and no answer takes the place of the allergies beside it: a longer one is smaller, over two lines. The list of allergies that the card opens says when they come from the old account, and to save them.
+- **Health information waits for the old details until the first save.** The form starts from them, and a save counts as all the patient has to say from then on. An old answer longer than the 1,000 characters that fit is no longer cut: its box starts empty, the whole old text is shown under it, and the patient writes it again. Where that is the allergies nothing is saved until the patient ticks that every one is written, and a box left empty is asked about first. The tick goes when a word it was given for is taken out, or other words are pasted in its place, or when it was given over an empty box and something is written there; adding to a list, or writing on in a word, keeps it. While they are being read, or can't be, there is no form and no Save: it is shown as loading, or "Couldn't load your health information" with "Try again", also when what the patient saved can't be read again either. The emergency contacts under it go on working. Once read, they stay for as long as the portal is open, also when a later read fails. A save is no longer undone on that page by a read it had asked for before (`usePatientResource.ts` `replace`).
+- **Sharing says what the email holds.** The picture of an email with the patient's card is taken out, and so is "Your card is on its way": the email Health ID sends names no patient and holds no card and no health details. The page says that before sharing, with "We also email them if we can. It's best to tell them yourself too.", and after it that they sign in to see the record; that an email is on its way only when Health ID says so (`emailsClinician`), and otherwise to let them know, also when Health ID doesn't say; both times "If you have an allergy, tell them yourself too." The email with the card is still to be built (`BACKEND-NEEDS.md` §2, `docs/email/share-card.html`).
 - **Tests:** new `CardHealthDetails.test.tsx` (each case on each page, the form, the contacts under it), `ImportedHealthProfile.test.tsx`, `ShareRecords.test.tsx`. Fictional data only.
 
 ## 2026-12-29: Paid and the change at once, and what a new sale or a second send to Lab asks
@@ -4207,6 +4207,65 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   72 rules, compared file by file (`build.cssTarget` in `vite.config.ts`).
 - `npm run audit:launch-build` refuses a build that has one in the newer form.
 - **Tests:** `launchBuildShell.test.ts`.
+
+  words are Lane D's (health#460, 29 December), with the same words as people
+  type them: without the apostrophe, in one word, with a slip of the finger,
+  shortened, or as they are spoken (`mayReadAsNone`, one list).
+- An answer that only says none ("No known allergies") is printed as before,
+  and so is a first allergy with none of those words in it, with how many more
+  there are.
+
+## 2026-12-31: sharing no longer promises an email, and the allergies are shown as the patient wrote them
+
+Branch `feature/share-and-card-words`. Website only. Lane D's and the
+coordinator's points of 29 December.
+
+- **Check and share** says "We also email them if we can. It's best to tell
+  them yourself too." That and "If you have an allergy, tell them yourself
+  too." stand above the summary: below it they lay under the buttons that stay
+  in place on a phone 390 px wide. On one 320 px wide and no more than 640 px
+  high part of them is still under those buttons until the page is scrolled.
+- After sharing, "Let them know that you shared it." is added where Health ID
+  doesn't say whether an email goes out.
+- The hint at the name on **Invite them by email** says that the person invited
+  sees it on Health ID, and that it isn't put in the email.
+- **The list that the card opens** has the patient's text whole and as they
+  wrote it, under "Allergies": its lines are kept, long words break, and nothing
+  is capitalised, left out or numbered. The tooltip and what a screen reader
+  says use the same words. It lies over the whole page now: on a computer the
+  top bar of the profile lay over its title. The preview of a provider's page
+  (off until its link works) has the same button and list, with only Close, so
+  on a screen the card never says "See list" where nothing opens one. A printed
+  card has no list under it yet.
+- **The front** (`allergiesOnFront` in `profileParity.ts`, with the one list of
+  words) also says "See list" where the first part has only the words of a
+  heading in it ("Drug allergy", "I am allergic to", "Foods I avoid"), where any
+  part only says none ("No allergies, thank God"), where nothing can be read,
+  and where the first part holds one of the listed words that say all is well
+  ("I am fine, only latex"). Where the text has lines, each line counts as one
+  and nothing is split inside it.
+- **Old allergies**: a text is left out only where it is one of the 130 that
+  hid-system takes for a none. An object with nothing but a name is shown by
+  that name; one with nothing in it is left out beside others; every other one,
+  and a list inside the list, is shown whole, as it is written, and the front
+  then says "See list".
+- **Old blood group and genotype**: "Don't know" and "Not sure" aren't printed;
+  one with only a digit or a plus in it ("0+") is, as it is written.
+- **The tick "I have written every allergy I have."**, given over an empty box,
+  or one that only says none, goes as soon as an allergy or anything else is
+  written there. It is still needed over an empty box before the question. The
+  words are compared now, not only their letters, so it also goes when one paste
+  puts other words in the place of an allergy.
+- **Tests:** `CardHealthDetails.test.tsx`, `ImportedHealthProfile.test.tsx` (with
+  5,000 made-up forms of old allergies, of which no text may be lost or become
+  a none), `OldTextsThatSayNone.test.ts` (every text spelled out),
+  `ShareRecords.test.tsx`. Fictional data only.
+
+## 2027-01-01: the support chat's check answers at once
+
+- The check before a question is sent reads up to eight dates or times joined in one row ("07:00-15:00 / 15:00-23:00"). A longer
+  row counts as a long number (`STAMPS` in `supportPrivacy.ts`). It answers at once for both.
+- **Tests:** `EhrBlueSupportChat.test.tsx`.
 
 ## 2027-01-01: Vital signs, High and Low go by age
 

@@ -77,7 +77,7 @@ const NO_DEFERRED_FOCUS = {
 
 // Every string and template piece is looked at, not only those written inside RegExp(…): a pattern is often put together
 // from constants or by a helper. One split inside the mark itself ('(?<' + '!') is not caught here: the launch build
-// check (scripts/check-launch-build.mjs) reads what is built.
+// check (scripts/check-launch-build.mjs) reads what is built. Neither sees one whose sign is a variable.
 const NO_LOOKBEHIND = {
   selector: [
     'Literal[regex.pattern=/\\(\\?<[=!]/]',

@@ -169,9 +169,10 @@ const TIME = '(?:(?:[01]?\\d|2[0-3])[:.][0-5]\\d(?:[:.][0-5]\\d)?(?:\\s?[ap]\\.?
 // A date with its time ("2026-10-30 07:15", "2026-10-30T07:15:00Z", "2026-10-30-0915", "30/10/26 1430hrs"), or a time.
 const STAMP = `(?:${DATE}(?:(?:[\\sT_-]+|(?=T))(?:${TIME}(?:Z|[+-]\\d{2}:\\d{2})?|(?:[01]\\d|2[0-3])[0-5]\\d(?:[0-5]\\d)?(?:\\s?(?:h|hrs)\\b)?))?|${TIME})`
 // Dates and times standing alone, one or a range: "09:00-17:30", "2026-10-01 – 2026-10-31", "07.00-15.00 / 15.00-23.00".
-// None stands alone after BEFORE_STAMPS.
+// At most eight joined, more than a question needs: a longer row is read as a number. None stands alone after
+// BEFORE_STAMPS.
 const BEFORE_STAMPS = /(?:[\w.:/]|\d[- ])$/
-const STAMPS = new RegExp(`${STAMP}(?:\\s*(?:-|/|to)\\s*${STAMP})*(?!\\s?[-_/.:,]?\\s?\\d|[\\w:/])`, 'gi')
+const STAMPS = new RegExp(`${STAMP}(?:\\s*(?:-|/|to)\\s*${STAMP}){0,7}(?!\\s?[-_/.:,]?\\s?\\d|[\\w:/])`, 'gi')
 // A version number after its word: "v1.0.2026.1030", "Version 130.0.6723.92", "Build 22631.4317".
 const VERSION = /\b(?:v|ver|version|build)\s?[:.]?\s?\d+(?:\.\d+)+\b/gi
 // A UUID: "0f2b5a5e-7c1d-4e8a-9b3c-2d4e6f8a0b1c".
