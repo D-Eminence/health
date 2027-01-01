@@ -208,6 +208,8 @@ describe('which sample it is about', () => {
     await open({ tests: [FBC, { ...MALARIA, tube: FBC.tube, ended: {} }] })
     choose('Yes, it could be')
     expect([screen.queryByRole('region', { name: 'What to do' }), screen.getByLabelText(SEARCH) !== null]).toEqual([null, true])
+    // Nothing else of this request was held.
+    expect(document.body.textContent).not.toContain('No longer held')
   })
 
   it('names before the save what is no longer held after a yes', async () => {
@@ -245,8 +247,9 @@ describe('which sample it is about', () => {
 
 describe('named by another request', () => {
   it('can say that the sample is theirs', async () => {
-    await open({ swap: 'named' })
+    await open({ swap: 'named', tests: [{ ...FBC, takeAgain: false }] })
     expect(document.body.textContent).toContain('Another request may have been mixed up with this one')
+    expect(document.body.textContent).not.toContain('only the new one is shown')
     choose('No, it is theirs'); type('How do you know?', 'The label is right'); await press('Save')
     expect(kept.map(({ body }) => body.answer)).toEqual(['no'])
   })

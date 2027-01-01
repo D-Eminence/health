@@ -157,7 +157,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
   const choose = (value: Answer, label: string) => <Choose id={`lab-whose-${value}`} name="lab-whose" on={answer === value} describedBy={wrong('answer')} onChoose={() => change(() => { setAnswer(value); setReason('') })}>{label}</Choose>
   const used = inUse(request), left = tests.filter(test => !test.ended)
   /** With "yes" the hold on this request ends, so what is in the same tube as one that is no good has to be stopped first. */
-  const sameTube = named ? [] : drawnTubes(request).filter(({ bad }) => bad.length > 0).flatMap(({ tests: these }) => these.filter(test => used.some(({ workItemId }) => workItemId === test.workItemId)))
+  const sameTube = drawnTubes(request).filter(({ bad }) => bad.length > 0).flatMap(({ tests: these }) => these.filter(test => used.some(({ workItemId }) => workItemId === test.workItemId)))
   const todo = answer !== 'yes' ? null : named ? used.length > 0 ? used : left : sameTube.length > 0 ? sameTube : null
   const why = sending ? null : unsure ? <NotSaved lost unknown="We don’t know yet if this was saved">{refused} Press Save again: it can’t be saved twice. Your answer stays as it is until we know.</NotSaved>
     : refused ? <Refused focused text={refused} /> : null
