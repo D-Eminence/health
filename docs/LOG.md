@@ -4179,3 +4179,18 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   hour: 429 `PATIENT_SEARCH_HEALTH_ID_LIMITED`. The page says so in its own
   words, and that the Health ID alone still finds a patient who has been there.
 - The pin of identity-api moves to its live commit, 2c7bf2ae.
+
+## 2027-01-01: the pharmacy's counter: true words, directions, and a Medicine list to print or share
+
+- A counter sale put under someone's name is the pharmacy's own record: the page, the questions and the receipt say so, and
+  that it doesn't show in their Health ID yet. A laboratory request that is on the record keeps its words.
+- Every medicine in the basket can have directions: how much each time, how often, anything else. All are optional and none
+  stops a sale. Health ID doesn't save them yet, and the page says so.
+- After the sale, "Print or share" has the receipt and a Medicine list (no prices, no customer's name). Share makes the PDF
+  on the device and opens the device's own share list; where there is none for files, the PDF is saved on the device. What
+  went wrong is said in words: closed, press again, the PDF could not be made, not printed.
+- Before "New sale", and before the page is left, it asks while the Medicine list with directions was neither printed, shared
+  nor saved.
+- Sell says "Save Payment setup first" until it is saved, with a button for those who may save it, and "Ask your
+  administrator to save Payment setup" for the rest. While that isn't known, nothing is said. Sales go on as before.
+- **Code:** `printOrShare.tsx`, `Sell.tsx`, `saleAfter.tsx`, `newHealthId.tsx`, `sharePaper.ts`, `printPaper.ts`.

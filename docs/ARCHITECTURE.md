@@ -1438,6 +1438,16 @@ Identity's push is not configured, or on a backend before 0097, its routes
 answer 404 and the Notifications page shows no device section. The browser vendors' push services learn
 only that an empty message was sent to a browser, and when.
 
+Papers from the pharmacy's counter: after a sale, Sell shows the receipt and a Medicine list (each medicine with its
+strength, how many, the directions typed for it, the sale's date, the pharmacy and the prescriber; no price, no customer's
+name and no Health ID), to print or to share (`pharmacy/printOrShare.tsx`). Both are slips, printed through
+`print/printPaper.ts` as every paper is, one at a time. Share (`print/sharePaper.ts`) makes a PDF of the same paper on the
+device (`print/paperPdf.ts`) and hands it to the device's own share list; where a browser can't share a file, the PDF is
+saved on the device. The PDF is never uploaded, its file name holds the bill's or the receipt's number and nothing of a
+person, and Health ID doesn't learn to whom, or whether, it was sent. The directions are in the page's memory only, never
+in browser storage: the page says that the Medicine list is their only copy, and asks before the next sale and before it is
+left while the list was neither printed, shared nor saved.
+
 ## Production requirements
 
 Because the session cookies are host-only and SameSite Strict, the portal's
