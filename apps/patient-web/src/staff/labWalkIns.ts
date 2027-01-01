@@ -107,7 +107,7 @@ export interface WalkInRequestTest {
 /** One request with everything that is known of it. */
 export interface WalkInRequest {
   readonly request: {
-    readonly id: string; readonly number: string; readonly takenAt: string; readonly priority: string
+    readonly id: string; readonly number: string; readonly takenAt: string; readonly takenBy?: string | null; readonly priority: string
     readonly outside: WalkInRequestInput['outside']; readonly clinicalNote: string | null
   }
   readonly detailsVersion: number
@@ -126,6 +126,28 @@ export interface WalkInRequest {
   readonly laboratory?: { readonly name: string; readonly phone: string | null } | null
   /** The sample may be someone else's. */
   readonly swap?: string | null
+}
+
+/** A request as the search finds it, however old. */
+export interface FoundRequest {
+  readonly id: string; readonly number: string; readonly takenAt: string
+  readonly name: string; readonly sex: string | null; readonly dateOfBirth: string | null; readonly age: WalkInAge | null
+  /** The names of its tests. */
+  readonly tests: readonly string[]
+  /** Anything but null or false: all of it was cancelled or ended. */
+  readonly ended: unknown
+}
+/** Newest first. */
+export interface FoundRequests { readonly items: readonly FoundRequest[]; readonly nextPage: number | null }
+
+export interface CancelTestsInput { readonly workItemIds: readonly string[]; readonly reason: string }
+export interface TestsCancelled {
+  /** Off the bill, also when it was paid. */
+  readonly linesTakenOff: readonly string[]
+  /** Still on the bill: their sample was taken. */
+  readonly linesStay: readonly string[]
+  readonly refundDueKobo: number
+  readonly replayed?: boolean
 }
 
 /** The samples of the ticked tests, taken in one press: all saved, or none. */

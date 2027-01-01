@@ -1,7 +1,7 @@
 import { formatPhone, formatTime } from '@hid/ui/display'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Download, MessageSquare, Phone, Printer, RotateCcw, Share2, Wallet } from 'lucide-react'
+import { Download, MessageSquare, Phone, Printer, RotateCcw, Share2 } from 'lucide-react'
 import { Segmented } from '../../../kasuwa/interactive'
 import { ConfirmSheet } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader } from '../../../kasuwa/ui'
@@ -10,13 +10,8 @@ import { canSharePdf, canShareWords, paperFile, shareFile, shareWords, type Shar
 import { staffApi } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { type HandedOver, type HandOverContent, type HandOverForm, type HandOverInput, type WalkInRequest, type WalkInRequestTest, type WalkInRow } from '../../../staff/labWalkIns'
-import { isLostAnswer, type CommerceResult, type WorkItemBill } from '../commerce/api'
-import { naira } from '../commerce/money'
-import { usePointOfCareOpen } from '../commerce/served'
+import { isLostAnswer, type CommerceResult } from '../commerce/api'
 import { reasonOf } from '../commerce/stillUnsure'
-import { TakePayment } from '../commerce/TakePayment'
-import { counterTakesPayment } from '../pharmacy/pocFields'
-import { usePaymentSettings } from '../pharmacy/pointOfCare'
 import { normalizePhone } from '../pharmacy/walkIn'
 import { forThemAlone, onPaperOnly, PRIVATE_ON_PAPER } from './asFile'
 import { callAddress, callNext, callWord } from './calls'
@@ -25,11 +20,11 @@ import { HandOverPaper } from './handOverPaper'
 import { isAgain, leftText, type Press, type Tries } from './handOverTries'
 import { LAB_RESULT_PAPER, usePrint, type SlipLine } from './labPrint'
 import { requestBanner } from './LabRequest'
+import { Owing } from './Owing'
 import { Refused } from './Refused'
 import { wholeYears } from './stage'
 import { Choose, Tick } from './Tick'
 import { walkInAnswer } from './walkInAnswer'
-import { owed } from './walkInRequest'
 import { callText } from './walkInRow'
 
 /*
@@ -362,25 +357,6 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
       {doubt && !busy ? <div><Button size="sm" icon={RotateCcw} onClick={startAgain}>Start again</Button></div> : null}
     </ConfirmSheet>
   </Card>
-}
-
-/** What is still to pay, or to give back, on the request. It never holds the result. */
-function Owing({ facilityId, request, permissions, onPaid }: { readonly facilityId: string; readonly request: WalkInRequest; readonly permissions: readonly string[]; readonly onPaid: () => void }) {
-  const { bill } = request
-  const settings = usePaymentSettings(usePointOfCareOpen(facilityId) && permissions.includes('billing.bill.read') ? facilityId : undefined)
-  const takes = counterTakesPayment(settings.status === 'ready' ? settings.data : null, permissions)
-  const focus = useFocusById()
-  /** The bill as it was when its payment was begun: one read meanwhile changes nothing under it. */
-  const [paying, setPaying] = useState<NonNullable<WorkItemBill> | null>(null)
-  const back = bill?.refundDueKobo ?? 0
-  const due: NonNullable<WorkItemBill> | null = bill ? { billId: bill.id, status: bill.status, dueKobo: bill.dueKobo } : null
-  const owing = due ? owed(due) : ''
-  return <>
-    {owing ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><p className="m-0 text-[15px] font-medium text-ink tabular">{owing}</p>
-      {takes ? <Button size="sm" icon={Wallet} onClick={() => setPaying(due)}>Take payment</Button> : null}</div> : null}
-    {back > 0 ? <p className="m-0 text-[15px] text-ink"><span className="font-medium tabular">Money to give back: {naira(back)}.</span> It’s given back in Payments, by somebody other than who took it.</p> : null}
-    <TakePayment open={paying !== null} bill={paying} onClose={() => { setPaying(null); onPaid(); focus('lab-record-title', true) }} />
-  </>
 }
 
 /** Words alone, shared from this device: no name, no test and no value. They still show that somebody was at a laboratory, so that is asked first. */
