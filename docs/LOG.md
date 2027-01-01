@@ -4785,6 +4785,8 @@ coordinator's points on health#460.
 - **The answer belongs to the value that was looked at.** If the result changed meanwhile, it is asked again, and the answer can't be changed while it
   is being saved. After a lost answer the page keeps saying that somebody must be called until the work list says so too.
 - **Where the sample may be someone else's,** a checked critical result says to settle that first, and not to release it.
+- **After a withdrawal with no answer,** where the result is another value by now, the page says that it changed and was not withdrawn, in place of "Press
+  again". This is the one thing that changes at a hospital too.
 - **Why a step can't be done** is said in words of its own where the sample was replaced, the test ended, sex or age changed, or the sample may be
   someone else's.
 - **Order:** after the calls. The laboratory's server doesn't take the answer yet. Nothing changes for a hospital's orders or at real facilities.
