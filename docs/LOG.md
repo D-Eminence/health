@@ -4266,3 +4266,15 @@ coordinator's points of 29 December.
 - The check before a question is sent reads up to eight dates or times joined in one row ("07:00-15:00 / 15:00-23:00"). A longer
   row counts as a long number (`STAMPS` in `supportPrivacy.ts`). It answers at once for both.
 - **Tests:** `EhrBlueSupportChat.test.tsx`.
+
+## 2027-01-01: The card's "See list" knows more words, and an invitation whose email isn't known to have gone out is "saved"
+
+- **The front of the Health ID card** says "See list" in more places where the first words could read as no allergy (Lane D's
+  list): more ways to say that all is well or to give thanks; "none", "except" and "I don't know" in Hausa, Yoruba, Igbo and
+  French; a zero in front of "allergies"; "unsure" and its like. "Strong perfume", "Fits after chloroquine" and "Kosai" are
+  still printed, as are the medicines of the prescribing form.
+- **The number beside the first allergy** is left out where there are several lines and one of them holds a comma, a semicolon
+  or an "and": it may be two allergies or one and what it does, and a number too low would hide one. "See list" stands there.
+- **An invitation to share** whose email isn't known to have gone out is headed "Invitation saved" and says to tell them
+  oneself; in the list it is "Invited", not "Sent".
+- **Tests:** `CardHealthDetails.test.tsx`, `ShareRecords.test.tsx`.
