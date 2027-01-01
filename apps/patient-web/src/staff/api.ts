@@ -3451,20 +3451,21 @@ export const staffApi = {
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders() } }),
   // A self-check (One-person lab, hid-system 0111) sends selfCheck: true with the reason exactly as typed. An image
   // before 0111 refuses the field, so it is sent only when the result read says onePersonLab: true.
-  verifyLabResult: (facilityId: string, result: LabResult, reason: string, options?: { selfCheck: true }) =>
+  // `counter`: what the checker of a walk-in's result says too: whether it needs a doctor now, and the details of the person they looked at.
+  verifyLabResult: (facilityId: string, result: LabResult, reason: string, { selfCheck, counter }: { selfCheck?: true; counter?: { critical: boolean; detailsVersion: number } } = {}) =>
     client.post<LabResult>(`/api/v1/lab/results/${encodeURIComponent(result.id)}/verify`,
       { expectedResultVersion: result.currentVersion, occurredAt: new Date().toISOString(), reason,
-        ...(options?.selfCheck && result.onePersonLab === true ? { selfCheck: true } : {}) },
+        ...(selfCheck && result.onePersonLab === true ? { selfCheck: true } : {}), ...counter },
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders() } }),
   releaseLabResult: (facilityId: string, result: LabResult, reason: string) =>
     client.post<LabResult>(`/api/v1/lab/results/${encodeURIComponent(result.id)}/release`,
       { expectedResultVersion: result.currentVersion, occurredAt: new Date().toISOString(), reason },
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders() } }),
   // The body is exactly the version read and the reason. The key is the caller's, so a press repeated after no answer sends
-  // the same one and withdraws nothing twice.
-  withdrawLabResult: (facilityId: string, result: Pick<LabResult, 'id' | 'currentVersion'>, reason: WithdrawReason, idempotencyKey: string) =>
+  // the same one and withdraws nothing twice. `critical` of a walk-in's result that nobody had checked.
+  withdrawLabResult: (facilityId: string, result: Pick<LabResult, 'id' | 'currentVersion'>, reason: WithdrawReason, idempotencyKey: string, critical?: boolean) =>
     client.post<LabResultWithdrawal>(`/api/v1/lab/results/${encodeURIComponent(result.id)}/withdraw`,
-      { expectedResultVersion: result.currentVersion, reason },
+      { expectedResultVersion: result.currentVersion, reason, ...(critical === undefined ? {} : { critical }) },
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders(idempotencyKey) } }),
   labResultHistory: (facilityId: string, resultId: string) =>
     client.get<LabResult>(`/api/v1/lab/results/${encodeURIComponent(resultId)}/history`,

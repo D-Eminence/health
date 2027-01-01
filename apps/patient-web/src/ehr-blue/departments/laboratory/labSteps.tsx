@@ -12,13 +12,14 @@ import {
 import { useFocusById } from '../../../staff/focus'
 import { sampleCheckText } from '../../../staff/orderRoutes'
 import { sameScientistCheck } from '../../../staff/labRevisions'
-import { isWithdrawn, WITHDRAWN, withdrawnVersion } from '../../../staff/labWithdrawal'
+import { isCritical, isWithdrawn, WITHDRAWN, withdrawnVersion } from '../../../staff/labWithdrawal'
 import { hasComma, typedNumber } from '../../../typedNumber'
 import { BILLING_WORDS } from '../commerce/api'
 import { errorText } from '../parts/errors'
 import { dateText } from '../parts/format'
+import { NEEDS_DOCTOR, NeedsDoctor } from './NeedsDoctor'
 import {
-  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, noFlagBecause, reasonLength, reasonProblem,
+  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, labResultsReadDoubt, noFlagBecause, reasonLength, reasonProblem,
   RESULT_WORDS, revisionText, SPECIMEN_WORDS, typedResult,
 } from './labText'
 
@@ -32,6 +33,9 @@ import {
 
 /** Who the request is for: their name, their banner for the confirm before a save, and whether Lab sent who they are. */
 export interface LabSubject { readonly name: string; readonly banner: ReactNode; readonly named: boolean }
+
+/** A walk-in's request as its checker looks at it: the person, and the version of their details. `urgent`: said once it is checked, where it needs a doctor. */
+export interface CheckedFor { readonly name: string; readonly banner: ReactNode; readonly detailsVersion: number; readonly urgent: string }
 
 /** What a step was pressed on, as it was shown then: a sample, a test, or nothing yet (registering). */
 export type LabStepOn = LabSpecimen | LabExecution | null
@@ -47,6 +51,19 @@ interface StepBase {
   /** A step was refused or got no answer. */
   readonly onRefused: (caught: unknown, on: LabStepOn) => void
 }
+
+/** What the laboratory refuses only of a walk-in's sample or result. */
+const COUNTER_REFUSED: Readonly<Record<string, string>> = {
+  SAMPLE_REPLACED: 'This sample was replaced. Use the new sample.',
+  WORK_ENDED: 'This test was cancelled or ended.',
+  CRITICAL_ANSWER_NEEDED: `Answer first: ${NEEDS_DOCTOR[0]!.toLowerCase()}${NEEDS_DOCTOR.slice(1)}`,
+  DETAILS_CHANGED: 'The details changed. Look again, then check.',
+  CHECK_AGAIN: 'Sex or age changed. Save, check and release it again.',
+  SWAP_OPEN: 'The sample may be someone else’s. Settle that first.',
+}
+/** A refused step in the words every page shares, but for those. */
+export const stepProblem = (caught: unknown, fallback: string, routed = false): string =>
+  isHidApiError(caught) && Object.hasOwn(COUNTER_REFUSED, caught.code) ? COUNTER_REFUSED[caught.code]! : errorText(caught, fallback, routed)
 
 function Problem({ text }: { readonly text: string }) {
   return text ? <Alert intent="error" size="sm">{text}</Alert> : null
@@ -362,7 +379,7 @@ function StartForm({ facilityId, permissions, routed, onDone, onRefused, specime
     if (unexplained) { setError(unexplained); document.getElementById(`lab-start-${id}`)?.focus(); return }
     setBusy(true); setProblem('')
     try { await staffApi.startLabExecution(facilityId, specimen, details.trim(), method); onDone(EXECUTION_WORDS.started, specimen) }
-    catch (caught) { setProblem(errorText(caught, EXECUTION_WORDS.startFailed, routed)); onRefused(caught, specimen) }
+    catch (caught) { setProblem(stepProblem(caught, EXECUTION_WORDS.startFailed, routed)); onRefused(caught, specimen) }
     finally { setBusy(false) }
   }
   return <form className="@container flex flex-col gap-4" noValidate onSubmit={event => void start(event)}>
@@ -391,7 +408,7 @@ function FinishForm({ facilityId, permissions, routed, onDone, onRefused, execut
     if (busy) return
     setBusy(true); setProblem('')
     try { await staffApi.completeLabExecution(facilityId, execution, notes); onDone(EXECUTION_WORDS.completed, execution) }
-    catch (caught) { setProblem(errorText(caught, EXECUTION_WORDS.completeFailed, routed)); onRefused(caught, execution) }
+    catch (caught) { setProblem(stepProblem(caught, EXECUTION_WORDS.completeFailed, routed)); onRefused(caught, execution) }
     finally { setBusy(false) }
   }
   return <form className="flex flex-col gap-4" noValidate onSubmit={event => void finish(event)}>
@@ -532,7 +549,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onL
       onDone(result ? RESULT_WORDS.corrected : RESULT_WORDS.entered, execution)
     } catch (caught) {
       setAsking(false)
-      setProblem(errorText(caught, RESULT_WORDS.failed, routed))
+      setProblem(stepProblem(caught, RESULT_WORDS.failed, routed))
       onRefused(caught, execution)
     } finally { setBusy(false) }
   }
@@ -626,11 +643,11 @@ const REASON_REFUSED: ReadonlySet<string> = new Set(['LAB_RESULT_SELF_CHECK_REAS
 /**
  * A refused verify or release in classic's words (Operations.tsx ResultGovernance): errorText with classic's sentence,
  * which says no connection, signed out, Health ID unavailable and the rest in the words every page shares (parity row
- * 10). Only the one-person lab's refusals, which classic never meets, have their own sentences.
+ * 10). Only the refusals of the one-person lab and of a walk-in's result, which classic never meets, have their own sentences.
  */
 function decisionProblem(caught: unknown, routed: boolean): string {
   if (isHidApiError(caught) && Object.hasOwn(SELF_CHECK_REFUSED, caught.code)) return SELF_CHECK_REFUSED[caught.code]!
-  return errorText(caught, DECISION_WORDS.failed, routed)
+  return stepProblem(caught, DECISION_WORDS.failed, routed)
 }
 
 /** Each decision's permission and words, as on today's Laboratory page (Operations.tsx, ResultGovernance). */
@@ -655,8 +672,14 @@ const DECISIONS = {
  * verify by the person who entered it: someone else checks), then release the verified one to authorized readers, as
  * classic says it. Each is its own request with its own permission and its own typed reason, so the
  * audit says why each was done; one press never does both. Confirmed against the patient first.
+ *
+ * A walk-in's result asks its checker one thing more, every time: whether it needs a doctor now. `counter` is the request as it
+ * was read, null until it is: it is checked for the person as the request has them, and sent with the version they looked at. `onSaid`:
+ * whether it needs a doctor, by the answer or by its flag, once it is saved and also where no answer came.
  */
-export function CheckStep({ facilityId, permissions, subject, routed, onDone, onRefused, execution }: StepBase & { readonly execution: LabExecution }) {
+export function CheckStep({ facilityId, permissions, subject, routed, onDone, onRefused, execution, counter, onSaid }: StepBase & {
+  readonly execution: LabExecution; readonly counter?: CheckedFor | null; readonly onSaid?: (result: LabResult, needsDoctor: boolean) => void
+}) {
   const result = execution.result!
   const needsVerify = result.status === 'entered_unverified'
   const current = result.revisions.find(revision => revision.version === result.currentVersion)
@@ -669,29 +692,41 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
   const words = DECISIONS[decision]
   const can = permissions.includes(words.permission)
   const [asking, setAsking] = useState(false)
+  // The person as they were when the window opened: what is read behind it isn't what was looked at.
+  const [person, setPerson] = useState<CheckedFor | null>(null)
+  const [critical, setCritical] = useState<boolean | null>(null)
+  const [unanswered, setUnanswered] = useState(false)
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  const doctorId = `lab-needs-doctor-${execution.id}`
   const reasonId = `lab-${decision === 'selfCheck' ? 'self-check' : decision}-reason-${execution.id}`
   const typed = reasonLength(reason)
   async function run() {
     if (busy) return
     // A self-check needs a longer one, said below.
-    const unexplained = selfCheck && reason.trim() ? '' : reasonProblem(reason, 'Enter a reason for this decision.')
-    if (unexplained) { setReasonError(unexplained); document.getElementById(reasonId)?.focus(); return }
-    if (selfCheck && (typed < SELF_CHECK_MIN || typed > SELF_CHECK_MAX)) {
-      setReasonError('Enter a reason of 10 to 500 characters.'); document.getElementById(reasonId)?.focus(); return
+    const unexplained = selfCheck && reason.trim() ? typed < SELF_CHECK_MIN || typed > SELF_CHECK_MAX ? 'Enter a reason of 10 to 500 characters.' : ''
+      : reasonProblem(reason, 'Enter a reason for this decision.')
+    const noAnswer = person !== null && critical === null
+    if (unexplained || noAnswer) {
+      setReasonError(unexplained); setUnanswered(noAnswer)
+      document.getElementById(noAnswer ? doctorId : reasonId)?.focus(); return
     }
+    const checked = person && critical !== null ? { counter: { critical, detailsVersion: person.detailsVersion } } : null
+    // “No” leaves a critical flag as it is.
+    const needsDoctor = critical === true || isCritical(current)
     setBusy(true); setProblem('')
     try {
       // A self-check sends the reason exactly as typed (Lab counts it after trimming); the other two as today.
-      if (decision === 'selfCheck') await staffApi.verifyLabResult(facilityId, result, reason, { selfCheck: true })
-      else if (decision === 'verify') await staffApi.verifyLabResult(facilityId, result, reason.trim())
+      if (decision === 'selfCheck') await staffApi.verifyLabResult(facilityId, result, reason, { selfCheck: true, ...checked })
+      else if (decision === 'verify') await (checked ? staffApi.verifyLabResult(facilityId, result, reason.trim(), checked) : staffApi.verifyLabResult(facilityId, result, reason.trim()))
       else await staffApi.releaseLabResult(facilityId, result, reason.trim())
-      setAsking(false); onDone(words.done, execution)
+      if (checked) onSaid?.(result, needsDoctor)
+      setAsking(false); onDone(person && needsDoctor ? `${words.done} ${person.urgent}` : words.done, execution)
     } catch (caught) {
       const said = decisionProblem(caught, routed)
+      if (checked && labResultsReadDoubt(caught) === 'unverified') onSaid?.(result, needsDoctor)
       if (selfCheck && isHidApiError(caught) && REASON_REFUSED.has(caught.code)) {
         setReasonError(said); document.getElementById(reasonId)?.focus()
       } else { setAsking(false); setProblem(said) }
@@ -710,11 +745,14 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
     {selfCheck && can ? <p className="m-0 text-[14px] text-ink-2">{SELF_CHECK_HINT}</p> : null}
     <Problem text={problem} />
     {secondPerson ? <Alert intent="info" size="sm">{SECOND_PERSON} You entered it, so a colleague who can verify results checks it.</Alert>
-      : can ? <FormActions sticky={false}><Button variant="primary" size="lg" icon={CheckCheck} onClick={() => { setReason(''); setReasonError(''); setAsking(true) }}>{words.action}</Button></FormActions>
+      : can && needsVerify && counter === null ? <p className="m-0 text-[14px] text-ink-2">It can be checked once the request is read.</p>
+      : can ? <FormActions sticky={false}><Button variant="primary" size="lg" icon={CheckCheck} onClick={() => {
+        setReason(''); setReasonError(''); setCritical(null); setUnanswered(false); setPerson(needsVerify && counter ? counter : null); setAsking(true)
+      }}>{words.action}</Button></FormActions>
         : <p className="m-0 text-[14px] text-ink-2">{needsVerify ? 'Waiting for someone who can verify results.' : 'Waiting for someone who can release results.'}</p>}
-    <ConfirmSheet open={asking} onClose={() => setAsking(false)} title={words.action} subject={subject.banner} busy={busy}
+    <ConfirmSheet open={asking} onClose={() => setAsking(false)} title={words.action} subject={person?.banner ?? subject.banner} busy={busy}
       effect={selfCheck
-        ? <>Check version {result.currentVersion} of the {execution.test.name} result for <strong>{subject.name}</strong> yourself?</>
+        ? <>Check version {result.currentVersion} of the {execution.test.name} result for <strong>{person?.name ?? subject.name}</strong> yourself?</>
         : needsVerify
           ? <>Verify version {result.currentVersion} after independent review.</>
           : <>Release verified version {result.currentVersion} to authorized readers.</>}
@@ -722,6 +760,10 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
         ? 'Your reason is kept with the check, and the result’s history shows it was checked by the same scientist who entered it.'
         : needsVerify ? 'The person who entered it cannot verify it.' : undefined}
       confirmLabel={words.action} onConfirm={() => void run()}>
+      {person ? <>
+        <div id={`${doctorId}-about`}><p className="m-0 text-title-3 text-ink">{execution.test.name}</p><ResultValue result={result} /></div>
+        <NeedsDoctor id={doctorId} about={`${doctorId}-about`} answer={critical} wrong={unanswered} busy={busy} result={result} onAnswer={answer => { setCritical(answer); setUnanswered(false) }} />
+      </> : null}
       <Field label={words.reason} htmlFor={reasonId} error={reasonError} errorId={`${reasonId}-error`}
         hint={selfCheck ? `${SELF_CHECK_HINT} ${typed} of ${SELF_CHECK_MAX} characters; at least ${SELF_CHECK_MIN}.` : undefined}
         hintId={selfCheck ? `${reasonId}-hint` : undefined}>

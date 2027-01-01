@@ -543,7 +543,8 @@ describe('a result that was withdrawn', () => {
       const sheet = await openWindow()
       expect(within(sheet).getByText('This value was critical.')).toBeTruthy()
       expect(sheet.textContent).toContain(`${PHONED} The lab keeps a record.`)
-      expect(sheet.textContent).not.toMatch(/clinician|doctor|Phone the patient/i)
+      // The one thing asked of a walk-in's result that nobody has checked.
+      expect(sheet.textContent!.replace('Does this result need a doctor now?', '')).not.toMatch(/clinician|doctor|Phone the patient/i)
     })
   })
 
@@ -773,6 +774,10 @@ describe('a press that did not withdraw it, said beside the buttons', () => {
     await open(result, items)
     const sheet = await openWindow()
     choose(sheet, 'other_person')
+    // Asked of a walk-in's result that nobody has checked.
+    const doctor = within(sheet).queryByRole('radiogroup', { name: 'Does this result need a doctor now?' })
+    expect(doctor !== null).toBe(items !== undefined && result.status === 'entered_unverified')
+    if (doctor) fireEvent.click(within(doctor).getByRole('radio', { name: 'No' }))
     api.withdrawLabResult.mockRejectedValueOnce(error)
     await press(sheet)
     return sheet

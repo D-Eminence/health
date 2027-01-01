@@ -74,6 +74,13 @@ describe('verifying a lab result', () => {
     expect(requests[0]!.body).toMatchObject({ expectedResultVersion: 3, reason: '  Only scientist on duty  ', selfCheck: true })
   })
 
+  it.each([['an ordinary check', undefined, {}], ['a check of their own', true, { selfCheck: true }]] as const)('sends with %s of a walk-in’s whether it needs a doctor now, and for which details', async (_, selfCheck, more) => {
+    const requests = recordFetch(result())
+    const { staffApi } = await signedInStaffApi()
+    await staffApi.verifyLabResult(FACILITY, result({ onePersonLab: true }), 'Independent review', { ...(selfCheck ? { selfCheck } : {}), counter: { critical: false, detailsVersion: 4 } })
+    expect(requests[0]!.body).toEqual({ expectedResultVersion: 3, occurredAt: expect.any(String) as string, reason: 'Independent review', critical: false, detailsVersion: 4, ...more })
+  })
+
   it.each([['off', false], ['absent (an image before 0111)', undefined]])('never sends selfCheck when the read says onePersonLab is %s', async (_, onePersonLab) => {
     const requests = recordFetch(result())
     const { staffApi } = await signedInStaffApi()
