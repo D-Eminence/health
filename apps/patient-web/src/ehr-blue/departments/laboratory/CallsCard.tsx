@@ -6,18 +6,14 @@ import { staffApi } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import type { LabCall } from '../../../staff/labWalkIns'
 import { useStillUnsure } from '../commerce/stillUnsure'
-import { callAddress, callGroups, dueWords, mayWarn, triedWords, useLabCalls, useNow, useSlow, type CallGroup } from './calls'
+import { callAddress, callGroups, dueWords, mayWarn, triedWords, useLabCalls, useNow, useSlow, withAnswer, type CallGroup } from './calls'
 import { WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS, walkInAnswer } from './walkInAnswer'
 import { callText } from './walkInRow'
 
 const testsOf = ({ calls }: CallGroup) => calls.map(call => call.testName).join(', ')
 
-/** The list with what the server answered about some of its requests: each has what the answer says is open now. */
-function withAnswers(items: readonly LabCall[], answers: ReadonlyMap<string, readonly LabCall[]>): LabCall[] {
-  const first = new Map([...answers.keys()].map(requestId => [requestId, items.findIndex(call => call.requestId === requestId)]))
-  return [...[...answers].flatMap(([requestId, now]) => first.get(requestId) === -1 ? now : []),
-    ...items.flatMap((call, at) => !answers.has(call.requestId) ? [call] : first.get(call.requestId) === at ? answers.get(call.requestId)! : [])]
-}
+/** What was sent with one save, and what the server answered. */
+interface Answered { readonly sent: readonly LabCall[]; readonly calls: readonly LabCall[] }
 
 /**
  * Who must still be called, the first to call first: on the work list, and again on the page where the day is closed. It is
@@ -52,7 +48,8 @@ export function CallsCard({ facilityId, again }: {
   return <Card aria-labelledby="lab-calls-title">
     <CardHeader as="h2" titleId="lab-calls-title" title={groups.length > 0 ? `Calls to make (${groups.length})` : 'Calls to make'} description="This list is the only reminder. Nobody gets an alarm."
       actions={groups.length > 0 || handing ? <HandOn facilityId={facilityId} groups={groups} onOpen={open => { setHanding(open); if (!open) focus('lab-calls-said', true) }}
-        onAnswers={(answers, list) => { read.replace({ items: withAnswers(list ?? items.current, answers) }); read.reload() }}
+        onRead={list => { items.current = list; read.replace({ items: list }) }}
+        onAnswers={answers => { read.replace({ items: answers.reduce<readonly LabCall[]>((list, { sent, calls }) => withAnswer(list, sent, calls), items.current) }); read.reload() }}
         onDone={name => setNotice({ name })} /> : undefined} />
     <div id="lab-calls-said" tabIndex={-1} role="status" aria-live="polite" className="outline-none">{undone ? <p className="m-0 px-5 pt-4 text-[15px] font-medium text-danger-ink">{undone}</p> : said ? <p className="m-0 px-5 pt-4 text-[15px] font-medium text-success-ink">{said}</p> : waiting ? <p className="m-0 px-5 py-4 text-[15px] text-ink-2">Loading the calls…</p> : null}</div>
     {read.error ? <div className="p-5"><Alert intent="error" title="Couldn’t load the calls" action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>
@@ -93,11 +90,12 @@ export function CallRow({ group, now }: { readonly group: CallGroup; readonly no
 const keyOf = ({ workItemId, about }: LabCall) => `${workItemId}:${about}`
 
 /** Closing for the day: who goes on with the calls that are still open. They stay on the list. */
-function HandOn({ facilityId, groups, onOpen, onAnswers, onDone }: {
+function HandOn({ facilityId, groups, onOpen, onRead, onAnswers, onDone }: {
   readonly facilityId: string; readonly groups: readonly CallGroup[]
   readonly onOpen: (open: boolean) => void
-  /** What the server answered, by request, and the list where it was read again in between. */
-  readonly onAnswers: (answers: ReadonlyMap<string, readonly LabCall[]>, list?: readonly LabCall[]) => void
+  /** The list, where it was read again in between. */
+  readonly onRead: (list: readonly LabCall[]) => void
+  readonly onAnswers: (answers: readonly Answered[]) => void
   /** All of them are handed on to this name; null: none was left. */
   readonly onDone: (name: string | null) => void
 }) {
@@ -134,7 +132,7 @@ function HandOn({ facilityId, groups, onOpen, onAnswers, onDone }: {
 
   /** Each of them that isn't handed on yet. Gives back what wasn't saved, and what the server answered. */
   async function hand(list: readonly CallGroup[]) {
-    const not: string[] = [], answers = new Map<string, readonly LabCall[]>()
+    const not: string[] = [], answers: Answered[] = []
     let unsure = false, old = false
     for (const row of list) {
       const calls = row.calls.filter(call => call.carriedOnBy !== typed || !handed.current.has(keyOf(call))), group = { ...row, calls }
@@ -149,35 +147,34 @@ function HandOn({ facilityId, groups, onOpen, onAnswers, onDone }: {
         const now = goesOn(result.data.calls)
         for (const call of now) handed.current.add(keyOf(call))
         if (now.some(({ carriedOnBy }) => carriedOnBy !== typed)) not.push(`${about}: not handed on yet.`)
-        answers.set(row.first.requestId, result.data.calls)
+        answers.push({ sent: calls, calls: result.data.calls })
         continue
       }
       if (came.unsure) unsure = true
       else if (!result.notAvailable && (result.status === 404 || result.status === 409)) old = true
       not.push(`${about}: ${came.unsure ? 'we don’t know yet if this was saved.' : result.notAvailable ? 'this can’t be saved here yet.' : result.error}`)
     }
-    return { not, unsure, old, answers, now: withAnswers(list.flatMap(({ calls }) => calls), answers) }
+    return { not, unsure, old, answers, some: answers.some(({ calls }) => calls.some(call => call.carriedOnBy === typed && handed.current.has(keyOf(call)))) }
   }
 
   async function save() {
     if (typed.length < 2) { setProblem('Type the name of who goes on.'); document.getElementById(`${id}-name`)?.focus(); return }
     setBusy(true); setProblem(''); setFailed(null)
-    let came = await hand(groups), list: readonly LabCall[] | undefined
+    let came = await hand(groups)
     if (came.old) {
       // A colleague closed one, or there is a newer result: what is still open of the calls shown here is handed on as it is now.
       const shown = new Set(groups.flatMap(({ calls }) => calls.map(({ workItemId }) => workItemId)))
       const again = await walkInAnswer(staffApi.labCalls(facilityId))
       if (again.ok) {
-        list = again.data.items
-        came = await hand(callGroups(list.filter(({ workItemId }) => shown.has(workItemId))))
+        onRead(again.data.items)
+        came = await hand(callGroups(again.data.items.filter(({ workItemId }) => shown.has(workItemId))))
       }
     }
     setBusy(false)
-    onAnswers(came.answers, list)
-    const some = came.now.some(call => call.carriedOnBy === typed && handed.current.has(keyOf(call)))
-    if (came.not.length > 0) { setFailed({ words: came.not, unsure: came.unsure, others: some }); return }
+    onAnswers(came.answers)
+    if (came.not.length > 0) { setFailed({ words: came.not, unsure: came.unsure, others: came.some }); return }
     close()
-    onDone(some ? typed : null)
+    onDone(came.some ? typed : null)
   }
 
   return <>
