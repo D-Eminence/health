@@ -325,7 +325,7 @@ export interface HandOver {
   readonly wrongAddress: { readonly at: string; readonly by: string | null } | null
 }
 
-/** "5 days", "1 month", "34 years". */
 /** How old they are today, where no date of birth is known. What was typed then is for the box it is corrected in. */
 export const ageOf = ({ age, ageNow }: WalkInRequest['details']): WalkInAge | null => ageNow ?? age ?? null
+/** "5 days", "1 month", "34 years". */
 export const ageText = ({ value, unit }: WalkInAge): string => `${value} ${value === 1 ? unit.slice(0, -1) : unit}`

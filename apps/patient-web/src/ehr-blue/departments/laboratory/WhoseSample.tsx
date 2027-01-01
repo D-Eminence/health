@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowRight, FlaskConical } from 'lucide-react'
+import { ArrowRight, FlaskConical, Search } from 'lucide-react'
 import { formatDateTime } from '@hid/ui/display'
 import { ConfirmSheet, FormActions, FormPage, PageState } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, EmptyState, Field, Textarea } from '../../../kasuwa/ui'
@@ -18,7 +18,7 @@ import { useStaysInView } from './listFocus'
 import { ASK_WHO_SETTLES, SWAP_PERMISSION, WHOSE_SAMPLE } from './MaySwapped'
 import { PickRequests } from './PickRequests'
 import { Refused } from './Refused'
-import { requestHref, whoseSampleHref, workHref } from './requestSearch'
+import { REQUESTS_HREF, requestHref, whoseSampleHref, workHref } from './requestSearch'
 import { Choose } from './Tick'
 import { walkInAnswer, WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS } from './walkInAnswer'
 import { byTube, readWalkInRequest, useWalkInRequest } from './walkInRequest'
@@ -32,6 +32,7 @@ const SWAP_WORDS: Readonly<Record<string, string>> = {
 }
 /** Another sample was marked, or taken, since this page was opened: an answer is never saved for one that wasn't looked at. */
 const LOOK_AGAIN = 'The samples changed while this page was open, so nothing was saved. Look at them again before you answer.'
+const NOT_LOOKED_AT = 'Nothing was saved: the samples couldn’t be looked at again first. Press Save again.'
 const REASON_MIN = 8
 const REASON_MAX = 500
 /** What marks a sample as no good, and what withdraws a result. */
@@ -83,7 +84,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
   const [refused, setRefused] = useState('')
   /** The answer to the last press never came: it may have been saved. Until that is known, only the same press can be sent. */
   const [unsure, setUnsure] = useState(false)
-  const [saved, setSaved] = useState<{ readonly answer: Answer; readonly others: readonly FoundRequest[]; readonly askedAgain: boolean } | null>(null)
+  const [saved, setSaved] = useState<{ readonly answer: Answer; readonly others: readonly FoundRequest[]; readonly askedAgain: NonNullable<WalkInRequest['swap']> | null } | null>(null)
   const [leaving, setLeaving] = useState<(() => void) | null>(null)
   const keyFor = useAttemptKey()
   const gone = useRef(false)
@@ -102,6 +103,8 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
   /** It isn't asked as it was: what the request says now is shown, with why nothing was saved. */
   function showNow(now: WalkInRequest) {
     setRequest(now)
+    // That the sample in doubt is theirs says nothing of the samples another request asks about.
+    if (now.swap !== request.swap && answer === 'no') { setAnswer(''); setReason('') }
     setRefused(now.swap === 'named' && !named ? SWAP_WORDS.USE_WRONG_PERSON! : LOOK_AGAIN)
     if (!now.swap) focus('lab-whose-settled')
   }
@@ -119,14 +122,18 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
     if (!unsure) {
       const now = await readWalkInRequest(facilityId, id)
       if (gone.current) return
-      if (now.ok && standing(now.data) !== standing(request)) { setSending(false); setLeaving(null); showNow(now.data); return }
+      if (!now.ok || standing(now.data) !== standing(request)) {
+        setSending(false); setLeaving(null)
+        if (now.ok) showNow(now.data); else setRefused(NOT_LOOKED_AT)
+        return
+      }
     }
     const came = await walkInAnswer(staffApi.answerLabSwap(facilityId, id, input, keyFor(JSON.stringify(input))), SWAP_WORDS)
     if (gone.current) return
     const doubt = isLostAnswer(came) || (unsure && !settles(came, SWAP_WORDS, WALK_IN_BEFORE_THE_KEY))
     setUnsure(doubt)
     if (!doubt) setLeaving(null)
-    if (came.ok) { setSending(false); setSaved({ answer, others: ticked, askedAgain: Boolean(came.data?.swap) }); focus('lab-whose-done'); return }
+    if (came.ok) { setSending(false); setSaved({ answer, others: ticked, askedAgain: came.data?.swap ?? null }); focus('lab-whose-done'); return }
     const code = came.notAvailable ? undefined : came.code
     // Refused, so nothing is kept under its key: the next press is a new one.
     if (!doubt) keyFor.next()
@@ -178,12 +185,13 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
         {todo ? <>
           {why}
           <section aria-label="What to do" className="flex flex-col gap-3">
-            <p className="m-0 text-[15px] text-ink">{!named ? `${namesOf(sameTube)}: from the same tube. Mark that as no good first, or withdraw its result. Then answer here.`
+            <p className="m-0 text-[15px] text-ink">{!named ? `${namesOf(sameTube)}: from the same tube. Mark that as no good first, or withdraw its result. Then answer here. The other request isn’t held until then: find it now, and mark its sample as no good too.`
               : left.length === 0 ? 'Every test of this request has ended, so there is no new sample to take.'
                 : used.length === 0 ? 'Then a new sample is needed here. Take it, and nothing of the last one is used.'
-                  : 'Then a new sample is needed here. Open each test, and mark its sample as no good: choose “Something else”, and write what happened. Where it has a result, withdraw that.'}</p>
+                  : 'Then a new sample is needed here. Open each test, and mark its sample as no good: choose “Something else”, and write what happened. Where it has a result, withdraw that. A sample that was taken since can stay.'}</p>
             {used.length > 0 && !MARKS_AND_WITHDRAWS.every(permission => permissions.includes(permission)) ? <p className="m-0 text-[14px] text-ink-2">What you can’t do yourself, a colleague in the laboratory can.</p> : null}
-            {todo.length > 0 ? <div className="flex flex-wrap gap-2">{todo.map(test => <Button key={test.workItemId} iconRight={ArrowRight} to={workHref(test.workItemId)}>{test.testName}</Button>)}</div> : null}
+            {todo.length > 0 ? <div className="flex flex-wrap gap-2">{todo.map(test => <Button key={test.workItemId} iconRight={ArrowRight} to={workHref(test.workItemId)}>{test.testName}{named && test.sample && !test.takeAgain ? `, drawn ${formatDateTime(test.sample.collectedAt)}` : ''}</Button>)}
+              {named ? null : <Button icon={Search} to={REQUESTS_HREF}>Find a request</Button>}</div> : null}
           </section>
         </> : <>
           {answer === 'yes' ? <fieldset disabled={locked} className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
@@ -196,7 +204,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
               <Textarea id="lab-whose-reason" rows={3} value={reason} maxLength={REASON_MAX} readOnly={locked} aria-invalid={problem?.at === 'reason' || undefined} aria-describedby={wrong('reason')}
                 onChange={event => change(() => setReason(event.target.value))} />
             </Field> : null}
-            {answer === 'yes' && used.length > 0 ? <Alert intent="warning" live={false} title="No longer held once this is saved">{namesOf(used)}. If that sample could be someone else’s too, mark it as no good first.</Alert> : null}
+            {answer === 'yes' && used.length > 0 ? <Alert intent="warning" live={false} title="No longer held once this is saved">{namesOf(used)}. If one of these was in the same tube as the sample in doubt, or could be someone else’s too, mark it as no good first.</Alert> : null}
             {why}
             <FormActions sticky={false}>
               <Button type="submit" variant="primary" size="lg" aria-busy={sending || undefined} aria-disabled={sending || undefined}>{sending ? 'Saving…' : 'Save'}</Button>
@@ -240,18 +248,18 @@ function OtherRequests({ id, title, others, href, link, children }: {
   </section>
 }
 
-/** It is written down: what waits because of it, and what is left to do. `askedAgain`: another sample of the request was marked since. */
-function Settled({ answer, others, askedAgain, request }: { readonly answer: Answer; readonly others: readonly FoundRequest[]; readonly askedAgain: boolean; readonly request: WalkInRequest }) {
+/** It is written down: what waits because of it, and what is left to do. `askedAgain`: what is asked of the request now all the same. */
+function Settled({ answer, others, askedAgain, request }: { readonly answer: Answer; readonly others: readonly FoundRequest[]; readonly askedAgain: NonNullable<WalkInRequest['swap']> | null; readonly request: WalkInRequest }) {
   const { request: { id, number }, tests } = request
   const again = namesOf(tests.filter(test => !test.ended && test.takeAgain)), kept = namesOf(inUse(request))
   return <Card aria-labelledby="lab-whose-done">
     <CardHeader as="h2" title={<span id="lab-whose-done" tabIndex={-1} className="outline-none">{answer === 'no' ? 'Saved: the sample is theirs' : 'Saved: it could be someone else’s'}</span>} />
     <div className="flex flex-col gap-4 p-5">
-      {askedAgain ? <Alert intent="warning" live={false} title="It is asked again">Another sample of {number} was marked since. Nothing of the request is given out until that is settled too.</Alert> : null}
+      {askedAgain ? <Alert intent="warning" live={false} title="It is asked again">{askedAgain === 'named' ? `At another request somebody said since that its sample may have been mixed up with ${number}.` : `Another sample of ${number} was marked since.`} Nothing of the request is given out until that is settled too.</Alert> : null}
       {answer === 'yes' ? <OtherRequests id="lab-whose-next" title={others.length === 1 ? 'Now settle the other request' : 'Now settle the other requests'} others={others} href={whoseSampleHref} link={WHOSE_SAMPLE}>
         Nothing of {others.length === 1 ? 'it' : 'them'} is given out until then.</OtherRequests> : null}
       {again ? <Alert intent="info" live={false} title={`Still to take for ${number}`}>{again}: a new sample is needed.</Alert> : null}
-      {answer === 'yes' && kept ? <Alert intent="warning" live={false} title={`Look at the other samples of ${number} too`}>{kept}: no longer held. Could that sample be someone else’s as well? If so, mark it as no good, or withdraw its result.</Alert> : null}
+      {answer === 'yes' && kept && !askedAgain ? <Alert intent="warning" live={false} title={`Look at the other samples of ${number} too`}>{kept}: no longer held. Could that sample be someone else’s as well? If so, mark it as no good, or withdraw its result.</Alert> : null}
       <Button variant={answer === 'yes' ? undefined : 'primary'} className="self-start" to={requestHref(id)}>Back to the request</Button>
     </div>
   </Card>

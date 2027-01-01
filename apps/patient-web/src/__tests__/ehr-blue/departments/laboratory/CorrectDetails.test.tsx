@@ -287,6 +287,17 @@ describe('Correct the details', () => {
     expect(hint()).toBeUndefined()
   })
 
+  it('has who was a child then, and is 18 by now, sign for themselves, and shows the age of today once it is saved', async () => {
+    await open({ dateOfBirth: null, age: { value: 17, unit: 'years', saidOn: '2025-11-03' }, ageNow: { value: 18, unit: 'years' }, guardian: { name: 'Bola Example', relation: 'Mother' } })
+    let slip = ''
+    vi.spyOn(window, 'print').mockImplementation(() => { slip = document.querySelector('[data-lab-print="request"]')?.textContent ?? '' })
+    type('Phone of the adult or the child', '0803 999 0000'); await press('Continue'); await press('Print the new slip')
+    expect([slip.includes(`Signature or thumbprint of ${ADA}`), slip.includes('Bola Example')]).toEqual([true, false])
+    why('They gave a new phone number'); await press('Save')
+    expect(document.activeElement?.textContent).toContain('are corrected')
+    expect([/No Health ID\s·\s18 years/.test(document.body.textContent ?? ''), document.body.textContent?.includes('17 years')]).toEqual([true, false])
+  })
+
   it('has a new slip signed where the doctor may be told now, and says who signs what', async () => {
     await open({}, { outside: DOCTOR }, { tests: [FBC, MALARIA, walkInTest('w-3', { testName: 'Widal test', ended: { at: 'x' } })] })
     pick('May we tell Dr Demo Outside about the result?', 'Yes'); await press('Continue')

@@ -1168,6 +1168,7 @@ describe('Sample no good', () => {
   })
 
   it.each([['at once', []], ['also where the other tests of the tube are left alone', ['w-2']]])('goes on to whose sample it is where it may be someone else’s, %s', async (_when, sameTube) => {
+    as([...ALL, 'lab.walk-in.create'])
     api.labWalkInSampleNoGood.mockResolvedValueOnce({ takeAgain: ['w-1'], sameTube, swapQuestion: true })
     await open(IN)
     await click(/^Sample no good/)
@@ -1175,6 +1176,13 @@ describe('Sample no good', () => {
     await click('Mark as no good', await sheet())
     if (sameTube.length > 0) { expect(where()).toBe('/provider/laboratory/work/w-1'); await click('Cancel', await sheet('These too?')) }
     expect([where(), from()]).toEqual([WHOSE, TEST_PAGE])
+  })
+
+  it('stays for who can’t settle whose sample it is, and says that it is marked', async () => {
+    api.labWalkInSampleNoGood.mockResolvedValueOnce({ takeAgain: ['w-1'], sameTube: [], swapQuestion: true })
+    await open(IN)
+    await click(/^Sample no good/); await why('It may be someone else’s'); await click('Mark as no good', await sheet())
+    expect([where(), document.body.textContent?.includes('Marked as no good. A new sample is needed.')]).toEqual(['/provider/laboratory/work/w-1', true])
   })
 
   it('has saved the first also when the second question is closed', async () => {
@@ -1252,6 +1260,15 @@ describe('the same request while it is tested', () => {
     const lists = api.labWorkItems.mock.calls.length
     await click('Mark as no good', screen.getByRole('dialog'))
     expect([where(), from(), api.labWorkItems.mock.calls.length]).toEqual([WHOSE, TEST_PAGE, lists + 1])
+  })
+
+  it('stays on the test for who can’t settle whose sample it is', async () => {
+    await testing()
+    api.labWalkInSampleNoGood.mockResolvedValueOnce({ takeAgain: ['w-1'], sameTube: [], swapQuestion: true })
+    await click('Sample no good: Full blood count')
+    fireEvent.click(screen.getByRole('radio', { name: 'It may be someone else’s' }))
+    await click('Mark as no good', screen.getByRole('dialog'))
+    expect([where(), document.body.textContent?.includes('Marked as no good. A new sample is needed.')]).toEqual(['/provider/laboratory/work/w-1', true])
   })
 
   it('prints a label that names every test in its tube', async () => {
