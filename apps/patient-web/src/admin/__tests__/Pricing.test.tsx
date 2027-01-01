@@ -33,16 +33,16 @@ function open(permissions: string[]) {
 /** The form inside the disclosure whose summary reads `title`. */
 const form = (title: string) => within(screen.getByText(title).closest('details')!)
 
-/** Nothing but plain digits is an amount: what else is typed stays in the box, the page says how to write it, and nothing is sent. */
+/** What isn't an amount stays in the box as it was typed, the page says how to write it, and nothing is sent. */
 function refusesAmounts(editor: ReturnType<typeof form>, button: string) {
-  const amount = editor.getByLabelText('Amount in kobo') as HTMLInputElement
-  expect(amount.inputMode).toBe('numeric')
-  for (const typed of ['2,5', '12,50', '12.5', '1,250,000', '1 250 000', '1e6', '-1', '+5', '012', '½']) {
+  const amount = editor.getByLabelText('Amount in naira') as HTMLInputElement
+  expect(amount.inputMode).toBe('decimal')
+  const marks = 'Write thousands like 1,250 and kobo after a point, like 1,250.50.', words = 'Type an amount in naira, like 12,500 or 12500.00.'
+  for (const [typed, said] of [['2,5', marks], ['12,50', marks], ['12.505', marks], ['1.250,00', marks], ['1e6', words], ['-1', words], ['+5', words], ['½', words]] as const) {
     fireEvent.change(amount, { target: { value: typed } })
     fireEvent.click(editor.getByRole('button', { name: button }))
     expect(amount.value, typed).toBe(typed)
-    expect(editor.getByRole('alert').textContent, typed)
-      .toBe('Type the amount in kobo: a whole number with no comma, point or space, like 1250000 for ₦12,500.00.')
+    expect(editor.getByRole('alert').textContent, typed).toBe(said)
   }
   expect(mocks.api.command).not.toHaveBeenCalled()
 }
@@ -63,16 +63,27 @@ describe('pricing catalogue', () => {
     expect(screen.queryByRole('button', { name: 'Change status' })).toBeNull()
   })
 
-  it('says under the box what the kobo come to in naira, and nothing of it for another currency', async () => {
+  it('opens with the price in naira, and says under the box how it reads what is typed, beside the price of now', async () => {
     mocks.api.pricing.mockResolvedValueOnce(catalog([price({ visibility: 'fixed', amount_minor: 1250000 })]))
     open(MANAGE)
     await screen.findByText('Edit price')
-    const amount = form('Edit price').getByLabelText('Amount in kobo') as HTMLInputElement
+    const amount = form('Edit price').getByLabelText('Amount in naira') as HTMLInputElement
     const said = () => document.getElementById(amount.getAttribute('aria-describedby')!)?.textContent
-    expect(said()).toBe('That is ₦12,500.00.')
-    fireEvent.change(amount, { target: { value: '12500' } })
-    expect(said()).toBe('That is ₦125.00.')
-    for (const typed of ['', '12,500']) { fireEvent.change(amount, { target: { value: typed } }); expect(said()).toBe('100 kobo is ₦1.00.') }
+    expect([amount.value, said()]).toEqual(['12,500.00', 'That is ₦12,500.00.'])
+    // The price of now in kobo, as the box took it before: a hundred times as much.
+    fireEvent.change(amount, { target: { value: '1250000' } })
+    expect(said()).toBe('That is ₦1,250,000.00. The price is ₦12,500.00 now.')
+    for (const typed of ['12500', '12 500', '₦12,500', 'N12,500.00']) { fireEvent.change(amount, { target: { value: typed } }); expect(said(), typed).toBe('That is ₦12,500.00.') }
+    for (const typed of ['', '12,50']) { fireEvent.change(amount, { target: { value: typed } }); expect(said(), typed).toBe('In naira, like 12,500.00. The price is ₦12,500.00 now.') }
+  })
+
+  it('opens with an empty box where there is no price, or none that came as a number', async () => {
+    mocks.api.pricing.mockResolvedValueOnce(catalog([null, undefined, 12.5].map((amount, index) =>
+      price({ context: `c-${index}`, visibility: 'fixed', amount_minor: amount as unknown as number }))))
+    open(MANAGE)
+    const boxes = await screen.findAllByLabelText<HTMLInputElement>('Amount in naira')
+    expect(boxes.map(box => [box.value, document.getElementById(box.getAttribute('aria-describedby')!)?.textContent]))
+      .toEqual(Array.from({ length: 3 }, () => ['', 'In naira, like 12,500.00.']))
   })
 
   it('takes its refusal of an amount away once the amount is typed again', async () => {
@@ -81,10 +92,10 @@ describe('pricing catalogue', () => {
     await screen.findByText('Edit price')
     const editor = form('Edit price')
     fireEvent.change(editor.getByLabelText('Reason for this change'), { target: { value: 'Launch price approved' } })
-    fireEvent.change(editor.getByLabelText('Amount in kobo'), { target: { value: '12,500' } })
+    fireEvent.change(editor.getByLabelText('Amount in naira'), { target: { value: '12,50' } })
     fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
-    expect(editor.getByRole('alert').textContent).toMatch(/^Type the amount in kobo/)
-    fireEvent.change(editor.getByLabelText('Amount in kobo'), { target: { value: '1250000' } })
+    expect(editor.getByRole('alert').textContent).toMatch(/^Write thousands like 1,250/)
+    fireEvent.change(editor.getByLabelText('Amount in naira'), { target: { value: '12,500' } })
     expect(editor.queryByRole('alert')).toBeNull()
     expect(editor.getByText('That is ₦12,500.00.')).toBeTruthy()
   })
@@ -98,13 +109,34 @@ describe('pricing catalogue', () => {
   })
 
   it('names another currency’s amounts as its minor units, as before', async () => {
-    mocks.api.pricing.mockResolvedValueOnce(catalog([price({ visibility: 'fixed', amount_minor: 1250000, currency: 'USD' })]))
+    mocks.api.pricing.mockResolvedValue(catalog([price({ visibility: 'fixed', amount_minor: 1250000, currency: 'USD' })]))
     open(MANAGE)
     expect(await screen.findByText('1,250,000 minor USD units')).toBeTruthy()
-    expect(form('Edit price').getByLabelText('Amount in minor USD units').getAttribute('aria-describedby')).toBeNull()
+    const editor = form('Edit price'), amount = editor.getByLabelText<HTMLInputElement>('Amount in minor USD units')
+    expect([amount.value, amount.inputMode, amount.getAttribute('aria-describedby')]).toEqual(['1250000', 'numeric', null])
+    fireEvent.change(editor.getByLabelText('Reason for this change'), { target: { value: 'Launch price approved' } })
+    fireEvent.change(amount, { target: { value: '12,500.00' } })
+    fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
+    expect(editor.getByRole('alert').textContent).toBe('Enter the amount as a whole number of minor USD units, with no comma, point or space, like 1250000.')
+    fireEvent.change(amount, { target: { value: '1300000' } })
+    mocks.api.command.mockResolvedValueOnce({ version: 6 })
+    fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
+    await waitFor(() => expect(mocks.api.command.mock.calls[0]?.[1]).toMatchObject({ amountMinor: 1300000, currency: 'USD' }))
   })
 
-  it('sets a fixed price in whole kobo with its version, one key across step-up, then reloads', async () => {
+  it('sends the price as it was where only something else changes', async () => {
+    mocks.api.pricing.mockResolvedValue(catalog([price({ visibility: 'fixed', amount_minor: 1250050 })]))
+    mocks.api.command.mockResolvedValueOnce({ version: 6 })
+    open(MANAGE)
+    await screen.findByText('Edit price')
+    const editor = form('Edit price')
+    fireEvent.change(editor.getByLabelText('Visibility'), { target: { value: 'starting_from' } })
+    fireEvent.change(editor.getByLabelText('Reason for this change'), { target: { value: 'Now a starting price' } })
+    fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
+    await waitFor(() => expect(mocks.api.command.mock.calls[0]?.[1]).toMatchObject({ visibility: 'starting_from', amountMinor: 1250050 }))
+  })
+
+  it('takes a fixed price in naira and sends it in kobo with its version, one key across step-up, then reloads', async () => {
     mocks.api.pricing.mockResolvedValueOnce(catalog())
       .mockResolvedValueOnce(catalog([price({ visibility: 'fixed', amount_minor: 1250000, version: 6 })]))
     mocks.api.command.mockRejectedValueOnce(new HidApiError(403, 'Step-up required', { code: 'STEP_UP_REQUIRED' }))
@@ -116,10 +148,10 @@ describe('pricing catalogue', () => {
     fireEvent.change(editor.getByLabelText('Visibility'), { target: { value: 'fixed' } })
     fireEvent.change(editor.getByLabelText('Reason for this change'), { target: { value: 'Launch price approved' } })
 
-    // The box keeps what was typed ("2,5" never becomes 25), and only plain digits are a price.
+    // The box keeps what was typed: "2,5" never becomes 25.
     refusesAmounts(editor, 'Save price')
 
-    fireEvent.change(editor.getByLabelText('Amount in kobo'), { target: { value: '1250000' } })
+    fireEvent.change(editor.getByLabelText('Amount in naira'), { target: { value: '12,500.00' } })
     fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
     fireEvent.change(await screen.findByLabelText('Authenticator code'), { target: { value: '123456' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and continue' }))
@@ -141,7 +173,7 @@ describe('pricing catalogue', () => {
     await screen.findByText('₦5,000.00')
     const editor = form('Edit price')
     fireEvent.change(editor.getByLabelText('Visibility'), { target: { value: 'contact_sales' } })
-    expect(editor.queryByLabelText('Amount in kobo')).toBeNull()
+    expect(editor.queryByLabelText(/^Amount/)).toBeNull()
     fireEvent.change(editor.getByLabelText('Reason for this change'), { target: { value: 'Moving to sales-led quotes' } })
     fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
     await waitFor(() => expect(mocks.api.command).toHaveBeenCalledWith('/api/v1/admin/pricing/products/ehr/prices/core',
@@ -207,7 +239,7 @@ describe('price proposals (GROWTH_DASHBOARD_SPEC.md §4)', () => {
     fireEvent.change(editor.getByLabelText('Visibility'), { target: { value: 'fixed' } })
     fireEvent.change(editor.getByLabelText('Why this change'), { target: { value: 'Launch price for January' } })
     refusesAmounts(editor, 'Send for approval')
-    fireEvent.change(editor.getByLabelText('Amount in kobo'), { target: { value: '1250000' } })
+    fireEvent.change(editor.getByLabelText('Amount in naira'), { target: { value: '12,500.00' } })
     fireEvent.click(editor.getByRole('button', { name: 'Send for approval' }))
     expect(await screen.findByText('Sent for approval. The price stays as it is until someone approves it.')).toBeTruthy()
     expect(mocks.api.command).toHaveBeenCalledWith('/api/v1/admin/pricing/proposals', { productSlug: 'ehr', context: 'core',
