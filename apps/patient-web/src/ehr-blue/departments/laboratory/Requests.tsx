@@ -69,7 +69,8 @@ function Find({ facilityId, permissions }: { readonly facilityId: string; readon
   const count = found?.items.length ?? 0
   const more = found !== null && found.next !== null
   return <div>
-    {id && part === 'details' ? <CorrectDetails key={id} facilityId={facilityId} requestId={id} /> : id && part ? <WhoseSample key={id} facilityId={facilityId} requestId={id} /> : id ? <OneRequest key={id} facilityId={facilityId} requestId={id} permissions={permissions} onRead={readNow} /> : null}
+    {id && part === 'details' ? <CorrectDetails key={id} facilityId={facilityId} requestId={id} /> : id && part === 'wrong-person' ? <WrongPerson key={id} facilityId={facilityId} requestId={id} />
+      : id && part ? <WhoseSample key={id} facilityId={facilityId} requestId={id} /> : id ? <OneRequest key={id} facilityId={facilityId} requestId={id} permissions={permissions} onRead={readNow} /> : null}
     <div hidden={id !== null} className="flex flex-col gap-5">
       <PageHeader title={<span id="lab-find-title" tabIndex={-1} className="outline-none">Find a request</span>} description="One made at the counter, however old." />
       <form role="search" noValidate className="flex flex-col gap-2" onSubmit={(event: FormEvent) => { event.preventDefault(); search(typed) }}>

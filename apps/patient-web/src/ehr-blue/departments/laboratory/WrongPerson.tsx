@@ -19,10 +19,10 @@ import { requestBanner } from './LabRequest'
 import { ResultValue } from './labSteps'
 import { useStaysInView } from './listFocus'
 import { WhoseSampleLink } from './MaySwapped'
-import { ANSWER_FIRST, NeedsDoctor } from './NeedsDoctor'
+import { NeedsDoctor } from './NeedsDoctor'
 import { Refused } from './Refused'
 import { detailsHref, requestHref } from './requestSearch'
-import { wholeYears } from './walkInForm'
+import { wholeYears } from './stage'
 import { walkInAnswer, WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS } from './walkInAnswer'
 import { readWalkInRequest } from './walkInRequest'
 import { stepsFor } from './WithdrawResult'
@@ -36,6 +36,7 @@ const WORDS: Readonly<Record<string, string>> = {
 }
 /** What ends here is never more than was looked at. */
 const LOOK_AGAIN = 'The request changed while this page was open, so nothing was saved. Look at it again before you press.'
+const NOT_LOOKED_AT = 'Nothing was saved: the request couldn’t be looked at again first. Press the button again.'
 const REASON_MIN = 8
 const REASON_MAX = 500
 
@@ -133,7 +134,11 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
     if (!unsure) {
       const next = await readOpened(facilityId, id)
       if (gone.current) return
-      if (next.ok && moved(now, next.data)) { setSending(false); setLeaving(null); show(next.data, LOOK_AGAIN); return }
+      if (!next.ok || moved(now, next.data)) {
+        setSending(false); setLeaving(null)
+        if (next.ok) show(next.data, LOOK_AGAIN); else setRefused(NOT_LOOKED_AT)
+        return
+      }
     }
     const came = await walkInAnswer(staffApi.endLabWalkInForWrongPerson(facilityId, id, input, keyFor(JSON.stringify(input))), WORDS)
     if (gone.current) return
