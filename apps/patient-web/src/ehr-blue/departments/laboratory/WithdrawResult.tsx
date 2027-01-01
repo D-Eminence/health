@@ -35,7 +35,7 @@ const first = (words: string) => words[0]!.toUpperCase() + words.slice(1)
 const IF_A_PAPER = 'If a doctor asked for this test, phone that doctor now.'
 
 const DONT_KNOW = 'We don’t know if it was withdrawn. Press again: it can’t be done twice.'
-const CHANGED = 'This result changed after you opened it. It was not withdrawn. Check it as it is now, then press again if it is still wrong.'
+export const RESULT_CHANGED = 'This result changed after you opened it. It was not withdrawn. Check it as it is now, then press again if it is still wrong.'
 /** Whom a withdrawal that was refused leaves to be told by phone: of a walk-in that no doctor asked for, whoever has a released result is the patient. */
 const phoneNow = ({ doctor, adult }: Asked, released: boolean) => doctor ? 'Phone the doctor and the clinical lead now.'
   : doctor === null ? `${IF_A_PAPER}${released ? ` If not, ${PATIENT(adult)}` : ''} Then phone the clinical lead now.`
@@ -50,7 +50,7 @@ export function withdrawProblem(caught: unknown, asked: Asked, released: boolean
   // A backend without this route answers 404 too, but not with this code: then nobody can do it yet.
   if (caught.status === 404) return { text: caught.code === 'LAB_RESULT_NOT_FOUND' ? `You can’t withdraw this result here. ${phoneNow(asked, released)}`
     : `This can’t be done yet. The result was not withdrawn. ${phoneNow(asked, released)}` }
-  if (caught.status === 412) return { changed: true, text: CHANGED }
+  if (caught.status === 412) return { changed: true, text: RESULT_CHANGED }
   if (caught.status === 403) return { text: `You can’t withdraw this result. ${phoneNow(asked, released)}` }
   if (caught.code === 'ORDER_FROM_ANOTHER_FACILITY') return { text: 'This order came from another facility, so its result can’t be withdrawn here. Phone that facility now.' }
   if (caught.code === 'IDEMPOTENCY_CONFLICT') return { text: 'The result was not withdrawn. Press again.' }
@@ -112,7 +112,6 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
   const [missing, setMissing] = useState(false)
   // Said of one version: of the next nobody has said anything yet.
   const [said, setSaid] = useState<{ readonly version: number; readonly critical: boolean } | null>(null)
-  const [pressed, setPressed] = useState<number | null>(null)
   const [unanswered, setUnanswered] = useState(false)
   const result = execution.result!
   const needsDoctor = said?.version === result.currentVersion ? said.critical : null
@@ -125,12 +124,12 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
   function press() {
     if (waiting) return
     const noAnswer = askCritical && needsDoctor === null
-    if (reason && !noAnswer) { setPressed(result.currentVersion); return askCritical ? onWithdraw(reason, needsDoctor!) : onWithdraw(reason) }
+    if (reason && !noAnswer) return askCritical ? onWithdraw(reason, needsDoctor!) : onWithdraw(reason)
     setMissing(!reason); setUnanswered(noAnswer)
     document.getElementById(reason ? `${id}-doctor` : `${id}-${WITHDRAW_REASONS[0]}`)?.focus()
   }
   return <Modal open onClose={close} title="Withdraw this result?" footer={<>
-    {problem ? <Alert intent="error" size="sm" className="sm:basis-full">{askCritical && problem.unknown && pressed !== null && pressed !== result.currentVersion ? CHANGED : problem.text}</Alert> : null}
+    {problem ? <Alert intent="error" size="sm" className="sm:basis-full">{problem.text}</Alert> : null}
     <div className="flex gap-2">
       <Button size="lg" className="flex-1 sm:flex-none" aria-disabled={busy || undefined} onClick={close}>{problem?.unknown ? 'Close' : 'Keep it'}</Button>
       <Button size="lg" className="flex-1 sm:flex-none" variant="destructive" icon={Ban} aria-busy={waiting || undefined} aria-disabled={waiting || undefined} onClick={press}>Withdraw result</Button>
@@ -246,7 +245,7 @@ export function WithdrawnCard({ execution, here, routed, asked: by, needsDoctor 
         {routed ? null : released ? ` ${NO_LONGER_SHOWN}` : by.doctor ? ' The doctor will see that the lab can’t give this result.' : null}</p>
       {reason ? <p className="m-0">Reason: {REASON_WORDS[reason]}.</p> : null}
       {asked ? <p className="m-0">You chose: {REASON_WORDS[asked]}.</p> : null}
-      {again && here.critical ? <p className="m-0 font-medium">Your “Yes” may not be saved, as it was withdrawn before. Make sure that somebody calls them now.</p> : null}
+      {again && here.critical ? <p className="m-0 font-medium">Your “Yes” may not be saved, because the result was already withdrawn. Make sure that somebody calls the patient now.</p> : null}
       {routed ? null : <>
         <h3 id={`${id}-steps`} className="m-0 text-[15px] font-semibold text-ink">What to do now</h3>
         <ol aria-labelledby={`${id}-steps`} className="m-0 flex list-decimal flex-col gap-2 pl-5">

@@ -41,7 +41,7 @@ import {
   type LabPerson, type LabStage,
 } from './stage'
 import {
-  criticalWarning, executionWithdrawn, isMixUp, WithdrawnCard, withdrawnTitleId, withdrawProblem, WithdrawWindow, type WithdrawnHere, type WithdrawProblem,
+  criticalWarning, executionWithdrawn, isMixUp, RESULT_CHANGED, WithdrawnCard, withdrawnTitleId, withdrawProblem, WithdrawWindow, type WithdrawnHere, type WithdrawProblem,
 } from './WithdrawResult'
 
 /** The Lab permissions that write on a request: taken away on work from another facility's order that has closed. */
@@ -173,9 +173,11 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   // What whoever is on this page said needs a doctor now, by the version they looked at: it counts here until the list says so too,
   // as that may be read late, or not at all.
   const [urgent, setUrgent] = useState<ReadonlyMap<string, { readonly version: number; readonly listed: boolean }>>(() => new Map())
-  const onSaid = ({ id, currentVersion }: LabResult, needsDoctor: boolean) => setUrgent(current => {
-    const next = new Map(current)
-    if (needsDoctor) next.set(id, { version: currentVersion, listed: false }); else next.delete(id)
+  /** `anew`: said just now. What was known before stands as it was, and a call that the list has done with doesn't come back. */
+  const onSaid = ({ id, currentVersion }: LabResult, needsDoctor: boolean, anew = true) => setUrgent(current => {
+    const before = current.get(id), next = new Map(current)
+    if (!needsDoctor) next.delete(id)
+    else if (!before || (anew && before.version !== currentVersion)) next.set(id, { version: currentVersion, listed: !anew })
     return next
   })
   const listSays = walkIn?.call?.about === 'critical'
@@ -183,8 +185,11 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     if (listSays && [...urgent.values()].some(said => !said.listed)) setUrgent(new Map([...urgent].map(([id, said]) => [id, { ...said, listed: true }])))
   }, [listSays, urgent])
   const unlisted = executions.find(({ result }) => { const said = result && !isWithdrawn(result) ? urgent.get(result.id) : undefined; return said && !said.listed && said.version === result!.currentVersion })?.result
+  // The list may not say yet that the sample may be someone else's, nor the request.
+  const swap = walkIn?.swap ?? (counter?.swap ? 'asked' : null)
+  const inDoubt = swap !== null
   const row = walkIn && unlisted && !walkIn.ended
-    ? { ...walkIn, call: { about: 'critical', state: unlisted.status === 'released' ? 'needed' : unlisted.status === 'verified_not_released' ? 'release_first' : 'check_first' } } : walkIn
+    ? { ...walkIn, swap, call: { about: 'critical', state: unlisted.status === 'released' ? 'needed' : unlisted.status === 'verified_not_released' ? 'release_first' : 'check_first' } } : walkIn && { ...walkIn, swap }
   const call = row && callNext(row, permissions)
   const facts = accession ? factsOfRecord(accession, executions, item.status) : factsOfItem(item)
   const stage = stageFrom(facts)
@@ -257,7 +262,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   // the key each request goes with, kept while no answer came, so that pressing again can't do it twice.
   const [withdrawing, setWithdrawing] = useState<LabExecution | null>(null)
   const [sending, setSending] = useState(false)
-  const [problem, setProblem] = useState<(WithdrawProblem & { readonly executionId: string; readonly critical: string | null }) | null>(null)
+  const [problem, setProblem] = useState<(WithdrawProblem & { readonly executionId: string; readonly version: number; readonly critical: string | null }) | null>(null)
   const keys = useRef(new Map<string, string>())
   const open = useRef(true)
   useLayoutEffect(() => { open.current = true; return () => { open.current = false } }, [])
@@ -268,14 +273,15 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     const request = `${result.id}:${result.currentVersion}:${reason}${critical === undefined ? '' : `:${String(critical)}`}`
     const key = keys.current.get(request) ?? crypto.randomUUID()
     keys.current.set(request, key)
-    // A colleague may have said so at its check, which only the list tells.
-    const marked = critical ?? (listSays || urgent.has(result.id))
+    // A colleague may have said so at its check, which only the list tells. “No” is about this version alone: what was said of another stands.
+    const before = urgent.get(result.id)
+    const marked = critical === true || listSays || (before !== undefined && (critical === undefined || before.version !== result.currentVersion))
     setSending(true); setProblem(null); setNotice(''); setRefused(''); setMovedFrom(null)
     try {
       const answer = await (critical === undefined ? staffApi.withdrawLabResult(facilityId, result, reason, key) : staffApi.withdrawLabResult(facilityId, result, reason, key, critical))
       onWithdrawn()
       if (!open.current) return
-      onSaid(result, marked)
+      onSaid(result, marked, critical === true)
       own.current.add(asShown(execution))
       setWithdrawnHere(current => new Map(current).set(result.id, { execution, answer, asked: reason, critical }))
       setWithdrawing(null)
@@ -286,9 +292,9 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       if (!said.unknown) keys.current.delete(request)
       if (!open.current) return
       if (said.unknown) own.current.add(asShown(execution))
-      if (said.unknown) onSaid(result, marked)
+      if (said.unknown) onSaid(result, marked, critical === true)
       if (asksAnew(caught)) counterRead.reload()
-      setProblem({ ...said, executionId: execution.id, critical: said.unknown ? criticalWarning(result, asked, marked) : null })
+      setProblem({ ...said, executionId: execution.id, version: result.currentVersion, critical: said.unknown ? criticalWarning(result, asked, marked) : null })
       // It may be withdrawn, or not what this page shows any more.
       if (said.unknown || said.changed) { record.reload(); onListChanged() }
     } finally { if (open.current) setSending(false) }
@@ -305,7 +311,9 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
 
   // Said no more once the result shows as withdrawn.
   const about = problem && executions.find(execution => execution.id === problem.executionId)
-  const stands = problem && !(about?.result && isWithdrawn(about.result)) ? problem : null
+  const kept = problem && !(about?.result && isWithdrawn(about.result)) ? problem : null
+  // With another value there by now, nothing was withdrawn, and the same press again would take back what nobody has looked at.
+  const stands = kept?.unknown && about?.result && about.result.currentVersion !== kept.version ? { ...kept, text: RESULT_CHANGED, critical: null } : kept
 
   /**
    * A step `on` a sample or a test was refused, or its answer never came: the record is read again where that leaves access
@@ -387,7 +395,6 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   // A role that can't read the tests is told so by the list: it would be offered to start the test again, which Lab refuses.
   const listedWithdrawn = withdrawnItem(item) && !permissions.includes('lab.execution.read')
   const nothingLeft = listedWithdrawn || (stage === 'done' && withdrawn.length > 0 && released.length === 0)
-  const inDoubt = Boolean(counter?.swap ?? walkIn?.swap)
   // Whoever checks a walk-in's result looks at the person as the request has them, which the row on the list may not yet.
   const checkedFor = !atCounter || !labCounterOpen(facilityId) || counterRead.status === 'off' ? undefined
     : counter && { name: counter.details.name, banner: requestBanner(counter.details, true), detailsVersion: counter.detailsVersion,
@@ -419,6 +426,8 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {/* No answer came and the record can't be read since, so the button it stood beside is gone: still said. */}
     {stands && !about && !withdrawing ? <Alert intent="error" live={false} title={stands.critical}>{stands.text}</Alert> : null}
     {movedOn || typedBefore.length > 0 ? <Alert intent="warning">{!movedOn ? TYPED_BEFORE : perhapsOwn ? MOVED_ON : CHANGED_FIRST}
+      {/* It stands at the top too, where a screen reader isn't told of it. */}
+      {movedOn && unlisted ? <span className="sr-only"> {callText(row!.call!, inDoubt)}</span> : null}
       {typedBefore.map(execution => <span key={execution.id} className="mt-1 block break-words whitespace-pre-line">
         {record.executions.length > 1 ? `${execution.test.name}\n` : ''}{lost.get(execution.id)?.join('\n')}</span>)}</Alert> : null}
     {listedWithdrawn ? <Alert intent="info" live={false}>The lab withdrew this result. If this patient still needs the test, {asked.walkIn ? 'make' : 'ask the doctor for'} a new request.</Alert> : null}
