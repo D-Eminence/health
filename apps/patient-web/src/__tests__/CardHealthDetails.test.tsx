@@ -230,6 +230,13 @@ describe('the first allergy on the front of the card', () => {
       expect((await opened()).text).toBe(allergies)
     })
 
+    it('is “See list” for one with a slip of the finger in it', async () => {
+      const allergies = 'Nt allergic to food. Penicillin gives rash'
+      await open({ health: { ...own, allergies }, old: OLD })
+      await waitFor(() => expect(facts()[2]).toEqual(['Allergies', 'See list']))
+      expect((await opened()).text).toBe(allergies)
+    })
+
     it('is “See list” for an old answer too', async () => {
       await open({ health: never, old: { content: { blood_group: 'O+', allergies: LANE_D[0] }, updatedAt: null } })
       await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Allergies', 'See list']]))
@@ -264,6 +271,44 @@ describe('the first allergy on the front of the card', () => {
     'Freesia', 'Septrin', 'Sulfa drugs', 'Seafood (prawns)', 'Dust', 'Penicillin 500mg', 'Exceptional heat', 'Contrast dye', 'Paint', 'Mint', 'Current bun', 'Plants', 'Was stung by a bee', 'Ìrẹsì', 'Groundnut'])(
     'is an allergy as it is written: %s', text => { expect(mayReadAsNone(text)).toBe(false) })
 
+  it.each([
+    // "No" and "not", with a letter too many, beside the right key, or an accent.
+    'Noo allergies, latex', 'Nooo, only penicillin', 'N0 known allergies, penicillin', 'No1 allergy, latex', 'N0t allergic, latex', 'Nt allergic to food. Penicillin gives rash', 'Nt known, latex', 'Nto allergic, latex',
+    'Nit allergic to food. Penicillin gives rash', 'Nott allergic, latex', 'Nò known allergies, latex', 'Nọ́ allergy, latex', 'N o known allergy, latex', 'Mo known allergies, latex', 'Ni known allergy, latex', 'Np allergies, latex',
+    'On known allergies, latex', 'O known allergies, latex', 'O allergies, latex', 'N known allergies, latex', 'Nokown allergies, latex', 'Noany allergy, latex', 'Notany allergy, latex', 'Notatall, latex', 'Notapplicable, latex', 'N, latex', 'Y/N: N, latex',
+    // "None", "nobody", "nil", "zero".
+    'Nonne, latex', 'Nonee; latex', 'Nones, latex', 'N0ne, latex', 'Nonr, latex', 'Nane, latex', 'Nun, latex', 'Nome known, latex', 'Nome, latex', 'Noen, latex', 'Noone, latex', 'Nobody, latex', 'Nowhere, latex', 'Nul, latex', 'Null allergies, latex',
+    'Niil, latex', 'Nils, latex', 'Zer0 allergies, latex', 'Ziro allergies, latex', 'Nada, latex',
+    // "Nothing" and "never", also as they are spoken.
+    'Nothin o. Only groundnut dey worry me', 'Noting dey do me, only chloroquine dey scratch me', 'Notin dey worry me, only groundnut', 'Nuttin, only groundnut', 'Nutin o, only crayfish', 'Nuthing, latex', 'Nuffin, latex', 'Nothng, latex', 'Nohting, latex',
+    'Nthing, latex', 'Neva had any, only penicillin', 'I neva see am before, only groundnut', 'Nevr had any, latex', 'Neber had any, latex', 'At all, only beans', 'Hardly any, latex', 'Barely any, latex', 'Rarely, latex', 'Seldom any, latex',
+    // "No" in one word.
+    'Nah, latex', 'Naah just latex', 'Nahh, beans', 'Nay, latex', 'Naw, latex', 'Nop, latex', 'Nopes, latex',
+    // The abbreviations.
+    'NKFA. Penicillin gives me rash', 'NKMA, peanuts', 'NKEA, penicillin', 'NKDFA, latex', 'NKDAs, latex', 'NKAD, latex', 'NKD, latex', 'NK, latex', 'NDA, peanuts', 'NAD, peanuts', 'N K D A, penicillin', 'N K A, latex', 'N-K-D-A, latex', 'N/K/D/A latex',
+    'N. K. D. A. latex', 'Neg. Latex', '-ve, latex', '\u2212ve, latex', '(-)ve, latex', 'Allergy-ve. Latex', 'Negativ, latex', 'Nagative to all, latex', 'Negetive, latex', 'Drugs: X, food: crayfish', 'Drugs X, Food crayfish',
+    // Other words that say none, and "all is well".
+    'Absent, latex', 'Denies any drug allergy. Fish gives rash', 'Denied, peanuts', 'Deny all, peanuts only', 'Unaware of any, latex maybe', 'Unallergic, latex', 'Inapplicable, latex', 'Alright, only beans', 'All right, only beans', 'Aright, beans', 'I dey alright, only beans',
+    'Okey, beans', 'Kk, beans', 'Fyn, only beans', 'Cleared, beans', 'Fals, beans',
+    // "Without", "don’t", "can’t".
+    'W/o drug allergies. Fish gives rash', 'W/out allergies, beans', 'Witout allergy, beans', 'With out allergies, beans', 'Widout allergy, beans', 'Don have any, only latex', 'Dun have any, only latex', 'I didn react to any, latex', 'Cannt think of any, beans', 'Cnt think of any, beans',
+  ])('is “See list” also where they shorten it, misspell it or write it as they speak: %j', text => { expect(allergiesOnFront(text)).toBeNull() })
+
+  it('is “See list” for every one-letter slip after the first letter of the longer words', () => {
+    const slips = (word: string) => [...word].slice(1).flatMap((letter, index) => {
+      const start = word.slice(0, index + 1), end = word.slice(index + 2)
+      return [start + end, `${start}${letter}${letter}${end}`, `${start}e${end}`, `${start}i${end}`, ...(end ? [start + end.charAt(0) + letter + end.slice(1)] : [])]
+    })
+    for (const [word, rest] of [['nothing', ' to food'], ['never', ' had any'], ['negative', ''], ['without', ' allergies'], ['cannot', ' think of any'], ['nobody', ''], ['nkda', '']] as const)
+      for (const slip of slips(word)) expect([slip, allergiesOnFront(`${slip}${rest}, latex`)]).toEqual([slip, null])
+  })
+
+  // Each begins like one of those words, or has one of them inside another.
+  it.each(['Nut allergy', 'Nutmeg', 'Nutella', 'Noodles', 'Noni juice', 'Nono (fresh milk)', 'Neem leaves', 'Nan milk', 'Naan bread', 'Nettle', 'Nectarine', 'Neomycin', 'Nystatin', 'Nitrofurantoin', 'Nifedipine', 'Nadolol', 'Nalidixic acid', 'Negram', 'NSAIDs',
+    'N-acetylcysteine', 'N95 mask', 'X-ray dye', 'X ray dye', 'Nkwobi', 'Nivea cream', 'Nail polish', 'Nasal spray', 'Nonsteroidal drugs', 'Zerodol', 'Okra soup', 'Okpa', 'Okazi', 'Dundun', 'Wheat flour w/ oil', 'Denim', 'Dental paste', 'Alligator pepper',
+    'Wonton', 'Cantu cream', 'Absinthe', 'Kiwi', 'Mosquito bites', 'Bone meal', 'Nose drops', 'Hepatitis B vaccine', 'Listerine', 'Vitamin D', 'Ibuprofen/diclofenac', 'Ẹ̀wà', 'Goodies biscuit', 'Wellness tea', 'Clearasil', 'Bathing soap', 'Clothing dye', 'Hay fever', 'Hot pepper', 'Cow dung smoke', 'Fish bone', 'Honey', 'Kola nut', 'Mothballs', 'Goat meat', 'Allegra', 'Foods with milk', 'Drugs like penicillin', 'Allergic to penicillin'])(
+    'is still printed where it only looks like one of those words: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
+
   it.each(['None', 'No known allergies', 'Unknown', 'NKDA.', 'no  known  allergy'])('stays as written where that is all they wrote: %s', text => { expect(mayReadAsNone(text)).toBe(false) })
 
   it.each(['None', 'none.', 'No known allergies', 'Unknown', 'Not known', 'N.K.D.A.', 'no  known  allergy', 'Allergies: none', 'Drug allergy - nil', 'I don’t have any allergies', 'No known drug and food allergies', '-'])(
@@ -273,12 +318,16 @@ describe('the first allergy on the front of the card', () => {
     // A heading alone, with what says none after it, or on the next line.
     'Allergies:', 'Allergies', 'Drug allergy', 'DRUG ALLERGIES :', 'Drug allergy\nNo', 'Drug allergies:\nNone', 'Allergies:\nLatex\nEggs', 'Food allergy\r\nNo', '1. Allergies\nnone', 'Drug and food allergies: none',
     'Drugs and food: none', 'Food, drugs: none known', 'Known allergies, none', 'Alergies\nnil', 'Things I react to:\nlatex', 'My medicines and foods\nseptrin', 'Allergic to:\npenicillin',
+    // The same in the patient's own words.
+    'I am allergic to\nPenicillin', 'I’m allergic to\nPenicillin', 'Im allergic to\nPenicillin', 'My allergies are\nPenicillin', 'These are my allergies\nPenicillin', 'I have allergy to\nPenicillin', 'Drugs I react to\nSeptrin', 'I reacted to\nSeptrin', 'Foods I avoid\nBeans', 'What I should avoid\nBeans',
+    'Allergies (if any)\nPenicillin', 'Drug reactions\nSeptrin', 'Do you have allergies?\nYes, penicillin', 'Patient is allergic to\nPenicillin', 'The following drugs\nSeptrin', 'Environmental\nDust',
     // What says none comes first, or later, or is all there is.
     'No allergies, thank God', 'Thank God, no allergies', 'NKDA, peanuts', 'Unknown, latex', 'None\nlatex', 'No\nallergies', 'None, none', 'By His grace, I have no allergies', 'Penicillin\nNone', 'Penicillin, Drug allergy: none',
     // It says that all is well, before an allergy.
     'I am fine, only latex', 'I’m OK, but latex', 'Healthy; reacts to eggs', 'Thank God, only peanuts', 'Good health, latex', 'I am well, only eggs', 'Normal\nlatex', 'All clear, latex', 'Safe with drugs, latex', 'False, latex',
     // Nothing to read in it, or what an old account kept in a form of its own.
     '102', '????', ';,', '\u200b', '🥜', '{}', '{"name":""}', '{"drug":["Penicillin"],"food":"None"}', 'Dust, {"drug":"Latex"}', 'Eggs, ["Latex","Dust"]',
+    '[null,"Penicillin"]', '[true,"Penicillin"]', '[null]', '[7,"Latex"]', '[[],"Latex"]', 'true, Penicillin', 'False, Penicillin', 'null, Penicillin',
   ])('is “See list”: %j', text => { expect(allergiesOnFront(text)).toBeNull() })
 
   it.each([['Penicillin', 'Penicillin', 0], ['peanuts', 'Peanuts', 0], ['Penicillin, not amoxicillin', 'Penicillin', 1], ['Penicillin, no others', 'Penicillin', 1], ['Penicillin, sulfa drugs and peanuts.', 'Penicillin', 2],
@@ -594,6 +643,24 @@ describe('the health form, until the first save', () => {
       fireEvent.click(tick(shown))
       await save()
       await waitFor(() => expect(saves).toHaveLength(1))
+    })
+
+    it.each([
+      // The letters of the first are all in the second, in their order.
+      ['Rice', 'Rash from insect bites, cassava, eggs', false], ['Egg', 'Everything with groundnut: gari', false], ['Penicillin, egg', 'Penicillin, everything with groundnut: gari', false],
+      // Also where it begins and ends as the first does.
+      ['Fish', 'Flour, radish', false], ['Fish, latex', 'Flour, radish, latex', false],
+      // What was written still stands there.
+      ['Rice', 'Rice, latex', true], ['Rice', 'Latex, rice, Rice', true], ['Latex, eggs', 'Latex, elastic, eggs', true], ['Penicilin, eggs', 'Penicillin, eggs', true], ['Pea', 'Peanut', true], ['Pea nuts', 'Peanuts', true], ['Rice, eggs', 'Rice\neggs\n', true],
+    ])('with one paste over %j: %j', async (before, after, stays) => {
+      const { shown, saves, save } = await opened({ allergies: whole })
+      write(shown, 'Allergies', before)
+      fireEvent.click(tick(shown))
+      write(shown, 'Allergies', after)
+      expect(tick(shown).checked).toBe(stays)
+      await save()
+      expect(saves).toHaveLength(stays ? 1 : 0)
+      expect(shown.queryByText(FIRST) !== null).toBe(!stays)
     })
 
     it.each([['', 'P'], ['', 'Penicillin'], ['', 'None'], ['', '102'], ['-', 'Penicillin'], ['None', 'None, latex'], [' \n', 'no']])(

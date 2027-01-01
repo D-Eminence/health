@@ -133,7 +133,8 @@ describe('reading the hid-1.0 health details', () => {
       // The front, too: what it prints of it is never a "none" unless that is all that was kept.
       const front = shown === null ? null : allergiesOnFront(shown)
       if (front && !allSayNone) expect([kept, front.first, saysNoAllergy(front.first) || mayReadAsNone(front.first)]).toEqual([kept, front.first, false])
-      if (shown?.includes('{')) expect([kept, front]).toEqual([kept, null])
+      if (shown && /[{[]/.test(shown)) expect([kept, front]).toEqual([kept, null])
+      if (front) expect([kept, front.first]).toEqual([kept, expect.not.stringMatching(/^(?:true|false)$/i)])
     }
     expect(Math.min(shownWhole, none)).toBeGreaterThan(500)
   })

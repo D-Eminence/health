@@ -207,37 +207,63 @@ export const hasVisible = (text: string) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(text.
 /** A text with each of its line breaks as one that the page shows. */
 export const withLines = (text: string): string => text.replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n')
 
-/** Words that say none or that all is well, or turn round what is said (Lane D's list), and the same as people type them. */
+/** A longer word with one slip in it, after its first letter: one letter left out, doubled or another, or two the wrong way round. */
+const withSlip = (word: string) => [...word].slice(1).map((letter, index) => {
+  const start = word.slice(0, index + 1), end = word.slice(index + 2)
+  return `${start}(?:[\\p{L}\\p{N}]?|${letter}${letter})${end}${end && `|${start}${end.charAt(0)}${letter}${end.slice(1)}`}`
+}).join('|')
+/**
+ * Words that say none or that all is well, or turn round what is said (Lane D's list), and the same as people type them: with
+ * the key beside the right one, a letter too many or too few, a zero for an o, shortened, or as they are spoken ("nothin",
+ * "neva", "widout"). One too many here only leads to "See list". "Nuts", "Nono", "Neem" and "Donut" are none of them.
+ */
 const NONE_OR_TURNED = [
-  'no', 'not', 'none', 'nil', 'nill', 'never', 'nothing', 'nope', 'non', 'nor', 'neither', 'nka', 'nkda', 'n ?[/.-]? ?a', 'zero', 'free', 'negative',
-  'without', 'except(?:ing|ion|ions)?', 'excluding', 'unless', 'apart', 'aside', 'but', 'can', 'cannot', 'false',
-  'fine', 'ok(?:ay)?', 'good', 'well', 'healthy', 'normal', 'clear', 'safe', 'god',
-  // In one word: "noknown", "nonallergic".
-  'no(?:n|ne|t)?(?:known|aller)\\p{L}*',
-  // Ending in n't, and without its apostrophe: "dont", "don t", "do nt", "dnt", "donot", "havnt".
-  "\\p{L}*n't", '(?:do|doe?se?|did|d|ha?ve?|ha[sd]|is|are|was|were|would|could|should|must|need|might|ca|wo|ai)(?: ?n ?t|not)',
+  // "No" and "not". A short word before "known" can only be a "no".
+  'n+[o0]+h?\\d*', '[bhjm][o0]', 'n[ipl9]', 'nah+', 'naa+h?', 'na[wy]', 'n+[oi0pl9]+t+', 'n?t', 'nto', 'no[ygr]', '[bjm][o0]t', 'h?ot (?:known|aller\\p{L}*)', 'ont', 'neither', '(?:[\\p{L}\\p{N}]{1,2}|n\\p{L}*|[bhjm][o0]ne) known',
+  // "None", "nope", "nobody", "nil", "zero", "free".
+  'n[oeu0pkl9]n+[erwsd34]{0,3}', 'n{1,2}[o0p]+e[sn]?', 'nne', 'n{1,2}one', '[hjm][o0]ne', 'onne', 'nane', 'n[o0][bhjm]e', 'n[o0]+p+[esrdw3]*', 'n[o0](?:one|body|where)', withSlip('nobody'),
+  'n{1,2}[iuo]+[lk]+s?', '[bhjm]il', 'ni[op]', 'nada', 'z[ei]r[o0]s?', 'free',
+  // "Nothing", "never", "hardly any", "at all".
+  withSlip('nothing'), '[bhjm]othing', 'n[ou0]t{1,2}h?in[gk]?s?', 'nuf{1,2}ing?', 'nth(?:i?n?g|i?ng?)', withSlip('never'), '[bhjm]ever', 'ne[vb](?:er|ah?|r)', 'hardly', 'barely', 'rarely', 'seldom', 'at ?all',
+  // NKDA and its like, N/A, and a letter that stands for no: "N", "X". Not N-acetylcysteine, or X-ray dye.
+  'nk[dfmela]{0,3}s?', withSlip('nkda'), '[bhjm]kda', '[bhjmn][jkl]{1,2}a', 'n(?:a|ad|fa|ma)', '[bhjm]/a', 'n(?!-\\p{L}{3})', 'x(?![ -]?ray)', 'neg', withSlip('negative'), '[bhjm]egative', 'n[ea]g\\p{L}*tiv\\p{L}*', '\\p{L}*\\(?[-\u2212\u2013]\\)? ?ve',
+  'absen\\p{L}*', 'den(?:y\\p{L}*|ied|ies|ials?)', 'unaware', '(?:un|in)(?:aller|applicable)\\p{L}*', 'false?',
+  withSlip('without'), '[qes]?ithout', 'w(?:i?[td]?h?[ -]?out| ?/ ?o(?:ut)?)', 'except(?:ing|ion|ions)?', 'excluding', 'unless', 'apart', 'aside', 'but', 'can', withSlip('cannot'), 'ca?n{1,3}[o0]?t',
+  'fine', 'fyn', 'ok(?:a?y|ey|eh)?', 'kk', 'good', 'well', 'healthy', 'normal', 'clear(?:ed)?', 'safe', 'al{0,2} ?right', 'god',
+  // In one word: "noknown", "nonallergic", "notatall".
+  'n[o0](?:n|ne|t)?(?:k[now]{2,}|al{1,2}[aeir]|any|drug|food|applicable|at?all)\\p{L}*',
+  // Ending in n't, and without its apostrophe, or its t: "dont", "don t", "do nt", "dnt", "donot", "havnt", "didn".
+  "\\p{L}*n't", '(?:do|du|doe?se?|did|d|ha?ve?|ha[sd]|is|are|was|were|would|could|should|must|need|might|ca|wo|ai)(?: ?n ?t|n|not)', 'd[oi0p9]{1,2}[nbmhj]{1,2}[trygf5]{1,2}', 'dotn?', 'odnt',
 ].join('|')
 // No lookbehind: Safari before 16.4 can't read one, and this file is loaded with every page.
 const SAYS_NONE_OR_TURNS = new RegExp(`(?:^|[^\\p{L}\\p{M}\\p{N}])(?:${NONE_OR_TURNED})(?![\\p{L}\\p{M}\\p{N}])`, 'u')
 /**
  * Whether the start of a text about allergies, cut after a few letters, could read as no allergy: it holds one of those
- * words, and isn't only an answer that there is none. The words are looked for as written, and without the quote marks.
+ * words, and isn't only an answer that there is none. The words are looked for as written, and without the quote marks; an
+ * accent on a letter makes no difference.
  */
 export function mayReadAsNone(text: string): boolean {
   if (!saysSomething(text)) return false
-  const plain = text.replace(/["`´‘’‚‛“”„ʹʻʼʽˈ′＇＂]/g, "'").normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\s+/g, ' ').toLowerCase()
+  const plain = text.replace(/["`´‘’‚‛“”„ʹʻʼʽˈ′＇＂]/g, "'").normalize('NFKD').replace(/[\p{Cf}\p{M}]/gu, '').replace(/\s+/g, ' ').toLowerCase()
     .replace(/(^|[^\p{L}\p{N}])(\p{L}(?:\.\p{L})+)(?!\p{L})/gu, (_, before: string, letters: string) => before + letters.replaceAll('.', ''))
   return [plain, plain.replaceAll("'", ''), plain.replaceAll("'", ' ')].some(words => SAYS_NONE_OR_TURNS.test(words))
 }
 
-/** The words of a heading, as a form or a patient writes one: "Allergies", "Drug allergy", "Allergic to". */
-const HEADING_WORD = /^(?:al{1,2}er?g\p{L}*|drugs?|foods?|medicines?|medications?|medical|meds?|known|any|others?|my|the|list|history|of|for|to|and|or)$/u
+/**
+ * The words of a heading, as a form or a patient writes one: "Allergies", "Drug allergy", "I am allergic to", "Foods I avoid".
+ * None of them names what the allergy is to; nor do the true and false of an old account, or an "o" typed for a zero.
+ */
+const HEADING_WORD = new RegExp(`^(?:${[
+  'al{1,2}er?g(?!ra$)\\p{L}*', 'react(?:s|ed|ing|ions?)?', 'sensitiv(?:e|ity|ities)', 'intoleran(?:t|ces?)', 'avoid(?:s|ed|ing)?', 'drugs?', 'foods?', 'medicines?', 'medications?', 'medical', 'meds?', 'environment(?:al)?',
+  'things?', 'known', 'any', 'others?', 'following', 'below', 'list', 'history', 'patient', 'pt', 'my', 'me', 'i', 'im', 'm', 'you', 'your', 'he', 'she', 'his', 'her', 'am', 'is', 'are', 'was', 'do', 'does', 'have', 'has', 'had',
+  'should', 'must', 'if', 'what', 'which', 'that', 'this', 'these', 'the', 'an', 'of', 'for', 'from', 'to', 'with', 'by', 'in', 'on', 'and', 'or', 'o', 'true', 'false',
+].join('|')})$`, 'u')
 const onlyHeading = (item: string) => {
   const words = item.toLowerCase().match(/\p{L}+/gu) ?? []
   return /[:\uFF1A]$/.test(item) || (words.length > 0 && words.every(word => HEADING_WORD.test(word)))
 }
 /** What an old account kept in a form of its own, as it is written (importedRecords.ts). */
-const CODE = /[{}]|\["/
+const CODE = /[{}[\]]/
 /** Whether an allergy, or the whole text, only says that there is none, or that it isn't known. Over two lines it may be two answers. */
 const onlySaysNone = (text: string) => !withLines(text.trim()).includes('\n') && (SAYS_NOTHING.has(answer(text)) || saysNoAllergy(text))
 
