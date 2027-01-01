@@ -729,7 +729,7 @@ function foundWords(method: PaymentMethod, taker: 'other' | 'unknown', due: bool
   return taker === 'other' ? `Yours was not saved: ${next}.` : `${yours} If it isn’t, yours was not saved: ${next}.`
 }
 
-/** The bill in short: what for, its lines, and the amount due as the screen's one large number. */
+/** The bill in short: what for, its lines with how many of each (one too), and the amount due as the screen's one large number. */
 export function BillSummary({ bill }: { readonly bill: Bill }) {
   // Nobody pays a refunded sale or a cancelled bill, whatever the server still counts as due on it.
   const over = refundedSale(bill) ? 'Refunded. Nothing to pay' : bill.status === 'void' ? 'Cancelled. Nothing to pay' : null
@@ -743,7 +743,7 @@ export function BillSummary({ bill }: { readonly bill: Bill }) {
         {bill.lines.filter(line => !line.cancelled).map(line => (
           <li key={line.id} className="flex flex-col text-[13px]">
             <span className="flex items-baseline justify-between gap-3">
-              <span className="min-w-0 truncate text-ink">{line.quantity > 1 ? `${line.quantity} × ` : ''}{line.name}{line.checkQuantity ? <span className="text-warn-ink"> · check quantity</span> : null}{line.dispensingReversed ? <span className="text-warn-ink"> · dispensing reversed</span> : null}</span>
+              <span className="min-w-0 break-words text-ink"><span className="tabular">{line.quantity} ×</span> {line.name}{line.checkQuantity ? <span className="text-warn-ink"> · check quantity</span> : null}{line.dispensingReversed ? <span className="text-warn-ink"> · dispensing reversed</span> : null}</span>
               <span className="shrink-0 text-ink-2 tabular">{naira(line.totalKobo)}</span>
             </span>
             {/* Each HMO cover and waiver is for one line (item 8): what is on this one. */}

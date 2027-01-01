@@ -35,14 +35,14 @@ const form = (title: string) => within(screen.getByText(title).closest('details'
 
 /** Nothing but plain digits is an amount: what else is typed stays in the box, the page says how to write it, and nothing is sent. */
 function refusesAmounts(editor: ReturnType<typeof form>, button: string) {
-  const amount = editor.getByLabelText('Amount in minor NGN units') as HTMLInputElement
+  const amount = editor.getByLabelText('Amount in kobo') as HTMLInputElement
   expect(amount.inputMode).toBe('numeric')
   for (const typed of ['2,5', '12,50', '12.5', '1,250,000', '1 250 000', '1e6', '-1', '+5', '012', '½']) {
     fireEvent.change(amount, { target: { value: typed } })
     fireEvent.click(editor.getByRole('button', { name: button }))
     expect(amount.value, typed).toBe(typed)
     expect(editor.getByRole('alert').textContent, typed)
-      .toBe('Enter the amount as a whole number of minor NGN units, with no comma, point or space, like 1250000.')
+      .toBe('Type the amount in kobo: a whole number with no comma, point or space, like 1250000 for ₦12,500.00.')
   }
   expect(mocks.api.command).not.toHaveBeenCalled()
 }
@@ -58,12 +58,53 @@ describe('pricing catalogue', () => {
       amount_minor: 1250000, billing_period: 'monthly', unit: 'facility' })]))
     open([])
     expect(await screen.findByText('Amount available on request')).toBeTruthy()
-    expect(screen.getByText('1,250,000 minor NGN units · Monthly · facility')).toBeTruthy()
+    expect(screen.getByText('₦12,500.00 · Monthly · facility')).toBeTruthy()
     expect(screen.queryByText('Edit price')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Change status' })).toBeNull()
   })
 
-  it('sets a fixed price in whole minor units with its version, one key across step-up, then reloads', async () => {
+  it('says under the box what the kobo come to in naira, and nothing of it for another currency', async () => {
+    mocks.api.pricing.mockResolvedValueOnce(catalog([price({ visibility: 'fixed', amount_minor: 1250000 })]))
+    open(MANAGE)
+    await screen.findByText('Edit price')
+    const amount = form('Edit price').getByLabelText('Amount in kobo') as HTMLInputElement
+    const said = () => document.getElementById(amount.getAttribute('aria-describedby')!)?.textContent
+    expect(said()).toBe('That is ₦12,500.00.')
+    fireEvent.change(amount, { target: { value: '12500' } })
+    expect(said()).toBe('That is ₦125.00.')
+    for (const typed of ['', '12,500']) { fireEvent.change(amount, { target: { value: typed } }); expect(said()).toBe('100 kobo is ₦1.00.') }
+  })
+
+  it('takes its refusal of an amount away once the amount is typed again', async () => {
+    mocks.api.pricing.mockResolvedValueOnce(catalog([price({ visibility: 'fixed', amount_minor: 1250000 })]))
+    open(MANAGE)
+    await screen.findByText('Edit price')
+    const editor = form('Edit price')
+    fireEvent.change(editor.getByLabelText('Reason for this change'), { target: { value: 'Launch price approved' } })
+    fireEvent.change(editor.getByLabelText('Amount in kobo'), { target: { value: '12,500' } })
+    fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
+    expect(editor.getByRole('alert').textContent).toMatch(/^Type the amount in kobo/)
+    fireEvent.change(editor.getByLabelText('Amount in kobo'), { target: { value: '1250000' } })
+    expect(editor.queryByRole('alert')).toBeNull()
+    expect(editor.getByText('That is ₦12,500.00.')).toBeTruthy()
+  })
+
+  it('never shows a price of nothing for an amount that did not come as a number', async () => {
+    mocks.api.pricing.mockResolvedValueOnce(catalog([undefined, '1250000', 12.5].map((amount, index) =>
+      price({ context: `c-${index}`, visibility: 'fixed', amount_minor: amount as unknown as number }))))
+    open([])
+    expect(await screen.findAllByText('No amount')).toHaveLength(3)
+    expect(screen.queryByText(/₦/)).toBeNull()
+  })
+
+  it('names another currency’s amounts as its minor units, as before', async () => {
+    mocks.api.pricing.mockResolvedValueOnce(catalog([price({ visibility: 'fixed', amount_minor: 1250000, currency: 'USD' })]))
+    open(MANAGE)
+    expect(await screen.findByText('1,250,000 minor USD units')).toBeTruthy()
+    expect(form('Edit price').getByLabelText('Amount in minor USD units').getAttribute('aria-describedby')).toBeNull()
+  })
+
+  it('sets a fixed price in whole kobo with its version, one key across step-up, then reloads', async () => {
     mocks.api.pricing.mockResolvedValueOnce(catalog())
       .mockResolvedValueOnce(catalog([price({ visibility: 'fixed', amount_minor: 1250000, version: 6 })]))
     mocks.api.command.mockRejectedValueOnce(new HidApiError(403, 'Step-up required', { code: 'STEP_UP_REQUIRED' }))
@@ -78,13 +119,13 @@ describe('pricing catalogue', () => {
     // The box keeps what was typed ("2,5" never becomes 25), and only plain digits are a price.
     refusesAmounts(editor, 'Save price')
 
-    fireEvent.change(editor.getByLabelText('Amount in minor NGN units'), { target: { value: '1250000' } })
+    fireEvent.change(editor.getByLabelText('Amount in kobo'), { target: { value: '1250000' } })
     fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
     fireEvent.change(await screen.findByLabelText('Authenticator code'), { target: { value: '123456' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and continue' }))
     expect(await screen.findByText('Pricing saved. Current catalog is being refreshed.')).toBeTruthy()
     await waitFor(() => expect(mocks.api.pricing).toHaveBeenCalledTimes(2))
-    expect(await screen.findByText('1,250,000 minor NGN units')).toBeTruthy()
+    expect(await screen.findByText('₦12,500.00')).toBeTruthy()
 
     const command = ['/api/v1/admin/pricing/products/ehr/prices/core', { visibility: 'fixed', amountMinor: 1250000,
       currency: 'NGN', billingPeriod: null, unit: null, active: true, reason: 'Launch price approved' },
@@ -97,10 +138,10 @@ describe('pricing catalogue', () => {
       .mockResolvedValueOnce(catalog())
     mocks.api.command.mockResolvedValueOnce({ version: 6 })
     open(MANAGE)
-    await screen.findByText('500,000 minor NGN units')
+    await screen.findByText('₦5,000.00')
     const editor = form('Edit price')
     fireEvent.change(editor.getByLabelText('Visibility'), { target: { value: 'contact_sales' } })
-    expect(editor.queryByLabelText('Amount in minor NGN units')).toBeNull()
+    expect(editor.queryByLabelText('Amount in kobo')).toBeNull()
     fireEvent.change(editor.getByLabelText('Reason for this change'), { target: { value: 'Moving to sales-led quotes' } })
     fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
     await waitFor(() => expect(mocks.api.command).toHaveBeenCalledWith('/api/v1/admin/pricing/products/ehr/prices/core',
@@ -166,13 +207,13 @@ describe('price proposals (GROWTH_DASHBOARD_SPEC.md §4)', () => {
     fireEvent.change(editor.getByLabelText('Visibility'), { target: { value: 'fixed' } })
     fireEvent.change(editor.getByLabelText('Why this change'), { target: { value: 'Launch price for January' } })
     refusesAmounts(editor, 'Send for approval')
-    fireEvent.change(editor.getByLabelText('Amount in minor NGN units'), { target: { value: '1250000' } })
+    fireEvent.change(editor.getByLabelText('Amount in kobo'), { target: { value: '1250000' } })
     fireEvent.click(editor.getByRole('button', { name: 'Send for approval' }))
     expect(await screen.findByText('Sent for approval. The price stays as it is until someone approves it.')).toBeTruthy()
     expect(mocks.api.command).toHaveBeenCalledWith('/api/v1/admin/pricing/proposals', { productSlug: 'ehr', context: 'core',
       priceVersion: 5, visibility: 'fixed', amountMinor: 1250000, active: true, reason: 'Launch price for January' },
     { idempotencyKey: 'key-1' })
-    expect(await screen.findByText('Proposed: Fixed · 1,250,000 minor NGN units · Active')).toBeTruthy()
+    expect(await screen.findByText('Proposed: Fixed · ₦12,500.00 · Active')).toBeTruthy()
     // The proposer can withdraw their own proposal, never approve it.
     expect(screen.getByText('Withdraw')).toBeTruthy()
     expect(screen.queryByText('Approve')).toBeNull()
