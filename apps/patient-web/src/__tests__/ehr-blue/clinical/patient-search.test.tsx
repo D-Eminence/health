@@ -101,6 +101,21 @@ describe('Search by name on Find a patient', () => {
     expect(screen.queryByRole('heading', { name: 'Search by name' })).toBeNull()
   })
 
+  it('searches nobody with a date of birth that can’t be, or one typed by half, and says what to type', () => {
+    open()
+    fillAndSearch({ first: 'Ada', last: 'Fictional', born: '2999-01-01' })
+    expect(within(nameSearch()).getByRole('alert').textContent).toBe('The date of birth can’t be after today.')
+    expect(document.activeElement).toBe(field('Date of birth'))
+    fillAndSearch({ born: '0090-04-12' })
+    expect(within(nameSearch()).getByRole('alert').textContent).toBe('Type the year of birth in full, like 1990.')
+    const born = field('Date of birth')
+    fireEvent.change(born, { target: { value: '' } })
+    Object.defineProperty(born, 'validity', { configurable: true, value: { badInput: true } })
+    fireEvent.click(within(nameSearch()).getByRole('button', { name: 'Search' }))
+    expect(within(nameSearch()).getByRole('alert').textContent).toBe('Type the whole date of birth: day, month and year.')
+    expect(api.searchPatients).not.toHaveBeenCalled()
+  })
+
   it('sends the keys typed, at this facility, and shows each card: name, sex, date of birth, the last four and the NIN status', async () => {
     api.searchPatients.mockResolvedValue(found(CARD, OTHER_CARD))
     open()

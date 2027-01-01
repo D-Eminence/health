@@ -208,13 +208,18 @@ describe('Migrate learning, served', () => {
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.queryByText(/I’ve checked this page/)).toBeNull()
     const box = screen.getByLabelText('The reading missed…') as HTMLInputElement
-    // The box never holds more than 200, so it can't stop a save.
-    fireEvent.change(box, { target: { value: '250' } })
-    expect(box.value).toBe('200')
-    // Letters are never kept in the box.
-    fireEvent.change(box, { target: { value: '3x' } })
-    expect(box.value).toBe('3')
-    expect(box.getAttribute('aria-invalid')).not.toBe('true')
+    await keepAll()
+    // One key at a time, as it is typed: a letter or a comma dropped at once would let the next digit join the one before.
+    for (const typed of ['2to5', '1e3', '2,5', '250']) {
+      fireEvent.change(box, { target: { value: '' } })
+      for (const key of typed) fireEvent.change(box, { target: { value: box.value + key } })
+      expect(box.value).toBe(typed)
+      await save()
+      expect(screen.getByText('Enter a number from 0 to 200, or leave it blank.')).toBeTruthy()
+      expect(box.getAttribute('aria-invalid')).toBe('true')
+      expect(api.validateOcrJob).not.toHaveBeenCalled()
+    }
+    fireEvent.change(box, { target: { value: '3' } })
     for (const element of Array.from(document.querySelectorAll('[data-item-id] > [role="group"]'))) show(element)
     await keepAll()
     await save()

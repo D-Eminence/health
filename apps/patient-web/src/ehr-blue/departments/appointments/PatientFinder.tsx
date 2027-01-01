@@ -4,6 +4,7 @@ import { EhrBadge, EhrButton, EhrField, EhrInput } from '@hid/ui/ehr'
 import { staffApi } from '../../../staff/api'
 import { ninStatusLabel, type PatientSearchCard } from '../../../staff/patientSearch'
 import { useFocusById } from '../../../staff/focus'
+import { birthDateProblem } from '../../../typedDate'
 import { noCardText, searchRefusal } from '../../clinical/patients/searchWords'
 import { DeptNotice } from '../parts/DeptNotice'
 import { birthDateText, countText } from '../parts/format'
@@ -42,6 +43,8 @@ export function PatientFinder({ facilityId, idPrefix, actionLabel, busyRef, noti
     if (busy) return
     const keys = searchKeys(values)
     setError(''); setSaid(null)
+    const birthProblem = birthDateProblem(`${idPrefix}-date-of-birth`, values.dateOfBirth)
+    if (birthProblem) { setError(birthProblem); focus(`${idPrefix}-date-of-birth`); return }
     if (!keys) { setError(SEARCH_EMPTY); focus(first); return }
     setBusy(true)
     try {

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { EhrButton, EhrDialog, EhrField, EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
+import { plainNumberProblem, typedText } from '../../../../typedNumber'
 import { DeptNotice } from '../DeptNotice'
 import {
   fieldOptions, isRequired, missingFields, RETRY_TEXT, type SampleField, type SampleOptionContext, type SampleValues,
@@ -34,8 +35,8 @@ export interface SampleFormProps {
 /**
  * The design's record form: its fields two to a row (a long text across the row), each label marked * when required,
  * selects starting at "Select…", and the design's inline validation: on a save with a required field empty, "Complete
- * this field." under each such field and focus on the first. A consequential action asks first; a refusal shows
- * above the button.
+ * this field." under each such field and focus on the first; the same for a number that isn't one. A consequential
+ * action asks first; a refusal shows above the button.
  */
 export function SampleForm({ fields, initial = {}, context = {}, submitLabel, confirm, onSubmit, className, id, focusFirst = false }: SampleFormProps) {
   const [values, setValues] = useState<SampleValues>(() => Object.fromEntries(
@@ -70,14 +71,22 @@ export function SampleForm({ fields, initial = {}, context = {}, submitLabel, co
     })
   }
 
+  // A number is checked and recorded as it was typed, without the spaces round it.
+  const given: SampleValues = { ...values, ...Object.fromEntries(fields.filter(field => field.type === 'number').map(field => [field.key, typedText(values[field.key] ?? '')])) }
+
   const finish = () => {
-    const refused = onSubmit(values)
+    const refused = onSubmit(given)
     setRefusal(refused ?? '')
   }
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const found = missingFields(fields, values)
+    const found = missingFields(fields, given)
+    for (const field of fields) {
+      const typed = given[field.key]
+      const problem = field.type === 'number' && typed ? plainNumberProblem(typed) : null
+      if (problem) found[field.key] = problem
+    }
     setErrors(found)
     const first = fields.find(field => found[field.key])
     if (first) {
@@ -112,7 +121,9 @@ export function SampleForm({ fields, initial = {}, context = {}, submitLabel, co
                 ) : field.type === 'textarea' ? (
                   <EhrTextarea ref={control(field.key)} rows={3} required={required} value={value} onChange={event => change(field.key, event.target.value)} />
                 ) : (
-                  <EhrInput ref={control(field.key)} type={field.type ?? 'text'} required={required} value={value}
+                  <EhrInput ref={control(field.key)} required={required} value={value}
+                    // A text box, as a number box of the browser doesn't keep a comma. The number keyboard of an iPhone has no minus.
+                    {...(field.type === 'number' ? { inputMode: field.key === 'delta' ? undefined : 'decimal', autoComplete: 'off' } : { type: field.type ?? 'text' })}
                     onChange={event => change(field.key, event.target.value)} />
                 )}
               </EhrField>

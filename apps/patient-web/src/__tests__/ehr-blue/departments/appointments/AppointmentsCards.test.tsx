@@ -207,7 +207,17 @@ describe('Facility profile’s Appointment clinics', () => {
     fireEvent.change(within(form).getByRole('textbox', { name: /Usual length/ }), { target: { value: '7' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Add clinic' }))
     expect(within(form).getByText('Enter minutes from 5 to 240, in steps of 5.')).toBeDefined()
-    fireEvent.change(within(form).getByRole('textbox', { name: /Usual length/ }), { target: { value: '20' } })
+    // A number pasted in stays whole, so "1200" is refused and never becomes 120; "2,5" is never 25.
+    const usual = within(form).getByRole('textbox', { name: /Usual length/ }) as HTMLInputElement
+    expect(usual.maxLength).toBeGreaterThan(10)
+    for (const typed of ['1200', '2,5', '1,20']) {
+      fireEvent.change(usual, { target: { value: typed } })
+      fireEvent.click(within(form).getByRole('button', { name: 'Add clinic' }))
+      expect(usual.value).toBe(typed)
+      expect(within(form).getByText('Enter minutes from 5 to 240, in steps of 5.')).toBeDefined()
+    }
+    expect(api.createClinic).not.toHaveBeenCalled()
+    fireEvent.change(usual, { target: { value: '20' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Add clinic' }))
     expect(await screen.findByText('Antenatal clinic added.')).toBeDefined()
     expect(api.createClinic).toHaveBeenCalledWith(FACILITY, { name: 'Antenatal clinic', departmentCode: 'maternity', defaultLengthMinutes: 20 },

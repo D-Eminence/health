@@ -143,7 +143,17 @@ describe('Outreach organisers', () => {
     fireEvent.change(within(rescue).getByLabelText('Why'), { target: { value: 'The only admin left the group' } })
     await act(async () => { fireEvent.click(within(rescue).getByRole('button', { name: 'Close campaign' })) })
     expect(calls.some(call => call.path.endsWith('/close'))).toBe(false)
-    fireEvent.change(within(rescue).getByLabelText('Campaign version (to close it)'), { target: { value: '7' } })
+    // What was typed stays in the box: "2,5" is never version 25, and a number too long is never cut to another one.
+    const version = within(rescue).getByLabelText('Campaign version (to close it)') as HTMLInputElement
+    for (const typed of ['2,5', '2.5', '1 2', '7 or 8', '0', '12345678901', 'x']) {
+      fireEvent.change(version, { target: { value: typed } })
+      await act(async () => { fireEvent.click(within(rescue).getByRole('button', { name: 'Close campaign' })) })
+      expect(version.value, typed).toBe(typed)
+      expect(within(rescue).getByRole('alert').textContent, typed).toBe('Enter the campaign’s version as it is on the campaign’s page: a whole number, with no comma, point or space.')
+    }
+    expect(calls.some(call => call.path.endsWith('/close'))).toBe(false)
+    // Copied with the word in front of it, it is still one number.
+    fireEvent.change(version, { target: { value: 'Version 7' } })
     await act(async () => { fireEvent.click(within(rescue).getByRole('button', { name: 'Close campaign' })) })
     await waitFor(() => expect(calls.some(call => call.path === `/api/v1/admin/outreach-campaigns/${CAMPAIGN}/close`)).toBe(true))
     expect(calls.find(call => call.path.endsWith('/close'))!.ifMatch).toBe('"7"')

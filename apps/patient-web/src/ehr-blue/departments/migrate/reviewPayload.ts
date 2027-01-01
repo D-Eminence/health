@@ -3,6 +3,7 @@ import {
   MAX_MISSED_ITEMS, MAX_REMOVED_ITEMS, isCode, REJECTION_REASONS, type ChangeReason, type FieldClass, type RejectionReason, type RemovalReason,
   type ReviewSignals,
 } from '../../../readingLearningContract'
+import { typedText, wholeNumber } from '../../../typedNumber'
 import { PAPER_READING_CONTRACT, cleanReading, isUnreadable, itemHeadlineText, itemLine, itemNotActive, needsCheck, orderItems, type PaperItem, type PaperItemKind, type PaperReading } from './paperReading'
 
 /*
@@ -267,10 +268,8 @@ export interface ReviewLearning {
 
 /** The missed box as typed: absent when blank (nothing is sent), a whole number from 0 to 200, or null when it is not one. */
 export function missedTotal(typed: string): number | undefined | null {
-  const value = typed.trim()
-  if (!value) return undefined
-  if (!/^\d{1,3}$/.test(value)) return null
-  const count = Number(value)
+  if (!typedText(typed)) return undefined
+  const count = wholeNumber(typed)
   return count <= MAX_MISSED_ITEMS ? count : null
 }
 

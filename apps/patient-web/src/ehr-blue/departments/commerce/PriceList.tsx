@@ -5,6 +5,7 @@ import { Drawer, Segmented, Switch } from '../../../kasuwa/interactive'
 import { Alert, Badge, Button, Card, CardHeader, Field, FilterTabs, Input, PageHeader, Select, cx } from '../../../kasuwa/ui'
 import { PageState } from '../../../kasuwa/parts'
 import { useToast } from '../../../kasuwa/toast'
+import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import { DrugTile } from '../pharmacy/DrugTile'
 import type { DrugForm } from '../pharmacy/drugForm'
@@ -15,7 +16,7 @@ import {
 } from './api'
 import { useAttemptKey } from './attemptKey'
 import { LIMITS, NOT_ACCEPTED } from './limits'
-import { naira, parseNaira } from './money'
+import { amountWords, naira, parseNaira } from './money'
 import { NotSaved } from './NotSaved'
 import { BILLING_OFF, NOT_SET_UP_UNSAVED, NotSwitchedOn } from './NotSwitchedOn'
 import { reasonOf, useStillUnsure } from './stillUnsure'
@@ -278,6 +279,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
 }) {
   const { facilityId } = useDeptAccess()
   const ids = useId()
+  const focus = useFocusById()
   const toast = useToast()
   // What a new item can be: what this page adds, and for a code from "Not on the price list" only what that code can be.
   const kindChoices = ALL_KINDS.filter(value => kinds.includes(value) && (!prefill || kindsOfCode(prefill.system).includes(value)))
@@ -297,6 +299,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
   const [cash, setCash] = useState(kobo(item?.prices.cashKobo))
   const [hmoText, setHmoText] = useState<Record<string, string>>(() => Object.fromEntries((item?.prices.hmo ?? []).map(price => [price.hmoId, kobo(price.amountKobo)])))
   const [tried, setTried] = useState(false)
+  const [wrongBox, setWrongBox] = useState<{ readonly id: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [lost, setLost] = useState(false)
@@ -317,11 +320,12 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
     const text = hmoText[hmo.id]?.trim() ?? ''
     return text === '' ? [] : [{ hmoId: hmo.id, text, amountKobo: parseNaira(text) }]
   })
+  const badHmoPrice = hmoPrices.find(price => price.amountKobo === null || price.amountKobo > MAX_PRICE)
   const errors = {
     name: name.trim().length < 2 || name.trim().length > 200 ? 'Type the name people know it by (2 to 200 characters).' : null,
-    cash: cash.trim() === '' ? 'Type the cash price.' : cashKobo === null ? 'Type an amount like 1,500 or 1500.00.'
+    cash: cash.trim() === '' ? 'Type the cash price.' : cashKobo === null ? amountWords(cash, 'Type an amount like 1,500 or 1500.00.')
       : cashKobo > MAX_PRICE ? 'The most a price can be is ₦1,000,000.00.' : null,
-    hmo: hmoPrices.some(price => price.amountKobo === null || price.amountKobo > MAX_PRICE) ? 'Each HMO price must be an amount like 1,200, or left empty.' : null,
+    hmo: badHmoPrice ? amountWords(badHmoPrice.amountKobo === null ? badHmoPrice.text : '', 'Each HMO price must be an amount like 1,200, or left empty.') : null,
     code: chosenSystem === '' || linkedHere ? null : chosenSystem === 'HID-MED' ? /^MED-\d{5}$/.test(codeSent) ? null : 'Type the code like MED-00042.'
       : codeSent.length < 1 || codeSent.length > 100 ? 'Type the test’s code.' : null,
     text: kind === 'drug' && (strength.trim().length > 80 || packSize.trim().length > 80) ? 'Keep the strength and pack size to 80 characters each.' : null,
@@ -333,11 +337,18 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
     name: at(errors.name, 'name'), text: at(errors.text, 'strength', 'packSize', 'form'), code: at(errors.code, 'nationalCode', 'nationalCodeSystem'),
     cash: at(errors.cash, 'prices', 'prices.cashKobo'), hmo: at(errors.hmo, 'prices.hmo'),
   }
+  const wrongHmo = tried && badHmoPrice ? badHmoPrice.hmoId : null
+  useEffect(() => { if (wrongBox) document.getElementById(`${wrongBox.id}-error`)?.scrollIntoView?.({ block: 'nearest' }) }, [wrongBox])
 
   async function save() {
     setTried(true)
     // Refused as changed meanwhile: nothing more is sent until the item is read again (the drawer opens afresh).
-    if (!facilityId || blocked || cashKobo === null || stale) return
+    if (!facilityId || blocked || cashKobo === null || stale) {
+      // To the box that is wrong, its words in view: Save can be far below it.
+      const wrong = errors.name ? 'name' : errors.text ? 'pack' : errors.code ? null : errors.cash ? 'cash' : badHmoPrice && `hmo-${badHmoPrice.hmoId}`
+      if (wrong && !stale) { focus(`${ids}-${wrong}`); setWrongBox({ id: `${ids}-${wrong}` }) }
+      return
+    }
     setBusy(true); setProblem(null); setRefused(null); setLost(false)
     // Strength, form and pack size are a drug's only (BILL-1 §2); the national code is both or neither.
     const input: CatalogueItemInput = {
@@ -468,10 +479,12 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
                 <div key={hmo.id} className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-3">
                   <label htmlFor={`${ids}-hmo-${hmo.id}`} className="min-w-0 break-words text-sm text-ink">{hmo.name}</label>
                   <Input id={`${ids}-hmo-${hmo.id}`} prefix="₦" inputMode="decimal" autoComplete="off" value={hmoText[hmo.id] ?? ''}
-                    onChange={event => setHmoText(previous => ({ ...previous, [hmo.id]: event.target.value }))} />
+                    onChange={event => setHmoText(previous => ({ ...previous, [hmo.id]: event.target.value }))}
+                    aria-invalid={wrongHmo === hmo.id} aria-describedby={wrongHmo === hmo.id ? `${ids}-hmo-${hmo.id}-error` : undefined} />
+                  {wrongHmo === hmo.id ? <p id={`${ids}-hmo-${hmo.id}-error`} className="col-span-2 m-0 text-xs font-medium text-danger-ink">{shown.hmo}</p> : null}
                 </div>
               ))}
-              {shown.hmo ? <p className="m-0 text-xs font-medium text-danger-ink">{shown.hmo}</p> : null}
+              {shown.hmo && !wrongHmo ? <p className="m-0 text-xs font-medium text-danger-ink">{shown.hmo}</p> : null}
             </fieldset>
           ) : <p className="m-0 text-caption text-ink-3">{allHmos.length ? 'No HMO is accepted now.' : 'Add HMOs in Payment setup to give each its own price.'}</p>}
 

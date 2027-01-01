@@ -401,7 +401,7 @@ function IncomingOrderCard({ service, facilityId, facilityName, route, acceptabl
         hint={kind === 'health_id' ? 'As on the patient’s Health ID card or app, for example HID-7KQ2M9.' : 'Ask the patient; check it against a document if you can.'}>
         {kind === 'health_id'
           ? <Input id={`${id}-identifier`} value={value} autoComplete="off" spellCheck={false} maxLength={40} onChange={event => setValue(normalizeHealthIdInput(event.target.value))} />
-          : <Input id={`${id}-identifier`} type="date" value={value} max={today()} onChange={event => setValue(event.target.value)} />}
+          : <Input id={`${id}-identifier`} type="date" value={value} min="1900-01-01" max={today()} onChange={event => setValue(event.target.value)} />}
       </Field>
       {kind === 'date_of_birth' && <Field label="Order reference from the patient’s app (optional)" htmlFor={`${id}-reference`}
         error={fieldError.reference} hint="Ask the patient for the reference shown with this order in their Health ID app (8 characters). It confirms this is their order. Leave it empty if they can’t show it.">
