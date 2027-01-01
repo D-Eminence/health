@@ -459,11 +459,11 @@ describe('where it isn’t saved', () => {
     expect(kept.map(({ body }) => body.patient.name)).toEqual(['Ada Exemple (fictional)', ADA])
   })
 
-  it('keeps the doubt where the request can’t be read after a conflict either', async () => {
+  it.each([['another reason', 'They gave a new phone number'], ['the same press', 'It was typed wrongly']])('keeps the doubt where the request can’t be read after a conflict either: %s', async (_what, second) => {
     await open(); await spelling()
     api.correctLabWalkIn.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => { await serve(...asked); throw lost() })
     await press('Save')
-    why('They gave a new phone number'); api.labWalkInRequest.mockRejectedValueOnce(lost())
+    why(second); api.correctLabWalkIn.mockRejectedValueOnce(refusal(412, 'VERSION_CONFLICT')); api.labWalkInRequest.mockRejectedValueOnce(lost())
     await press('Save')
     await waitFor(() => expect(document.body.textContent).toContain('We don’t know yet if this was savedThese details were changed a moment ago. They couldn’t be loaded again. Press Save again: it can’t be saved twice.'))
     await press('Back'); type('Full name', ADA); await press('Continue')
@@ -564,7 +564,7 @@ describe('where it isn’t saved', () => {
     atServer = { ...atServer, detailsVersion: 2 }
     api.labWalkInRequest.mockRejectedValueOnce(lost())
     await press('Save')
-    await waitFor(() => expect(focused()).toContain('They couldn’t be loaded again.'))
+    await waitFor(() => expect(focused()).toContain('They couldn’t be loaded again. Press Save to try once more.'))
     await press('Save')
     await waitFor(() => expect(focused()).toContain('Look at what changes now'))
     await press('Save')
