@@ -4793,3 +4793,22 @@ coordinator's points on health#460.
 - **Code:** `laboratory/NeedsDoctor.tsx` (new), `labSteps.tsx`, `LabRequest.tsx`, `WithdrawResult.tsx`, `Tick.tsx`, `staff/labWithdrawal.ts`,
   `staff/api.ts`, `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
 - **Tests:** `NeedsDoctor.test.tsx` (new), `LabWithdraw.test.tsx`, `onePersonLabApi.test.ts`, `labWithdrawApi.test.ts`. Made-up people only.
+
+## 2027-01-01: Wrong person (demo facilities only)
+
+- **"Wrong person"** where the whole request was made for somebody else than the person who was here. All of its tests are ended in one press, and the
+  results that are there are taken back. It says first what happens to each test, and that a mistake in the name or the age is corrected instead.
+- **Where it is found:** on the request, where its details are corrected, where whose sample it is is asked about a request that another one named, and
+  where a result is withdrawn because it is another person's.
+- **A result nobody had checked** is shown, with "Does this result need a doctor now?". After "Yes", or where a checker had said so, the first thing to
+  do is to find out whose sample it was and to phone that patient's clinician, or the patient.
+- **If the request changed while the page was open,** nothing is saved, and it is shown as it is now: its details, its tests, their samples and results.
+- **After it is saved** the page says what was ended and taken back, what stays on the bill, what money to give back, and what to do now: whose sample it
+  is, whom to phone, and the new request for the right person.
+- **After a lost answer** the same press can't end it twice, and nothing can be changed until it is known.
+- **Who can:** who makes requests and may take results back. Everybody else is sent to a colleague.
+- **Order:** after the checker's question. The laboratory's server doesn't have this route yet. Real facilities see none of it.
+- **Code:** `laboratory/WrongPerson.tsx`, `WrongPersonLink.tsx` (new), `Requests.tsx`, `OneRequest.tsx`, `CorrectDetails.tsx`, `WhoseSample.tsx`,
+  `LabRequest.tsx`, `WithdrawResult.tsx`, `labRecord.ts`, `requestSearch.ts`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes
+  (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `WrongPerson.test.tsx` (new), `CorrectDetails.test.tsx`, `WhoseSample.test.tsx`, `NeedsDoctor.test.tsx`. Made-up people only.
