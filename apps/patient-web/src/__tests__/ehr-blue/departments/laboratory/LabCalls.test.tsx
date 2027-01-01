@@ -539,6 +539,21 @@ describe('handing the calls on for the night', () => {
     }
   })
 
+  it('doesn’t count yesterday’s evening as this one', async () => {
+    const mine = { carriedOnBy: 'Chidi Example' }
+    await list(call(mine), call({ ...mine, about: 'ended', state: null }))
+    await click('Hand on for the night')
+    type('Name of who goes on', 'Chidi Example')
+    api.saveLabCall.mockRejectedValueOnce(refusal(429, 'RATE_LIMITED')).mockRejectedValueOnce(refusal(429, 'RATE_LIMITED'))
+    await click('Hand on', sheet())
+    expect(within(sheet()).getAllByRole('listitem')).toHaveLength(2)
+    expect(sheet().textContent).not.toContain('The others are handed on.')
+    // Two things to tell about one test are two calls.
+    await click('Hand on', sheet())
+    expect(await screen.findByText('Handed on to Chidi Example.')).toBeTruthy()
+    expect(kept.map(({ body }) => body.about)).toEqual(['critical', 'ended'])
+  })
+
   it('stays open where what is left can’t be read', async () => {
     await list(call())
     await click('Hand on for the night')
