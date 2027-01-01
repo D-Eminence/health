@@ -21,7 +21,7 @@ import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
 import { useAnswers } from '../parts/answers'
 import { errorText } from '../parts/errors'
-import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, Refusal, useAskBeforeNext, useFocusAsAnswered, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
+import { MadeHealthIdPanel, MAYBE_ON_IT, NewHealthIdForm, notOnItYet, Refusal, useAskBeforeNext, useFocusAsAnswered, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
 import { PaidLine, PaymentStep, usePaymentSettings } from '../pharmacy/pointOfCare'
 import { billHoldsWork, paysFirst, summaryOf } from '../pharmacy/pocFields'
 import { onOneAlready, OnOneAlready } from '../pharmacy/saleAfter'
@@ -614,20 +614,28 @@ function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinishe
   const [open, setOpen] = useState(false)
   const [made, setMade] = useState<MadeHealthId | null>(null)
   const [joined, setJoined] = useState<'yes' | 'off' | string | null>(null)
+  /** Its answer is waited for; or was lost, so the request may be on their Health ID. */
+  const [waiting, setWaiting] = useState(false)
+  const [lost, setLost] = useState(false)
   /** Whose Health ID the request is on already, in place of theirs. */
   const [taken, setTaken] = useState<BillPatient | null>(null)
   const [closed, setClosed] = useState(false)
   const focus = useFocusAsAnswered()
   const key = useRef(crypto.randomUUID())
+  const stillUnsure = useStillUnsure()
   const answerOf = useAnswers()
   // Their Health ID is made: until this request is on it, or can't be, leaving it asks first. Told before the screen shows it, so a press finds it.
-  const joining = made !== null && joined !== 'yes' && joined !== 'off' && taken === null
-  useLayoutEffect(() => { if (made) onUnfinished({ question: joining ? notOnItYet('request') : '' }) }, [made, joining, onUnfinished])
+  const joining = waiting ? 'waiting' : joined === 'yes' || joined === 'off' || taken ? null : lost ? 'unknown' : 'refused'
+  useLayoutEffect(() => { if (made) onUnfinished({ question: joining ? notOnItYet('request', joining) : '' }) }, [made, joining, onUnfinished])
   async function join(hid: string) {
+    if (waiting) return
+    setWaiting(true)
     const result = await answerOf(commerce.attachPatient(facilityId, billId, hid, key.current))
+    const unsure = stillUnsure(key.current, result)
     const already = await answerOf(onOneAlready(facilityId, billId, result))
+    setWaiting(false); setLost(unsure)
     if (already) setTaken(already.patient)
-    else setJoined(result.ok ? 'yes' : result.notAvailable ? 'off' : result.error)
+    else setJoined(result.ok ? 'yes' : result.notAvailable && !unsure ? 'off' : reasonOf(result))
   }
   if (closed) return null
   return <Card>
@@ -644,7 +652,7 @@ function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinishe
         {taken ? <OnOneAlready work="request" patient={taken} onClose={() => { setClosed(true); focus('lab-new-done') }} />
           : joined === 'yes' ? <p role="status" className="m-0 text-[14px] font-medium text-success-ink">This request is on their Health ID.</p>
           : joined === 'off' ? <NotSwitchedOn compact message="This request couldn’t be put on their Health ID here. Contact support." />
-            : joined ? <Refusal size="sm" action={<Button size="sm" onClick={() => { focus('lab-offer-made'); void join(made.hid) }}>Try again</Button>}>{joined}</Refusal> : null}
+            : joined ? <Refusal size="sm" title={lost ? MAYBE_ON_IT.request : undefined} action={<Button size="sm" onClick={() => { focus('lab-offer-made'); void join(made.hid) }}>Try again</Button>}>{joined}</Refusal> : null}
       </> : open ? <NewHealthIdForm idBase="lab-offer" facilityId={facilityId} place="lab" billId={billId} subject={subject} subjectPerson={subjectPerson} otcFallback={false} onUnfinished={onUnfinished}
         onMade={value => { setMade(value); focus('lab-offer-made'); void join(value.hid) }} />
         : <Button className="self-start" icon={UserPlus} onClick={() => { setOpen(true); focus('lab-offer-title') }}>Make a Health ID</Button>}
