@@ -4358,18 +4358,19 @@ coordinator's points of 29 December.
 ## 2027-01-01: Vital signs, High and Low go by age
 
 - **High, Low, Critical and the BMI go by the patient's age when the reading was taken.** From 18 on they are as before, at
-  the same limits. Of a reading taken before the 18th birthday only low oxygen is marked, and it has no BMI; it stays so
-  once the patient is an adult. Oxygen keeps its marks at every age (Low below 94%, Critical below 90%): WHO has the same
-  two numbers for a child. The age is counted to the day in Lagos, from the reading's own time (`recordedAt`; the time it
-  was saved where there is none). A correction goes by the reading it corrects. A date of birth that hasn't come yet counts
-  as a newborn's.
-- **The page says it.** For a child: "Only SpO₂ is marked for a child. High and Low aren't marked for the other values, and
-  the BMI isn't worked out: the ranges here are for adults. A value without a mark may still be too high or too low." For an
-  adult's older readings it begins "In readings taken before the age of 18 only SpO₂ is marked." and goes on in the same
-  way. The pages of an adult with a date of birth have no new words.
+  the same limits. Of a reading taken before the 18th birthday only the temperature and low oxygen are marked, and it has no
+  BMI; it stays so once the patient is an adult. Both keep the marks they had at every age. Temperature: High from 38.0 °C,
+  Low below 35.5 °C, as Outreach goes by at every age; a healthy child isn't at 38.0 °C. Oxygen: Low below 94%, Critical
+  below 90%; WHO has the same two numbers for a child. The age is counted to the day in Lagos, from the reading's own time
+  (`recordedAt`; the time it was saved where there is none). A correction goes by the reading it corrects. A date of birth
+  that hasn't come yet counts as a newborn's.
+- **The page says it.** For a child: "Only temperature and SpO₂ are marked for a child. High and Low aren't marked for the
+  other values, and the BMI isn't worked out: the ranges here are for adults. A value without a mark may still be too high or
+  too low." For an adult's older readings it begins "In readings taken before the age of 18 only temperature and SpO₂ are
+  marked." and goes on in the same way. The pages of an adult with a date of birth have no new words.
 - **No date of birth:** the marks stay as they are for an adult, and the page says "This patient's age isn't known, so High,
-  Low, Critical and the BMI are worked out as for an adult. For a child the SpO₂ marks still apply; others may be wrong or
-  missing."
+  Low, Critical and the BMI are worked out as for an adult. For a child the temperature and SpO₂ marks still apply;
+  others may be wrong or missing."
 - **An estimated age** (a patient registered as unknown; the lookup's `recordKind` says so) counts by the calendar year, as
   its date of birth is 1 July of a year: someone put down as 18 is an adult from January on. The sentence about a child ends
   with "This patient's age is an estimate." For an adult the page says "This patient's age is an estimate. High, Low,
@@ -4382,8 +4383,8 @@ coordinator's points of 29 December.
   is used at other ages. They are suggested, not signed: while `CHILD_RANGES_SIGNED` is null no page reads them. Once the
   clinical lead has signed them and the constant says so, every page marks a child's reading by them through the same rule,
   and its sentence, Help and the page's guide say so. Then too no child has a BMI, low diastolic pressure and high blood
-  pressure under 1 year have no mark, and under 2 years an estimated age gives none but for oxygen. An adult's marks never
-  come from that table. `ageInMonths` in `packages/ui` counts the months, by the rule `ageInYears` has. A test has the whole
+  pressure under 1 year have no mark, and under 2 years an estimated age gives none but for temperature (38.0 and 35.5 °C)
+  and oxygen. An adult's marks never come from that table. `ageInMonths` in `packages/ui` counts the months, by the rule `ageInYears` has. A test has the whole
   table written out, and checks both sides of every limit.
 - **Where:** Record vitals with its earlier vitals, the Triage & Vitals list with its quick view and its search, a reading's
   page with its correction and its earlier versions, the Vitals card of a consultation, and the chart summary. All of them

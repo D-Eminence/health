@@ -1310,11 +1310,11 @@ describe('High and Low go by the age when the reading was taken', () => {
   const IN_THE_FORM = ['High', 'High', 'High', 'High', 'High', 'Critical', 'BMI']
   /** In a saved reading, in its order: blood pressure, pulse, temperature, SpO₂, breathing. */
   const SAVED = ['High', 'High', 'High', 'Critical', 'High', 'BMI']
-  /** For a child only the oxygen is marked. */
-  const LOW_OXYGEN = ['Critical', 'no BMI']
+  /** For a child only the temperature and the oxygen are marked. */
+  const FEVER_AND_OXYGEN = ['High', 'Critical', 'no BMI']
 
   it.each([
-    ['a child', '2020-04-12', LOW_OXYGEN, LOW_OXYGEN, [NO_MARKS_FOR_A_CHILD]],
+    ['a child', '2020-04-12', FEVER_AND_OXYGEN, FEVER_AND_OXYGEN, [NO_MARKS_FOR_A_CHILD]],
     ['an adult', '1990-04-12', IN_THE_FORM, SAVED, []],
     ['someone whose age isn’t known', undefined, IN_THE_FORM, SAVED, [MARKS_WITHOUT_AN_AGE]],
   ])('on Record vitals, in the form and in the earlier vitals, for %s', async (_who, dateOfBirth, typed, earlier, sentence) => {
@@ -1354,11 +1354,11 @@ describe('High and Low go by the age when the reading was taken', () => {
     open('/new')
     const context = screen.getByRole('region', { name: 'Allergies and earlier vitals' })
     await within(context).findByText(/^Vitals · Final · /)
-    expect(shown(context)).toEqual(LOW_OXYGEN)
+    expect(shown(context)).toEqual(FEVER_AND_OXYGEN)
     expect(said()).toEqual([NO_MARKS_FOR_A_CHILD])
   })
 
-  it('on Record vitals, for an adult whose earlier vitals are from before 18: the form marks all, the old reading its oxygen alone', async () => {
+  it('on Record vitals, for an adult whose earlier vitals are from before 18: the form marks all, the old reading its temperature and oxygen alone', async () => {
     bornOn('2006-04-12')
     vitals = [{ ...MARKED, recordedAt: '2023-10-30T08:05:00.000Z' }]
     open('/new')
@@ -1366,13 +1366,13 @@ describe('High and Low go by the age when the reading was taken', () => {
     typeAll(form)
     expect(shown(within(form).getByRole('group', { name: 'Vital measurements' }))).toEqual(IN_THE_FORM)
     const context = screen.getByRole('region', { name: 'Allergies and earlier vitals' })
-    expect(shown(context)).toEqual(LOW_OXYGEN)
+    expect(shown(context)).toEqual(FEVER_AND_OXYGEN)
     expect(said()).toEqual([NO_MARKS_BEFORE_18])
     expect(said(context)).toEqual([NO_MARKS_BEFORE_18])
   })
 
   it.each([
-    ['a child', '2020-04-12', LOW_OXYGEN, [NO_MARKS_FOR_A_CHILD]],
+    ['a child', '2020-04-12', FEVER_AND_OXYGEN, [NO_MARKS_FOR_A_CHILD]],
     ['an adult', '1990-04-12', SAVED, []],
     ['someone whose age isn’t known', undefined, SAVED, [MARKS_WITHOUT_AN_AGE]],
   ])('in the list and its quick view, for %s', async (_who, dateOfBirth, marks, sentence) => {
@@ -1419,7 +1419,7 @@ describe('High and Low go by the age when the reading was taken', () => {
     const table = await screen.findByRole('table', { name: 'Triage & Vitals' })
     const row = (createdAt: string) => within(table).getByRole('link', { name: vitalName({ createdAt }) }).closest('tr')!
     expect(shown(row(VITAL.createdAt))).toEqual(SAVED)
-    expect(shown(row('2023-10-30T08:05:00.000Z'))).toEqual(LOW_OXYGEN)
+    expect(shown(row('2023-10-30T08:05:00.000Z'))).toEqual(FEVER_AND_OXYGEN)
     expect(said()).toEqual([NO_MARKS_BEFORE_18])
     // Its quick view says it; the later reading's has nothing to say.
     fireEvent.click(screen.getByRole('button', { name: `Quick view ${vitalName({ createdAt: '2023-10-30T08:05:00.000Z' })}` }))
@@ -1432,8 +1432,8 @@ describe('High and Low go by the age when the reading was taken', () => {
   })
 
   it.each([
-    ['a child', '2020-04-12', { current: ['no BMI'], first: LOW_OXYGEN, typed: LOW_OXYGEN }, [NO_MARKS_FOR_A_CHILD]],
-    ['an adult now, for a reading from before 18', '2008-06-01', { current: ['no BMI'], first: LOW_OXYGEN, typed: LOW_OXYGEN }, [NO_MARKS_BEFORE_18]],
+    ['a child', '2020-04-12', { current: ['no BMI'], first: FEVER_AND_OXYGEN, typed: FEVER_AND_OXYGEN }, [NO_MARKS_FOR_A_CHILD]],
+    ['an adult now, for a reading from before 18', '2008-06-01', { current: ['no BMI'], first: FEVER_AND_OXYGEN, typed: FEVER_AND_OXYGEN }, [NO_MARKS_BEFORE_18]],
     ['an adult', '1990-04-12', { current: ['Low', 'High', 'BMI'], first: SAVED, typed: IN_THE_FORM }, []],
     ['someone whose age isn’t known', undefined, { current: ['Low', 'High', 'BMI'], first: SAVED, typed: IN_THE_FORM }, [MARKS_WITHOUT_AN_AGE]],
   ])('on a corrected record’s page, in the saved record, the earlier versions and the correction, for %s', async (_who, dateOfBirth, marks, sentence) => {

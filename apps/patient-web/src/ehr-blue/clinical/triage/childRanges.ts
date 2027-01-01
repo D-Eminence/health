@@ -3,10 +3,11 @@ import type { VitalRange } from './ranges'
 
 /*
  * Limits for a child's vital signs, by age: SUGGESTED, NOT SIGNED. No clinical lead has agreed to them, and while
- * CHILD_RANGES_SIGNED is null no page reads them: of a child's reading only low oxygen is marked (ranges.ts). Each block
- * names where its numbers come from and the ages that source is for. "Extended" is a number used at other ages than its source's: the
- * extension is suggested here, no source has it, and it is part of what is signed. Where no source was found at all there
- * is no limit, and so no mark: a low diastolic pressure at any age, a high blood pressure under 1 year.
+ * CHILD_RANGES_SIGNED is null no page reads them: of a child's reading only the temperature and low oxygen are marked, at
+ * an adult's limits (ranges.ts). Each block names where its numbers come from and the ages that source is for. "Extended"
+ * is a number used at other ages than its source's: the extension is suggested here, no source has it, and it is part of
+ * what is signed. Where no source was found at all there is no limit, and so no mark: a low diastolic pressure at any age,
+ * a high blood pressure under 1 year.
  *
  * To switch them on, the clinical lead's name, the day and the version go into CHILD_RANGES_SIGNED. Every page then
  * follows, as each already asks the one rule in ranges.ts, and its sentence says that the marks go by a child's age. The
@@ -32,7 +33,7 @@ export interface ChildBand extends VitalRange {
 
 /**
  * From this age on a child whose age is an estimate goes by the table. Under it a guess of a year moves every limit, so
- * nothing is marked. Suggested with the table, and signed with it.
+ * only the temperature and oxygen are marked, at an adult's limits. Suggested with the table, and signed with it.
  */
 export const ESTIMATED_AGE_FROM_MONTHS = 24
 

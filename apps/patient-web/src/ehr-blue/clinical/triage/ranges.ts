@@ -6,12 +6,15 @@ import { CHILD_RANGES_SIGNED, CHILD_VITAL_RANGES, ESTIMATED_AGE_FROM_MONTHS } fr
 
 /*
  * Common adult reference ranges for vital signs, used only to flag a value for a second look. They are adult defaults,
- * not a diagnosis: pregnancy, athletes and many conditions have other normals, and the clinician decides. Of them only
- * oxygen's are used for a child: what is marked goes by the age when the reading was taken (vitalsAge). One table and one
- * rule, so every screen that shows a vital flags it the same way, and says in the same words where it doesn't (marksNote).
+ * not a diagnosis: pregnancy, athletes and many conditions have other normals, and the clinician decides. Of them only the
+ * temperature's and oxygen's are used for a child: what is marked goes by the age when the reading was taken (vitalsAge).
+ * One table and one rule, so every screen that shows a vital flags it the same way, and says in the same words where it
+ * doesn't (marksNote).
  *
  * Limits for children by age are in childRanges.ts, suggested and not signed: nothing is marked by them until they are.
- * Low oxygen is marked at every age, as it always was: WHO has the same two numbers for a child (childRanges.ts says where).
+ * Fever, a low temperature and low oxygen are marked at every age, as they always were. A healthy child isn't at 38.0 °C
+ * either, and Outreach goes by the same two numbers at every age (clinicalLines.ts). For oxygen WHO has the same two for a
+ * child (childRanges.ts says where).
  */
 export interface VitalRange {
   /** At or above: high. */
@@ -83,16 +86,16 @@ export function vitalsAge(facts: BirthFacts, takenAt: Moment, today: Moment = Da
 
 /**
  * In a child's vitals: the marks and the BMI go by adults' ranges, and an unmarked value would read as a normal one. Every
- * sentence here says what is marked as well, which is low oxygen.
+ * sentence here says what is marked as well, which is the temperature and oxygen.
  */
-export const NO_MARKS_FOR_A_CHILD = 'Only SpO₂ is marked for a child. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.'
+export const NO_MARKS_FOR_A_CHILD = 'Only temperature and SpO₂ are marked for a child. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.'
 /** The same for an adult's readings from before they were 18. */
-export const NO_MARKS_BEFORE_18 = 'In readings taken before the age of 18 only SpO₂ is marked. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.'
+export const NO_MARKS_BEFORE_18 = 'In readings taken before the age of 18 only temperature and SpO₂ are marked. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.'
 /**
  * Without an age the adult marks stay, so an adult who can't say how old they are keeps them; the page says so. For a child
  * some of them may be wrong, not all: it doesn't tell anyone to set a mark aside.
  */
-export const MARKS_WITHOUT_AN_AGE = 'This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child the SpO₂ marks still apply; others may be wrong or missing.'
+export const MARKS_WITHOUT_AN_AGE = 'This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child the temperature and SpO₂ marks still apply; others may be wrong or missing.'
 /** Added for a child whose age someone estimated (an unknown patient): they may be older or younger than it says. */
 export const AGE_ESTIMATED = 'This patient’s age is an estimate.'
 /** The same for an adult, whose marks stay: at any age, as how far off a guess may be isn't for the page to say. */
@@ -102,10 +105,13 @@ export const MARKS_BY_AN_ESTIMATED_AGE = `${AGE_ESTIMATED} High, Low, Critical a
 export const MARKS_BY_A_CHILDS_AGE = 'High, Low and Critical go by limits for a child’s age, not an adult’s. Low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.'
 export const MARKS_BEFORE_18_BY_AGE = 'Readings taken before the age of 18 are marked High, Low or Critical by limits for a child’s age, not an adult’s. In them low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.'
 /** A young child's estimated age is too rough for limits by the month. */
-export const NO_MARKS_UNDER_2_ESTIMATED = 'Only SpO₂ is marked for a child under 2 whose age is an estimate, and the BMI isn’t worked out. A value without a mark may still be too high or too low.'
-export const ESTIMATED_BEFORE_2 = 'This patient’s age is an estimate, so in readings from before the age of 2 only SpO₂ is marked.'
+export const NO_MARKS_UNDER_2_ESTIMATED = 'Only temperature and SpO₂ are marked for a child under 2 whose age is an estimate, and the BMI isn’t worked out. A value without a mark may still be too high or too low.'
+export const ESTIMATED_BEFORE_2 = 'This patient’s age is an estimate, so in readings from before the age of 2 only temperature and SpO₂ are marked.'
 
-/** An estimated age under 2 years: no mark by the limits for children either, but for oxygen. */
+/** Marked by the adult table's numbers wherever the children's isn't used, so at every age. */
+const AT_EVERY_AGE: readonly VitalMeasurement[] = ['temperatureC', 'oxygenSaturationPercent']
+
+/** An estimated age under 2 years: no mark by the limits for children either. */
 const tooYoungToEstimate = (age: VitalsAge) => age.estimated && (age.months ?? 0) < ESTIMATED_AGE_FROM_MONTHS
 
 /**
@@ -131,12 +137,12 @@ export function marksNote(ages: readonly VitalsAge[]): string | null {
 /**
  * The range a measurement goes by at an age. An adult's, also without an age, is the adult table's alone. A child's is the
  * table by completed months, once it is signed; none before, where it has no limit for the age, and under 2 years where
- * the age is an estimate. Oxygen has its range at every age: where the children's table isn't used, the adult one's.
+ * the age is an estimate. The temperature and oxygen have a range at every age: where the children's table isn't used, the adult one's.
  */
 function rangeFor(name: VitalMeasurement, age: VitalsAge): VitalRange | undefined {
   if (age.group !== 'child') return ADULT_VITAL_RANGES[name]
   const { months } = age
-  if (!CHILD_RANGES_SIGNED || months === null || tooYoungToEstimate(age)) return name === 'oxygenSaturationPercent' ? ADULT_VITAL_RANGES[name] : undefined
+  if (!CHILD_RANGES_SIGNED || months === null || tooYoungToEstimate(age)) return AT_EVERY_AGE.includes(name) ? ADULT_VITAL_RANGES[name] : undefined
   const bands = (CHILD_VITAL_RANGES[name] ?? []).filter(band => months >= band.fromMonths && months <= band.toMonths)
   // A low and a high limit of the same age may stand in two bands.
   return Object.assign({}, ...bands) as VitalRange

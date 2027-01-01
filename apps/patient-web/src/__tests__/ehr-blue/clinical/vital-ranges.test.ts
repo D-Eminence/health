@@ -89,21 +89,23 @@ describe('High, Low and Critical', () => {
     expect(marks(NO_AGE)).toEqual(ADULT_MARKS)
   })
 
-  it('mark low oxygen alone for a child, and on a reading taken before 18, at an adult’s limits', () => {
+  it('mark the temperature and low oxygen alone for a child, and on a reading taken before 18, at an adult’s limits', () => {
     for (const age of [CHILD, AS_A_CHILD]) expect(marks(age).filter(([, , flag]) => flag !== null)).toEqual([
+      ['temperatureC', 38, 'high'], ['temperatureC', 35.4, 'low'],
       ['oxygenSaturationPercent', 93.9, 'low'], ['oxygenSaturationPercent', 90, 'low'], ['oxygenSaturationPercent', 89.9, 'critical'],
     ])
   })
 })
 
-it('marks nothing but low oxygen for a child of any age while the limits for children are suggested and not signed', () => {
+it('marks a fever, a low temperature and low oxygen for a child of any age, and nothing else, while the limits for children are suggested and not signed', () => {
   // Signed, this changes: vital-ranges-by-age.test.tsx has what every page does then.
   expect(CHILD_RANGES_SIGNED).toBeNull()
   const names = [...new Set(ADULT_MARKS.map(([name]) => name))]
   for (let months = 0; months < 216; months += 1) {
     const age = vitalsAge({ dateOfBirth: new Date(Date.UTC(2027, -months, 1)).toISOString().slice(0, 10) }, TODAY, TODAY)
     expect([months, age.group, age.months]).toEqual([months, 'child', months])
-    for (const name of names) for (const value of [0, 1000]) expect([months, name, value, vitalFlag(name, value, age)]).toEqual([months, name, value, name === 'oxygenSaturationPercent' && value === 0 ? 'critical' : null])
+    for (const name of names.filter(one => one !== 'temperatureC')) for (const value of [0, 1000]) expect([months, name, value, vitalFlag(name, value, age)]).toEqual([months, name, value, name === 'oxygenSaturationPercent' && value === 0 ? 'critical' : null])
+    expect([months, ...[35.4, 35.5, 37.9, 38, 40].map(value => vitalFlag('temperatureC', value, age))]).toEqual([months, 'low', null, null, 'high', 'high'])
   }
 })
 
@@ -114,9 +116,9 @@ it('works the BMI out as before for an adult or an age not known, and not for a 
 describe('what a page says about the marks', () => {
   it('says what is marked, and doesn’t let a value without a mark pass for a normal one', () => {
     expect([NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE, MARKS_BY_AN_ESTIMATED_AGE]).toEqual([
-      'Only SpO₂ is marked for a child. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.',
-      'In readings taken before the age of 18 only SpO₂ is marked. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.',
-      'This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child the SpO₂ marks still apply; others may be wrong or missing.',
+      'Only temperature and SpO₂ are marked for a child. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.',
+      'In readings taken before the age of 18 only temperature and SpO₂ are marked. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.',
+      'This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child the temperature and SpO₂ marks still apply; others may be wrong or missing.',
       'This patient’s age is an estimate. High, Low, Critical and the BMI are worked out as for an adult.',
     ])
   })
