@@ -31,7 +31,7 @@ const SWAP_WORDS: Readonly<Record<string, string>> = {
   USE_WRONG_PERSON: `${NOT_NOW} At another request somebody said that its sample may have been mixed up with this one.`,
 }
 /** Another sample was marked, or taken, since this page was opened: an answer is never saved for one that wasn't looked at. */
-const LOOK_AGAIN = 'The samples changed while this page was open, so nothing was saved. Look at them again, then press Save.'
+const LOOK_AGAIN = 'The samples changed while this page was open, so nothing was saved. Look at them again before you answer.'
 const REASON_MIN = 8
 const REASON_MAX = 500
 /** What marks a sample as no good, and what withdraws a result. */
@@ -100,9 +100,9 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
   const change = (apply: () => void) => { if (locked) return; apply(); setProblem(null); setRefused('') }
   function lacks(at: Lacks, text: string, box: string) { setProblem({ at, text }); setRefused(''); focus(box) }
   /** It isn't asked as it was: what the request says now is shown, with why nothing was saved. */
-  function showNow(now: WalkInRequest, why: string) {
+  function showNow(now: WalkInRequest) {
     setRequest(now)
-    setRefused(now.swap ? why : '')
+    setRefused(!now.swap ? '' : now.swap === 'named' && !named ? SWAP_WORDS.USE_WRONG_PERSON! : LOOK_AGAIN)
     if (!now.swap) focus('lab-whose-settled')
   }
 
@@ -113,27 +113,27 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
     if (!answer) return lacks('answer', 'Choose one.', 'lab-whose-no')
     if (answer === 'yes' && others.length === 0) return lacks('others', 'Find the other request, then tick it.', 'lab-pick')
     if (typed.length < REASON_MIN) return lacks('reason', `Write at least ${REASON_MIN} characters.`, 'lab-whose-reason')
-    const named = answer === 'yes' ? others : []
-    const input: SwapAnswerInput = { answer, otherRequestIds: named.map(other => other.id), reason: typed }
+    const ticked = answer === 'yes' ? others : []
+    const input: SwapAnswerInput = { answer, otherRequestIds: ticked.map(other => other.id), reason: typed }
     setSending(true); setProblem(null); setRefused('')
     if (!unsure) {
       const now = await readWalkInRequest(facilityId, id)
       if (gone.current) return
-      if (now.ok && standing(now.data) !== standing(request)) { setSending(false); setLeaving(null); showNow(now.data, LOOK_AGAIN); return }
+      if (now.ok && standing(now.data) !== standing(request)) { setSending(false); setLeaving(null); showNow(now.data); return }
     }
     const came = await walkInAnswer(staffApi.answerLabSwap(facilityId, id, input, keyFor(JSON.stringify(input))), SWAP_WORDS)
     if (gone.current) return
     const doubt = isLostAnswer(came) || (unsure && !settles(came, SWAP_WORDS, WALK_IN_BEFORE_THE_KEY))
     setUnsure(doubt)
     if (!doubt) setLeaving(null)
-    if (came.ok) { setSending(false); setSaved({ answer, others: named, askedAgain: Boolean(came.data?.swap) }); focus('lab-whose-done'); return }
+    if (came.ok) { setSending(false); setSaved({ answer, others: ticked, askedAgain: Boolean(came.data?.swap) }); focus('lab-whose-done'); return }
     const code = came.notAvailable ? undefined : came.code
     // Refused, so nothing is kept under its key: the next press is a new one.
     if (!doubt) keyFor.next()
     if (code === 'NOT_ASKED' || code === 'USE_WRONG_PERSON') {
       const now = await readWalkInRequest(facilityId, id)
       if (gone.current) return
-      if (now.ok) showNow(now.data, code === 'NOT_ASKED' ? LOOK_AGAIN : reasonOf(came))
+      if (now.ok) showNow(now.data)
       else setRefused(reasonOf(came))
     } else if (!isLostAnswer(came)) setRefused(reasonOf(came))
     setSending(false)

@@ -411,7 +411,7 @@ describe('where it isn’t saved', () => {
   ])('saves nothing for samples nobody looked at: %s meanwhile', async (_what, more: Partial<WalkInRequest>) => {
     await open(); atServer = { ...atServer, ...more }
     await no()
-    expect([focused(), api.answerLabSwap.mock.calls.length]).toEqual(['Error: The samples changed while this page was open, so nothing was saved. Look at them again, then press Save.', 0])
+    expect([focused(), api.answerLabSwap.mock.calls.length]).toEqual(['Error: The samples changed while this page was open, so nothing was saved. Look at them again before you answer.', 0])
     await press('Save')
     expect([kept.length, focused()]).toEqual([1, 'Saved: the sample is theirs'])
   })
@@ -445,8 +445,7 @@ describe('where it isn’t saved', () => {
     await press('Save')
     await waitFor(() => expect(document.body.textContent).toContain('Another request may have been mixed up with this one'))
     expect(screen.getByRole('region', { name: 'What to do' })).toBeTruthy()
-    expect(focused()).toBe(`Error: ${late ? 'What you chose was not saved. At another request somebody said that its sample may have been mixed up with this one.'
-      : 'The samples changed while this page was open, so nothing was saved. Look at them again, then press Save.'}`)
+    expect(focused()).toBe('Error: What you chose was not saved. At another request somebody said that its sample may have been mixed up with this one.')
   })
 
   it('says why, and keeps what was typed, where the request can’t be read again', async () => {
