@@ -4180,6 +4180,17 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   words, and that the Health ID alone still finds a patient who has been there.
 - The pin of identity-api moves to its live commit, 2c7bf2ae.
 
+## 2026-12-31: the first allergy on the front of the Health ID card, or "See list"
+
+- The front has room for about ten letters of the first allergy. Where that
+  allergy holds a word that says none, or turns round what is said ("No known
+  allergies but reacts to latex"), the front now says "See list" under
+  "Allergies", without a number, and the list it opens has the whole text. The
+  words are Lane D's (health#455, 29 December), with the same words as people
+  type them without the apostrophe or in one word (`mayReadAsNone`).
+- An answer that only says none ("No known allergies") is printed as before,
+  and so is every other first allergy, with how many more there are.
+
 ## 2026-12-31: older Safari can read the patterns
 
 - The website's regular expressions are written without a lookbehind (`(?<=`, `(?<!`), so that older Safari can read it. What

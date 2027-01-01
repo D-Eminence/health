@@ -11,7 +11,7 @@ import { Button, IconChip, cx } from '../kasuwa/ui'
 import { ButtonR } from './profileParts'
 import { PHOTO_SIDE, PhotoProblem, base64Of, reencodePhoto } from '../photoImage'
 import { useAnnounceProfileChange } from '../profileChange'
-import { saysSomething } from '../profileParity'
+import { mayReadAsNone, saysSomething } from '../profileParity'
 import { useSession } from '../session'
 import { HealthIdCode } from './HealthIdCode'
 import { useActionFocus } from './actionFocus'
@@ -227,10 +227,12 @@ export function CardFace({ name, hid, verified, facts, allergies, factsNote = nu
     for (const name of ['--hid-rx', '--hid-ry', '--hid-mx', '--hid-my']) el.style.removeProperty(name)
     delete el.dataset.lit
   }
+  // There is room for about ten letters: where those could read as no allergy, "See list" stands in their place (Lane D).
   const firstAllergy = allergies[0] ?? null
+  const seeList = firstAllergy !== null && mayReadAsNone(firstAllergy)
   const allergyText = firstAllergy && <>
-    <span className="truncate text-[3.2cqw] leading-none font-medium tracking-[.02em]">{firstAllergy}</span>
-    {allergies.length > 1 && <span className="shrink-0 rounded-full bg-white/20 px-[1.2cqw] py-[.5cqw] text-[3cqw] leading-none font-semibold">+{allergies.length - 1}</span>}
+    <span className="truncate text-[3.2cqw] leading-none font-medium tracking-[.02em]">{seeList ? 'See list' : firstAllergy}</span>
+    {allergies.length > 1 && !seeList && <span className="shrink-0 rounded-full bg-white/20 px-[1.2cqw] py-[.5cqw] text-[3cqw] leading-none font-semibold">+{allergies.length - 1}</span>}
     <span className="sr-only">, all allergies: {allergies.join(', ')}.{onAllergies ? ' Open the list.' : ''}</span></>
   return <div className={cx('@container mx-auto w-full max-w-[480px] [perspective:1100px]', !still && 'motion-safe:animate-[hid-card-idle_7s_ease-in-out_infinite] motion-safe:hover:[animation-play-state:paused]')}>
     <section ref={card} aria-label={`${name}’s Health ID card`} onPointerMove={tilt} onPointerLeave={untilt}
@@ -270,7 +272,7 @@ export function CardFace({ name, hid, verified, facts, allergies, factsNote = nu
               hyphen: "AB-" alone on the first line would read as another blood group. */}
           <dd title={value} className={cx('m-0 mt-[1.4cqw] font-semibold tracking-[.02em] text-white', value.length > SHORT ? 'line-clamp-2 text-[2.6cqw] leading-[1.2] break-words' : 'truncate text-[3.6cqw] leading-none')}>{value.length > SHORT ? value.replaceAll('-', '\u2011') : value}</dd></div>)}
         {firstAllergy && <div className="min-w-0 flex-1">
-          <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{allergies.length > 1 ? 'Allergies' : 'Allergy'}</dt>
+          <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{allergies.length > 1 || seeList ? 'Allergies' : 'Allergy'}</dt>
           <dd className="m-0 mt-[.8cqw]">{onAllergies
             // A pill with a chevron, so it reads as something to tap; its target reaches 44px above and below.
             ? <button type="button" onClick={onAllergies} title={allergies.join(', ')} className="relative flex max-w-full cursor-pointer items-center gap-[1cqw] rounded-full border-0 bg-white/15 py-[.8cqw] pr-[.8cqw] pl-[1.8cqw] text-left font-[inherit] text-white ring-1 ring-white/40 after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-[''] hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-white">{allergyText}</button>
