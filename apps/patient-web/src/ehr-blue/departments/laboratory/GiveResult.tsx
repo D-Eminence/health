@@ -19,7 +19,7 @@ import { counterTakesPayment } from '../pharmacy/pocFields'
 import { usePaymentSettings } from '../pharmacy/pointOfCare'
 import { normalizePhone } from '../pharmacy/walkIn'
 import { forThemAlone, onPaperOnly, PRIVATE_ON_PAPER } from './asFile'
-import { callAddress, callNext } from './calls'
+import { callAddress, callNext, callWord } from './calls'
 import { ABOUT_THE_RESULT, askedFor, EMPTY, GOES_BACK, HAND_OVER_WORDS, handOverOf, missingIn, needsDoctor, NOT_NOW, whyNot, type Box, type Draft, type Goes, type Receiver } from './handOver'
 import { HandOverPaper } from './handOverPaper'
 import { isAgain, leftText, type Press, type Tries } from './handOverTries'
@@ -301,7 +301,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
     <CardHeader as="h2" title="Give the result" description="Health ID writes down who takes it. It sends nothing itself." />
     <div className="flex flex-col gap-4 p-5">
       {row.call ? <Alert size="sm" live={false} intent={row.call.about === 'critical' ? 'error' : 'warning'}
-        action={callNext(row, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: test.workItemId, about: row.call.about })}>Call</Button> : undefined}>{callText(row.call)}</Alert> : null}
+        action={callNext(row, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: test.workItemId, about: row.call.about })}>{callWord(row)}</Button> : undefined}>{callText(row.call)}</Alert> : null}
       <Owing facilityId={facilityId} request={request} permissions={permissions} onPaid={onReread} />
       <div className="flex flex-col items-start gap-2">
         <div className="flex flex-wrap gap-2">
