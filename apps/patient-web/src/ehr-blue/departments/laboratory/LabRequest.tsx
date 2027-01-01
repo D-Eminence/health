@@ -32,7 +32,7 @@ import { RequestLink } from './RequestLinks'
 import { useWhoseSample, WhoseSampleLink } from './MaySwapped'
 import { SampleNoGood } from './SampleNoGood'
 import { numberToCall, tubeLabels, tubeOf, useWalkInRequest } from './walkInRequest'
-import { MAY_BE_SWAPPED, walkInSays } from './walkInRow'
+import { callText, MAY_BE_SWAPPED, walkInSays } from './walkInRow'
 import { callAddress, callNext, callWord } from './calls'
 import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabStepOn, type LabSubject } from './labSteps'
 import { asShown, CHANGED_FIRST, changedMeanwhile, correctionWaiting, LAB_RESULTS_HIDDEN, labResultsReadDoubt, MOVED_ON, TYPED_BEFORE, stampText } from './labText'
@@ -245,15 +245,15 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const open = useRef(true)
   useLayoutEffect(() => { open.current = true; return () => { open.current = false } }, [])
 
-  async function withdraw(execution: LabExecution, reason: WithdrawReason) {
+  async function withdraw(execution: LabExecution, reason: WithdrawReason, critical?: boolean) {
     if (sending || !subject.named) return
     const result = execution.result!
-    const request = `${result.id}:${result.currentVersion}:${reason}`
+    const request = `${result.id}:${result.currentVersion}:${reason}${critical === undefined ? '' : `:${String(critical)}`}`
     const key = keys.current.get(request) ?? crypto.randomUUID()
     keys.current.set(request, key)
     setSending(true); setProblem(null); setNotice(''); setRefused(''); setMovedFrom(null)
     try {
-      const answer = await staffApi.withdrawLabResult(facilityId, result, reason, key)
+      const answer = await (critical === undefined ? staffApi.withdrawLabResult(facilityId, result, reason, key) : staffApi.withdrawLabResult(facilityId, result, reason, key, critical))
       onWithdrawn()
       if (!open.current) return
       own.current.add(asShown(execution))
@@ -306,6 +306,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     setRefused('')
     record.recheck(caught)
     const moved = changedMeanwhile(caught)
+    if (isHidApiError(caught) && caught.code === 'DETAILS_CHANGED') counterRead.reload()
     const doubt = labResultsReadDoubt(caught)
     if (!moved && !doubt) { setMovedFrom(null); return }
     // The step's form goes with its words once the request is no longer as it was, so the page says it then.
@@ -364,6 +365,9 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   // A role that can't read the tests is told so by the list: it would be offered to start the test again, which Lab refuses.
   const listedWithdrawn = withdrawnItem(item) && !permissions.includes('lab.execution.read')
   const nothingLeft = listedWithdrawn || (stage === 'done' && withdrawn.length > 0 && released.length === 0)
+  // Whoever checks a walk-in's result looks at the person as the request has them, which the row on the list may not yet.
+  const checkedFor = !atCounter || !labCounterOpen(facilityId) || counterRead.status === 'off' ? undefined
+    : counter && { name: counter.details.name, banner: requestBanner(counter.details, true), detailsVersion: counter.detailsVersion }
   const step = { facilityId, permissions, subject, routed: Boolean(route), onDone: done, onRefused }
   /** The form of one test's result. */
   const formOf = ({ id }: LabExecution) => ({ ...step,
@@ -450,7 +454,9 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
           </div> : overWithdrawn(execution) ? <>
             <Alert intent="warning" size="sm" live={false}>An earlier version of this result was withdrawn, so this one can’t be checked or released. Withdraw it too.</Alert>
             <div className="flex flex-col gap-1"><p className="m-0 text-title-3 text-ink break-words">{execution.test.name}</p><ResultValue result={execution.result!} /></div>
-          </> : <CheckStep {...step} execution={execution} />}
+          </> : <CheckStep {...step} execution={execution} counter={checkedFor}
+            // Once a critical result is released somebody has to call: said with it, as the row's own words above are read out to nobody.
+            onDone={(message, on) => done(walkIn?.call?.about === 'critical' && execution.result?.status === 'verified_not_released' ? `${message} ${callText({ ...walkIn.call, state: 'needed' })}` : message, on)} />}
           {!isCorrecting(execution) ? <div className="flex flex-wrap gap-2 empty:hidden">
             {canCorrect(execution) ? <Button variant="ghost" icon={Pencil} onClick={() => setCorrecting(resultShown(execution))}>
               Correct<span className="sr-only">: {execution.test.name}</span></Button> : null}
@@ -555,7 +561,8 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       problem={stands?.executionId === target.id ? stands : null} busy={sending}
       checking={Boolean(stands?.changed) && record.loading} canCorrect={canCorrect(target) && !besideWork.some(execution => execution.id === target.id)}
       onCorrect={() => { setWithdrawing(null); setCorrecting(resultShown(target)); focus(`lab-value-${target.id}`) }}
-      onClose={() => setWithdrawing(null)} onWithdraw={reason => void withdraw(target, reason)} /> : null}
+      onClose={() => setWithdrawing(null)} onWithdraw={(reason, critical) => void withdraw(target, reason, critical)}
+      askCritical={checkedFor !== undefined && target.result.status === 'entered_unverified'} /> : null}
     {area}
   </FormPage>
 }

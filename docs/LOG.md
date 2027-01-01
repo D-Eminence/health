@@ -4772,3 +4772,18 @@ coordinator's points on health#460.
   `OneRequest.tsx`, `LabRequest.tsx`, `TakeSample.tsx`, `SampleNoGood.tsx`, `Results.tsx`, `CallPage.tsx`, `CallsCard.tsx`, `calls.ts`, `handOver.ts`, `walkInRow.ts`,
   `requestSearch.ts`, `CorrectDetails.tsx`, `correctDetails.ts`, `personFields.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
 - **Tests:** `WhoseSample.test.tsx` (new), `TakeSample.test.tsx`, `GiveResult.test.tsx`, `LabCalls.test.tsx`, `CorrectDetails.test.tsx`, `Requests.test.tsx`. Made-up people only.
+
+## 2027-01-01: Does this result need a doctor now? (demo facilities only)
+
+- **Before a walk-in's result is checked** the page asks "Does this result need a doctor now?", each time, with nothing chosen. "Yes" makes it critical:
+  the page says to release it now and that somebody must be called. At a one-person laboratory it is asked with the same press.
+- **"No" doesn't take a critical flag away,** and the page says how a wrong flag is put right.
+- **Who was looked at** stands above the question as the window opened. Where the details were corrected since, nothing is checked, and they are read
+  again first.
+- **A result nobody had checked** is asked about in the same way before it is withdrawn.
+- **Why a step can't be done** is said in words of its own where the sample was replaced, the test ended, sex or age changed, or the sample may be
+  someone else's.
+- **Order:** after the calls. The laboratory's server doesn't take the answer yet. Nothing changes for a hospital's orders or at real facilities.
+- **Code:** `laboratory/NeedsDoctor.tsx` (new), `labSteps.tsx`, `LabRequest.tsx`, `WithdrawResult.tsx`, `staff/api.ts`, `docs/POINT_OF_CARE_SPEC.md`, the
+  stand-in server.
+- **Tests:** `NeedsDoctor.test.tsx` (new), `onePersonLabApi.test.ts`, `labWithdrawApi.test.ts`. Made-up people only.

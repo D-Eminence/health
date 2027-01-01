@@ -144,6 +144,11 @@ is refused. The types are in `apps/patient-web/src/staff/labWalkIns.ts`.
   request. With `yes` the other requests it could belong to are named, and their results are held until it is settled there too. Refused where nobody
   asks (`NOT_ASKED`), and a `yes` on a request that another one named (`USE_WRONG_PERSON`): that one needs a new sample.
 - `GET /api/v1/lab/work-items/:id` opens a test that the work list doesn't go back to.
+- `POST /api/v1/lab/results/:id/verify`, for a walk-in's result, takes two more fields: `critical`, the answer to "Does this result need a doctor
+  now?", asked each time with nothing chosen before, and the `detailsVersion` of the request that was looked at. Refused without the answer
+  (`CRITICAL_ANSWER_NEEDED`), and where the details were corrected since (`DETAILS_CHANGED`). `POST …/withdraw` takes `critical` too, where nobody had
+  checked that version. Its other steps can be refused because the sample was replaced (`SAMPLE_REPLACED`) or the test ended (`WORK_ENDED`), and a
+  release because sex or age changed (`CHECK_AGAIN`) or the sample may be someone else's (`SWAP_OPEN`). Results of a hospital's orders don't change.
 - **An unpaid bill never holds the sample or a result** here: the page offers "Pay later" beside the payment.
 
 **Counter hand-over (pharmacy):** `POST /api/v1/pharmacy/sales/:billId/hand-over` (`pharmacy.dispensing.create`) →
