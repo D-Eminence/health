@@ -6,7 +6,7 @@ import { describedBy } from '../authSteps'
 import type { ImportedHealthProfile } from '../importedRecords'
 import {
   BLOOD_GROUPS, EDGE_BODY_MAX_BYTES, GENOTYPES, HEALTH_FIELDS, HEALTH_TEXT_FIELDS, HEALTH_TEXT_LIMIT, HISTORY_FIELDS, bloodGroupOf, genotypeOf,
-  jsonBodyBytes, multiLine, saysSomething, sentText, type BloodGroup, type Genotype, type HealthFields, type HealthProfile, type HealthTextField,
+  hasVisible, jsonBodyBytes, multiLine, saysFact, saysSomething, sentText, type BloodGroup, type Genotype, type HealthFields, type HealthProfile, type HealthTextField,
   type HistoryField, type HistoryFields,
 } from '../profileParity'
 import { useActionFocus, useRetryFocus } from './actionFocus'
@@ -98,26 +98,35 @@ const imported = (text: string | undefined) => tooLongFor(text) === null ? multi
 const ONLY_WHAT_YOU_WROTE = 'After you save, doctors and nurses see only what you wrote here.'
 /**
  * Each text's name in hid-1.0, and what is said where the old one doesn't fit (Lane D's words): at the box, under the old
- * text, and before a save with its box empty. Only the old allergies reach clinicians before the patient's first save.
+ * text, and before a save with its box empty, with what that save does to the old one. Only the old allergies reach
+ * clinicians before the patient's first save.
  */
 const OLD_TEXTS: Readonly<Record<HealthTextField, {
-  name: keyof ImportedHealthProfile['content']; more: string; again: string; after: string; ask: string; yes: string
+  name: keyof ImportedHealthProfile['content']; more: string; again: string; after: string; ask: string; yes: string; gone: string
 }>> = {
   allergies: { name: 'allergies', more: 'kept more about your allergies than fits here',
     again: 'Write every allergy again in this box, in fewer words. Don’t leave one out.',
     after: 'Until you save, doctors and nurses still see the old text. After you save, they see only what you wrote here.',
-    ask: 'Your old Health ID lists allergies. Save that you have none?', yes: 'Yes, I have none' },
+    ask: 'Your old Health ID lists allergies. Save that you have none?', yes: 'Yes, I have none',
+    gone: 'After you save, your old list of allergies no longer counts.' },
   currentMedications: { name: 'current_medications', more: 'kept more about your medicines than fits here',
-    again: 'Write everything again in this box, in fewer words.', after: ONLY_WHAT_YOU_WROTE,
-    ask: 'Your old Health ID lists medicines. Save that you take none?', yes: 'Yes, I take none' },
+    again: 'Write every medicine you take now in this box, with the dose if you know it. Don’t leave one out.', after: ONLY_WHAT_YOU_WROTE,
+    ask: 'Your old Health ID lists medicines. Save that you take none?', yes: 'Yes, I take none',
+    gone: 'After you save, your old list of medicines no longer counts.' },
   chronicConditions: { name: 'chronic_conditions', more: 'kept more about your long-term conditions than fits here',
-    again: 'Write everything again in this box, in fewer words.', after: ONLY_WHAT_YOU_WROTE,
-    ask: 'Your old Health ID lists long-term conditions. Save that you have none?', yes: 'Yes, I have none' },
+    again: 'Write every condition again in this box, in fewer words. Don’t leave one out.', after: ONLY_WHAT_YOU_WROTE,
+    ask: 'Your old Health ID lists long-term conditions. Save that you have none?', yes: 'Yes, I have none',
+    gone: 'After you save, your old list of conditions no longer counts.' },
   medicalNotes: { name: 'medical_notes', more: 'kept more notes for your healthcare providers than fit here',
     again: 'Write everything again in this box, in fewer words.', after: ONLY_WHAT_YOU_WROTE,
-    ask: 'Your old Health ID has notes for your healthcare providers. Save without any?', yes: 'Yes, save without notes' },
+    ask: 'Your old Health ID has notes for your healthcare providers. Save without any?', yes: 'Yes, save without notes',
+    gone: 'After you save, your old notes no longer count.' },
 }
-const WRITE_ALLERGIES = 'First write your allergies again and tick the box above.'
+/** The tick for the allergies is missing. Which of Lane D's two sentences is said goes by what stands in the box now. */
+const NEEDS_TICK = 'needs-tick'
+const needsTick = (allergies: string) => hasVisible(allergies)
+  ? 'Tick “I have written every allergy I have.” under your allergies. Then save again.'
+  : 'Write every allergy in the Allergies box, then tick “I have written every allergy I have.” If you have no allergy, leave the box empty and tick it. Then save again.'
 
 /** A first draft from what the patient kept in hid-1.0 (free text there): a blood group or genotype only when it is one of the choices. */
 export function draftFromImported(profile: ImportedHealthProfile): Draft {
@@ -282,7 +291,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
     const pasted = HEALTH_TEXT_FIELDS.find(field => (sentText(draft[field]) ?? '').length > HEALTH_TEXT_LIMIT)
     if (pasted) { tooLongAt(pasted); return }
     // Save keeps the focus: the reason stands beside it.
-    if (old('allergies') !== null && ticked !== old('allergies')) { setError(WRITE_ALLERGIES); setNotice(null); setTooLong(null); return }
+    if (old('allergies') !== null && ticked !== old('allergies')) { setError(NEEDS_TICK); setNotice(null); setTooLong(null); return }
     const empty = HEALTH_TEXT_FIELDS.find(field => old(field) !== null && !saysSomething(draft[field]) && !answered.includes(field))
     if (empty) { setError(null); setNotice(null); setTooLong(null); askedAt.current = performance.now(); setAsking({ field: empty, answered }); return }
     const body = { ...fieldsOf(draft), ...(history ? historyOf(draft) : {}), expectedVersion: saved.rowVersion }
@@ -319,7 +328,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
 
   // An old blood group or genotype that isn't one of the choices is said beside it: the first save would lose it unseen.
   const oldFact = (text: string | undefined, choice: string | null) =>
-    seeded && text && saysSomething(text) && !choice ? <span className="[overflow-wrap:anywhere]">Your old Health ID has “{text.trim()}”. Choose yours if you know it.</span> : null
+    seeded && text && saysFact(text) && !choice ? <span className="[overflow-wrap:anywhere]">Your old Health ID has “{text.trim()}”. Choose yours if you know it.</span> : null
   const notAChoice = {
     bloodGroup: oldFact(fromHid1?.content.blood_group, bloodGroupOf(fromHid1?.content.blood_group)),
     genotype: oldFact(fromHid1?.content.genotype, genotypeOf(fromHid1?.content.genotype)),
@@ -359,7 +368,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
             onChange={event => set(field, whole ? multiLine(event.target.value) : multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
             aria-invalid={tooLong === field && error ? true : undefined}
             aria-describedby={describedBy(`health-${field}-hint`, whole && `health-${field}-old`, over && `health-${field}-over`, tooLong === field && error && 'health-error',
-              field === 'allergies' && error === WRITE_ALLERGIES && 'health-error')} />
+              field === 'allergies' && error === NEEDS_TICK && 'health-error')} />
           {over && <p id={`health-${field}-over`} className="m-0 text-[13px] font-medium text-danger-ink">
             {`This has ${length.toLocaleString('en-NG')} characters. Up to ${HEALTH_TEXT_LIMIT.toLocaleString('en-NG')} can be saved.`}</p>}
           {whole && <div className="flex flex-col gap-2 rounded-md p-3 text-[13px] text-ink ring-1 ring-line">
@@ -368,8 +377,8 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
             <p className="m-0">{words.after}</p>
             {field === 'allergies' && <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm"><input id="health-allergies-every" type="checkbox"
               className="size-5 shrink-0 accent-[var(--color-brand-fill)]" checked={ticked === whole}
-              aria-describedby={error === WRITE_ALLERGIES ? 'health-error' : undefined}
-              onChange={event => { setTicked(event.target.checked ? whole : null); if (error === WRITE_ALLERGIES) setError(null) }} />I have written every allergy I have.</label>}
+              aria-describedby={error === NEEDS_TICK ? 'health-error' : undefined}
+              onChange={event => { setTicked(event.target.checked ? whole : null); if (error === NEEDS_TICK) setError(null) }} />I have written every allergy I have.</label>}
           </div>}
         </Field>
       })}
@@ -383,17 +392,17 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
             aria-describedby={describedBy(`health-${field}-hint`, tooLong === field && error && 'health-error')} />
         </Field>)}
       </fieldset>}
-      {error && <Problem id="health-error">{error}</Problem>}
+      {error && <Problem id="health-error">{error === NEEDS_TICK ? needsTick(draft.allergies) : error}</Problem>}
       <Button id="health-save" type="submit" variant="primary" className="self-start" loading={busy} disabled={busy || !changed}>{busy ? 'Saving…' : 'Save health information'}</Button>
     </form>}
     {/* Not after a save made somewhere else meanwhile: the old answers no longer count then. Each question is its own dialog, so that it is read out. */}
     {asking && old(asking.field) !== null && <Modal key={asking.field} open size="sm" onClose={() => { if (!tooSoon()) goBack(asking.field) }} title={OLD_TEXTS[asking.field].ask}
-      footer={<><Button onClick={event => { if (event.detail === 0 || !tooSoon()) goBack(asking.field) }}>Go back</Button>
-        <Button variant="primary" onClick={event => {
-          if (event.detail > 1 || (event.detail > 0 && tooSoon())) return
-          void save([...asking.answered, asking.field])
-        }}>{OLD_TEXTS[asking.field].yes}</Button></>}>
-      <p className="m-0 text-body text-ink">{ONLY_WHAT_YOU_WROTE}</p>
+      footer={<><Button onClick={event => {
+        if (event.detail > 1 || (event.detail > 0 && tooSoon())) return
+        void save([...asking.answered, asking.field])
+      }}>{OLD_TEXTS[asking.field].yes}</Button>
+        <Button variant="primary" onClick={event => { if (event.detail === 0 || !tooSoon()) goBack(asking.field) }}>Go back</Button></>}>
+      <p className="m-0 text-body text-ink">{OLD_TEXTS[asking.field].gone}</p>
     </Modal>}
     {children}
   </ProfileSection>
