@@ -4188,7 +4188,8 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   go when it is left. While this phone holds results not sent yet it says so, never that no one is waiting.
 - **The person's own page** shows the result and takes the follow-up. It works online only, saves straight to Health ID
   and writes nothing to the phone. It sends only what was typed there: what a colleague took off or corrected meanwhile
-  stays, and where both changed the same thing the page shows theirs and asks once.
+  stays, and where both changed the same thing the page shows what is there and asks once. It names someone else only
+  where it can't be this person's own save that got no answer.
 - Most of its words are the clinical lead's (28 December).
 - **Not in it yet:** the note "Follow-up not recorded" in a registration's own sensitive tests.
 - **Code:** `OutreachFollowUps.tsx`, `FollowUpTests.tsx`, `followUpSave.ts`, `followUpWords.tsx`, `outreachServed.ts`.

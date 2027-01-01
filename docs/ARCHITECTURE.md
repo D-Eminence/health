@@ -1332,7 +1332,8 @@ gets no answer leaves what was typed on the page, says so, and is asked about be
 replaces a whole result, so `followUpSave.ts` lays only what this person typed over what Health ID holds by then:
 what a colleague cleared or corrected since stays as they left it, a change to the very thing typed here is shown and
 asked about once, a result changed or withdrawn meanwhile is never put back, and after a save with no answer what
-Health ID holds is read before anything is said or sent again.
+Health ID holds is read before anything is said or sent again. Where that is what such a save sent, a colleague may
+have recorded the same, and nothing Health ID answers tells which: the page asks then too, without saying whose it is.
 
 On the hospital EHR's site, where workstations are often shared, the facts (an
 account id and display name, the hospital's and its campaigns' names) stay in
