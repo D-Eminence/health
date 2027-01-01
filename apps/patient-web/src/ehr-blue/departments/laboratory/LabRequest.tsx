@@ -28,6 +28,7 @@ import { PaidLine, PaymentStep } from '../pharmacy/pointOfCare'
 import { billHoldsWork, billNow, billOf, billOwing, outsideOf, paysFirst, type TakenBill } from '../pharmacy/pocFields'
 import { useLabRecord } from './labRecord'
 import { Labels, usePrint } from './labPrint'
+import { RequestLink } from './RequestLinks'
 import { SampleNoGood } from './SampleNoGood'
 import { numberToCall, tubeLabels, tubeOf, useWalkInRequest } from './walkInRequest'
 import { walkInSays } from './walkInRow'
@@ -499,7 +500,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
         clinicalIndicationOf(item) ? ['Clinical information', <span className="whitespace-pre-line break-words">{clinicalIndicationOf(item)}</span>] : null,
         // Stat, as soon as possible and urgent requests are all marked Urgent, as the work list sorts them first.
         ['Priority', isUrgent(item.priority) ? <Badge size="sm" tone="warn">Urgent</Badge> : 'Routine'],
-        requestOf(item) ? ['Request', requestOf(item)!.number] : null,
+        requestOf(item) ? ['Request', walkIn && labCounterOpen(facilityId) ? <RequestLink requestId={walkIn.requestId} number={walkIn.number} /> : requestOf(item)!.number] : null,
         accession ? ['Sample number', accession.accessionNumber] : item.accessionNumber ? ['Sample number', item.accessionNumber] : null,
         counter ? ['Phone', numberToCall(counter) ?? 'None'] : null,
         counter?.details.guardian ? ['Adult', `${counter.details.guardian.name} (${counter.details.guardian.relation})`] : null,

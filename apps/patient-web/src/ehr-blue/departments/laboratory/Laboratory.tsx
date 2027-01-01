@@ -36,6 +36,8 @@ import { billHoldsWork, billNow, billOf, billOwing, counterTakesPayment, paysFir
 import { CALLS_PERMISSION } from './calls'
 import { CallsCard } from './CallsCard'
 import { LabRequest } from './LabRequest'
+import { OlderItem, useOlderItem } from './olderItem'
+import { SearchAll } from './RequestLinks'
 import { TakeSample } from './TakeSample'
 import { walkInRank, walkInSays } from './walkInRow'
 import {
@@ -96,7 +98,9 @@ export function Laboratory() {
   // A request the list may not hold: one found by its sample number, or one whose result was just withdrawn, which can end
   // an old request's place on it. It stays open here until it is left.
   const [kept, setKept] = useState<{ readonly facilityId: string; readonly item: LabWorkItem } | null>(null)
-  const chosen = workId ? list.items?.find(item => item.id === workId) ?? (kept?.facilityId === facilityId && kept?.item.id === workId ? kept!.item : null) : null
+  const listed = workId ? list.items?.find(item => item.id === workId) ?? (kept?.facilityId === facilityId && kept?.item.id === workId ? kept!.item : null) : null
+  const older = useOlderItem(facilityId, workId, list.items ? Boolean(listed) : undefined, read.value)
+  const chosen = listed ?? older.item
   // Somebody who walked in, whose sample is still to be taken: a page of its own, for every test of the request at once. Once
   // the last one is taken it stays, with its labels, until they go on or leave.
   const [sampled, setSampled] = useState<string | null>(null)
@@ -186,7 +190,11 @@ export function Laboratory() {
     else if (workId && workId !== was) focus('lab-record-title')
   }, [workId, focus, cardOf])
   // A request named in the address that the list no longer holds (it ended, or the address is old): back to the list.
-  const stale = Boolean(workId && list.items !== null && !chosen)
+  const waits = older.looking || older.error !== null
+  // One read by itself takes the place of the page that waited for it.
+  const came = older.item?.id
+  useLayoutEffect(() => { if (came) focus('lab-record-title', true) }, [came, focus])
+  const stale = Boolean(workId && list.items !== null && !chosen && !waits)
   useLayoutEffect(() => {
     if (stale) navigate({ pathname: WORK_HREF, search: location.search }, { replace: true })
   }, [stale, navigate, location.search])
@@ -259,7 +267,8 @@ export function Laboratory() {
       onWithdrawn={() => { setKept({ facilityId: workFacility, item: chosen }); void list.refresh() }}
       onEnded={ending => endedHere(chosen, ending)} onNotCompleted={notCompletedHere} onReread={said.reread} /> : null}
     {/* The list stays mounted under a record, so orders waiting here and a lookup in progress keep their place. */}
-    <div hidden={Boolean(chosen)} className="flex flex-col gap-5">
+    {waits ? <OlderItem older={older} back={{ to: listHref, label: 'Back to the work list' }} /> : null}
+    <div hidden={Boolean(chosen) || waits} className="flex flex-col gap-5">
       <PageHeader title={<span id="lab-work-title" tabIndex={-1} className="outline-none">Work list</span>}
         actions={<>
           {/* Busy while the list is read, but never disabled: a disabled button would lose the focus it has. */}
@@ -292,8 +301,11 @@ export function Laboratory() {
       <div className="flex flex-col gap-3 @4xl:flex-row @4xl:items-center @4xl:justify-between">
         <FilterTabs<LabStage> label="Stage" value={stage} onChange={pick}
           options={STAGES.map(value => ({ value, label: STAGE_LABEL[value], count: list.items ? count(value) : undefined }))} />
-        <Input icon={Search} type="search" aria-label="Search the work list" placeholder="Name, test or number" value={search}
-          onChange={event => setSearch(event.target.value)} className="@4xl:w-80" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Input icon={Search} type="search" aria-label="Search the work list" placeholder="Name, test or number" value={search}
+            onChange={event => setSearch(event.target.value)} className="min-w-0 flex-[1_1_14rem] @4xl:w-80 @4xl:flex-none" />
+          <SearchAll facilityId={workFacility} typed={sampleNumber ? '' : search} />
+        </div>
       </div>
       {sampleNumber && (list.items !== null || !list.loading) && searched.length === 0 ? <FindBySampleNumber key={`${workFacility}:${sampleNumber}`} facilityId={workFacility} number={sampleNumber}
         onFound={item => { setKept({ facilityId: workFacility, item }); open(item) }} /> : null}

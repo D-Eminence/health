@@ -1106,6 +1106,47 @@ describe('a press whose answer was lost', () => {
     expect(said()).toBe(NEVER_PRINTED)
   })
 
+  it('keeps the focus in the sheet when its words go', async () => {
+    await open(); await forPaper()
+    const go = hold()
+    await confirm(); await backAndOpen(); await press(PAPER)
+    expect(document.activeElement?.textContent).toContain('We don’t know yet if this was written down.')
+    await go()
+    expect((document.activeElement as HTMLInputElement).labels?.[0]?.textContent).toBe('Name: Ada Example (fictional)')
+  })
+
+  it('leaves the focus where they put it meanwhile', async () => {
+    await open(); await forPaper()
+    const go = hold()
+    await confirm(); await backAndOpen(); await press(PAPER)
+    const cancel = within(sheet()).getByRole('button', { name: 'Cancel' })
+    cancel.focus(); await go()
+    expect([document.activeElement, within(sheet()).queryByRole('alert')]).toEqual([cancel, null])
+  })
+
+  it('ends where the request was corrected since, once another was given out beside it', async () => {
+    await lostOne()
+    await press('Cancel', sheet())
+    change({ details: { ...atServer.details, name: 'Ada Corrected (fictional)' } }); await later(); await back()
+    const again = async () => { await press(PAPER); const words = screen.queryAllByText(TRY_BEFORE).length; tick('Name: Ada Corrected (fictional)', 'Age: 34 years'); await confirm(); return words }
+    expect([await again(), await again(), papers.length]).toEqual([1, 0, 2])
+    expect(said()).not.toContain(TRY_BEFORE)
+  })
+
+  it('of one paper for two results is said on the page of the other still, after the first was given out again', async () => {
+    const SECOND = { id: 'work-item-2', testName: 'Malaria parasite test' }
+    request({}, [ready(), ready('work-item-2', { testName: SECOND.testName })])
+    await open({}, [item(SECOND)]); await forPaper(); tick('Malaria parasite test')
+    const go = hold()
+    await confirm(); await backAndOpen(); await go()
+    expect([papers.length, kept.length, said()]).toEqual([0, 1, expect.stringContaining(NEVER_PRINTED)])
+    for (let times = 0; times < 2; times += 1) { await forPaper(); await confirm() }
+    expect(papers).toHaveLength(2)
+    expect(said()).not.toContain(NEVER_PRINTED)
+    await backAndOpen(SECOND.testName)
+    expect(said()).toContain(NEVER_PRINTED)
+  })
+
   it('has no doubt of one that turns out refused while the sheet asks about it again', async () => {
     await open(); await forPaper()
     let refuse = () => {}
@@ -1425,6 +1466,19 @@ describe('what the page says afterwards', () => {
     closes(); await go()
     await waitFor(() => expect(alertWords()).toBe(NEVER_PRINTED))
     expect(shownText(/^Not printed/)).toBe(false)
+  })
+
+  it('says it on the page of each result that was on it', async () => {
+    const SECOND = { id: 'work-item-2', testName: 'Malaria parasite test' }
+    request({}, [ready(), ready('work-item-2', { testName: SECOND.testName })])
+    const { closes } = safari()
+    await open({}, [item(SECOND)]); await forPaper(); tick('Malaria parasite test')
+    const go = holdTheFile()
+    await confirm(); await press(PAPER); await press('Cancel', sheet())
+    closes(); await go()
+    await waitFor(() => expect(said()).toContain(NEVER_PRINTED))
+    await backAndOpen(SECOND.testName)
+    expect(said()).toContain(NEVER_PRINTED)
   })
 
   it('counts a paper as printed where the page prints itself because its PDF couldn’t be made', async () => {

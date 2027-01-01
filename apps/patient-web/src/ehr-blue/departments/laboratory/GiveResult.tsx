@@ -160,13 +160,15 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   useEffect(() => {
     if (!settled) return
     setDoubt(null); setRefused(''); setOpening(false)
+    // The focus was on the words, or on "Start again", and goes with them.
+    focus(['to', 'here', 'name'].map(box => `${id}-${box}`), true)
     reread.current()
-  }, [settled])
+  }, [settled, focus, id])
 
   function ask(form: HandOverForm) {
     if (busy) return
     // One whose answer was lost is asked about again as it was sent, and as nothing else.
-    const again = tries.begin(press => sentAs(form, press.draft).sent === press.sent)
+    const again = tries.begin(form, press => sentAs(press.body.form, press.draft).sent === press.sent)
     made.current = null
     setSaid(''); setPrinted(null); quiet(); setAsking(form); onRefused(null)
     setDoubt(again); setDraft(again?.draft ?? EMPTY); setProblem(null); setRefused(again ? stillUnknown(form) : '')
@@ -240,7 +242,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
 
   async function printNow(now: Press) {
     // In the press: Safari opens the paper's own tab only then.
-    const job: ReturnType<typeof start> = start('slip', () => { now.out -= 1; tries.note(now); setOnPaper(current => current === job ? null : current) })
+    const job: ReturnType<typeof start> = start('slip', () => { tries.notOut(now); setOnPaper(current => current === job ? null : current) })
     printing.current = job
     const came = await send(now)
     if (printing.current !== job) return

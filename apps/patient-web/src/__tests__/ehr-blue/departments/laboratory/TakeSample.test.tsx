@@ -384,11 +384,12 @@ describe('Take the sample', () => {
     expect(document.body.textContent).not.toContain('(0)')
   })
 
+  const tooYoung = () => screen.getByText(/not taken at the counter at this age/).textContent
   it('doesn’t take a test that isn’t for this age, says so, and goes on from the one that was taken', async () => {
     const no = { ...SUGAR, notForAge: true }
     await open([no, FBC])
     expect(screen.queryByRole('checkbox', { name: 'Fasting blood sugar' })).toBeNull()
-    expect(screen.getByText('Fasting blood sugar: not taken at the counter at this age.')).toBeTruthy()
+    expect(tooYoung()).toContain('Fasting blood sugar: not taken at the counter at this age. Cancel it on the request, L-000121.')
     tick(...CHECKS)
     api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [no, { ...FBC, sample: sample({ collectedAt: new Date(NOW).toISOString() }) }]))
     await click('Drawn and received')
@@ -403,7 +404,7 @@ describe('Take the sample', () => {
 
   it('asks for nothing where no test can be taken at this age', async () => {
     await open([{ ...SUGAR, notForAge: true }])
-    expect(screen.getByText('Fasting blood sugar: not taken at the counter at this age.')).toBeTruthy()
+    expect(tooYoung()).toContain('Fasting blood sugar: not taken at the counter at this age.')
     expect([screen.queryAllByRole('checkbox'), screen.queryByRole('button', { name: /^Drawn/ })]).toEqual([[], null])
   })
 

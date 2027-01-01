@@ -23,6 +23,8 @@ import { useEveryMinute, useLasting } from './calls'
 import { NOT_NOW, whyNot } from './handOver'
 import { HandOvers } from './HandOvers'
 import { leftText, useTries } from './handOverTries'
+import { OlderItem, useOlderItem } from './olderItem'
+import { RequestLink, SearchAll } from './RequestLinks'
 import { useWalkInRequest } from './walkInRequest'
 import { GiveResult, Said } from './GiveResult'
 import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem } from './stage'
@@ -57,14 +59,20 @@ export function Results() {
   const items = (read.value?.items ?? []).filter(item => stageOf(item) === 'done' && !withdrawnItem(item) && !item.walkIn?.ended)
   // Today's work list sends no stage past the sample, so it can't say which results are released: then this list says so, not "none".
   const listsResults = (read.value?.items ?? []).some(listSaysStage)
-  const chosen = id ? read.value?.items.find(item => item.id === id) ?? null : null
+  const listed = id ? read.value?.items.find(item => item.id === id) ?? null : null
+  const older = useOlderItem(facilityId, id, read.value ? listed !== null : undefined, read.value)
+  const chosen = listed ?? older.item
   const last = useRef(id)
   useLayoutEffect(() => {
     const was = last.current
     last.current = id
     if (was && !id) focus([`lab-result-${was}`, 'lab-results-title'], true)
   }, [id, focus])
-  const stale = Boolean(id && read.value && !chosen)
+  // One read by itself takes the place of the page that waited for it.
+  const came = older.item?.id
+  useLayoutEffect(() => { if (came) focus('lab-record-title', true) }, [came, focus])
+  const waits = older.looking || older.error !== null
+  const stale = Boolean(id && read.value && !chosen && !waits)
   useLayoutEffect(() => { if (stale) navigate(RESULTS_HREF, { replace: true }) }, [stale, navigate])
 
   if (!facilityId || !canRead) return <div className="flex flex-col gap-5"><PageHeader title="Results" />
@@ -76,11 +84,15 @@ export function Results() {
 
   return <div>
     {chosen ? <ResultView key={chosen.id} facilityId={facilityId} item={chosen} permissions={permissions} /> : null}
-    <div hidden={Boolean(chosen)} className="flex flex-col gap-5">
+    {waits ? <OlderItem older={older} back={{ to: RESULTS_HREF, label: 'Back to results' }} /> : null}
+    <div hidden={Boolean(chosen) || waits} className="flex flex-col gap-5">
       <PageHeader title={<span id="lab-results-title" tabIndex={-1} className="outline-none">Results</span>}
         actions={<Button icon={RotateCcw} loading={read.loading && read.value !== null} onClick={() => void read.refresh()}>Refresh</Button>} />
-      <Input icon={Search} type="search" aria-label="Search results" placeholder="Name, test or number" value={search}
-        onChange={event => setSearch(event.target.value)} className="@3xl:max-w-md" />
+      <div className="flex flex-wrap items-center gap-2">
+        <Input icon={Search} type="search" aria-label="Search results" placeholder="Name, test or number" value={search}
+          onChange={event => setSearch(event.target.value)} className="min-w-0 flex-[1_1_14rem] @3xl:max-w-md" />
+        <SearchAll facilityId={facilityId} typed={search} />
+      </div>
       <PageState loading={read.loading} error={read.error || null} hasData={read.value !== null} onRetry={() => void read.refresh()} what="results" rows={4}
         empty={shown.length === 0 ? { icon: FileText, title: search.trim() ? 'Nothing matches' : listsResults ? 'No results released yet' : 'Results aren’t listed here yet',
           description: search.trim() ? 'Check the spelling.' : listsResults ? 'Results show here once they are checked and released.'
@@ -213,7 +225,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
     focus('lab-record-title')
   }
 
-  return <FormPage wide back={{ to: RESULTS_HREF, label: 'Back to results' }}
+  return <FormPage wide back={{ to: RESULTS_HREF, label: 'Back to results' }} description={walkIn ? <>Request <RequestLink requestId={walkIn.requestId} number={walkIn.number} /></> : undefined}
     title={<span id="lab-record-title" tabIndex={-1} className="outline-none">{item.testName ?? 'Lab test'}</span>}>
     {request.data ? requestBanner(request.data.details) : personBanner(person)}
     <Card>

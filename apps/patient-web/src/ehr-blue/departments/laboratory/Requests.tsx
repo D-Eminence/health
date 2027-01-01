@@ -8,7 +8,7 @@ import { useFocusById } from '../../../staff/focus'
 import type { FoundRequest, WalkInRequest } from '../../../staff/labWalkIns'
 import { useDeptAccess } from '../parts/access'
 import { OneRequest } from './OneRequest'
-import { carriedSearch, carrySearch, requestHref, searchedFor, SEARCH_BY, SEARCH_MAX } from './requestSearch'
+import { keepSearch, keptSearch, requestHref, searchedFor, SEARCH_BY, SEARCH_MAX } from './requestSearch'
 import { ageWords, ENDED, sexWord } from './stage'
 import { walkInAnswer } from './walkInAnswer'
 
@@ -36,7 +36,7 @@ export function Requests() {
 function Find({ facilityId, permissions }: { readonly facilityId: string; readonly permissions: readonly string[] }) {
   const id = openId(useLocation().pathname)
   const focus = useFocusById()
-  const [typed, setTyped] = useState(carriedSearch)
+  const [typed, setTyped] = useState(() => keptSearch(facilityId))
   const [wrong, setWrong] = useState(false)
   const [found, setFound] = useState<Found | null>(null)
   /** The last search asked for: an answer to one before it is dropped. */
@@ -53,16 +53,16 @@ function Find({ facilityId, permissions }: { readonly facilityId: string; readon
   function search(text: string) {
     const q = searchedFor(text)
     setWrong(q === null)
+    keepSearch(facilityId, text)
     if (q === null) { document.getElementById('lab-find')?.focus(); return }
     void look(q, text.trim(), 1, [])
   }
-  // What was typed on the page they come from is looked for at once.
+  // What was typed on the page they come from is looked for at once, and what was searched for here last is found again.
   const arrive = useRef(search)
   useEffect(() => {
-    const text = carriedSearch()
-    carrySearch('')
+    const text = keptSearch(facilityId)
     if (text) arrive.current(text)
-  }, [])
+  }, [facilityId])
 
   const last = useRef(id)
   useLayoutEffect(() => {

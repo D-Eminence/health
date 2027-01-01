@@ -16,20 +16,23 @@ const REASON_MIN = 8
 const REASON_MAX = 500
 
 /** Those that can be cancelled: a result that is there is corrected or withdrawn instead. */
-export const cancellable = (tests: readonly WalkInRequestTest[]) => tests.filter(test => !test.ended && !test.resultId)
+const cancellable = (tests: readonly WalkInRequestTest[]) => tests.filter(test => !test.ended && !test.resultId)
 
 /**
- * "Cancel tests", for what was asked for at the counter and has no result yet: which, and why. One whose sample was never taken comes
- * off the bill, also when it was paid; one whose sample was taken stays on it.
+ * "Cancel tests", below the tests of a request, for those that have no result yet: which, and why. One whose sample was never taken comes
+ * off the bill, also when it was paid; one whose sample was taken stays on it. The sheet keeps to the tests it was opened with: the
+ * request is read again beneath it, and a press whose answer never came must stay the same press.
  */
-export function CancelTests({ facilityId, requestId, tests, subject, onDone, onMoved }: {
+export function CancelTests({ facilityId, requestId, tests: all, subject, onDone, onMoved }: {
   readonly facilityId: string; readonly requestId: string; readonly tests: readonly WalkInRequestTest[]; readonly subject: ReactNode
   readonly onDone: (cancelled: readonly WalkInRequestTest[], answer: TestsCancelled) => void
   /** The sheet is closed, and what is shown is to be read again: `why` where the request isn't as it was, or '' where an answer never came. */
   readonly onMoved: (why: string) => void
 }) {
   const id = useId()
+  const now = cancellable(all)
   const [open, setOpen] = useState(false)
+  const [tests, setTests] = useState(now)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
   const [reason, setReason] = useState('')
   const [other, setOther] = useState('')
@@ -42,7 +45,8 @@ export function CancelTests({ facilityId, requestId, tests, subject, onDone, onM
   useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
 
   function start() {
-    setChosen(new Set(tests.length === 1 ? [tests[0]!.workItemId] : []))
+    setTests(now)
+    setChosen(new Set(now.length === 1 ? [now[0]!.workItemId] : []))
     setReason(''); setOther(''); setProblem(null); setRefused('')
     setOpen(true)
   }
@@ -54,7 +58,6 @@ export function CancelTests({ facilityId, requestId, tests, subject, onDone, onM
 
   async function save() {
     if (busy) return
-    // The request is read again while the sheet is open: one that was ended meanwhile isn't sent.
     const these = tests.filter(test => chosen.has(test.workItemId)), typed = other.trim().replace(/\s+/g, ' ')
     if (these.length === 0) return lacks('tests', 'Tick at least one test.', `${id}-${tests[0]?.workItemId}`)
     if (!reason) return lacks('reason', 'Choose why.', `${id}-why-0`)
@@ -76,8 +79,8 @@ export function CancelTests({ facilityId, requestId, tests, subject, onDone, onM
   const lacking = (at: 'tests' | 'reason') => problem?.at === at ? <p id={`${id}-wrong`} className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null
 
   return <>
-    <Button id="lab-cancel-tests" variant="danger" icon={Ban} onClick={start}>{tests.length === 1 ? 'Cancel this test' : 'Cancel tests'}</Button>
-    <ConfirmSheet open={open} onClose={close} busy={busy} destructive subject={subject} title={tests.length === 1 ? 'Cancel this test' : 'Cancel tests'} closeLabel="Go back"
+    {now.length > 0 ? <div className="border-t border-line px-5 py-4"><Button id="lab-cancel-tests" variant="danger" icon={Ban} onClick={start}>{now.length === 1 && all.length === 1 ? 'Cancel this test' : 'Cancel tests'}</Button></div> : null}
+    <ConfirmSheet open={open} onClose={close} busy={busy} destructive subject={subject} title={tests.length === 1 ? `Cancel ${tests[0]!.testName}` : 'Cancel tests'} closeLabel="Go back"
       confirmLabel={busy ? 'Saving…' : chosen.size > 1 ? 'Cancel these tests' : 'Cancel the test'} onConfirm={() => void save()}
       effect="Nothing more is done for a test that is cancelled, and no result comes." undo="It can’t be brought back. To do it after all, take a new request.">
       <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">

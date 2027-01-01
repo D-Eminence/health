@@ -1,3 +1,4 @@
+import { staffSessionGeneration } from '../../../staff/session'
 import { typedText } from '../../../typedNumber'
 import { normalizePhone } from '../pharmacy/walkIn'
 
@@ -20,9 +21,10 @@ export function searchedFor(typed: string): string | null {
 }
 
 /**
- * What was typed in the search of another page of the laboratory, on its way to this one. It can be a name or a phone number, so it is
- * never in an address, which a browser keeps, nor in its storage.
+ * What a request was last searched by at a laboratory, or was typed in the search of another of its pages on the way to this one. It can
+ * be a name or a phone number, so it is never in an address, which a browser keeps, nor in its storage: in this module's memory only,
+ * for the staff session that typed it.
  */
-let carried = ''
-export const carrySearch = (typed: string) => { carried = typed }
-export const carriedSearch = () => carried
+let last = { session: -1, facilityId: '', text: '' }
+export const keepSearch = (facilityId: string, text: string) => { last = { session: staffSessionGeneration(), facilityId, text } }
+export const keptSearch = (facilityId: string) => last.session === staffSessionGeneration() && last.facilityId === facilityId ? last.text : ''

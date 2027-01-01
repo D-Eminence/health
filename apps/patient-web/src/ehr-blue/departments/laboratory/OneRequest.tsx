@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
 import { formatDate, formatDateTime, formatPhone } from '@hid/ui/display'
 import { ArrowRight, RotateCcw } from 'lucide-react'
 import { FormPage, PageState } from '../../../kasuwa/parts'
@@ -9,7 +8,7 @@ import type { WalkInRequest, WalkInRequestTest } from '../../../staff/labWalkIns
 import { naira } from '../commerce/money'
 import { useTabReturn } from '../commerce/useTabReturn'
 import { useEveryMinute, useLasting } from './calls'
-import { cancellable, CancelTests } from './CancelTests'
+import { CancelTests } from './CancelTests'
 import { Said } from './GiveResult'
 import { whyNot } from './handOver'
 import { HandOvers } from './HandOvers'
@@ -25,7 +24,7 @@ const person = ({ name, relation }: NonNullable<WalkInRequest['details']['guardi
 /** Where a test stands, in the words the other pages have for it, and the page that goes on with it. */
 function standing(test: WalkInRequestTest): { readonly text: string; readonly to: string | null; readonly go: string } {
   const work = `/provider/laboratory/work/${encodeURIComponent(test.workItemId)}`
-  if (test.ended) return { text: ENDED, to: null, go: '' }
+  if (test.ended) return { text: `${ENDED}.`, to: null, go: '' }
   if (waitsForSample(test)) return { text: test.notForAge ? 'Not for this age.' : test.takeAgain ? 'A new sample is needed.' : 'Waiting for the sample.', to: work, go: 'Take the sample' }
   if (!test.resultId) return { text: 'Being tested.', to: work, go: 'Open the test' }
   const why = whyNot(test, 'paper')
@@ -39,8 +38,8 @@ function standing(test: WalkInRequestTest): { readonly text: string; readonly to
 export function OneRequest({ facilityId, requestId, permissions, onRead }: {
   readonly facilityId: string; readonly requestId: string; readonly permissions: readonly string[]; readonly onRead: (request: WalkInRequest) => void
 }) {
-  const from = (useLocation().state as { from?: unknown } | null)?.from
-  const back = typeof from === 'string' && /^\/provider\/laboratory\/[a-z]/.test(from) ? { to: from, label: 'Back' } : { to: REQUESTS_HREF, label: 'Back to the requests' }
+  // Or to the page that opened it (RequestLink): the page's heading sees to that.
+  const back = { to: REQUESTS_HREF, label: 'Back to the requests' }
   const read = useLasting(requestId, useWalkInRequest(facilityId, requestId))
   const request = read.data
   useTabReturn(read.reload)
@@ -56,7 +55,6 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
     <PageState loading={read.status === 'loading'} error={error} hasData={false} onRetry={read.reload} what="the request">{null}</PageState>
   </FormPage>
   const { details, bill, tests, request: { takenAt, takenBy, outside, clinicalNote, priority } } = request
-  const open = cancellable(tests)
   /** Where there is nothing to pay and nothing to give back. */
   const settled = !bill || bill.status === 'void' ? 'Nothing is on a bill.' : owed({ billId: bill.id, status: bill.status, dueKobo: bill.dueKobo }) || bill.refundDueKobo ? '' : 'Nothing is owed.'
   return <FormPage wide title={title} back={back} description={`Taken ${formatDateTime(takenAt)}${takenBy ? ` by ${takenBy}` : ''}`}
@@ -77,15 +75,13 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
           {to ? <Button size="sm" to={to} iconRight={ArrowRight}>{go}<span className="sr-only">: {test.testName}</span></Button> : null}
         </li> })}
       </ul>
-      {open.length > 0 && permissions.includes('lab.walk-in.create') ? <div className="border-t border-line px-5 py-4">
-        <CancelTests facilityId={facilityId} requestId={requestId} tests={open} subject={requestBanner(details, true)}
+      {permissions.includes('lab.walk-in.create') ? <CancelTests facilityId={facilityId} requestId={requestId} tests={tests} subject={requestBanner(details, true)}
           onDone={(cancelled, answer) => {
             setMoved('')
             setSaid([`Cancelled: ${cancelled.map(test => test.testName).join(', ')}.`, answer.refundDueKobo > 0 ? `Money to give back: ${naira(answer.refundDueKobo)}.` : ''].filter(Boolean).join(' '))
             read.reload(); focus('lab-request-said')
           }}
-          onMoved={why => { setSaid(''); setMoved(why); read.reload() }} />
-      </div> : null}
+          onMoved={why => { setSaid(''); setMoved(why); read.reload() }} /> : null}
     </Card>
     <Card>
       <CardHeader as="h2" title="Bill" />
