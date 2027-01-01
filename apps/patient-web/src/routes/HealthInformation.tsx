@@ -13,7 +13,7 @@ import { useActionFocus, useRetryFocus } from './actionFocus'
 import { ItemName } from '../ItemName'
 import { useShownOnceServed, type ProfileResource } from './ProfileCoverage'
 import { ProfileSection } from './ProfileSection'
-import { Button, Field, Select, Textarea } from '../kasuwa/ui'
+import { Alert, Button, Field, Select, Textarea } from '../kasuwa/ui'
 import { Modal } from '../kasuwa/interactive'
 import { LoadingRows } from '../kasuwa/parts'
 import { Hint, LoadProblem, Problem, Saved } from './profileParts'
@@ -57,13 +57,6 @@ function longestText(draft: Draft, withHistory: boolean): TextKey {
   return fields.reduce((longest, field) => bytes(field) > bytes(longest) ? field : longest)
 }
 
-/** After a save refused as changed elsewhere: the latest saved, with each answer the patient changed kept as they typed it. */
-function keepChanges(draft: Draft, before: Draft, latest: Draft): Draft {
-  const merged = { ...latest } as Record<keyof Draft, string>
-  for (const field of Object.keys(draft) as Array<keyof Draft>) if (draft[field] !== before[field]) merged[field] = draft[field]
-  return merged as unknown as Draft
-}
-
 interface Draft {
   bloodGroup: BloodGroup | ''
   genotype: Genotype | ''
@@ -77,6 +70,11 @@ interface Draft {
   familyHistory: string
   immunizations: string
 }
+
+const ANSWERS: ReadonlyArray<keyof Draft> = [...HEALTH_FIELDS, ...HISTORY_FIELDS]
+/** What an answer says, to compare two: as it is sent, so the spaces around it and the signs that aren't kept don't make it another one. */
+const says = (draft: Draft, field: keyof Draft): string => sentText(multiLine(draft[field])) ?? ''
+const sameAnswers = (a: Draft, b: Draft) => ANSWERS.every(field => says(a, field) === says(b, field))
 
 const historyDraft = (history: HistoryFields | null | undefined) =>
   Object.fromEntries(HISTORY_FIELDS.map(field => [field, history?.[field] ?? ''])) as Record<HistoryField, string>
@@ -154,17 +152,60 @@ const historyOf = (draft: Draft): HistoryFields =>
  */
 export const neverSaved = (saved: HealthProfile): boolean => saved.rowVersion === 0
 
-const sameFields = (a: HealthFields, b: HealthFields) => HEALTH_FIELDS.every(field => a[field] === b[field])
-/** The history is compared only where it is served. */
-const sameHistory = (draft: Draft, history: HistoryFields | null) =>
-  history === null || HISTORY_FIELDS.every(field => sentText(draft[field]) === history[field])
-
 /** Where the form starts: what the patient saved, or, until they first save, what they kept in hid-1.0. */
 const startOf = (saved: HealthProfile, fromHid1: ImportedHealthProfile | null): Draft =>
   neverSaved(saved) && fromHid1 ? draftFromImported(fromHid1) : draftOf(saved)
 
-const CONFLICT = 'Your health information was changed somewhere else, so this wasn’t saved. '
-  + 'The latest is shown, and your changes are kept. Check them, then save again.'
+/** The same, to tell what was changed since then in another place: an old answer that doesn't fit its box counts whole. */
+function beganWith(saved: HealthProfile, fromHid1: ImportedHealthProfile | null): Draft {
+  const start = startOf(saved, fromHid1)
+  if (!neverSaved(saved) || !fromHid1) return start
+  return { ...start, ...Object.fromEntries(HEALTH_TEXT_FIELDS.map(field => [field, tooLongFor(fromHid1.content[OLD_TEXTS[field].name]) ?? start[field]])) }
+}
+
+/**
+ * The latest saved, with each answer that the patient changed here kept as they typed it. `before` is what was saved when they
+ * did, `none` the boxes they said to save empty, and `unsure` the saves of this page that had no answer: what one of those
+ * says was not changed elsewhere. Where the patient's allergies say none, and one was saved elsewhere, that one is shown:
+ * the none was said without it.
+ */
+function withLatest(draft: Draft, latest: Draft, known: { before: Draft; started: Draft; none: readonly HealthTextField[]; unsure: readonly Draft[] }) {
+  const next: Record<keyof Draft, string> = { ...latest }, started: Record<keyof Draft, string> = { ...known.started }
+  let elsewhere = false, allergy = false
+  for (const field of ANSWERS) {
+    const typed = says(draft, field), before = says(known.before, field), now = says(latest, field)
+    const fromHere = now !== before && known.unsure.some(sent => says(sent, field) === now)
+    const news = now !== before && !fromHere
+    if (news) elsewhere = true
+    if (fromHere) started[field] = now
+    if (news && field === 'allergies' && !saysSomething(typed) && saysSomething(now)) allergy = true
+    else if (typed !== before || (typed === '' && known.none.some(said => said === field))) next[field] = typed === now ? latest[field] : draft[field]
+  }
+  return { draft: next as unknown as Draft, started: started as unknown as Draft, elsewhere, allergy }
+}
+
+const CHANGED_ELSEWHERE = 'Your health information was changed somewhere else, so this wasn’t saved. '
+const CONFLICT = `${CHANGED_ELSEWHERE}The latest is shown, and your changes are kept. Check them against what was saved, then save again.`
+/** The same while the latest is read, once that failed, and where nothing of the patient's is left to save. */
+const CONFLICT_READING = `${CHANGED_ELSEWHERE}Loading the latest…`
+const CONFLICT_UNREAD = `${CHANGED_ELSEWHERE}What you wrote is still here, but we couldn’t load the latest. Try again.`
+const CONFLICT_LATEST = `${CHANGED_ELSEWHERE}The latest is shown.`
+const ALLERGY_ELSEWHERE = 'An allergy was saved from another place. It is shown now.'
+/** Refused, as an earlier save from here, which had no answer, was made all the same: nothing was changed elsewhere. */
+const EARLIER_SAVED = 'Your earlier changes were saved. Save again to keep what you’ve changed since.'
+const SAVED = 'Health information saved.'
+
+/** What is said at the heading and at Save about another place, once the latest is shown. */
+interface News {
+  /** An allergy saved elsewhere took the place of a none: it stands in the box still, or the patient has changed that since. */
+  allergy: 'shown' | 'changed' | null
+  /** The latest is shown, and nothing of the patient's is left to save. */
+  latest: boolean
+  /** Only an earlier save of this page's own was found. */
+  earlier: boolean
+}
+const NO_NEWS: News = { allergy: null, latest: false, earlier: false }
+
 /**
  * Whether all that was written is still there and only more was put in, in one place: whole words, or letters in one word, as
  * while typing. Spaces, lines and punctuation don't count. Other words pasted over the first may hold all its letters
@@ -192,7 +233,7 @@ function addedInOnePlace(had: readonly string[], has: readonly string[]): boolea
 const TOO_LONG = 'This is too long to save. Shorten the longer answers, then save again.'
 /** The save was sent and no answer to it came, or none that can be read: it may have been made all the same. */
 const UNSURE = 'We couldn’t tell if this was saved. Check your connection, then save again.'
-const unanswered = (cause: unknown) => !isHidApiError(cause) || [0, 408, 504].includes(cause.status) || ['REQUEST_TIMEOUT', 'INVALID_RESPONSE'].includes(cause.code)
+const unanswered = (cause: unknown): boolean => !isHidApiError(cause) || [0, 408, 504].includes(cause.status) || ['REQUEST_TIMEOUT', 'INVALID_RESPONSE'].includes(cause.code)
 
 function savedOn(value: string | null) {
   return formatDateTime(value) || null
@@ -239,27 +280,54 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   const [notice, setNotice] = useState<string | null>(null)
   // The answer to shorten when the save was too long to send (HE-14).
   const [tooLong, setTooLong] = useState<TextKey | null>(null)
-  // A save refused as changed elsewhere: the next reading keeps what the patient changed (HE-07).
-  const [keepDraft, setKeepDraft] = useState(false)
+  // What is known of another place that saves the same answers (HE-07): what each was when this page started or last saved,
+  // the boxes the patient said to save empty, this page's saves that had no answer, and its own save, as it was answered.
+  const [started, setStarted] = useState<Draft | null>(() => saved ? beganWith(saved, fromHid1) : null)
+  const [none, setNone] = useState<readonly HealthTextField[]>([])
+  const [unsure, setUnsure] = useState<readonly Draft[]>([])
+  const [own, setOwn] = useState<HealthProfile | null>(null)
+  // A save refused as changed elsewhere, until a newer version than the one it was made against is shown.
+  const [refused, setRefused] = useState<{ version: number; sent: Draft; reading: boolean } | null>(null)
+  const [news, setNews] = useState<News>(NO_NEWS)
+  const shownAt = useRef(-Infinity)
   const heading = useRef<HTMLHeadingElement>(null)
   const focusAfter = useActionFocus()
   const retryFocus = useRetryFocus(heading)
 
-  // A new reading, or the hid-1.0 details arriving, starts the form again where it starts, unless the patient has
-  // changed it meanwhile and it was not saved somewhere else.
+  // A new reading, or the hid-1.0 details arriving, starts the form again where it starts, unless the patient has changed it
+  // meanwhile: what they changed then stays, and what was saved in another place is shown for the rest.
   const [basis, setBasis] = useState({ saved, fromHid1 })
   if (saved !== basis.saved || fromHid1 !== basis.fromHid1) {
     const before = basis.saved === null ? null : startOf(basis.saved, basis.fromHid1)
-    const untouched = draft === null || before === null || (sameFields(fieldsOf(draft), fieldsOf(before)) && HISTORY_FIELDS.every(field => draft[field] === before[field]))
     setBasis({ saved, fromHid1 })
-    if (saved && keepDraft && draft && before) { setKeepDraft(false); setDraft(keepChanges(draft, before, startOf(saved, fromHid1))) }
-    else if (saved && (untouched || saved.rowVersion !== basis.saved?.rowVersion)) setDraft(startOf(saved, fromHid1))
+    if (saved) {
+      const latest = startOf(saved, fromHid1), newer = saved.rowVersion !== basis.saved?.rowVersion
+      const untouched = before !== null && draft !== null && sameAnswers(draft, before) && none.length === 0 && !busy && !refused
+      if (!draft || !before || !started || untouched || saved === own) {
+        setDraft(latest); setStarted(beganWith(saved, fromHid1)); setNews(NO_NEWS)
+      } else if (newer) {
+        const merged = withLatest(draft, latest, { before, started, none, unsure })
+        setDraft(merged.draft); setStarted(merged.started)
+        setNews({ allergy: merged.allergy ? 'shown' : null, latest: false, earlier: !merged.elsewhere && unsure.length > 0 })
+      }
+      if (newer) {
+        // What was not known, or was asked of the old text, is settled.
+        setNone([]); setUnsure([])
+        if (error === UNSURE || error === NEEDS_TICK) setError(null)
+      }
+    }
+  } else if (refused && saved && draft && saved.rowVersion !== refused.version) {
+    // The latest is shown after a refusal: what is said goes by what is left to save.
+    setRefused(null)
+    if (!sameAnswers(draft, draftOf(saved))) setError(news.earlier ? EARLIER_SAVED : CONFLICT)
+    else if (news.earlier || sameAnswers(refused.sent, draftOf(saved))) setNotice(SAVED)
+    else if (news.allergy === null) setNews({ ...news, latest: true })
   }
 
   const seeded = saved !== null && neverSaved(saved) && fromHid1 !== null
   // A form started from hid-1.0 can be saved as it stands, even emptied: that is how the patient says "none".
   const history = saved?.history ?? null
-  const changed = saved !== null && draft !== null && (seeded || !sameFields(fieldsOf(draft), saved) || !sameHistory(draft, history))
+  const changed = saved !== null && draft !== null && (seeded || !sameAnswers(draft, draftOf(saved)))
   // Until the first save clinicians read the old allergies whole, and from then on what is saved. So where they don't fit,
   // nothing is saved until the patient says that they wrote every one (of the text the tick was given for).
   const [ticked, setTicked] = useState<string | null>(null)
@@ -282,6 +350,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
     if (field === 'allergies' && draft && !onlyAdds(draft.allergies, value)) setTicked(null)
     setDraft(current => current ? { ...current, [field]: value } : current)
     setNotice(null)
+    if (news.latest || (field === 'allergies' && news.allergy)) setNews({ ...news, latest: false, allergy: field === 'allergies' && news.allergy ? 'changed' : news.allergy })
     if (field === tooLong) setTooLong(null)
   }
 
@@ -292,9 +361,23 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
     document.getElementById(`health-${field}`)?.focus()
   }
 
+  /**
+   * Reads the latest after a refusal. Then to what is said about it: the heading, where an allergy came or nothing of the
+   * patient's is left to save; otherwise Save, as the heading shows the time of the other save, as if this one was saved.
+   */
+  const readLatest = async (failedAt: () => HTMLElement | null = () => null) => {
+    setRefused(now => now && { ...now, reading: true })
+    await resource.reload()
+    setRefused(now => now && { ...now, reading: false })
+    shownAt.current = performance.now()
+    focusAfter(() => document.getElementById('health-news') ? heading.current
+      : failedAt() ?? document.querySelector<HTMLButtonElement>('#health-save:not(:disabled)') ?? heading.current)
+  }
+
   const save = async (answered: readonly HealthTextField[] = []) => {
     setAsking(null)
-    if (!saved || !draft || busy || !changed) return
+    if (!saved || !draft || busy || refused?.reading || !changed) return
+    setRefused(null); setNews(NO_NEWS)
     const pasted = HEALTH_TEXT_FIELDS.find(field => (sentText(draft[field]) ?? '').length > HEALTH_TEXT_LIMIT)
     if (pasted) { tooLongAt(pasted); return }
     // Save keeps the focus: the reason stands beside it.
@@ -308,20 +391,21 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
       tooLongAt(longestText(draft, history !== null))
       return
     }
-    setBusy(true); setError(null); setNotice(null); setTooLong(null)
+    setBusy(true); setError(null); setNotice(null); setTooLong(null); setNone(answered)
     try {
-      resource.replace(await api.saveHealthProfile(body))
-      setNotice('Health information saved.')
+      const row = await api.saveHealthProfile(body)
+      setOwn(row); resource.replace(row)
+      setNotice(SAVED)
       focusAfter(() => heading.current)
     } catch (cause) {
       if (isHidApiError(cause) && cause.code === 'VERSION_CONFLICT') {
-        setError(CONFLICT); setKeepDraft(true)
-        await resource.reload()
-        // At Save, just under what is said about it: the heading shows the time of the other save, as if this one was saved.
-        // The heading only where nothing of the patient's is left to save.
-        focusAfter(() => document.querySelector<HTMLButtonElement>('#health-save:not(:disabled)') ?? heading.current)
+        // Answered: the boxes can be written in again while the latest is read.
+        setBusy(false)
+        setRefused({ version: saved.rowVersion, sent: draft, reading: true })
+        await readLatest()
         return
       }
+      if (unanswered(cause) || (isHidApiError(cause) && cause.status >= 500)) setUnsure(saves => [...saves, draft])
       setError(unanswered(cause) ? UNSURE : plainErrorText(cause, 'Couldn’t save. Try again.', { statuses: { 400: CHECK_DETAILS, 422: CHECK_DETAILS } }))
       // The error is just above Save, which keeps focus (HE-06): the refusal does not say which answer it is about.
       focusAfter(() => document.getElementById('health-save'))
@@ -340,43 +424,69 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
     bloodGroup: oldFact(fromHid1?.content.blood_group, bloodGroupOf(fromHid1?.content.blood_group)),
     genotype: oldFact(fromHid1?.content.genotype, genotypeOf(fromHid1?.content.genotype)),
   }
+  /** What is said under a box that differs from what was saved in another place since this page started. */
+  const other = (field: keyof Draft): string | null => {
+    if (!saved || neverSaved(saved) || !draft || !started) return null
+    const now = says(draftOf(saved), field), typed = says(draft, field)
+    if (now === typed || now === says(started, field)) return null
+    const yours = field === 'bloodGroup' || field === 'genotype' ? 'your choice' : 'your text'
+    if (now === '') return `This was left empty somewhere else. If you save now, ${yours} is saved.`
+    return `Saved somewhere else: “${now}”. If you save now, ${typed === '' ? 'it is removed' : `${yours} replaces it`}.`
+  }
+  const otherLine = (field: keyof Draft) => {
+    const text = other(field)
+    return text && <p id={`health-${field}-elsewhere`} className="m-0 text-[13px] [overflow-wrap:anywhere] whitespace-pre-wrap text-ink">{text}</p>
+  }
+  const otherId = (field: keyof Draft) => other(field) && `health-${field}-elsewhere`
+  // What stands at Save. Once nothing is left to save, nothing asks to save again.
+  const said = refused ? refused.reading ? CONFLICT_READING : CONFLICT_UNREAD
+    : error === NEEDS_TICK ? needsTick(draft?.allergies ?? '')
+      : (error === CONFLICT || error === EARLIER_SAVED) && !changed ? null : error
   const when = savedOn(saved?.updatedAt ?? null)
   // A read that failed is said in the heading too: the card's alert is not seen while it is closed.
   return <ProfileSection id="health-information" title="Health information"
     state={resource.error ? 'Could not load' : pending ? 'Loading…' : when ? `Saved ${when}` : null} busy={resource.loading} headingRef={heading}>
+    {/* By the heading, where the focus goes: the allergy, and that the rest wasn't saved yet. */}
+    {(news.allergy === 'shown' || news.latest) && <Alert id="health-news" intent="warning" size="sm" title={news.allergy === 'shown' ? ALLERGY_ELSEWHERE : undefined}>
+      {news.latest ? CONFLICT_LATEST : said === CONFLICT ? CONFLICT : null}</Alert>}
     <Hint id="health-hint">{seeded ? `Filled in from your old Health ID account${HEALTH_TEXT_FIELDS.some(field => old(field) !== null) ? ', where it fits' : ''}. Check it, then save to keep it.` : 'Healthcare providers you share with see that you wrote this.'}</Hint>
     {resource.error && <LoadProblem what="your health information" error={resource.error} buttonRef={retryFocus.button}
-      onRetry={() => retryFocus.retry(resource.reload)} name={<ItemName>loading your health information</ItemName>} />}
+      onRetry={() => { if (refused) void readLatest(() => retryFocus.button.current); else retryFocus.retry(resource.reload) }} name={<ItemName>loading your health information</ItemName>} />}
     <Saved>{notice}</Saved>
     {pending && <LoadingRows rows={2} label="Loading your health information" />}
     {saved && draft && <form className="flex flex-col gap-4" onSubmit={(event: FormEvent) => { event.preventDefault(); void save() }}>
       <div className="grid grid-cols-2 gap-3">
         <Field label={HEALTH_LABELS.bloodGroup} htmlFor="health-bloodGroup" hintId="health-bloodGroup-old" hint={notAChoice.bloodGroup}>
-          <Select id="health-bloodGroup" value={draft.bloodGroup} disabled={busy} aria-describedby={describedBy(notAChoice.bloodGroup && 'health-bloodGroup-old')}
+          <Select id="health-bloodGroup" value={draft.bloodGroup} disabled={busy} aria-describedby={describedBy(notAChoice.bloodGroup && 'health-bloodGroup-old', otherId('bloodGroup'))}
             onChange={event => set('bloodGroup', event.target.value as Draft['bloodGroup'])}>
             <option value="">Not stated</option>
             {BLOOD_GROUPS.map(value => <option key={value} value={value}>{value}</option>)}
           </Select>
+          {otherLine('bloodGroup')}
         </Field>
         <Field label={HEALTH_LABELS.genotype} htmlFor="health-genotype" hintId="health-genotype-old" hint={notAChoice.genotype}>
-          <Select id="health-genotype" value={draft.genotype} disabled={busy} aria-describedby={describedBy(notAChoice.genotype && 'health-genotype-old')}
+          <Select id="health-genotype" value={draft.genotype} disabled={busy} aria-describedby={describedBy(notAChoice.genotype && 'health-genotype-old', otherId('genotype'))}
             onChange={event => set('genotype', event.target.value as Draft['genotype'])}>
             <option value="">Not stated</option>
             {GENOTYPES.map(value => <option key={value} value={value}>{value}</option>)}
           </Select>
+          {otherLine('genotype')}
         </Field>
       </div>
       {HEALTH_TEXT_FIELDS.map(field => {
         const whole = old(field), words = OLD_TEXTS[field], length = draft[field].trim().length, over = length > HEALTH_TEXT_LIMIT
+        // Nor is one that was pasted there cut once the old text is gone: it is said to be too long until it fits.
+        const uncut = whole !== null || draft[field].length > HEALTH_TEXT_LIMIT
         return <Field key={field} label={HEALTH_LABELS[field]} htmlFor={`health-${field}`} hintId={`health-${field}-hint`}
           hint={`${TEXT_HINTS[field]} ${LIMIT_HINT}`}>
           {whole && <p id={`health-${field}-old`} className="m-0 text-[13px] text-ink">Your old Health ID {words.more}. All of it is shown below. <strong>{words.again}</strong></p>}
           {/* The old text stands under this box, to copy from: a paste is not cut without a word there, but said to be too long. */}
-          <Textarea id={`health-${field}`} rows={3} maxLength={whole ? undefined : HEALTH_TEXT_LIMIT} value={draft[field]} readOnly={busy}
-            onChange={event => set(field, whole ? multiLine(event.target.value) : multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
+          <Textarea id={`health-${field}`} rows={3} maxLength={uncut ? undefined : HEALTH_TEXT_LIMIT} value={draft[field]} readOnly={busy}
+            onChange={event => set(field, uncut ? multiLine(event.target.value) : multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
             aria-invalid={tooLong === field && error ? true : undefined}
-            aria-describedby={describedBy(`health-${field}-hint`, whole && `health-${field}-old`, over && `health-${field}-over`, tooLong === field && error && 'health-error',
+            aria-describedby={describedBy(otherId(field), `health-${field}-hint`, whole && `health-${field}-old`, over && `health-${field}-over`, tooLong === field && error && 'health-error',
               field === 'allergies' && error === NEEDS_TICK && 'health-error')} />
+          {otherLine(field)}
           {over && <p id={`health-${field}-over`} className="m-0 text-[13px] font-medium text-danger-ink">
             {`This has ${length.toLocaleString('en-NG')} characters. Up to ${HEALTH_TEXT_LIMIT.toLocaleString('en-NG')} can be saved.`}</p>}
           {whole && <div className="flex flex-col gap-2 rounded-md p-3 text-[13px] text-ink ring-1 ring-line">
@@ -397,11 +507,16 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
           <Textarea id={`health-${field}`} rows={3} maxLength={HEALTH_TEXT_LIMIT} value={draft[field]} readOnly={busy}
             onChange={event => set(field, multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
             aria-invalid={tooLong === field && error ? true : undefined}
-            aria-describedby={describedBy(`health-${field}-hint`, tooLong === field && error && 'health-error')} />
+            aria-describedby={describedBy(otherId(field), `health-${field}-hint`, tooLong === field && error && 'health-error')} />
+          {otherLine(field)}
         </Field>)}
       </fieldset>}
-      {error && <Problem id="health-error">{error === NEEDS_TICK ? needsTick(draft.allergies) : error}</Problem>}
-      <Button id="health-save" type="submit" variant="primary" className="self-start" loading={busy} disabled={busy || !changed}>{busy ? 'Saving…' : 'Save health information'}</Button>
+      {/* Read out at the heading where it stands there too. */}
+      {said && <Problem id="health-error" alert={news.allergy === null}>{said}</Problem>}
+      {/* Just after a refusal, the second press of a double one, or Enter held down, would save over what was not read yet. */}
+      <Button id="health-save" type="submit" variant="primary" className="self-start" loading={busy || refused?.reading} disabled={busy || !changed}
+        onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.preventDefault() }}
+        onClick={event => { if (event.detail > 0 && performance.now() - shownAt.current < 700) event.preventDefault() }}>{busy ? 'Saving…' : 'Save health information'}</Button>
     </form>}
     {/* Not after a save made somewhere else meanwhile: the old answers no longer count then. Each question is its own dialog, so that it is read out. */}
     {asking && old(asking.field) !== null && <Modal key={asking.field} open size="sm" onClose={() => { if (!tooSoon()) goBack(asking.field) }} title={OLD_TEXTS[asking.field].ask}
