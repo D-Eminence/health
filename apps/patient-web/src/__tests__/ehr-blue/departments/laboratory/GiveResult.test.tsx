@@ -287,6 +287,8 @@ describe('on paper', () => {
     refuseOnce(422, 'PRIVATE_TALK_NEEDED')
     await confirm()
     expect(within(sheet()).getByRole('alert').textContent).toContain('Talk in private first, then tick it.')
+    await press('Cancel', sheet())
+    await forPaper()
     tick('We talked in private')
     await confirm()
     expect(sent().at(-1)!.privateTalk).toBe(true)
@@ -416,6 +418,23 @@ describe('on paper', () => {
     view.unmount()
     await act(async () => { answer() })
     expect(papers).toHaveLength(0)
+  })
+
+  it('opens the paper’s own tab in the press, as Safari allows it only then, and closes it if they leave before the answer', async () => {
+    vi.spyOn(navigator, 'vendor', 'get').mockReturnValue('Apple Computer, Inc.')
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15')
+    const tab = { document: document.implementation.createHTMLDocument(''), closed: false, close: vi.fn(), opener: {}, location: { replace: vi.fn() } }
+    const opened = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+    const view = await open()
+    await forPaper()
+    let answer: () => void = () => {}
+    api.handOverLabResult.mockImplementationOnce((...asked: Parameters<typeof serve>) => new Promise(resolve => { answer = () => resolve(serve(...asked)) }))
+    await confirm()
+    expect([opened.mock.calls.length, kept.length, tab.close.mock.calls.length]).toEqual([1, 0, 0])
+    view.unmount()
+    expect(tab.close).toHaveBeenCalled()
+    await act(async () => { answer() })
+    expect([paperPdf.mock.calls.length, tab.location.replace.mock.calls.length, papers.length]).toEqual([0, 0, 0])
   })
 
   it('starts again where the request was corrected meanwhile: what was ticked was about what it said before', async () => {

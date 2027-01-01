@@ -84,7 +84,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   const stillUnsure = useStillUnsure(HAND_OVER_WORDS, WALK_IN_BEFORE_THE_KEY)
   const [asking, setAsking] = useState<HandOverForm | null>(null)
   const [draft, setDraft] = useState<Draft>(EMPTY)
-  /** The server asked for the private talk, where the request didn't say it was needed. */
+  /** The server asked for the private talk, where the request didn't say it was needed: then the page asks for it each time. */
   const [talkAsked, setTalkAsked] = useState(false)
   const [problem, setProblem] = useState<{ readonly box: Box; readonly text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -127,7 +127,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
     made.current = null; sheets.current += 1
     // One whose answer was lost, or whose file never left, keeps its key: the same again is the same hand-over.
     if (!press.current?.unsure && !(press.current?.written && !press.current.out)) press.current = null
-    setDraft(EMPTY); setTalkAsked(false); setProblem(null); setRefused(''); setSaid(''); setPrinted(null); setAsking(form)
+    setDraft(EMPTY); setProblem(null); setRefused(''); setSaid(''); setPrinted(null); setAsking(form)
     onReread()
   }
   function close() {
