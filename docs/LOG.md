@@ -4640,7 +4640,7 @@ coordinator's points on health#460.
   only after they gave their name and date of birth, and only where the test may be told by phone. Until the request is loaded,
   nothing to say is shown, and nobody can tick that they said a result that isn't on the page.
 - **What there is to tell can change while the page is open** (a newer result, another test, another name). The ticks go, the
-  page says so, and the note stays. Of two tests in one call, it names the one that changed or needs no call any more. 
+  page says so, and the note stays. Of two tests in one call, it names the one that changed or needs no call any more.
 - **If it may be someone else's sample** (the server says so of each call, `swapOpen`), a critical result becomes a warning,
   without the value: at once where the result is released, else after the half hour and once the test was repeated. Of a
   changed result nothing is said before it is settled whose sample it is: the call stays on the list.

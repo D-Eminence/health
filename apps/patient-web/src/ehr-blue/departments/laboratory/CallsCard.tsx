@@ -78,9 +78,10 @@ export function CallRow({ group, now }: { readonly group: CallGroup; readonly no
       {first.about === 'ended' ? <p className="m-0 max-w-prose text-[14px] text-ink-2">Still here? If a new sample can be tested and checked within 30 minutes, do that first and ask them to stay.</p> : null}
     </div>
     <div className="flex flex-wrap gap-2">
-      {warn ? <Button icon={Phone} to={warnAddress(first)}>Warn the patient{whom}</Button> : null}
+      {/* To settle whose sample it is can take long: where they may be warned, that is what to do now. */}
+      {warn ? <Button variant={step === 'settle' ? 'primary' : undefined} icon={Phone} to={warnAddress(first)}>Warn the patient{whom}</Button> : null}
       {step === 'call' ? <Button variant="primary" icon={Phone} to={callAddress(first)}>Call{whom}</Button>
-        : <Button variant="primary" iconRight={ArrowRight} to={own}>{STEP_WORDS[step]}{whom}</Button>}
+        : <Button variant={warn && step === 'settle' ? undefined : 'primary'} iconRight={ArrowRight} to={own}>{STEP_WORDS[step]}{whom}</Button>}
     </div>
   </li>
 }
