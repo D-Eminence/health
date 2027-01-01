@@ -1324,6 +1324,18 @@
   margin-top: 12px;
 }
 
+.hid-ehr .hid-ehr-clinical-orders-discussed .hid-ehr-clinical-orders-action-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+/* Who and which test, then the question. */
+.hid-ehr .hid-ehr-clinical-orders-discussed-question {
+  display: grid;
+  gap: 8px;
+}
+
 .hid-ehr .hid-ehr-clinical-orders-revisions {
   margin: 8px 0 0;
   padding: 0;

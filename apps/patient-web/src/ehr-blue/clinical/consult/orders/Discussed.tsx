@@ -313,7 +313,9 @@ export function DiscussedWithPatient({ chart, result, item, test, request = null
       {checking && unknown ? <Announced><p>{CHANGES[unknown].checking}</p></Announced> : null}
       {error ? <ErrorBox>{error}</ErrorBox> : null}
       <ConfirmAction open={asking === 'mark' && !correcting} label={WORDS.mark}
-        description={<><p><strong>{test}</strong> for {patientFacts(chart.patient).name}</p><p>{markQuestion(item, now)}</p></>}
+        description={<div className="hid-ehr-clinical-orders-discussed-question">
+          <p><strong>{test}</strong> for {patientFacts(chart.patient).name}</p><p>{markQuestion(item, now)}</p>
+        </div>}
         onConfirm={mark} onCancel={() => setAsking(null)} />
       <ConfirmAction open={asking === 'withdraw'} label={WORDS.withdraw} description={withdrawQuestion(item, now)} onConfirm={withdraw} onCancel={() => setAsking(null)} />
     </div>
