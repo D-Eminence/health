@@ -490,13 +490,36 @@ describe('a sample that is refused, or whose answer is lost', () => {
   it('finds by itself that it was saved, and asks for no second press', async () => {
     await open()
     api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
-    api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample() }]))
+    api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample({ collectedAt: '2027-01-01T09:00:00.000Z' }) }]))
     tick(...CHECKS)
     await click('Drawn and received')
     expect(await screen.findByText('This was saved. Print the labels now, beside the patient.')).toBeTruthy()
+    expect(screen.queryByText(/taken already/)).toBeNull()
     expect(screen.queryByText(/^We don’t know yet/)).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Print label' }))
     expect(api.takeLabWalkInSamples).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a lost answer, and a sample that is there', () => {
+  it('doesn’t take a colleague’s sample for the one that was sent', async () => {
+    await open()
+    api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
+    api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample({ collectedAt: '2027-01-01T08:58:00.000Z' }) }]))
+    tick(...CHECKS)
+    await click('Drawn and received')
+    expect(await screen.findByText('This sample was taken already. Can’t it be used? Press Sample no good. Full blood count.')).toBeTruthy()
+    expect(screen.queryByText(/^This was saved/)).toBeNull()
+  })
+
+  it('keeps the form, as it was filled, while one of those sent still waits', async () => {
+    await open([FBC, SUGAR])
+    api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
+    api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample({ collectedAt: '2027-01-01T09:00:00.000Z' }) }, SUGAR]))
+    tick(...CHECKS)
+    await click('Drawn and received')
+    expect(screen.getByText(/^We don’t know yet/)).toBeTruthy()
+    expect(CHECKS.map(name => box(name).checked)).toEqual([true, true])
   })
 })
 

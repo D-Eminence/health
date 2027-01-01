@@ -203,9 +203,13 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
       const found = await walkInAnswer(staffApi.labWalkInRequest(facilityId, row.requestId))
       if (gone.current || sent.current !== now || !found.ok) return
       read.replace(found.data)
-      if (found.data.tests.some(test => waitsForSample(test) && now.body.samples.some(({ workItemId }) => workItemId === test.workItemId))) return
+      const theirs = found.data.tests.filter(test => now.body.samples.some(({ workItemId }) => workItemId === test.workItemId))
+      if (theirs.some(waitsForSample)) return
       sent.current = null
-      setRefused(''); setNotice('This was saved. Print the labels now, beside the patient.'); setDraft(EMPTY); setKinds(new Set())
+      // Taken at another time than was sent: it is a colleague's sample that is there, not this one.
+      const others = theirs.filter(test => !test.sample || Date.parse(test.sample.collectedAt) !== Date.parse(now.body.collectedAt))
+      setRefused(others.length > 0 ? `${WALK_IN_WORDS.SAMPLE_ALREADY_TAKEN!} ${others.map(test => test.testName).join(', ')}.` : '')
+      setNotice(others.length > 0 ? '' : 'This was saved. Print the labels now, beside the patient.'); setDraft(EMPTY); setKinds(new Set())
       onChanged()
       focus('lab-take-labels')
       return
