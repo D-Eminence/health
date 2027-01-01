@@ -4519,3 +4519,11 @@ coordinator's points on health#460.
   `labRevisions.tsx`, `HealthIdCard.tsx`.
 - **Tests:** `notPrinted.test.tsx` (new), `printPaper.test.ts`, `print-css.test.ts`, `CardHealthDetails.test.tsx`, and those
   of each page that prints. Fictional data only.
+
+## 2027-01-01: the admin types prices in naira
+
+- **Pricing's box takes naira,** "12,500.00", read as every other amount on the site (`parseNaira`, `amountWords` in
+  `commerce/money.ts`); kobo is sent, as before. It opens with the price as it is, for Edit price and Propose a change.
+- **Under the box** it says how it reads what is typed and, where that is another price, the one of now: "That is
+  ₦1,250,000.00. The price is ₦12,500.00 now." Another currency keeps its minor units.
+- **Code:** `AmountField` in `admin/Pages.tsx`. **Tests:** `admin/__tests__/Pricing.test.tsx`.
