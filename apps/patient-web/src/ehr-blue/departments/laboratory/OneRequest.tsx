@@ -21,11 +21,13 @@ import { owed, useWalkInRequest, waitsForSample } from './walkInRequest'
 
 const person = ({ name, relation }: NonNullable<WalkInRequest['details']['guardian']>) => `${name} (${relation})`
 
-/** Where a test stands, in the words the other pages have for it, and the page that goes on with it. */
+const workHref = (workItemId: string) => `/provider/laboratory/work/${encodeURIComponent(workItemId)}`
+
+/** Where a test stands, in the words the other pages have for it, and the page that goes on with it: the samples have one page for all, below. */
 function standing(test: WalkInRequestTest): { readonly text: string; readonly to: string | null; readonly go: string } {
-  const work = `/provider/laboratory/work/${encodeURIComponent(test.workItemId)}`
+  const work = workHref(test.workItemId)
   if (test.ended) return { text: `${ENDED}.`, to: null, go: '' }
-  if (waitsForSample(test)) return { text: test.notForAge ? 'Not for this age.' : test.takeAgain ? 'A new sample is needed.' : 'Waiting for the sample.', to: work, go: 'Take the sample' }
+  if (waitsForSample(test)) return { text: test.notForAge ? 'Not for this age.' : test.takeAgain ? 'A new sample is needed.' : 'Waiting for the sample.', to: null, go: '' }
   if (!test.resultId) return { text: 'Being tested.', to: work, go: 'Open the test' }
   const why = whyNot(test, 'paper')
   return why ? { text: why, to: work, go: 'Open the test' } : { text: 'Ready to give out.', to: `/provider/laboratory/results/${encodeURIComponent(test.workItemId)}`, go: 'Give the result' }
@@ -55,6 +57,7 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
     <PageState loading={read.status === 'loading'} error={error} hasData={false} onRetry={read.reload} what="the request">{null}</PageState>
   </FormPage>
   const { details, bill, tests, request: { takenAt, takenBy, outside, clinicalNote, priority } } = request
+  const waiting = permissions.includes('lab.specimen.collect') ? tests.find(test => waitsForSample(test) && !test.notForAge) : undefined
   /** Where there is nothing to pay and nothing to give back. */
   const settled = !bill || bill.status === 'void' ? 'Nothing is on a bill.' : owed({ billId: bill.id, status: bill.status, dueKobo: bill.dueKobo }) || bill.refundDueKobo ? '' : 'Nothing is owed.'
   return <FormPage wide title={title} back={back} description={`Taken ${formatDateTime(takenAt)}${takenBy ? ` by ${takenBy}` : ''}`}
@@ -75,13 +78,16 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
           {to ? <Button size="sm" to={to} iconRight={ArrowRight}>{go}<span className="sr-only">: {test.testName}</span></Button> : null}
         </li> })}
       </ul>
-      {permissions.includes('lab.walk-in.create') ? <CancelTests facilityId={facilityId} requestId={requestId} tests={tests} subject={requestBanner(details, true)}
+      <div className="flex flex-wrap gap-2 border-t border-line px-5 py-4 empty:hidden">
+        {waiting ? <Button variant="primary" to={workHref(waiting.workItemId)} iconRight={ArrowRight}>Take the sample</Button> : null}
+        {permissions.includes('lab.walk-in.create') ? <CancelTests facilityId={facilityId} requestId={requestId} tests={tests} subject={requestBanner(details, true)}
           onDone={(cancelled, answer) => {
             setMoved('')
             setSaid([`Cancelled: ${cancelled.map(test => test.testName).join(', ')}.`, answer.refundDueKobo > 0 ? `Money to give back: ${naira(answer.refundDueKobo)}.` : ''].filter(Boolean).join(' '))
             read.reload(); focus('lab-request-said')
           }}
           onMoved={why => { setSaid(''); setMoved(why); read.reload() }} /> : null}
+      </div>
     </Card>
     <Card>
       <CardHeader as="h2" title="Bill" />

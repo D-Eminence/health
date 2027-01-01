@@ -4687,8 +4687,8 @@ coordinator's points on health#460.
 - **Several results of one request** fit on one paper for the patient. Somebody who collects gets one result at a time.
 - **A lost answer** says that we don't know yet. The sheet stays as it was sent, and the same press again is the same hand-over; "Start
   again" says that an earlier try may be written down already. "Print it again", after a jam, is the same hand-over too. Another sheet,
-  later or for somebody else, is a new one. All of this is remembered as long as the results page is open, also after going back to its
-  list; a paper the browser didn't print counts as not given.
+  later or for somebody else, is a new one. All of this is remembered until they sign out or load the page anew; a paper the browser
+  didn't print counts as not given.
 - **If it can't be given out after all** (a newer result, a correction, maybe someone else's sample), the sheet closes, the page
   reads the result again and says why.
 - **"Handed over"** lists what was given out: to whom, when, how and by whom; and a file that went to a wrong number can be written down there.
@@ -4701,3 +4701,23 @@ coordinator's points on health#460.
   `walkInAnswer.ts`, `walkInRequest.ts`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`),
   `docs/POINT_OF_CARE_SPEC.md`, `docs/ARCHITECTURE.md`, the stand-in server.
 - **Tests:** `GiveResult.test.tsx` (written anew), `PointOfCareServed.test.tsx`. Made-up people only.
+
+## 2027-01-01: Find a request again, and cancel tests (demo facilities only)
+
+- **"Find a request"** on the Work list and in Results: any request made at the counter, however old, by its number, a phone number or at
+  least 3 letters of a name. The two lists hold the last ones only. What was typed in a list's own search is taken along; where that search
+  finds nothing, "Search all requests" stands there too. The newest come first, with "Show older ones".
+- **A request has a page of its own:** who it is for, where each of its tests stands with the way to go on, what is still to pay or to give
+  back, what was handed over, and the details. Its number leads there from each of its tests, and Back leads to the test again.
+- **"Cancel tests"** there, for tests without a result: which ones, and why. Nothing is ticked beforehand unless there is only one. A test
+  whose sample was never taken comes off the bill, also when it was paid, and the page then says what is to be given back; one whose sample
+  was taken stays on it. After a lost answer the same press again can't cancel twice. If the request moved on meanwhile, the page says why.
+- **A test that has left the lists** opens from its request all the same: it is read by itself.
+- **What was searched for** can be a name or a phone number. It is never in the address and never stored: in memory only, until they sign out.
+- **"Not taken at the counter at this age"** now says where to cancel it.
+- **Order:** after giving out a result. The laboratory's server doesn't have these routes yet. Real facilities don't see any of it.
+- **Code:** `laboratory/Requests.tsx`, `OneRequest.tsx`, `CancelTests.tsx`, `Owing.tsx`, `RequestLinks.tsx`, `olderItem.tsx`,
+  `requestSearch.ts` (new), `GiveResult.tsx`, `LabRequest.tsx`, `Laboratory.tsx`, `Results.tsx`, `TakeSample.tsx`, `stage.ts`, `page.tsx`, `returnPaths.ts`,
+  `kasuwa/parts.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`,
+  the stand-in server.
+- **Tests:** `Requests.test.tsx` (new). Made-up people only.

@@ -11,9 +11,9 @@ export function RequestLink({ requestId, number }: { readonly requestId: string;
   return <Link to={requestHref(requestId)} state={fromHere(`${pathname}${search}`, 'Back to the test')} className="inline-flex min-h-6 items-center font-medium text-brand-ink underline underline-offset-2 tabular">{number}</Link>
 }
 
-/** Beside the search of a list that holds the last requests only: what was typed there, if anything, is looked for among all of them. */
-export function SearchAll({ facilityId, typed }: { readonly facilityId: string; readonly typed: string }) {
+/** On a list that holds the last requests only, to the page that finds any: with what was typed in the list's own search, if anything. */
+export function FindRequest({ facilityId, typed, children }: { readonly facilityId: string; readonly typed: string; readonly children: string }) {
   const navigate = useNavigate()
   return labCounterOpen(facilityId)
-    ? <Button icon={Search} className="shrink-0" onClick={() => { if (typed.trim()) keepSearch(facilityId, typed); navigate(REQUESTS_HREF) }}>Search all requests</Button> : null
+    ? <Button icon={Search} onClick={() => { if (typed.trim()) keepSearch(facilityId, typed); navigate(REQUESTS_HREF) }}>{children}</Button> : null
 }

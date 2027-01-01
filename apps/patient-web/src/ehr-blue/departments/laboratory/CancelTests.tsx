@@ -75,11 +75,13 @@ export function CancelTests({ facilityId, requestId, tests: all, subject, onDone
     if (!came.notAvailable && (came.status === 404 || came.status === 409)) { setOpen(false); onMoved(reasonOf(came)); return }
     setRefused(reasonOf(came))
   }
+  // Said below the last box, the words would stand behind the buttons of the sheet.
+  useEffect(() => { if (problem) document.getElementById(`${id}-wrong`)?.scrollIntoView?.({ block: 'nearest' }) }, [problem, id])
   const wrong = (at: 'tests' | 'reason' | 'other') => problem?.at === at ? `${id}-wrong` : undefined
   const lacking = (at: 'tests' | 'reason') => problem?.at === at ? <p id={`${id}-wrong`} className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null
 
   return <>
-    {now.length > 0 ? <div className="border-t border-line px-5 py-4"><Button id="lab-cancel-tests" variant="danger" icon={Ban} onClick={start}>{now.length === 1 && all.length === 1 ? 'Cancel this test' : 'Cancel tests'}</Button></div> : null}
+    {now.length > 0 ? <Button id="lab-cancel-tests" variant="danger" icon={Ban} onClick={start}>{now.length === 1 && all.length === 1 ? 'Cancel this test' : 'Cancel tests'}</Button> : null}
     <ConfirmSheet open={open} onClose={close} busy={busy} destructive subject={subject} title={tests.length === 1 ? `Cancel ${tests[0]!.testName}` : 'Cancel tests'} closeLabel="Go back"
       confirmLabel={busy ? 'Saving…' : chosen.size > 1 ? 'Cancel these tests' : 'Cancel the test'} onConfirm={() => void save()}
       effect="Nothing more is done for a test that is cancelled, and no result comes." undo="It can’t be brought back. To do it after all, take a new request.">

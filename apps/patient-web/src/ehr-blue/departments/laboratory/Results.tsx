@@ -24,7 +24,7 @@ import { NOT_NOW, whyNot } from './handOver'
 import { HandOvers } from './HandOvers'
 import { leftText, useTries } from './handOverTries'
 import { OlderItem, useOlderItem } from './olderItem'
-import { RequestLink, SearchAll } from './RequestLinks'
+import { FindRequest, RequestLink } from './RequestLinks'
 import { useWalkInRequest } from './walkInRequest'
 import { GiveResult, Said } from './GiveResult'
 import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem } from './stage'
@@ -87,16 +87,15 @@ export function Results() {
     {waits ? <OlderItem older={older} back={{ to: RESULTS_HREF, label: 'Back to results' }} /> : null}
     <div hidden={Boolean(chosen) || waits} className="flex flex-col gap-5">
       <PageHeader title={<span id="lab-results-title" tabIndex={-1} className="outline-none">Results</span>}
-        actions={<Button icon={RotateCcw} loading={read.loading && read.value !== null} onClick={() => void read.refresh()}>Refresh</Button>} />
-      <div className="flex flex-wrap items-center gap-2">
-        <Input icon={Search} type="search" aria-label="Search results" placeholder="Name, test or number" value={search}
-          onChange={event => setSearch(event.target.value)} className="min-w-0 flex-[1_1_14rem] @3xl:max-w-md" />
-        <SearchAll facilityId={facilityId} typed={search} />
-      </div>
+        actions={<><Button icon={RotateCcw} loading={read.loading && read.value !== null} onClick={() => void read.refresh()}>Refresh</Button>
+          <FindRequest facilityId={facilityId} typed={search}>Find a request</FindRequest></>} />
+      <Input icon={Search} type="search" aria-label="Search results" placeholder="Name, test or number" value={search}
+        onChange={event => setSearch(event.target.value)} className="@3xl:max-w-md" />
       <PageState loading={read.loading} error={read.error || null} hasData={read.value !== null} onRetry={() => void read.refresh()} what="results" rows={4}
         empty={shown.length === 0 ? { icon: FileText, title: search.trim() ? 'Nothing matches' : listsResults ? 'No results released yet' : 'Results aren’t listed here yet',
           description: search.trim() ? 'Check the spelling.' : listsResults ? 'Results show here once they are checked and released.'
-            : 'Open a request from the Work list to see its result and give it to the patient.' } : null}>
+            : 'Open a request from the Work list to see its result and give it to the patient.',
+          action: search.trim() ? <FindRequest facilityId={facilityId} typed={search}>Search all requests</FindRequest> : undefined } : null}>
         <ul aria-label="Released results" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
           {shown.map(item => {
             const person = personOf(item)

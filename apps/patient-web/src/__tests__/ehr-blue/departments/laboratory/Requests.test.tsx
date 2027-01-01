@@ -199,12 +199,13 @@ describe('Find a request', () => {
     expect(api.findLabWalkIns).toHaveBeenCalledTimes(2)
   })
 
-  it('takes along what was typed on the work list and in Results', async () => {
+  it.each(['Find a request', 'Search all requests'])('takes along what was typed on the work list and in Results: %s', async way => {
     for (const [route, box] of [[WORK, 'Search the work list'], [RESULTS, 'Search results']] as const) {
       const view = site(route)
-      await screen.findByRole('button', { name: 'Search all requests' })
+      await screen.findByRole('button', { name: 'Find a request' })
+      expect(screen.queryByRole('button', { name: 'Search all requests' })).toBeNull()
       type(box, 'bola')
-      await press('Search all requests')
+      await press(way)
       expect(where()).toBe(REQUESTS)
       expect(api.findLabWalkIns.mock.lastCall?.slice(1, 3)).toEqual(['bola', 1])
       view.unmount()
@@ -218,7 +219,8 @@ describe('Find a request', () => {
     expect(page.visible?.({ actor: { facility: session.facility } } as never)).toBe(false)
     site(WORK)
     await screen.findByRole('heading', { level: 1, name: 'Work list' })
-    expect(screen.queryByRole('button', { name: 'Search all requests' })).toBeNull()
+    type('Search the work list', 'bola')
+    expect([screen.queryByRole('button', { name: 'Find a request' }), screen.queryByRole('button', { name: 'Search all requests' })]).toEqual([null, null])
   })
 })
 
@@ -227,16 +229,26 @@ describe('one request', () => {
     request([FBC, { ...MALARIA, sample }, READY, walkInTest('w-4', { testName: 'Widal test', ended: { at: 'x' } }), walkInTest('w-5', { testName: 'Potassium', notForAge: true }), walkInTest('w-6', { testName: 'Sodium', sample, takeAgain: true })])
     await openRequest()
     expect(standings()).toEqual([
-      'Full blood countWaiting for the sample.Take the sample: Full blood count', 'Malaria parasite testBeing tested. Drawn 1 Jan 2027, 09:30.Open the test: Malaria parasite test',
+      'Full blood countWaiting for the sample.', 'Malaria parasite testBeing tested. Drawn 1 Jan 2027, 09:30.Open the test: Malaria parasite test',
       'Fasting blood sugarReady to give out. Drawn 1 Jan 2027, 09:30.Give the result: Fasting blood sugar', 'Widal testCancelled or ended.',
-      'PotassiumNot for this age.Take the sample: Potassium', 'SodiumA new sample is needed. Drawn 1 Jan 2027, 09:30.Take the sample: Sodium',
+      'PotassiumNot for this age.', 'SodiumA new sample is needed. Drawn 1 Jan 2027, 09:30.',
     ])
+    expect(screen.getByRole('link', { name: 'Take the sample' }).getAttribute('href')).toBe(`${WORK}/w-1`)
+  })
+
+  it('leads to the sample’s page only where one can be taken, by somebody who takes them', async () => {
+    request([walkInTest('w-5', { testName: 'Potassium', notForAge: true }), { ...MALARIA, sample }])
+    const view = await openRequest()
+    expect(screen.queryByRole('link', { name: 'Take the sample' })).toBeNull()
+    view.unmount(); request([FBC])
+    await openRequest(ALL.filter(permission => permission !== 'lab.specimen.collect'))
+    expect(screen.queryByRole('link', { name: 'Take the sample' })).toBeNull()
   })
 
   it('shows what is known of it: the bill, who may be called, and the doctor’s paper', async () => {
     change({ bill: { id: 'bill-1', status: 'unpaid', dueKobo: 350_000, refundDueKobo: 0 },
       request: { ...atServer.request, takenBy: 'Demo Scientist', priority: 'urgent', clinicalNote: 'Tired for two weeks', outside: { prescriberName: 'Dr Demo Outside', facilityName: 'Demo Clinic', writtenOn: '2026-10-08', prescriberPhone: null, paperReference: null } },
-      details: { ...atServer.details, secondContact: { name: 'Uche Example', phone: '+2348061230000' }, guardian: { name: 'Bola Example', relation: 'mother', phone: '+2348061230001' } } })
+      details: { ...atServer.details, secondContact: { name: 'Uche Example', phone: '+2348061230000' }, guardian: { name: 'Bola Example', relation: 'mother' } } })
     await openRequest()
     const text = document.body.textContent!
     for (const words of ['Taken 9 Oct 2026, 09:00 by Demo Scientist', 'Urgent', '₦3,500', 'Uche Example', 'Bola Example (mother)', 'Dr Demo Outside, Demo Clinic, 8 Oct 2026', 'Tired for two weeks']) expect(text).toContain(words)
