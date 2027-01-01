@@ -128,6 +128,12 @@ is refused. The types are in `apps/patient-web/src/staff/labWalkIns.ts`.
   refusal, content }`: one result as a file, or one or several on one paper. Who took it is written down first, and `content` is what to print: the
   page draws the paper from it alone. The same key again answers the same hand-over, looked at again: `refusal` says why it may not be printed now.
 - `POST /api/v1/lab/walk-in-requests/:id/hand-overs/:handOverId/wrong-address` (`lab.result.share`): a file went to a wrong number or address.
+- `POST /api/v1/lab/walk-in-requests/search` with `{ q, page }` → `{ items, nextPage }`, newest first: a request by its number, a phone number or
+  at least three letters of a name, however old. What is looked for is in the body, never in the address.
+- `POST /api/v1/lab/walk-in-requests/:id/cancel` with an `Idempotency-Key` and `{ workItemIds, reason }` → `{ linesTakenOff, linesStay,
+  refundDueKobo }`: tests that won't be done. Before its sample a test comes off the bill, also when it was paid; after it, it stays. Refused
+  once a result is saved (`RESULT_ENTERED`).
+- `GET /api/v1/lab/work-items/:id` opens a test that the work list doesn't go back to.
 - **An unpaid bill never holds the sample or a result** here: the page offers "Pay later" beside the payment.
 
 **Counter hand-over (pharmacy):** `POST /api/v1/pharmacy/sales/:billId/hand-over` (`pharmacy.dispensing.create`) →

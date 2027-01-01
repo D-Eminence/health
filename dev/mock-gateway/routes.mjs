@@ -1324,6 +1324,9 @@ labWalkIn('L-000101', ['Tope Balogun', 'female', null, { value: 34, unit: 'years
     ['lw-16', 'Pregnancy test', 'Urine cup', { sample: walkInSample(198, { fasting: 'no', lastPeriod: '2026-11-28' }), walkIn: { private: true } }]],
   { ago: 210, collector: { name: 'Bola Balogun', relation: 'sister' } })
 pocBills.push(Object.assign(pocBill('bill-lr-101', 'lab', null, [['cat-fbc', 1, 'lw-14'], ['cat-mp', 1, 'lw-15'], ['cat-preg', 1, 'lw-16']], { ago: 210 }), { displayName: 'Tope Balogun' }))
+// Months ago: only the search finds it, and each of its tests is read by itself.
+labWalkIn('L-000007', ['Yetunde Alabi', 'female', '1979-04-18', null, '+2348035551007'],
+  [['lw-17', 'Fasting blood sugar', GREY, { old: true, bill: labPaid(11), sample: walkInSample(200 * 24 * 60, { fasting: 'yes' }) }]], { ago: 200 * 24 * 60 + 20 })
 labAccession('lw-10', 'Blood, EDTA tube', 'rejected')
 labAccession('lw-4', 'Urine, clean catch', 'collected')
 labExecution(labAccession('lw-5', 'Blood film', 'received').specimens[0], 'in_progress')
@@ -1344,6 +1347,8 @@ labRelease(labExecution(labAccession('lw-14', 'Blood, EDTA tube', 'received').sp
   { resultType: 'text', textValue: 'Hb 12.4 g/dL\nWBC 6.1 x10^9/L\nPlatelets 230 x10^9/L', abnormalFlag: 'normal' }).result)
 labRelease(labExecution(labAccession('lw-15', 'Blood, EDTA tube', 'received').specimens[0], 'completed',
   { resultType: 'text', textValue: 'No malaria parasites seen', referenceRange: 'Not seen', abnormalFlag: 'normal' }).result)
+labRelease(labExecution(labAccession('lw-17', 'Blood, fluoride tube', 'received').specimens[0], 'completed',
+  { resultType: 'numeric', numericValue: 5.1, unit: 'mmol/L', referenceRange: '3.9-5.5', abnormalFlag: 'normal' }).result)
 labRelease(labExecution(labAccession('lw-16', 'Urine', 'received').specimens[0], 'completed',
   { resultType: 'text', textValue: 'Negative', referenceRange: null, abnormalFlag: 'unknown' }).result)
 
@@ -1440,7 +1445,7 @@ const walkInsMade = new Map()
 function labRoute(method, path, { body, query, headers } = {}) {
   if (!path.startsWith('/lab/')) return null
   if (method === 'GET' && path === '/lab/critical-calls') return [200, { items: labCallsOf(labWork) }]
-  if (method === 'GET' && path === '/lab/work-items') return [200, { items: labWork.map(labWorkView) }]
+  if (method === 'GET' && path === '/lab/work-items') return [200, { items: labWork.filter(work => !work.old && !(work.walkIn?.ended && !work.walkIn.call && !work.walkIn.swap)).map(labWorkView) }]
   const workItem = /^\/lab\/work-items\/([^/]+)(\/accession)?$/.exec(path)
   if (workItem) {
     const work = labWork.find(entry => entry.id === decodeURIComponent(workItem[1]))
@@ -1585,7 +1590,21 @@ function labRoute(method, path, { body, query, headers } = {}) {
     if (key) walkInsMade.set(key, { sent: JSON.stringify(body), answer })
     return [201, answer]
   }
-  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/collect|\/sample-no-good|\/contacts|\/hand-overs(?:\/([^/]+)\/wrong-address)?)?$/.exec(path)
+  if (path === '/lab/walk-in-requests/search' && method === 'POST') {
+    const q = String(body?.q ?? '').trim(), digits = q.replace(/\D/g, ''), size = 20, page = Number(body?.page ?? 1)
+    const byNumber = /^(l-?)?0*\d{1,6}$/i.test(q)
+    if (!byNumber && digits.length < 7 && (q.match(/\p{L}/gu) ?? []).length < 3) return pocProblem(400, 'VALIDATION_FAILED', 'Type a request number, a phone number or three letters of a name.')
+    const found = [...walkIns.values()].filter(({ request, details }) => byNumber ? Number(request.number.replace(/\D/g, '')) === Number(digits)
+      : digits.length >= 7 ? String(details.phone ?? '').replace(/\D/g, '').endsWith(digits.replace(/^(234|0)/, '')) : details.name.toLowerCase().includes(q.toLowerCase()))
+      .sort((a, b) => Date.parse(b.request.takenAt) - Date.parse(a.request.takenAt))
+    const items = found.slice((page - 1) * size, page * size).map(({ request, details }) => {
+      const tests = labWork.filter(work => work.walkIn?.requestId === request.id)
+      return { id: request.id, number: request.number, takenAt: request.takenAt, name: details.name, sex: details.sex, dateOfBirth: details.dateOfBirth, age: details.age,
+        tests: tests.map(work => work.testName), ended: tests.every(work => work.walkIn.ended) }
+    })
+    return [200, { items, nextPage: page * size < found.length ? page + 1 : null }]
+  }
+  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/collect|\/sample-no-good|\/cancel|\/contacts|\/hand-overs(?:\/([^/]+)\/wrong-address)?)?$/.exec(path)
   if (counter) {
     const made = walkIns.get(decodeURIComponent(counter[1]))
     if (!made) return pocProblem(404, 'WALK_IN_REQUEST_NOT_FOUND', 'No such request.')
@@ -1596,7 +1615,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
       return [200, { ...made, swap: rows.find(work => work.walkIn.swap)?.walkIn.swap ?? null, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, sensitive: work.walkIn.private, tube: work.walkIn.tube, sample: work.sample,
         takeAgain: work.walkIn.takeAgain, checkAgain: work.walkIn.checkAgain, notForAge: work.walkIn.notForAge, ended: work.walkIn.ended, resultId: resultOf(work)?.id ?? null, resultVersion: resultOf(work)?.currentReleasedVersion ?? null,
         giveOut: labGiveOut(work), privateTalkNeeded: work.walkIn.private || labNeedsDoctor(work) })),
-      handOvers: made.handOvers, bill: bill ? { id: bill.id, number: bill.number, status: bill.status, totalKobo: bill.totalKobo, dueKobo: bill.dueKobo, refundDueKobo: 0 } : null }]
+      handOvers: made.handOvers, bill: bill ? { id: bill.id, number: bill.number, status: bill.status, totalKobo: bill.totalKobo, dueKobo: bill.dueKobo, refundDueKobo: Math.max(0, bill.paidKobo - bill.totalKobo) } : rows[0]?.bill ? { id: rows[0].bill.billId, status: rows[0].bill.status, dueKobo: 0, refundDueKobo: 0 } : null }]
     }
     if (method !== 'POST' || !counter[2]) return null
     if (!body) return NO_BODY()
@@ -1689,6 +1708,15 @@ function labRoute(method, path, { body, query, headers } = {}) {
         return { workItemId: work.id, accessionId: accession.id, accessionNumber: accession.accessionNumber, specimen: accession.specimens[0].id, tube: work.walkIn.tube }
       })
       return keep({ tests, lateSample: drawn < Date.now() - DAY })
+    }
+    if (counter[2] === '/cancel') {
+      const reason = String(body.reason ?? '').trim()
+      if (reason.length < 8 || reason.length > 500) return pocProblem(400, 'VALIDATION_FAILED', 'Say why.')
+      if (works.some(resultOf)) return about(409, 'RESULT_ENTERED', works.filter(resultOf))
+      const off = works.filter(work => !work.sample), bill = pocBills.find(entry => entry.lines.some(line => rows.some(work => work.id === line.workItemId)))
+      for (const work of works) Object.assign(work.walkIn, { ended: { at: iso(), by: 'Dr Tunde Bello', reason }, takeAgain: false, call: null })
+      if (bill) settleBill(Object.assign(bill, { lines: bill.lines.filter(line => !off.some(work => work.id === line.workItemId)) }))
+      return keep({ linesTakenOff: bill ? off.map(work => work.id) : [], linesStay: works.filter(work => work.sample).map(work => work.id), refundDueKobo: bill ? Math.max(0, bill.paidKobo - bill.totalKobo) : 0 })
     }
     if (!body.reason || (body.reason === 'other' && String(body.note ?? '').trim().length < 3)) return pocProblem(400, 'VALIDATION_FAILED', 'Say why.')
     if (works.some(work => !work.sample || work.walkIn.takeAgain)) return about(409, 'SAMPLE_NOT_TAKEN', works.filter(work => !work.sample || work.walkIn.takeAgain))

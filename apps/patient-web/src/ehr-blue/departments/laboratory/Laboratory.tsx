@@ -36,6 +36,9 @@ import { billHoldsWork, billNow, billOf, billOwing, counterTakesPayment, paysFir
 import { CALLS_PERMISSION } from './calls'
 import { CallsCard } from './CallsCard'
 import { LabRequest } from './LabRequest'
+import { useFocusBack, useFocusOnOpened } from './listFocus'
+import { OlderItem, useOlderItem } from './olderItem'
+import { findAll, FindRequest } from './RequestLinks'
 import { TakeSample } from './TakeSample'
 import { walkInRank, walkInSays } from './walkInRow'
 import {
@@ -96,7 +99,9 @@ export function Laboratory() {
   // A request the list may not hold: one found by its sample number, or one whose result was just withdrawn, which can end
   // an old request's place on it. It stays open here until it is left.
   const [kept, setKept] = useState<{ readonly facilityId: string; readonly item: LabWorkItem } | null>(null)
-  const chosen = workId ? list.items?.find(item => item.id === workId) ?? (kept?.facilityId === facilityId && kept?.item.id === workId ? kept!.item : null) : null
+  const listed = workId ? list.items?.find(item => item.id === workId) ?? (kept?.facilityId === facilityId && kept?.item.id === workId ? kept!.item : null) : null
+  const older = useOlderItem(facilityId, workId, list.items ? Boolean(listed) : undefined, read.value)
+  const chosen = listed ?? older.item
   // Somebody who walked in, whose sample is still to be taken: a page of its own, for every test of the request at once. Once
   // the last one is taken it stays, with its labels, until they go on or leave.
   const [sampled, setSampled] = useState<string | null>(null)
@@ -178,15 +183,22 @@ export function Laboratory() {
   // press): a request opened (from its card, or another test on it) puts it on the request's title; leaving one (its
   // Back, or the browser's) puts it back on its card, once the list shows again.
   const lastWork = useRef(workId)
+  /** Said above the list as its order ended: read before anything else, and its card goes with the next read. */
+  const saysEnded = useRef(false)
+  useFocusBack(workId, list.items, was => [...(saysEnded.current ? ['lab-wrong-patient-ended-title'] : []), cardOf.get(was) ?? `lab-${was}-record`, 'lab-work-title'])
   useLayoutEffect(() => {
     const was = lastWork.current
     lastWork.current = workId
-    if (was && was !== workId) setSampled(null)
-    if (was && !workId) focus([cardOf.get(was) ?? `lab-${was}-record`, 'lab-work-title'], true)
-    else if (workId && workId !== was) focus('lab-record-title')
-  }, [workId, focus, cardOf])
+    if (was === workId) return
+    saysEnded.current = false
+    if (was) setSampled(null)
+    if (workId) focus('lab-record-title')
+  }, [workId, focus])
   // A request named in the address that the list no longer holds (it ended, or the address is old): back to the list.
-  const stale = Boolean(workId && list.items !== null && !chosen)
+  const waits = older.looking || older.error !== null
+  const listBox = useRef<HTMLDivElement>(null)
+  useFocusOnOpened(chosen?.id ?? (waits ? 'waits' : undefined), listBox)
+  const stale = Boolean(workId && list.items !== null && !chosen && !waits)
   useLayoutEffect(() => {
     if (stale) navigate({ pathname: WORK_HREF, search: location.search }, { replace: true })
   }, [stale, navigate, location.search])
@@ -206,12 +218,12 @@ export function Laboratory() {
   function endedHere(item: LabWorkItem, ending: WrongPatientEnding) {
     setEnded({ facilityId: workFacility, ending })
     said.clear()
-    if (workId === item.id) closeRecord()
+    if (workId === item.id) { saysEnded.current = true; closeRecord() }
     void list.refresh()
   }
   function endedLate(ending: WrongPatientEnding) {
     setEnded({ facilityId: workFacility, ending })
-    if (chosen?.orderRoute?.id === ending.result.route.id) closeRecord()
+    if (chosen?.orderRoute?.id === ending.result.route.id) { saysEnded.current = true; closeRecord() }
     void list.refresh()
   }
   function notCompletedHere(ending: Omit<CannotCompleteEnding, 'key'>) {
@@ -259,12 +271,14 @@ export function Laboratory() {
       onWithdrawn={() => { setKept({ facilityId: workFacility, item: chosen }); void list.refresh() }}
       onEnded={ending => endedHere(chosen, ending)} onNotCompleted={notCompletedHere} onReread={said.reread} /> : null}
     {/* The list stays mounted under a record, so orders waiting here and a lookup in progress keep their place. */}
-    <div hidden={Boolean(chosen)} className="flex flex-col gap-5">
+    {waits ? <OlderItem older={older} back={{ to: listHref, label: 'Back to the work list' }} /> : null}
+    <div ref={listBox} hidden={Boolean(chosen) || waits} className="flex flex-col gap-5">
       <PageHeader title={<span id="lab-work-title" tabIndex={-1} className="outline-none">Work list</span>}
         actions={<>
           {/* Busy while the list is read, but never disabled: a disabled button would lose the focus it has. */}
           <Button icon={RotateCcw} aria-busy={list.loading || undefined} aria-disabled={list.loading || undefined}
             onClick={() => { if (!list.loading) void list.refresh() }}>Refresh</Button>
+          <FindRequest facilityId={workFacility} typed={search}>Find a request</FindRequest>
           {/* A walk-in request is the lab counter, which no Health ID release serves yet (not part of billing release 1): offered
               only where its page is (labCounterOpen, commerce/served.ts), never at a facility only because billing answers there. */}
           {permissions.includes('lab.walk-in.create') && labCounterOpen(facilityId) ? <Button variant="primary" icon={Plus} to="/provider/laboratory/new">New request</Button> : null}
@@ -301,7 +315,8 @@ export function Laboratory() {
         empty={shown.length === 0 ? { icon: FlaskConical,
           title: search.trim() ? 'Nothing matches' : stage === 'done' && !listsStage ? 'Finished requests aren’t listed here yet' : EMPTY_TITLE[stage],
           description: search.trim() ? 'Check the spelling, or try another stage.' : stage === 'collect' ? 'New requests show here.'
-            : stage === 'done' && !listsStage ? 'For now a finished request still shows under Testing. Open it there to see its result.' : undefined } : null}>
+            : stage === 'done' && !listsStage ? 'For now a finished request still shows under Testing. Open it there to see its result.' : undefined,
+          action: findAll(workFacility, search) } : null}>
         <ul aria-label={STAGE_LABEL[stage]} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
           {shown.map(group => <RequestCard key={group.key} group={group} settings={settings} onOpen={open} taken={taken} counter={labCounterOpen(facilityId)}
             onTakePayment={takes ? takePayment : undefined}

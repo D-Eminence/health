@@ -23,6 +23,9 @@ import { useEveryMinute, useLasting } from './calls'
 import { NOT_NOW, whyNot } from './handOver'
 import { HandOvers } from './HandOvers'
 import { leftText, useTries } from './handOverTries'
+import { useFocusBack, useFocusOnOpened } from './listFocus'
+import { OlderItem, useOlderItem } from './olderItem'
+import { findAll, FindRequest, RequestLink } from './RequestLinks'
 import { useWalkInRequest } from './walkInRequest'
 import { GiveResult, Said } from './GiveResult'
 import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem } from './stage'
@@ -51,20 +54,19 @@ export function Results() {
   const read = useFacilityRead(facilityId, canRead, useCallback((id: string) => staffApi.labWorkItems(id), []))
   const location = useLocation()
   const navigate = useNavigate()
-  const focus = useFocusById()
   const [search, setSearch] = useState('')
   const id = openId(location.pathname)
   const items = (read.value?.items ?? []).filter(item => stageOf(item) === 'done' && !withdrawnItem(item) && !item.walkIn?.ended)
   // Today's work list sends no stage past the sample, so it can't say which results are released: then this list says so, not "none".
   const listsResults = (read.value?.items ?? []).some(listSaysStage)
-  const chosen = id ? read.value?.items.find(item => item.id === id) ?? null : null
-  const last = useRef(id)
-  useLayoutEffect(() => {
-    const was = last.current
-    last.current = id
-    if (was && !id) focus([`lab-result-${was}`, 'lab-results-title'], true)
-  }, [id, focus])
-  const stale = Boolean(id && read.value && !chosen)
+  const listed = id ? read.value?.items.find(item => item.id === id) ?? null : null
+  const older = useOlderItem(facilityId, id, read.value ? listed !== null : undefined, read.value)
+  const chosen = listed ?? older.item
+  useFocusBack(id, read.value, was => [`lab-result-${was}`, 'lab-results-title'])
+  const waits = older.looking || older.error !== null
+  const listBox = useRef<HTMLDivElement>(null)
+  useFocusOnOpened(chosen?.id ?? (waits ? 'waits' : undefined), listBox)
+  const stale = Boolean(id && read.value && !chosen && !waits)
   useLayoutEffect(() => { if (stale) navigate(RESULTS_HREF, { replace: true }) }, [stale, navigate])
 
   if (!facilityId || !canRead) return <div className="flex flex-col gap-5"><PageHeader title="Results" />
@@ -76,15 +78,18 @@ export function Results() {
 
   return <div>
     {chosen ? <ResultView key={chosen.id} facilityId={facilityId} item={chosen} permissions={permissions} /> : null}
-    <div hidden={Boolean(chosen)} className="flex flex-col gap-5">
+    {waits ? <OlderItem older={older} back={{ to: RESULTS_HREF, label: 'Back to results' }} /> : null}
+    <div ref={listBox} hidden={Boolean(chosen) || waits} className="flex flex-col gap-5">
       <PageHeader title={<span id="lab-results-title" tabIndex={-1} className="outline-none">Results</span>}
-        actions={<Button icon={RotateCcw} loading={read.loading && read.value !== null} onClick={() => void read.refresh()}>Refresh</Button>} />
+        actions={<><Button icon={RotateCcw} loading={read.loading && read.value !== null} onClick={() => void read.refresh()}>Refresh</Button>
+          <FindRequest facilityId={facilityId} typed={search}>Find a request</FindRequest></>} />
       <Input icon={Search} type="search" aria-label="Search results" placeholder="Name, test or number" value={search}
         onChange={event => setSearch(event.target.value)} className="@3xl:max-w-md" />
       <PageState loading={read.loading} error={read.error || null} hasData={read.value !== null} onRetry={() => void read.refresh()} what="results" rows={4}
         empty={shown.length === 0 ? { icon: FileText, title: search.trim() ? 'Nothing matches' : listsResults ? 'No results released yet' : 'Results aren’t listed here yet',
           description: search.trim() ? 'Check the spelling.' : listsResults ? 'Results show here once they are checked and released.'
-            : 'Open a request from the Work list to see its result and give it to the patient.' } : null}>
+            : 'Open a request from the Work list to see its result and give it to the patient.',
+          action: findAll(facilityId, search) } : null}>
         <ul aria-label="Released results" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
           {shown.map(item => {
             const person = personOf(item)
@@ -213,7 +218,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
     focus('lab-record-title')
   }
 
-  return <FormPage wide back={{ to: RESULTS_HREF, label: 'Back to results' }}
+  return <FormPage wide back={{ to: RESULTS_HREF, label: 'Back to results' }} description={walkIn ? <>Request <RequestLink requestId={walkIn.requestId} number={walkIn.number} /></> : undefined}
     title={<span id="lab-record-title" tabIndex={-1} className="outline-none">{item.testName ?? 'Lab test'}</span>}>
     {request.data ? requestBanner(request.data.details) : personBanner(person)}
     <Card>
