@@ -138,8 +138,12 @@ describe('Correct the details', () => {
   it('is opened from the request, and leads back there', async () => {
     has(); site(ONE)
     await screen.findByRole('heading', { level: 1, name: 'Request L-000121' })
+    let answer: (came: WalkInRequest) => void = () => {}
+    api.labWalkInRequest.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
     await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Correct the details' })) })
-    expect([where(), focused()]).toEqual([DETAILS, 'Correct the details'])
+    expect([where(), focused(), screen.queryByLabelText('Full name')]).toEqual([DETAILS, 'Correct the details', null])
+    await act(async () => { answer(atServer) })
+    expect([focused(), document.activeElement?.id, screen.queryByText('Do you agree to these tests?')]).toEqual(['Correct the details', 'lab-details-title', null])
     await spelling(); await press('Save')
     await waitFor(() => expect(focused()).toBe(DONE))
     await act(async () => { fireEvent.click(screen.getAllByRole('link', { name: 'Back to the request' }).at(-1)!) })
@@ -160,6 +164,23 @@ describe('Correct the details', () => {
       guardian: null, noAdultReason: null, doctorPhone: null, tellDoctor: null, collector: null, slipSigned: false, reason: 'It was typed wrongly' }])
     await waitFor(() => expect(focused()).toBe(DONE))
     expect([screen.queryAllByRole('alert'), sessionStorage.length]).toEqual([[], 0])
+  })
+
+  it('doesn’t repeat what was typed first where it is what it says now', async () => {
+    await open({}, {}, { firstTyped: { name: ADA, sex: 'male', dateOfBirth: null, age: { value: 42, unit: 'years' } } })
+    type('Full name', 'Ada Exemple'); type('Date of birth', '1984-06-12'); await press('Continue')
+    expect(changes()).toEqual([`NameNow${ADA}NewAda Exemple`, 'Date of birth or ageFirst typed42 yearsNow2 Jun 1984New12 Jun 1984'])
+  })
+
+  it('corrects the number of the doctor on the paper, which may be left out', async () => {
+    await open({}, { outside: DOCTOR })
+    expect(box('Phone of Dr Demo Outside (optional)').value).toBe('0802 111 2233')
+    type('Phone of Dr Demo Outside (optional)', '0802'); await press('Continue')
+    expect([document.activeElement === box('Phone of Dr Demo Outside (optional)'), described()]).toEqual([true, 'Type a phone number, like 0803 123 4567, or leave it empty.'])
+    type('Phone of Dr Demo Outside (optional)', ''); await press('Continue')
+    expect(changes()).toEqual(['Doctor’s phoneNow0802 111 2233NewNone'])
+    why('It was typed wrongly'); await press('Save')
+    expect(kept.map(({ body }) => [body.doctorPhone, body.tellDoctor])).toEqual([[null, false]])
   })
 
   it('doesn’t go on where nothing is changed, and shows what is wrong with what is', async () => {
@@ -196,14 +217,15 @@ describe('Correct the details', () => {
   })
 
   it('has a new slip signed where the doctor may be told now, and says who signs what', async () => {
-    await open({}, { outside: DOCTOR })
+    await open({}, { outside: DOCTOR }, { tests: [FBC, MALARIA, walkInTest('w-3', { testName: 'Widal test', ended: { at: 'x' } })] })
     pick('May we tell Dr Demo Outside about the result?', 'Yes'); await press('Continue')
     why('They changed what they agreed to'); await press('Save')
     expect([(document.activeElement as HTMLInputElement).type, described(), kept]).toEqual(['checkbox', 'Ask for a new signed slip first.', []])
     let slip = ''
     vi.spyOn(window, 'print').mockImplementation(() => { slip = document.querySelector('[data-lab-print="request"]')?.textContent ?? '' })
     await press('Print the new slip')
-    for (const words of ['L-000121', 'You may tell Dr Demo Outside about the resultYes', 'Full blood count, Malaria parasite test', `Signature or thumbprint of ${ADA}`]) expect(slip).toContain(words)
+    for (const words of ['L-000121', 'You may tell Dr Demo Outside about the resultYes', 'Corrected. This slip takes the place of the one signed before.', 'Full blood count, Malaria parasite test', `Signature or thumbprint of ${ADA}`]) expect(slip).toContain(words)
+    expect(slip).not.toContain('Widal test')
     sign(); await press('Save')
     expect(kept.map(({ body }) => [body.tellDoctor, body.slipSigned])).toEqual([[true, true]])
   })
@@ -284,6 +306,18 @@ describe('where it isn’t saved', () => {
     expect(kept.map(({ body }) => [body.expectedVersion, body.patient.name, body.patient.phone])).toEqual([[2, 'Ada Exemple (fictional)', '+2348037654321']])
   })
 
+  it('takes back the signature, and the doubt about an earlier try, once somebody else’s details are there', async () => {
+    await open()
+    type('Phone', '0803 765 4321'); await press('Continue'); why('They gave a new phone number'); sign()
+    api.correctLabWalkIn.mockRejectedValueOnce(lost())
+    await press('Save')
+    expect(document.body.textContent).toContain('We don’t know yet if this was saved')
+    atServer = { ...atServer, detailsVersion: 2, details: { ...atServer.details, name: 'Ada Other' } }
+    await press('Save')
+    await waitFor(() => expect(focused()).toContain('Look at what changes now, then save again.'))
+    expect([document.body.textContent?.includes('We don’t know yet'), screen.getByRole<HTMLInputElement>('checkbox', { name: 'They signed the new slip' }).checked]).toEqual([false, false])
+  })
+
   it('goes on trying where what somebody else saved can’t be read', async () => {
     await open(); await spelling()
     atServer = { ...atServer, detailsVersion: 2 }
@@ -330,6 +364,16 @@ describe('where it isn’t saved', () => {
     await press('Save')
     await waitFor(() => expect(document.activeElement).toBe(box(label)))
     expect(described()).toBe(words)
+  })
+
+  it('shows on the request what may be corrected', async () => {
+    has({ dateOfBirth: '2011-03-01', guardian: null, noAdultReason: 'Came from school', tellDoctor: true }, { outside: DOCTOR })
+    const view = site(ONE)
+    await screen.findByRole('heading', { level: 1, name: 'Request L-000121' })
+    for (const words of ['No adultCame from school', 'May tell the doctorYes']) expect(document.body.textContent).toContain(words)
+    view.unmount(); has({ tellDoctor: false }, { outside: DOCTOR }); site(ONE)
+    await screen.findByRole('heading', { level: 1, name: 'Request L-000121' })
+    expect(document.body.textContent).toContain('May tell the doctorNo')
   })
 
   it('isn’t offered to a role that takes no requests, and reads nothing for it', async () => {

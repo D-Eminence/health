@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { FormPage, PageState } from '../../../kasuwa/parts'
 import { staffApi, type LabWorkItem } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
@@ -28,6 +28,22 @@ export function useOlderItem(facilityId: string | undefined, id: string | null, 
     if (asks && was.asks === asks && was.again !== again) reload()
   }, [again, asks, reload])
   return { item: asks ? data : null, looking: asks !== null && status === 'loading', error: asks && !data ? error : null, reload }
+}
+
+/**
+ * A test opened by its address, from its request, shows once it is read; until then the list does, and the frame puts the focus on its
+ * heading. What opens hides the list, so the focus goes along; and it goes from the page that waited to the test that takes its place.
+ * Opened straight from an address, it is left as the browser has it. `opened`: the test shown, or that it is waited for.
+ */
+export function useFocusOnOpened(opened: string | undefined, list: RefObject<HTMLElement | null>) {
+  const focus = useFocusById()
+  const last = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    const was = last.current
+    last.current = opened
+    if (opened && list.current?.contains(document.activeElement)) focus('lab-record-title')
+    else if (opened && was) focus('lab-record-title', true)
+  }, [opened, list, focus])
 }
 
 /** Until it is read, or where it can't be. */

@@ -86,7 +86,7 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
   useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
   // This page stands in another place than the one that said it was loading, and the focus went with that one.
   useLayoutEffect(() => focus('lab-details-title', true), [focus])
-  useAskBeforeLeaving((sending || unsure) && !done, go => setLeaving(() => go))
+  useAskBeforeLeaving(sending || unsure, go => setLeaving(() => go))
 
   const { request } = base
   const changes = changesOf(before, draft, base.firstTyped)

@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Input, PageHeader } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import type { FoundRequest, WalkInRequest } from '../../../staff/labWalkIns'
+import { focusLost } from '../../../pageFocus'
 import { useDeptAccess } from '../parts/access'
 import { CorrectDetails } from './CorrectDetails'
 import { OneRequest } from './OneRequest'
@@ -79,7 +80,8 @@ function Find({ facilityId, permissions }: { readonly facilityId: string; readon
   useLayoutEffect(() => {
     const was = last.current
     last.current = { id, correcting }
-    if (was.id && !id) focus([`lab-found-${was.id}`, 'lab-find-title'], true)
+    // Lost with the page they leave: the frame gives it to the heading before this does.
+    if (was.id && !id) focus([`lab-found-${was.id}`, 'lab-find-title'], !focusLost())
     else if (id && (id !== was.id || correcting !== was.correcting)) focus(correcting ? 'lab-details-title' : 'lab-record-title')
   }, [id, correcting, focus])
   /** The list says what the request itself says by now. */

@@ -9,6 +9,7 @@ import { useFocusById } from '../../../staff/focus'
 import { SAME_SCIENTIST, replacesReleased, sameScientistCheck } from '../../../staff/labRevisions'
 import { isWithdrawn, withdrawnVersion } from '../../../staff/labWithdrawal'
 import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
+import { focusLost } from '../../../pageFocus'
 import { labCounterOpen } from '../commerce/served'
 import { useTabReturn } from '../commerce/useTabReturn'
 import { useDeptAccess } from '../parts/access'
@@ -23,7 +24,7 @@ import { useEveryMinute, useLasting } from './calls'
 import { NOT_NOW, whyNot } from './handOver'
 import { HandOvers } from './HandOvers'
 import { leftText, useTries } from './handOverTries'
-import { OlderItem, useOlderItem } from './olderItem'
+import { OlderItem, useFocusOnOpened, useOlderItem } from './olderItem'
 import { findAll, FindRequest, RequestLink } from './RequestLinks'
 import { useWalkInRequest } from './walkInRequest'
 import { GiveResult, Said } from './GiveResult'
@@ -66,12 +67,12 @@ export function Results() {
   useLayoutEffect(() => {
     const was = last.current
     last.current = id
-    if (was && !id) focus([`lab-result-${was}`, 'lab-results-title'], true)
+    // Lost with the page they leave: the frame gives it to the heading before this does.
+    if (was && !id) focus([`lab-result-${was}`, 'lab-results-title'], !focusLost())
   }, [id, focus])
-  // One read by itself takes the place of the page that waited for it.
-  const came = older.item?.id
-  useLayoutEffect(() => { if (came) focus('lab-record-title', true) }, [came, focus])
   const waits = older.looking || older.error !== null
+  const listBox = useRef<HTMLDivElement>(null)
+  useFocusOnOpened(chosen?.id ?? (waits ? 'waits' : undefined), listBox)
   const stale = Boolean(id && read.value && !chosen && !waits)
   useLayoutEffect(() => { if (stale) navigate(RESULTS_HREF, { replace: true }) }, [stale, navigate])
 
@@ -85,7 +86,7 @@ export function Results() {
   return <div>
     {chosen ? <ResultView key={chosen.id} facilityId={facilityId} item={chosen} permissions={permissions} /> : null}
     {waits ? <OlderItem older={older} back={{ to: RESULTS_HREF, label: 'Back to results' }} /> : null}
-    <div hidden={Boolean(chosen) || waits} className="flex flex-col gap-5">
+    <div ref={listBox} hidden={Boolean(chosen) || waits} className="flex flex-col gap-5">
       <PageHeader title={<span id="lab-results-title" tabIndex={-1} className="outline-none">Results</span>}
         actions={<><Button icon={RotateCcw} loading={read.loading && read.value !== null} onClick={() => void read.refresh()}>Refresh</Button>
           <FindRequest facilityId={facilityId} typed={search}>Find a request</FindRequest></>} />

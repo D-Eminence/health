@@ -1656,7 +1656,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
       if (moreMayHear && !body.slipSigned) return pocProblem(422, 'SLIP_NEEDED', 'A new slip is needed.')
       const sent = made.handOvers.filter(entry => entry.form === 'file').at(-1)
       const changed = born || who.sex !== was.sex, open = rows.filter(work => !work.walkIn.ended)
-      const youngest = work => pocCatalogue.filter(entry => entry.kind === 'lab_test' && entry.name === work.testName).map(entry => walkInTest(entry).minAgeYears)[0] ?? 0
+      const youngest = work => pocCatalogue.filter(entry => entry.kind === 'lab_test' && entry.name.startsWith(work.testName)).map(entry => walkInTest(entry).minAgeYears)[0] ?? 0
       const again = changed ? open.filter(resultOf) : [], young = open.filter(work => age < youngest(work))
       const answer = { version: made.detailsVersion + 1, checkAgain: again.map(work => work.id), notForAge: young.map(work => work.id),
         reprintNeeded: (changed || who.name !== was.name) && rows.some(work => work.sample), fileSentAt: who.phone !== was.phone ? sent?.at ?? null : null }

@@ -14,6 +14,7 @@ import { LateWrongPatient } from '../../../staff/routes/LateWrongPatient'
 import { CannotCompleteEnded, type CannotCompleteEnding } from '../../../staff/routes/CannotComplete'
 import type { WrongPatientEnding } from '../../../staff/routes/WrongPatient'
 import { useLateCorrectionServed } from '../../../lateCorrectionServed'
+import { focusLost } from '../../../pageFocus'
 import { useCannotCompleteServed } from '../../../cannotCompleteServed'
 import type { Bill, PaymentSettings, WorkItemBill } from '../commerce/api'
 import { BillBadge } from '../commerce/BillBadge'
@@ -36,7 +37,7 @@ import { billHoldsWork, billNow, billOf, billOwing, counterTakesPayment, paysFir
 import { CALLS_PERMISSION } from './calls'
 import { CallsCard } from './CallsCard'
 import { LabRequest } from './LabRequest'
-import { OlderItem, useOlderItem } from './olderItem'
+import { OlderItem, useFocusOnOpened, useOlderItem } from './olderItem'
 import { findAll, FindRequest } from './RequestLinks'
 import { TakeSample } from './TakeSample'
 import { walkInRank, walkInSays } from './walkInRow'
@@ -186,14 +187,14 @@ export function Laboratory() {
     const was = lastWork.current
     lastWork.current = workId
     if (was && was !== workId) setSampled(null)
-    if (was && !workId) focus([cardOf.get(was) ?? `lab-${was}-record`, 'lab-work-title'], true)
+    // Lost with the page they leave: the frame gives it to the heading before this does.
+    if (was && !workId) focus([cardOf.get(was) ?? `lab-${was}-record`, 'lab-work-title'], !focusLost())
     else if (workId && workId !== was) focus('lab-record-title')
   }, [workId, focus, cardOf])
   // A request named in the address that the list no longer holds (it ended, or the address is old): back to the list.
   const waits = older.looking || older.error !== null
-  // One read by itself takes the place of the page that waited for it.
-  const came = older.item?.id
-  useLayoutEffect(() => { if (came) focus('lab-record-title', true) }, [came, focus])
+  const listBox = useRef<HTMLDivElement>(null)
+  useFocusOnOpened(chosen?.id ?? (waits ? 'waits' : undefined), listBox)
   const stale = Boolean(workId && list.items !== null && !chosen && !waits)
   useLayoutEffect(() => {
     if (stale) navigate({ pathname: WORK_HREF, search: location.search }, { replace: true })
@@ -268,7 +269,7 @@ export function Laboratory() {
       onEnded={ending => endedHere(chosen, ending)} onNotCompleted={notCompletedHere} onReread={said.reread} /> : null}
     {/* The list stays mounted under a record, so orders waiting here and a lookup in progress keep their place. */}
     {waits ? <OlderItem older={older} back={{ to: listHref, label: 'Back to the work list' }} /> : null}
-    <div hidden={Boolean(chosen) || waits} className="flex flex-col gap-5">
+    <div ref={listBox} hidden={Boolean(chosen) || waits} className="flex flex-col gap-5">
       <PageHeader title={<span id="lab-work-title" tabIndex={-1} className="outline-none">Work list</span>}
         actions={<>
           {/* Busy while the list is read, but never disabled: a disabled button would lose the focus it has. */}
