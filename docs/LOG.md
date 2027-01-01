@@ -4575,3 +4575,13 @@ coordinator's points on health#460.
   for the laboratory and the pharmacy (`pharmacy/walkIn.tsx`), `pharmacy/newHealthId.tsx`, `lab.css`, the stand-in server's walk-in routes.
 - **Tests:** `NewRequest.test.tsx` (new), `LabLaunch.test.tsx`, `LostSaves.test.tsx`, `HealthIdForSale.test.tsx`,
   `print-css.test.ts`. Made-up people only.
+
+## 2027-01-01: The focus comes into view in Safari too
+
+- **What was wrong:** when a page gets longer or shorter in the same moment as the focus moves, Safari moves the focus and leaves
+  the screen where it was. After a save at the end of a long form, or a refusal at its top, the person looked at the wrong part
+  of the page. A screen reader was always right; the eye wasn't.
+- **Now** the site settles the new layout before each `focus()`, in one place, so the title or the box comes into view. A call
+  that asks for no scrolling is left alone. Chromium did this by itself already.
+- **Measured** with a plain page in Chromium, WebKit 26, 16 and 15.4, and with two long forms of the laboratory.
+- **Code:** `apps/patient-web/src/focusInView.ts` (new), started in `main.tsx`. **Tests:** `focusInView.test.ts` (new).
