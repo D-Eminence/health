@@ -52,7 +52,6 @@ export function CancelTests({ facilityId, requestId, tests: all, subject, onDone
     setTests(now)
     setChosen(new Set(now.length === 1 ? [now[0]!.workItemId] : []))
     setReason(''); setOther(''); setProblem(null); setRefused('')
-    lost.current.clear()
     setOpen(true)
   }
   function close() {

@@ -32,8 +32,10 @@ function standing(test: WalkInRequestTest, handOvers: WalkInRequest['handOvers']
   if (!test.resultId) return { text: 'Being tested.', to: work, go: 'Open the test' }
   const why = whyNot(test, 'paper')
   if (why) return { text: why, to: work, go: 'Open the test' }
-  const gone = handOvers.some(of => of.workItemIds?.includes(test.workItemId) && !of.wrongAddress)
-  return { text: needsDoctor(test) ? CRITICAL_ON_PAPER : gone ? 'Given out before.' : 'Ready to give out.', to: `/provider/laboratory/results/${encodeURIComponent(test.workItemId)}`, go: 'Give the result' }
+  // A hand-over doesn't say which result it was: one that was corrected may not have been given to anybody yet.
+  const gone = test.resultVersion === 1 && handOvers.some(of => of.workItemIds?.includes(test.workItemId) && !of.wrongAddress)
+  const critical = needsDoctor(test)
+  return { text: [critical ? CRITICAL_ON_PAPER : '', gone ? 'Given out before.' : critical ? '' : 'Ready to give out.'].filter(Boolean).join(' '), to: `/provider/laboratory/results/${encodeURIComponent(test.workItemId)}`, go: 'Give the result' }
 }
 
 /**

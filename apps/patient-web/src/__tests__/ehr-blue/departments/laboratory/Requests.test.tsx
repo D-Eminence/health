@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { useRef, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
@@ -10,6 +11,8 @@ import { labPages } from '../../../../ehr-blue/departments/laboratory/page'
 import { Requests } from '../../../../ehr-blue/departments/laboratory/Requests'
 import { searchedFor } from '../../../../ehr-blue/departments/laboratory/requestSearch'
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
+import { useFocusOnPageChange } from '../../../../pageFocus'
+import { settingsOf } from '../commerce/billingFixtures'
 import { fakeFacility, renderDept, walkInRequest, walkInRow, walkInTest, type FakeFacility } from '../harness'
 
 /*
@@ -66,7 +69,7 @@ const Where = () => { const { pathname, search } = useLocation(); return <output
 const where = () => screen.getByTestId('where').textContent
 function as(permissions: readonly string[] = ALL, overrides: Partial<FakeFacility> = {}) { session.facility = fakeFacility([...permissions], overrides) }
 const press = async (name: string | RegExp, place: HTMLElement = document.body) => { await act(async () => { const button = within(place).getByRole('button', { name }); button.focus(); fireEvent.click(button) }) }
-const follow = async (name: string | RegExp) => { await act(async () => { fireEvent.click(screen.getByRole('link', { name })) }) }
+const follow = async (name: string | RegExp) => { await act(async () => { const link = screen.getByRole('link', { name }); link.focus(); fireEvent.click(link) }) }
 const type = (name: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } })
 const sheet = () => screen.getByRole('dialog')
 const tick = (name: RegExp) => fireEvent.click(within(sheet()).getByRole('checkbox', { name }))
@@ -76,9 +79,15 @@ const links = (list: string) => within(screen.getByRole('list', { name: list }))
 /** Back from another tab: the page reads again what it shows. */
 const later = async () => { await act(async () => { await new Promise(resolve => { setTimeout(resolve, 550) }); fireEvent(document, new Event('visibilitychange')); await Promise.resolve() }) }
 
-const site = (route: string) => renderDept(<><Routes>
+/** As the frame does: a page that comes takes the focus to its heading, where the one before took it away. */
+function Frame({ children }: { readonly children: ReactNode }) {
+  const main = useRef<HTMLElement>(null)
+  useFocusOnPageChange(main)
+  return <main ref={main} tabIndex={-1}>{children}</main>
+}
+const site = (route: string) => renderDept(<><Frame><Routes>
   <Route path={`${REQUESTS}/*`} element={<Requests />} /><Route path={`${WORK}/*`} element={<Laboratory />} /><Route path={`${RESULTS}/*`} element={<Results />} />
-</Routes><Where /></>, { route })
+</Routes></Frame><Where /></>, { route })
 async function search(text: string) {
   type('Request number, phone number or name', text)
   await press('Search')
@@ -98,6 +107,7 @@ const item = (id: string, overrides: Record<string, unknown> = {}, walkIn: Parti
 beforeEach(() => {
   startStaffSessionGeneration()
   as(); kept = []
+  delete commerceApi.paymentSettings
   vi.useFakeTimers({ toFake: ['Date'], now: NOW })
   for (const mock of Object.values(api)) mock.mockReset()
   api.labWorkItems.mockImplementation(async () => ({ items: [] }))
@@ -295,6 +305,24 @@ describe('one request', () => {
     expect(screen.getByRole('link', { name: 'Take the sample' }).getAttribute('href')).toBe(`${WORK}/w-1`)
   })
 
+  it.each([
+    ['Take the sample', WORK, 'w-1', FBC, { accessionId: null }, 'Take the sample', 'Back to the work list', 'lab-w-1-record'],
+    ['Open the test: Malaria parasite test', WORK, 'w-2', { ...MALARIA, sample }, { accessionId: 'accession-1', specimenStatuses: ['received'], executionStatuses: ['in_progress'] }, 'Malaria parasite test', 'Back to the work list', 'lab-w-2-record'],
+    ['Give the result: Fasting blood sugar', RESULTS, 'w-3', READY, { accessionId: 'accession-1', releasedAt: '2027-01-01T08:50:00.000Z', specimenStatuses: ['received'], executionStatuses: ['completed'], resultStatuses: ['released'] }, 'Fasting blood sugar', 'Back to results', 'lab-result-w-3'],
+  ] as const)('takes the focus along: %s, and from there to the list', async (go, list, id, test, row, title, back, card) => {
+    request([test])
+    let answer: (came: { items: LabWorkItem[] }) => void = () => {}
+    api.labWorkItems.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    await openRequest()
+    await follow(go)
+    // The list is read first, and shows meanwhile with the focus on its heading.
+    expect(document.activeElement?.tagName).toBe('H1')
+    await act(async () => { answer({ items: [item(id, { testName: test.testName, ...row }, { requestId: 'lr-1', number: 'L-000121' })] }) })
+    await waitFor(() => expect([where(), document.activeElement?.id, focused()]).toEqual([`${list}/${id}`, 'lab-record-title', title]))
+    await follow(back)
+    expect([where()?.split('?')[0], document.activeElement?.id]).toEqual([list, card])
+  })
+
   it('never calls a result ready that needs a doctor, or that was given out before', async () => {
     const CRITICAL = walkInTest('w-7', { testName: 'Potassium', sample, resultId: 'result-7', resultVersion: 1, giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } })
     request([READY, CRITICAL], { handOvers: [{ id: 'h-1', at: '2027-01-01T08:50:00.000Z', recordedAt: '2027-01-01T08:50:00.000Z', typedLater: false, by: null, form: 'paper', to: 'patient', way: null, sentTo: null,
@@ -303,6 +331,12 @@ describe('one request', () => {
     expect(standings()).toEqual(['Fasting blood sugarGiven out before. Drawn 1 Jan 2027, 09:30.Give the result: Fasting blood sugar',
       'PotassiumNeeds a doctor now: on paper, and call the patient. Drawn 1 Jan 2027, 09:30.Give the result: Potassium'])
     view.unmount()
+    // One that was corrected since may not have been given to anybody; and a critical one stays one.
+    change({ tests: [{ ...READY, resultVersion: 2 }, CRITICAL], handOvers: [{ ...atServer.handOvers![0]!, workItemIds: ['w-3', 'w-7'] }] })
+    const again = await openRequest()
+    expect(standings()).toEqual([expect.stringContaining('Ready to give out.'), expect.stringContaining('Needs a doctor now: on paper, and call the patient. Given out before.')])
+    again.unmount()
+    change({ tests: [READY, CRITICAL] })
     change({ handOvers: [{ ...atServer.handOvers![0]!, form: 'file', way: 'whatsapp', sentTo: 'number_on_request', wrongAddress: { at: '2027-01-01T08:55:00.000Z', by: null } }] })
     await openRequest()
     expect(standings()[0]).toContain('Ready to give out.')
@@ -318,6 +352,20 @@ describe('one request', () => {
     change({ bill: bill && { id: 'bill-1', ...bill } })
     await openRequest()
     expect(screen.getByRole('heading', { name: 'Bill' }).closest('[class*=border-b]')?.nextElementSibling?.textContent).toBe(words)
+  })
+
+  it('takes no payment for what only waits to be confirmed', async () => {
+    as([...ALL, 'billing.bill.read', 'billing.payment.record'])
+    commerceApi.paymentSettings = async () => ({ ok: true, data: settingsOf() })
+    change({ bill: { id: 'bill-1', status: 'part_paid', dueKobo: 100_000, refundDueKobo: 0, pendingCheckKobo: 250_000 } })
+    const view = site(`${REQUESTS}/lr-1`)
+    await screen.findByRole('button', { name: 'Take payment' })
+    view.unmount()
+    change({ bill: { id: 'bill-1', status: 'paid', dueKobo: 0, refundDueKobo: 0, pendingCheckKobo: 250_000 } })
+    site(`${REQUESTS}/lr-1`)
+    await screen.findByText('₦2,500.00 by transfer isn’t confirmed yet.')
+    await act(async () => { await new Promise(resolve => { setTimeout(resolve, 20) }) })
+    expect(screen.queryByRole('button', { name: 'Take payment' })).toBeNull()
   })
 
   it('says that the sample may be someone else’s', async () => {
@@ -463,14 +511,15 @@ describe('Cancel tests', () => {
     expect(new Set(keys).size).toBe(2)
   })
 
-  it('says that nothing was cancelled, of the press it speaks of', async () => {
+  it('doesn’t say that nothing was cancelled while an earlier try is in doubt, also after they went back', async () => {
     await ready(FBC, MALARIA)
     api.cancelLabWalkInTests.mockRejectedValueOnce(lost()).mockRejectedValueOnce(refusal(409, 'RESULT_ENTERED'))
     await press('Cancel tests'); tick(/^Full blood count/); pick('Asked for by mistake')
     await press('Cancel the test', sheet()); await press('Go back', sheet())
     await press('Cancel tests'); tick(/^Malaria/); pick('Asked for by mistake')
     await press('Cancel the test', sheet())
-    await waitFor(() => expect(focused()).toContain('Nothing was cancelled.'))
+    await waitFor(() => expect(focused()).toContain('A result is saved.'))
+    expect(focused()).not.toContain('Nothing was cancelled.')
   })
 
   it('says why where it moved on meanwhile, and shows it as it is now', async () => {
