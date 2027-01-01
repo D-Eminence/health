@@ -10,6 +10,7 @@ import {
   EhrSampleBanner, EhrSelect, EhrTextarea, type EhrDataTableColumn,
 } from '@hid/ui/ehr'
 import { useStaff } from '../../../staff/App'
+import { plainNumberProblem, typedText } from '../../../typedNumber'
 import { useBluePage, useSampleHref } from '../pageContext'
 import { pageHrefOf } from '../pageHref'
 import { printsAddressAnyway } from '../../../print/printEngine'
@@ -231,7 +232,8 @@ function FieldInputs({ fields, values, problems, choices, onChange }: {
               <EhrTextarea value={text} required={field.required} rows={3} onChange={event => onChange(field.key, event.target.value)} data-field={field.key} />
             ) : (
               <EhrInput
-                type={field.type ?? 'text'}
+                // A number box of the browser drops the comma: "2,5" became 25. The number keyboard of an iPhone has no minus.
+                {...(field.type === 'number' ? { inputMode: field.key === 'delta' ? undefined : 'decimal', autoComplete: 'off' } : { type: field.type ?? 'text' })}
                 value={text}
                 required={field.required}
                 list={field.suggestions ? `${listId}-${field.key}` : undefined}
@@ -251,7 +253,7 @@ function FieldInputs({ fields, values, problems, choices, onChange }: {
   )
 }
 
-/** The design's checks: a required field must be filled (a required box ticked), and an email must look like one. */
+/** The design's checks: a required field must be filled (a required box ticked), and an email and a number must look like one. */
 function problemsOf(fields: readonly Field[], values: Record<string, SampleValue>): Record<string, string> {
   const problems: Record<string, string> = {}
   for (const field of fields) {
@@ -261,6 +263,9 @@ function problemsOf(fields: readonly Field[], values: Record<string, SampleValue
     if (field.required && missing) problems[field.key] = 'Complete this field.'
     else if (field.type === 'email' && typeof value === 'string' && value && !/^\S+@\S+\.\S+$/.test(value)) {
       problems[field.key] = 'Enter a valid email address.'
+    } else if (field.type === 'number' && typeof value === 'string' && typedText(value)) {
+      const problem = plainNumberProblem(value)
+      if (problem) problems[field.key] = problem
     }
   }
   return problems
@@ -295,11 +300,11 @@ function useFormValues(initial: () => Record<string, SampleValue>) {
   return { values, setValues, problems, setProblems, change }
 }
 
-/** The values entered, in the design's field order. */
+/** The values entered, in the design's field order; a number without the spaces round it. */
 function enteredFields(fields: readonly Field[], values: Record<string, SampleValue>): Record<string, SampleValue> {
   return Object.fromEntries(fields
-    .filter(field => values[field.key] !== undefined && values[field.key] !== '')
-    .map(field => [field.key, values[field.key]!]))
+    .map(field => { const value = values[field.key]; return [field.key, field.type === 'number' && typeof value === 'string' ? typedText(value) : value] as const })
+    .filter((entry): entry is [string, SampleValue] => entry[1] !== undefined && entry[1] !== ''))
 }
 
 function startingValues(module: Module, carried?: Record<string, SampleValue>): Record<string, SampleValue> {

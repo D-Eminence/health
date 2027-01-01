@@ -815,6 +815,29 @@ describe('Take payment', () => {
     expect(await screen.findByText('That is more than is due. Enter the amount due or less.')).toBeTruthy()
   })
 
+  it('never reads "2,5" as ₦25.00: neither the amount nor the cash given, and says how to write it', async () => {
+    commerceApi.bill = async () => ok(unpaidBill())
+    const recordPayment = vi.fn()
+    commerceApi.recordPayment = recordPayment
+    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+    const HOW = 'Write thousands like 1,250 and kobo after a point, like 1,250.50.'
+    const box = await screen.findByLabelText('Amount to pay')
+    fireEvent.change(box, { target: { value: '12,50' } })
+    expect(screen.getByText(HOW).id).toBe(box.getAttribute('aria-describedby'))
+    fireEvent.click(screen.getByRole('button', { name: /Take payment/ }))
+    expect(box).toHaveProperty('value', '12,50')
+    fireEvent.change(box, { target: { value: '1,250.00' } })
+    expect(screen.queryByText(HOW)).toBeNull()
+    const given = screen.getByLabelText(/^Amount given/)
+    fireEvent.change(given, { target: { value: '2000,5' } })
+    expect(screen.getByText(HOW).id).toBe(given.getAttribute('aria-describedby'))
+    expect(screen.queryByText(/Change to give/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Take payment/ }))
+    expect(recordPayment).not.toHaveBeenCalled()
+    fireEvent.change(given, { target: { value: '2,000' } })
+    expect(screen.getByText(/Change to give/).textContent).toContain('₦750.00')
+  })
+
   it('takes a POS reference of 6 to 20 letters and digits only, and offers no waiver without billing.payment.waive', async () => {
     commerceApi.bill = async () => ok(unpaidBill())
     const recordPayment = vi.fn()

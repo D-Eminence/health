@@ -245,7 +245,7 @@ describe('j. the administration samples, as screens/admin draws them', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Hospital details & picture' })).toBeDefined()
     expect(screen.getByRole('heading', { level: 3, name: 'Facility presence policy' })).toBeDefined()
     expect(screen.getByRole('checkbox', { name: 'Enable facility presence' })).toHaveProperty('checked', true)
-    expect(screen.getByRole('spinbutton', { name: 'Away after inactivity (minutes)' })).toHaveProperty('value', '5')
+    expect(screen.getByRole('textbox', { name: 'Away after inactivity (minutes)' })).toHaveProperty('value', '5')
     expect(screen.getByText('FC').getAttribute('aria-hidden')).toBe('true')
     expect(screen.getByRole('heading', { level: 3, name: 'Operations & regulatory details' })).toBeDefined()
     expect(screen.getByText('Facility verification · Not submitted')).toBeDefined()
@@ -259,6 +259,39 @@ describe('j. the administration samples, as screens/admin draws them', () => {
     fireEvent.click(details.getByRole('button', { name: 'Save hospital details' }))
     const history = within(screen.getByRole('heading', { level: 3, name: 'Profile change history' }).parentElement!)
     expect(history.getByText(/· You · Hospital name, Hospital phone, Hospital email, Hospital address$/)).toBeDefined()
+  })
+
+  it('Facility profile: the minutes and the beds keep what is typed, and only whole numbers are saved', async () => {
+    await open('FacilityProfileSample')
+    const policy = within(screen.getByRole('form', { name: 'Facility presence policy' }))
+    const minutes = policy.getByRole('textbox', { name: 'Away after inactivity (minutes)' }) as HTMLInputElement
+    for (const typed of ['2,5', '2.5', '0', '-1', '5 minutes', '']) {
+      fireEvent.change(minutes, { target: { value: typed } })
+      fireEvent.click(policy.getByRole('button', { name: 'Save presence policy' }))
+      expect(minutes.value, typed).toBe(typed)
+      expect(policy.getByText('Enter whole minutes, 1 or more, like 5.'), typed).toBeDefined()
+      expect(document.activeElement, typed).toBe(minutes)
+      expect(policy.queryByRole('status'), typed).toBeNull()
+    }
+    fireEvent.change(minutes, { target: { value: '10' } })
+    expect(policy.queryByText('Enter whole minutes, 1 or more, like 5.')).toBeNull()
+    fireEvent.click(policy.getByRole('button', { name: 'Save presence policy' }))
+    expect(policy.getByRole('status').textContent).toBe('Presence policy saved in this sample.')
+
+    const operations = within(screen.getByRole('form', { name: 'Operations & regulatory details' }))
+    const beds = operations.getByRole('textbox', { name: 'Bed count' }) as HTMLInputElement
+    const save = operations.getByRole('button', { name: 'Save operations and regulatory details' })
+    for (const typed of ['2,5', '1,250', '2.5', '-1', '12 beds']) {
+      fireEvent.change(beds, { target: { value: typed } })
+      fireEvent.click(save)
+      expect(beds.value, typed).toBe(typed)
+      expect(operations.getByText('Enter a whole number of beds, with no comma, point or space, like 1250.'), typed).toBeDefined()
+      expect(screen.queryByText(/· You · Operations & regulatory details$/), typed).toBeNull()
+    }
+    // Left empty, it is saved as before.
+    fireEvent.change(beds, { target: { value: '' } })
+    fireEvent.click(save)
+    expect(screen.getByText(/· You · Operations & regulatory details$/)).toBeDefined()
   })
 
   it('Facility settings: opens at step 9 of 9, Launch, and moves between the nine steps', async () => {

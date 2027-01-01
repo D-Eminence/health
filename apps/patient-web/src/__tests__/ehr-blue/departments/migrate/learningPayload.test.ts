@@ -5,7 +5,6 @@ import {
   type ReviewChoices, type ReviewLearning, type SaveAs,
 } from '../../../../ehr-blue/departments/migrate/reviewPayload'
 import { SERVED_FLAG, saysReviewLearning } from '../../../../readingLearningContract'
-import { capMissed } from '../../../../ehr-blue/departments/migrate/learning'
 import { paperReading, unreadablePage } from './paperReadingPayload'
 
 /*
@@ -181,14 +180,13 @@ describe('Migrate learning once served', () => {
     expect(missedTotal('200')).toBe(200)
   })
 
-  it('the missed box keeps digits only and never more than 200, so it can’t hold a number that stops a save', () => {
-    expect(capMissed('')).toBe('')
-    expect(capMissed('3a')).toBe('3')
-    expect(capMissed('-12')).toBe('12')
-    expect(capMissed('200')).toBe('200')
-    expect(capMissed('201')).toBe('200')
-    expect(capMissed('999')).toBe('200')
-    expect(capMissed('0')).toBe('0')
+  it.each(['2,5', '2.5', '1 2', '1,2,3', '1,250', '1.250,00', '12,50', '1e3', '2to5', '3 tests', '1½', '-12', '+5', ',5', '5,', '250', '1250', '２５'])(
+    'never makes a number out of “%s” for what the reading missed', typed => {
+      expect(missedTotal(typed)).toBeNull()
+    })
+
+  it.each([[' 7 ', 7], ['007', 7], ['\u200e12\u200e', 12], ['0', 0]])('takes %j as what the reading missed', (typed, count) => {
+    expect(missedTotal(typed)).toBe(count)
   })
 
   it('a rejection saves without a reason chosen, and sends the code only when one is', () => {

@@ -156,6 +156,24 @@ beforeEach(() => { forgetPatientEntriesServed(); learnPatientEntryFilesServed();
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('Add a record, before a backend serves it', () => {
+  it('says what is wrong with the day, and sends nothing until it is right', async () => {
+    const { sent } = renderDrawer({ save: () => problem(404, 'NOT_FOUND', 'Cannot POST /api/v1/ehr/me/patient-entries') })
+    fill()
+    const when = screen.getByLabelText('When')
+    for (const [typed, said] of [['', 'Enter the day, month and year.'], ['2999-01-01', 'The date can’t be after today.'], ['0026-10-20', 'Type the year in full, like 2026.']] as const) {
+      fireEvent.change(when, { target: { value: typed } })
+      await press(screen.getByRole('button', { name: 'Save record' }))
+      expect(screen.getByText(said)).toBeTruthy()
+      expect(when.getAttribute('aria-invalid')).toBe('true')
+      expect(document.activeElement).toBe(when)
+    }
+    expect(entryRequests(sent)).toEqual([])
+    fireEvent.change(when, { target: { value: '2026-10-20' } })
+    expect(when.getAttribute('aria-invalid')).toBeNull()
+    await press(screen.getByRole('button', { name: 'Save record' }))
+    expect(entryRequests(sent)).toHaveLength(1)
+  })
+
   it('saves the entry alone, says it isn’t set up on the 404 NOT_FOUND, and sends no file at all', async () => {
     const { puts } = storage()
     const { sent, headers, onSaved } = renderDrawer({ save: () => problem(404, 'NOT_FOUND', 'Cannot POST /api/v1/ehr/me/patient-entries') })

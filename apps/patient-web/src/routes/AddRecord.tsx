@@ -14,6 +14,7 @@ import { saysPatientEntriesNotServed, usePatientEntryFilesServed } from '../pati
 import { fileStartsAsItsType } from '../fileSignature'
 import { withoutPhotoMetadata } from '../photoMetadata'
 import { useSession } from '../session'
+import { halfTypedDate } from '../typedDate'
 
 /**
  * "Add a record": a patient keeps their own history: a visit, a test result, a medicine, from any hospital, clinic or
@@ -140,6 +141,7 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
   const [title, setTitle] = useState('')
   const [facility, setFacility] = useState('')
   const [when, setWhen] = useState(today)
+  const [whenProblem, setWhenProblem] = useState('')
   const [notes, setNotes] = useState('')
   const [files, setFiles] = useState<Picked[]>([])
   // While picked photos are read and their metadata taken out: picking again and Save wait for it.
@@ -301,7 +303,9 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
     }
     // Save is never silently off: what is missing is said under its field, and focus goes there.
     if (title.trim().length < 2) { setTitleProblem(true); titleField.current?.focus(); return }
-    if (!when) return
+    const dayProblem = halfTypedDate('own-record-when') || !when ? 'Enter the day, month and year.' : when > today() ? 'The date can’t be after today.'
+      : when < '1900-01-01' ? 'Type the year in full, like 2026.' : ''
+    if (dayProblem) { setWhenProblem(dayProblem); document.getElementById('own-record-when')?.focus(); return }
     const entry: OwnRecordInput = { kind, title: title.trim(), facilityName: facility.trim() || null, occurredOn: when, notes: notes.trim() || null }
     setProblem(null)
     // Production's edge refuses a body over 8000 bytes: one that would be is not sent at all (api.addOwnRecord checks again).
@@ -414,8 +418,10 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
           <Input id="own-record-place" list={listId} maxLength={160} value={facility} readOnly={locked} className={lockedLook} onChange={e => setFacility(e.target.value)} placeholder="Start typing a name" />
           <datalist id={listId}>{places.map(name => <option key={name} value={name} />)}</datalist>
         </Field>
-        <Field label="When" htmlFor="own-record-when">
-          <Input id="own-record-when" type="date" required max={today()} value={when} readOnly={locked} className={lockedLook} onChange={e => setWhen(e.target.value)} />
+        <Field label="When" htmlFor="own-record-when" errorId="own-record-when-problem" error={whenProblem || undefined}>
+          <Input id="own-record-when" type="date" required max={today()} value={when} readOnly={locked} className={lockedLook}
+            onChange={e => { setWhen(e.target.value); setWhenProblem('') }}
+            aria-invalid={Boolean(whenProblem) || undefined} aria-describedby={whenProblem ? 'own-record-when-problem' : undefined} />
         </Field>
       </Step>
       <Step n={3} title={filesOffered ? 'Photos and notes' : 'Notes'} hint="Optional">

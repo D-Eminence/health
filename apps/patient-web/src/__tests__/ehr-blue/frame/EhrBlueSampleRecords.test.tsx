@@ -62,7 +62,14 @@ describe('a sample record\'s page', () => {
     const payment = screen.getByRole('form', { name: 'Record simulated payment' })
     fireEvent.click(within(payment).getByRole('button', { name: 'Record simulated payment' }))
     expect(within(payment).getAllByText('Complete this field.')).toHaveLength(3)
-    fireEvent.change(within(payment).getByRole('spinbutton', { name: 'Amount (currency units)' }), { target: { value: '4000' } })
+    const amount = within(payment).getByRole('textbox', { name: 'Amount (currency units)' }) as HTMLInputElement
+    for (const typed of ['2,5', '4,000', '40 00', '4000 naira']) {
+      fireEvent.change(amount, { target: { value: typed } })
+      fireEvent.click(within(payment).getByRole('button', { name: 'Record simulated payment' }))
+      expect(amount.value).toBe(typed)
+      expect(within(payment).getByText('Enter a number with no comma or space, like 1250 or 2.5.')).toBeDefined()
+    }
+    fireEvent.change(amount, { target: { value: ' 4000 ' } })
     fireEvent.change(within(payment).getByRole('combobox', { name: 'Method' }), { target: { value: 'Cash' } })
     fireEvent.change(within(payment).getByRole('textbox', { name: 'Unique transaction reference' }), { target: { value: 'TX-1' } })
     fireEvent.click(within(payment).getByRole('button', { name: 'Record simulated payment' }))
@@ -72,7 +79,7 @@ describe('a sample record\'s page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Refund payment' }))
     const refund = screen.getByRole('form', { name: 'Refund payment' })
-    fireEvent.change(within(refund).getByRole('spinbutton', { name: 'Refund amount' }), { target: { value: '1000' } })
+    fireEvent.change(within(refund).getByRole('textbox', { name: 'Refund amount' }), { target: { value: '1000' } })
     fireEvent.change(within(refund).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Fictional overpayment' } })
     fireEvent.click(within(refund).getByRole('button', { name: 'Refund payment' }))
     const dialog = screen.getByRole('alertdialog', { name: 'Refund payment?' })
@@ -107,7 +114,7 @@ describe('a sample record\'s page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Consume / adjust stock' }))
     const adjust = screen.getByRole('form', { name: 'Consume / adjust stock' })
     fireEvent.change(within(adjust).getByRole('combobox', { name: 'Batch' }), { target: { value: 'DEMO-LOT-1' } })
-    fireEvent.change(within(adjust).getByRole('spinbutton', { name: 'Signed unit change' }), { target: { value: '-2' } })
+    fireEvent.change(within(adjust).getByRole('textbox', { name: 'Signed unit change' }), { target: { value: '-2' } })
     fireEvent.change(within(adjust).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Wastage (fictional)' } })
     fireEvent.click(within(adjust).getByRole('button', { name: 'Consume / adjust stock' }))
     expect(await screen.findByText('DEMO-LOT-1 · 94 units · expires 2030-01-01')).toBeDefined()
