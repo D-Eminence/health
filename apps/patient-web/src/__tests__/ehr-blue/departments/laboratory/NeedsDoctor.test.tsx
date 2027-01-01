@@ -221,6 +221,18 @@ describe('whoever checks a walk-in’s result', () => {
     await waitFor(() => expect(screen.queryByText(/^Critical/)).toBeNull())
   })
 
+  it('sees what they said of the next version, after a “Yes” about the one before', async () => {
+    const next = (status: LabResult['status']) => entered({ status, currentVersion: 2, revisions: [revision(), revision({ version: 2, numericValue: 8.4 })] })
+    await open()
+    await window_(); answer('Yes'); why('Run again, the same')
+    api.verifyLabResult.mockRejectedValueOnce(unreachable()); reads(next('entered_unverified'))
+    await click(CHECK, screen.getByRole('dialog'))
+    await waitFor(() => expect(text()).toContain('8.4'))
+    await window_(); answer('Yes'); why('Run again, the same'); reads(next('verified_not_released'))
+    await click(CHECK, screen.getByRole('dialog'))
+    expect(await screen.findByText('Critical: release now.')).toBeTruthy()
+  })
+
   it('hears the words of any check at a hospital, also of a flagged result', async () => {
     await open(entered({}, { abnormalFlag: 'critical_candidate' }), item(undefined, 'patient-1'))
     await window_(); why('Run again, the same'); await click(CHECK, screen.getByRole('dialog'))
