@@ -1,3 +1,4 @@
+import { cardSharesEnabled } from '../cardSharesFlag'
 import type { PageGuide } from '../ehr-blue/frame/pageGuides'
 
 /**
@@ -56,9 +57,22 @@ const PORTAL_GUIDES: Readonly<Record<string, PageGuide>> = {
   },
 }
 
+/** Send my card by email, a page only while that is on (cardSharesFlag.ts). */
+const SEND_CARD = '/access/share/card'
+const SEND_CARD_GUIDE: PageGuide = {
+  purpose: 'Send your Health ID card to anyone by email. They don’t need a Health ID.',
+  steps: [
+    'Who: type their email address, and a name to help you remember them if you like.',
+    'What they can see: choose your card only, or your card and records, and for how long.',
+    'Check: read it through, then send.',
+  ],
+  tips: ['To open it, they type a code we send to that email address.', 'You can end the link at any time on Access & sharing.'],
+}
+
 /** The guide for a patient portal address, or null. */
 export function portalGuideFor(pathname: string): PageGuide | null {
   const path = pathname.replace(/\/+$/, '') || '/'
+  if ((path === SEND_CARD || path.startsWith(`${SEND_CARD}/`)) && cardSharesEnabled()) return SEND_CARD_GUIDE
   const keys = Object.keys(PORTAL_GUIDES).filter(key => key === '/' ? path === '/' : path === key || path.startsWith(`${key}/`))
   const best = keys.sort((a, b) => b.length - a.length)[0]
   return best === undefined ? null : PORTAL_GUIDES[best]!

@@ -3,11 +3,11 @@ import { ImportedHistory, matchingImported } from '../ImportedHistory'
 import { usesNovuBackend } from '../backendContract'
 import { PatientImportedHistory } from '../ImportedHistoryPage'
 import { getEnvironment } from '../env'
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { isHidApiError, PLAIN, plainErrorText } from '@hid/http'
 import { PasswordInput } from '@hid/ui'
-import { Bell, Building2, CalendarDays, Check, ClipboardList, FileText, FlaskConical, HeartPulse, House, LayoutDashboard, Lock, MessageSquareText, NotebookPen, PhoneCall, Pill, Search, Share2, ShieldCheck, Siren, Stethoscope, UserRound, X, ChevronDown, ChevronRight, Plus, FilePlus2, FolderHeart, FileImage, RotateCcw } from 'lucide-react'
+import { Bell, Building2, CalendarDays, Check, ClipboardList, FileText, FlaskConical, HeartPulse, House, LayoutDashboard, Lock, Mail, MessageSquareText, NotebookPen, PhoneCall, Pill, Search, Share2, ShieldCheck, Siren, Stethoscope, UserRound, X, ChevronDown, ChevronRight, Plus, FilePlus2, FolderHeart, FileImage, RotateCcw } from 'lucide-react'
 import { AppShell, type NavGroup } from '../kasuwa/AppShell'
 import { Alert, Avatar, Badge, Button, buttonClass, Card, CardHeader, EmptyState, Field, FilterTabs, IconChip, Input, PageHeader, SectionHeader, cx, statusTone, timeAgo, type Icon } from '../kasuwa/ui'
 import { ConfirmSheet, PageState } from '../kasuwa/parts'
@@ -24,8 +24,8 @@ import { ToastProvider, useToast } from '../kasuwa/toast'
 import { BrandLogo } from '../BrandLogo'
 import { ItemName } from '../ItemName'
 import { useSession } from '../session'
-import { IMPORTED_NOTIFICATIONS_PAGE, NOTIFICATIONS_LIMIT, type AccessHistory, type PatientProfile, type ImportedNotification, type PatientRecords, type RecordSection } from '../api'
-import type { PatientEntry, PatientEntryDocument, PatientEntryKind } from '../api'
+import { IMPORTED_NOTIFICATIONS_PAGE, NOTIFICATIONS_LIMIT, PATIENT_ENTRY_KIND_LABELS, type AccessHistory, type PatientProfile, type ImportedNotification, type PatientRecords, type RecordSection } from '../api'
+import type { PatientEntry, PatientEntryDocument } from '../api'
 import { usePatientEntriesServed, usePatientEntryFilesServed } from '../patientEntriesServed'
 import { sectionsShown } from './recordSections'
 import { IMPORTED_HEALTH_FIELDS, type ImportedHealthField, type ImportedHealthProfile, type ImportedMedicalRecord } from '../importedRecords'
@@ -39,7 +39,7 @@ import { useFocusOnPageChange } from '../pageFocus'
 import { SentOrdersCard } from './SentOrders'
 import { NinVerificationCard, ninVerifiedOf } from './NinVerificationCard'
 import { dayWords, groupByDay, matchesQuery } from './recordSearch'
-import { NOTIFICATION_SUBJECTS, notificationAction, notificationTitle } from './notificationTitles'
+import { notificationAction, notificationSubject, notificationTitle } from './notificationTitles'
 import { AccessLogCard } from './AccessLog'
 import { NotificationBell, UnreadNotificationsProvider, useOnNotificationChange, useUnreadNotifications } from '../notificationBadge'
 import { ProfileChangeProvider, useOnProfileChange } from '../profileChange'
@@ -58,6 +58,9 @@ import { HealthInformationCard } from './HealthInformation'
 import { ShareInvitationsCard } from './ShareInvitations'
 import { useShareProbe } from './ShareRecords'
 import { useShareServed } from '../shareServed'
+import { useCardSharesServed } from '../cardSharesServed'
+import { cardSharesEnabled } from '../cardSharesFlag'
+import { useCardShareList } from './cardShareList'
 import { useMyAppointmentsProbe } from './MyAppointments'
 import { shareDurationLabel, shareLevelLabel } from '../shareRecords'
 import { accessLevelLabel, countryLabel, fileSizeLabel, fileTypeLabel, genderLabel, labPriorityLabel, labRequestStatusLabel, medicineStatusLabel, patientAccessStatusLabel, plainCode,
@@ -149,6 +152,9 @@ function PatientChrome({ api, signingOut, onSignOut, children }: { api: ReturnTy
   const adds = usePatientEntriesServed() === true
   // Its hint promises a photo only when photos and files are taken too (patientEntryFilesServed).
   const addsFiles = usePatientEntryFilesServed()
+  // "Send my card by email" only while that is on and its list answers 200; nothing is asked while it is off (cardShareList.ts).
+  useCardShareList()
+  const sendsCard = useCardSharesServed() === true
   const name = shown?.fullName ?? 'Your Health ID'
   const avatar = shown ? <Avatar name={shown.fullName} src={photo.url} size="sm" /> : undefined
   const nav: NavGroup[] = [
@@ -180,12 +186,17 @@ function PatientChrome({ api, signingOut, onSignOut, children }: { api: ReturnTy
     create={{ label: 'Add or share', items: [
       ...(adds ? [{ to: '/records?add=record', label: 'Add a record', hint: addsFiles ? 'A visit, result or medicine, with a photo' : 'A visit, result or medicine', icon: FilePlus2, main: true }] : []),
       { to: shareTo, label: 'Share my records', hint: 'Let a healthcare provider see them', icon: Share2, main: !adds },
+      ...(sendsCard ? [{ to: '/access/share/card', label: 'Send my card by email', hint: 'A link they open with a code we email them', icon: Mail }] : []),
       { to: '/profile#health-information', label: 'Update health information', hint: 'Blood group, genotype, allergies', icon: HeartPulse },
       { to: '/profile#emergency-contacts', label: 'Add an emergency contact', hint: 'Who we tell in an emergency', icon: PhoneCall },
     ] }}>
     {children}
   </AppShell>
 }
+
+// A file that can't be loaded leaves the rest of Access and sharing as it is, and says so, as a link may be open.
+const SharedCardLinksCard = lazy(() => import('./SharedCardLinks').then(file => ({ default: file.SharedCardLinksCard }), () => ({ default: SharedCardLinksMissing })))
+const SharedCardLinksMissing = () => <Alert intent="error" size="sm">We couldn’t load your shared links. Reload the page to try again.</Alert>
 
 const HEALTH_LABELS: Readonly<Record<ImportedHealthField, string>> = {
   blood_group: 'Blood group', genotype: 'Genotype', allergies: 'Allergies', current_medications: 'Current medications',
@@ -447,18 +458,13 @@ function SectionCard<S extends RecordSection>({ data, section, none, query, row,
   </Card>
 }
 
-/** What each kind of record the patient adds is called, as "Add a record" names it (AddRecord.tsx). */
-const OWN_KINDS: Readonly<Record<PatientEntryKind, string>> = {
-  visit: 'Visit', test: 'Test result', imaging: 'Scan or X-ray', medicine: 'Medicine', diagnosis: 'Diagnosis', vaccination: 'Vaccine', other: 'Other',
-}
-
 /** The day the patient entered (YYYY-MM-DD), as that same calendar day wherever the browser is. */
 function ownDay(value: string) {
   return date(value)
 }
 
 /** Everything an entry the patient added shows, for the page's search. */
-const ownRecordText = (entry: PatientEntry): Array<string | null> => ['Added by you', OWN_KINDS[entry.kind], entry.title, entry.facilityName,
+const ownRecordText = (entry: PatientEntry): Array<string | null> => ['Added by you', PATIENT_ENTRY_KIND_LABELS[entry.kind], entry.title, entry.facilityName,
   entry.notes, ownDay(entry.occurredOn), dayWords(entry.occurredOn), ...entry.documents.map(file => file.fileName)]
 
 const FILE_NOT_ADDED = 'This file couldn’t be added'
@@ -588,7 +594,7 @@ function OwnRecords({ entries, matches, searching, shown, loading, reload, pageH
         return <li key={entry.id} className="flex flex-col gap-3 px-5 py-4">
           <div className="min-w-0">
             <h3 className="m-0 text-sm font-medium [overflow-wrap:anywhere] text-ink">{entry.title}</h3>
-            <p className="m-0 mt-0.5 text-[13px] [overflow-wrap:anywhere] text-ink-3">{[OWN_KINDS[entry.kind], entry.facilityName, day].filter(Boolean).join(' · ')}</p>
+            <p className="m-0 mt-0.5 text-[13px] [overflow-wrap:anywhere] text-ink-3">{[PATIENT_ENTRY_KIND_LABELS[entry.kind], entry.facilityName, day].filter(Boolean).join(' · ')}</p>
           </div>
           {entry.notes && <OwnNotes id={entry.id} title={entry.title} notes={entry.notes} />}
           {entry.documents.length > 0 && <ul aria-label={`Photos and files for ${entry.title}`} className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -776,6 +782,9 @@ export function AccessPage() {
   // Sharing (hid-system 0095): offered once its probe says it is served; hidden before (404). Probed here, as on Home:
   // the invitations card that also learns it is on another tab.
   const shareServed = useShareProbe().served
+  // Sending the card by email, the same way; nothing is asked while it is off (cardShareList.ts).
+  useCardShareList()
+  const cardServed = useCardSharesServed() === true
   const [working, setWorking] = useState<string | null>(null)
   // The request open in the drawer, and whether its denial reason is showing.
   const [reviewing, setReviewing] = useState<string | null>(null)
@@ -897,7 +906,9 @@ export function AccessPage() {
 
   return <div className="flex flex-col gap-6">
     <PageHeader title="Access & sharing" description="No healthcare facility or person can see your records without your approval. You can withdraw approval at any time."
-      actions={shareServed === true ? <Button to="/access/share" variant="primary" icon={Share2}>Share records</Button> : undefined} />
+      actions={shareServed === true || cardServed ? <>
+        {cardServed && <Button to="/access/share/card" icon={Mail}>Send my card</Button>}
+        {shareServed === true && <Button to="/access/share" variant="primary" icon={Share2}>Share records</Button>}</> : undefined} />
     <FilterTabs label="Access" value={tab} onChange={setTab} options={[
       { value: 'requests', label: 'Requests', count: pendingCount || undefined, tone: 'danger' },
       { value: 'granted', label: 'Who has access', count: activeCount || undefined },
@@ -985,6 +996,8 @@ export function AccessPage() {
       </Card>
       {/* hid-system 0095: invitations to share sent by email. A backend before it answers 404, and the section is not shown. */}
       <ShareInvitationsCard onShared={history.reload} activeGrants={activeGrants} />
+      {/* The card links sent by email, a file of its own, loaded only while that is on. */}
+      {cardSharesEnabled() && <Suspense fallback={null}><SharedCardLinksCard /></Suspense>}
     </>}
 
     {/* hid-system 0093: who viewed or changed the record. An Identity before it answers 404, and the section is not shown. */}
@@ -1136,7 +1149,7 @@ export function NotificationsPage() {
             {!item.readAt && <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-brand-fill ring-2 ring-surface" aria-hidden />}</span>
           <div className="min-w-0 flex-[1_1_12rem]">
             <p className={cx('m-0 text-sm break-words text-ink', !item.readAt && 'font-semibold')}>{notificationTitle(item)}</p>
-            <p className="m-0 mt-0.5 text-[13px] text-ink-3">{[item.resourceType && NOTIFICATION_SUBJECTS[item.resourceType], timeAgo(item.createdAt)].filter(Boolean).join(' · ')}<span className="sr-only">{item.readAt ? ', read' : ', unread'}</span></p>
+            <p className="m-0 mt-0.5 text-[13px] text-ink-3">{[notificationSubject(item.resourceType), timeAgo(item.createdAt)].filter(Boolean).join(' · ')}<span className="sr-only">{item.readAt ? ', read' : ', unread'}</span></p>
           </div>
           {(() => {
             const action = notificationAction(item)

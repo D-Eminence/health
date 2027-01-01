@@ -14,9 +14,15 @@ import './print.css'
 import { applySavedTheme } from './kasuwa/interactive'
 import { takeSwitchArrival } from './siteSwitch'
 import { offlineShellAtStart } from './productHostname'
+import { isCardLinkPath, takeCardLinkSecret } from './cardLinkSecret'
+import { cardSharesEnabled } from './cardSharesFlag'
+
+// First of all: the secret of a card link leaves the address bar before anything here can read the address (cardLinkSecret.ts).
+// Nothing happens while the card by email is off: the address then stays as it was opened.
+if (cardSharesEnabled() && isCardLinkPath(window.location.pathname)) takeCardLinkSecret()
 
 // Error reports, only when the build carries a DSN (docs/STAGING_DEPLOYMENT.md): without one, nothing listens or sends.
-// Started first, so an error in the rest of the start-up is heard too.
+// Started before the rest, so an error in the start-up is heard too.
 const errorReporter = startPortalErrorReporting()
 
 applySavedTheme()

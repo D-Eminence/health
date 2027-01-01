@@ -1,3 +1,4 @@
+import { cardSharesEnabled } from '../cardSharesFlag'
 import { formatDateTime, formatWeekday } from '@hid/ui/display'
 import type { PatientNotification } from '../api'
 
@@ -42,6 +43,11 @@ export const NOTIFICATION_SUBJECTS: Readonly<Record<string, string>> = {
   appointment: 'Appointment',
 }
 
+/** What a notice is about, in words; null for one this page doesn't know. */
+export const notificationSubject = (resourceType: string | null | undefined): string | null =>
+  // The card the patient sent by email, while that is on (cardSharesFlag.ts).
+  resourceType === 'card-share' && cardSharesEnabled() ? 'Shared card' : resourceType ? NOTIFICATION_SUBJECTS[resourceType] ?? null : null
+
 /**
  * The inbox codes of orders sent to another facility (Novu, P4c, SPEC-FINAL §5, §13.4). Their metadata holds only
  * the kind and the two facilities' names; the receiving facility is named in the title.
@@ -67,6 +73,24 @@ const APPOINTMENT_TITLES: Readonly<Record<string, (facility: string, when: strin
   APPOINTMENT_RESCHEDULED: (facility, when) => `${facility} moved your appointment${when ? ` to ${when}` : ''}`,
   APPOINTMENT_CANCELLED: (facility, when) => `${facility} cancelled your appointment${when ? ` on ${when}` : ''}`,
   APPOINTMENT_REMINDER: (facility, when) => `Reminder: you have an appointment at ${facility}${when ? ` on ${when}` : ''}`,
+}
+
+/**
+ * The inbox codes of the card sent by email (hid-system INTERFACE_CONTRACT §59), only while that is on (cardSharesFlag.ts).
+ * Each names the masked address it was sent to, never more, and says "someone": whoever has the link can ask for a code.
+ * Opens of one link within 30 minutes count into one notice, which then says how often.
+ */
+const CARD_TITLES: Readonly<Record<string, (hint: string | null, metadata: Record<string, unknown>) => string>> = {
+  SHARED_CARD_OPENED: (hint, { opens }) => `Someone opened your card ${typeof opens === 'number' && Number.isInteger(opens) && opens > 1 ? `${opens} times ` : ''}`
+    + `using ${hint ? `the link sent to ${hint}` : 'a link you sent'}`,
+  SHARED_CARD_LOCKED: hint => `Too many wrong codes were entered for your card link${hint ? ` to ${hint}` : ''}. It’s paused for an hour.`,
+  // Ended by the second lock, whose reason is too_many_wrong_codes.
+  SHARED_CARD_ENDED: (hint, { reason }) => reason === 'too_many_wrong_codes'
+    ? `We ended your card link${hint ? ` to ${hint}` : ''} because of too many wrong codes. Send a new one if you still want to share.`
+    : `Your card link${hint ? ` to ${hint}` : ''} has ended.`,
+  // The address asked us to stop card emails.
+  SHARED_CARD_STOPPED: hint => hint ? `The person at ${hint} asked us to stop card emails, so your card link to them has ended.`
+    : 'Someone asked us to stop card emails to their address, so your card link to them has ended.',
 }
 
 /** "Thursday 3 Dec 2026, 09:00": an appointment's start in Lagos (@hid/ui/display); null when the notice carries none. */
@@ -105,6 +129,8 @@ export function notificationTitle(item: PatientNotification): string {
   if (item.notificationCode === 'RECORDS_OPENED') {
     return `${metadataName(item.metadata, 'facilityName') ?? 'A healthcare facility'} opened your health records`
   }
+  const card = cardSharesEnabled() ? CARD_TITLES[item.notificationCode] : undefined
+  if (card) return card(metadataName(item.metadata, 'recipientHint'), item.metadata ?? {})
   if (item.notificationCode === 'SHARE_INVITATION_ACCEPTED') {
     return `A health worker at ${metadataName(item.metadata, 'facilityName') ?? 'a healthcare facility'} accepted your invitation. Confirm it in Access & sharing`
   }
@@ -113,13 +139,15 @@ export function notificationTitle(item: PatientNotification): string {
 
 /**
  * Where a notice about access can be acted on (RN-10): an access request is answered in Access & sharing, and the
- * access given, orders sent, invitations and record openings are seen there. Other notices need nothing done.
+ * access given, orders sent, invitations and record openings are seen there, and card links on its Who has access part,
+ * where one can be ended. Other notices need nothing done.
  */
 export function notificationAction(item: PatientNotification): { to: string; label: string } | null {
   switch (item.resourceType) {
     case 'access-request': return { to: '/access', label: 'Review request' }
     case 'consent-grant': case 'order-route': case 'share-invitation': case 'record-access':
       return { to: '/access', label: 'Open Access & sharing' }
+    case 'card-share': return cardSharesEnabled() ? { to: '/access?tab=granted', label: 'Open Access & sharing' } : null
     // hid-system APPT-1: seen in My appointments, where the portal has it (Novu); hid-system main sends no such notice.
     case 'appointment': return { to: '/appointments', label: 'Open My appointments' }
     default: return null

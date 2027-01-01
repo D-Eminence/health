@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
-import { BadgeCheck, Camera, CircleAlert, QrCode as QrIcon, RotateCcw, Share2, Trash2, UserRound } from 'lucide-react'
+import { BadgeCheck, Camera, CircleAlert, Mail, QrCode as QrIcon, RotateCcw, Share2, Trash2, UserRound } from 'lucide-react'
 import logoSrc from '../../../public-web/public/brand/logo.png'
 import markSrc from '../../../public-web/public/brand/logo-icon.png'
 import { isHidApiError, plainErrorText } from '@hid/http'
@@ -14,6 +14,7 @@ import { PHOTO_SIDE, PhotoProblem, base64Of, reencodePhoto } from '../photoImage
 import { useAnnounceProfileChange } from '../profileChange'
 import { allergiesOnFront, withLines } from '../profileParity'
 import { useSession } from '../session'
+import { useCardSharesServed } from '../cardSharesServed'
 import { HealthIdCode } from './HealthIdCode'
 import { useActionFocus } from './actionFocus'
 import { initialsOf, useObjectUrl, usePatientPhoto } from './ProfilePhoto'
@@ -56,6 +57,7 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
   className?: string
 }) {
   const editable = typeof profile.hasPhoto === 'boolean'
+  const sendsCard = useCardSharesServed() === true
   const photo = usePatientPhoto(profile.hasPhoto === true)
   const picker = useRef<HTMLInputElement>(null)
   const [prepared, setPrepared] = useState<Blob | null>(null)
@@ -156,6 +158,8 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
       {links.includes('share') && <Button to={shareTo} variant={sharePrimary ? 'primary' : 'secondary'} icon={Share2} className="flex-1">Share records</Button>}
       {links.includes('profile') && <Button to="/profile" icon={UserRound} className="flex-1">View profile</Button>}
     </div>}
+    {/* Only while that is on and served (cardSharesServed.ts). */}
+    {links.includes('share') && sendsCard && <Button to="/access/share/card" variant="ghost" size="sm" icon={Mail} className="self-center">Send my card by email</Button>}
 
     {allergies && <AllergyList text={allergies} open={allergiesOpen} onClose={() => setAllergiesOpen(false)}
       description={oldAllergies ? OLD_ALLERGIES : 'On your card, and shown to clinicians you share your records with.'}

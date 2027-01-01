@@ -1,3 +1,4 @@
+import { cardSharesEnabled } from '../cardSharesFlag'
 import { patientChatEnabled } from '../chatFeatures'
 import { clinicalReturnPath } from '../ehr-blue/clinical/returnPaths'
 import { offeredHere, servedHere, siteOf } from '../productSites'
@@ -64,12 +65,14 @@ export function hasSafeReturnShape(path: unknown): path is string {
 /**
  * The patient portal's pages a sign-in on app. may come back to, matched exactly (App.tsx, the pages behind
  * RequireAccess): no query, no record or person in the address. Its record chat only where it is served
- * (chatFeatures.ts); Settings is only a way to the profile, and every other page is public.
+ * (chatFeatures.ts), and sending the card by email only while that is on (cardSharesFlag.ts); Settings is only a way to
+ * the profile, and every other page is public.
  */
 export const PORTAL_RETURN_PATHS: readonly string[] = ['/', '/profile', '/records', '/access', '/access/share', '/notifications', '/card/preview']
 
 function isPortalReturnPath(path: string): boolean {
   if (PORTAL_RETURN_PATHS.includes(path)) return true
+  if (path === '/access/share/card') return cardSharesEnabled()
   if (path !== '/chat') return false
   // A configuration this page cannot read serves no chat, so nobody comes back to it.
   try { return patientChatEnabled() } catch { return false }
