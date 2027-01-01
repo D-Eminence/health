@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { staffApi } from '../../../staff/api'
 import type { LabCall, LabCalls, WalkInCall } from '../../../staff/labWalkIns'
 import type { Tone } from '../../../kasuwa/ui'
-import { useCommerceRead } from '../commerce/useCommerceRead'
+import { useCommerceRead, type CommerceRead } from '../commerce/useCommerceRead'
 import { useTabReturn } from '../commerce/useTabReturn'
 import { walkInAnswer } from './walkInAnswer'
 
@@ -50,15 +50,25 @@ export function useEveryMinute(again: () => void) {
 }
 
 /**
+ * What was read stays when its route, or the server, stops answering for a while: it goes on with the last answer, and says that it
+ * couldn't be read. Where the route isn't there from the start (404, 501), it stays so until it answers.
+ */
+export function useLasting<T, R extends CommerceRead<T>>(key: string | null, read: R): R {
+  const [kept, setKept] = useState<{ readonly key: string | null; readonly data: T | null }>({ key: null, data: null })
+  if (read.data && (kept.key !== key || kept.data !== read.data)) setKept({ key, data: read.data })
+  else if (read.status === 'off' && kept.key !== key) setKept({ key, data: null })
+  if (kept.key !== key || read.data || (read.status !== 'off' && read.status !== 'error')) return read
+  return kept.data ? { ...read, status: 'error', data: kept.data, error: read.error ?? 'Try again in a moment.' } : { ...read, status: 'off', data: null, error: null }
+}
+
+/**
  * The calls of a laboratory. This list is the only reminder there is, so it is read again every minute, when the person comes
  * back to this tab, and whenever `again` changes; and once it was read it never goes away without a word.
  */
 export function useLabCalls(facilityId: string, again?: unknown) {
   const key = `lab-calls:${facilityId}`
-  const read = useCommerceRead<LabCalls>(key, signal => walkInAnswer(staffApi.labCalls(facilityId, signal)))
+  const read = useLasting(key, useCommerceRead<LabCalls>(key, signal => walkInAnswer(staffApi.labCalls(facilityId, signal))))
   const { reload } = read
-  const [kept, setKept] = useState<{ readonly key: string; readonly data: LabCalls } | null>(null)
-  if (read.data && read.data !== kept?.data) setKept({ key, data: read.data })
   // The list's first answer comes with this one's: only a later one asks again.
   const before = useRef(again)
   useEffect(() => {
@@ -68,7 +78,7 @@ export function useLabCalls(facilityId: string, again?: unknown) {
   }, [again, reload])
   useTabReturn(reload)
   useEveryMinute(reload)
-  return read.status === 'off' && kept?.key === key ? { ...read, status: 'error' as const, data: kept.data, error: 'Try again in a moment.' } : read
+  return read
 }
 
 /** Whether something is still waited for after a second: until then nothing is said of it. */
@@ -77,7 +87,7 @@ export function useSlow(waiting: boolean): boolean {
   useEffect(() => {
     if (!waiting) return
     const timer = window.setTimeout(() => setSlow(true), 1000)
-    return () => { window.clearTimeout(timer); setSlow(false) }
+    return () => window.clearTimeout(timer)
   }, [waiting])
   return waiting && slow
 }
@@ -94,8 +104,10 @@ export function useNow(): number {
 
 /** How long a critical result nobody could check waits before the patient may be warned. */
 const WARN_AFTER_MS = 30 * MINUTE
-export const mayWarn = ({ about, state, warned, since }: LabCall, now = Date.now()) =>
-  about === 'critical' && state === 'check_first' && !warned && since !== null && now - Date.parse(since) >= WARN_AFTER_MS
+/** From when that is; null where nobody knows since when it waits. */
+export const warnableFrom = ({ since }: LabCall): number | null => since === null ? null : Date.parse(since) + WARN_AFTER_MS
+export const mayWarn = (call: LabCall, now = Date.now()) =>
+  call.about === 'critical' && call.state === 'check_first' && !call.warned && (warnableFrom(call) ?? Infinity) <= now
 
 /** By when, or how late it is. */
 export function dueWords({ about, dueAt, lateAt, late }: LabCall, now = Date.now()): { readonly text: string; readonly tone: Extract<Tone, 'danger' | 'neutral'> } | null {

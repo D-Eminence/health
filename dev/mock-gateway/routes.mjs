@@ -1556,7 +1556,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
     if (!body) return NO_BODY()
     const key = headers?.['idempotency-key']
     const before = key && walkInsMade.get(key)
-    if (before) return before.sent === JSON.stringify(body) ? [200, { ...before.answer, replayed: true }] : pocProblem(409, 'IDEMPOTENCY_CONFLICT', 'The same key with another body.')
+    if (before) return before.sent === JSON.stringify(body) ? [200, { ...before.answer, ...(counter[2] === '/contacts' ? { calls: labCallsOf(rows) } : {}), replayed: true }] : pocProblem(409, 'IDEMPOTENCY_CONFLICT', 'The same key with another body.')
     const keep = answer => { if (key) walkInsMade.set(key, { sent: JSON.stringify(body), answer }); return [200, answer] }
     const about = (status, code, works) => [status, { ...pocProblem(status, code, 'These tests.')[1], errors: [{ field: 'tests', messages: works.map(work => work.id) }] }]
     const asked = counter[2] === '/collect' ? body.samples?.map(sample => sample.workItemId) : counter[2] === '/contacts' ? body.tests?.map(test => test.workItemId) : body.workItemIds
@@ -1586,7 +1586,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
         const { call } = work.walkIn
         if (closes) work.walkIn.call = null
         else if (handedOn) call.carriedOnBy = body.carriedOnBy
-        else Object.assign(call, { tries: (call.tries ?? 0) + 1, lastTry: { at: new Date(when).toISOString(), person: body.person, how: body.how }, warned: (call.warned ?? false) || (warning && body.reached) })
+        else Object.assign(call, { tries: (call.tries ?? 0) + 1, lastTry: { at: new Date(when).toISOString(), person: body.person, how: body.how }, warned: (call.warned ?? false) || (warning && body.reached && (body.person === 'patient' || body.person === 'guardian')) })
       }
       return keep({ calls: labCallsOf(rows) })
     }
