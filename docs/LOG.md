@@ -4608,20 +4608,24 @@ coordinator's points on health#460.
 
 - **"Calls to make" stands above the work list,** and before End of day: a critical result, a critical one that isn't checked
   yet, a result that changed or was taken back, and a new sample that is needed. The most urgent first, each with the time it
-  is due and never later than. A list that can't be read says so, and never that there is nobody to call.
+  is due and never later than. It reads itself again every minute, as nobody gets an alarm. A list that can't be read says so,
+  keeps what it showed, and never says that there is nobody to call.
 - **One page for a call:** whom (the patient, who came with them, a second contact, the doctor on the paper, a hospital's doctor
   who rings), how, who is speaking, what to say, and what happened. Nothing is chosen or ticked beforehand. The result is said
   only after they gave their name and date of birth, and only where the test may be told by phone. Until the request is loaded,
-  nothing to say is shown.
+  nothing to say is shown, and nobody can tick that they said a result that isn't on the page.
 - **What there is to tell can change while the page is open** (a newer result, another test, another name). The ticks go, the
   page says so, and the note stays. If it may be someone else's sample, the page turns into the warning, without the value.
 - **Nobody reached:** it stays on the list, with how often and when it was tried. Only a call in which the right person was told
   takes it off, and the server decides that.
 - **Before the check** the patient may be warned, once the test was repeated. The full call is made after the check.
-- **"Hand on for the night"** writes down who goes on with the calls. They stay on the list until somebody is reached.
+- **"Hand on for the night"** writes down who goes on with the calls. They stay on the list until somebody is reached. The page
+  says that a call is handed on only as long as the server's list has that name on it.
 - **A "Call" button** also on the test's own page and where a new sample is needed.
-- **A save whose answer is lost** says so, and the same press sends the same call again. A call that a colleague closed meanwhile counts as done.
-- **Order:** after "Take the sample". The laboratory's server doesn't have these routes yet; until then no list shows. Real
+- **A save whose answer is lost** says so. The page stays as it was sent and the same press sends the same call again; whatever
+  is changed after it is another call, about what is true by then. A call that a colleague closed meanwhile counts as done.
+- **One of two tests closed, or a new call about the same one:** the page goes on with what is still to be told, and says so.
+- **Order:** nothing before it. The laboratory's server doesn't have these routes yet; until then no list shows. Real
   facilities don't see any of it.
 - **Code:** `laboratory/calls.ts`, `CallsCard.tsx`, `CallPage.tsx` (new), `LabRequest.tsx`, `TakeSample.tsx`, `Laboratory.tsx`,
   `page.tsx`, `commerce/EndOfDay.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes
