@@ -28,6 +28,8 @@ interface MarksRead { readonly list: DiscussionList | null; readonly failed: boo
 
 /** The held results as read, `list` null while unread too. */
 interface Discussions extends MarksRead {
+  /** The marks asked for with the results now on the page have been read, or can't be; true too for a member they aren't read for. */
+  readonly settled: boolean
   /** Reads the marks again, with those shown kept until the answer, which it gives. */
   readonly again: () => Promise<MarksRead>
   /** A result just marked here, as the answer to the mark says it is. */
@@ -87,7 +89,7 @@ export function useDiscussions(chart: Chart | undefined, revision: number): Disc
     if (reading.current) void load()
   }
   const shown = may && read?.key === key ? read : { list: null, failed: false }
-  return { list: shown.list, failed: shown.failed, marked, again: () => offered.current ? load() : Promise.resolve({ list: null, failed: false }) }
+  return { list: shown.list, failed: shown.failed, settled: !may || read?.key === key, marked, again: () => offered.current ? load() : Promise.resolve({ list: null, failed: false }) }
 }
 
 /**

@@ -9,8 +9,8 @@ import type { Chart } from '../../parts/chart'
 import { labPaperLines, type LabPaperLine } from '../../parts/clinicalPrint'
 import { codeText, MoreDetails } from '../../parts/MoreDetails'
 import { Banner, ErrorBox } from '../../parts/Notices'
-import { DISCUSSED_WORDS } from './discussed'
-import { DiscussedWithPatient, useDiscussions } from './Discussed'
+import { afterNoAnswer, DISCUSSED_WORDS } from './discussed'
+import { DiscussedWithPatient, useDiscussions, type DiscussedChange } from './Discussed'
 import { releasedResultsRefusal } from './words'
 
 /** A date as classic's released results print it (staff/labRevisions.tsx dateText, Clinical.tsx:931). */
@@ -79,6 +79,17 @@ const READ_AGAIN_MS = 15_000
 /** The results as read that a mark can be on, each at its version. */
 const versionsOf = (read: LabOrderReleasedResults) => read.results.filter(result => !isWithdrawn(result)).map(({ id, currentReleasedVersion }) => `${id}-${currentReleasedVersion}`)
 
+/** A mark, or its withdrawal, on a version that got no clear answer, until the marks read after it say what became of it. */
+interface Unsure {
+  readonly change: DiscussedChange
+  readonly resultId: string
+  /** N of its "Result N". */
+  readonly result: number
+  readonly version: number
+  /** The read of the results (`revision`) after which they are read again for it. */
+  readonly since: number
+}
+
 /** Everything the paper would hold of the results as read. */
 const onPaper = (read: LabOrderReleasedResults) => JSON.stringify([nameOf(read), labPaperLines(read.results)])
 
@@ -123,6 +134,10 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
   const headingId = useId()
   // What became of a mark on a version, said until the results are asked for again: the read after it may fail, or show a newer version.
   const [said, setSaid] = useState('')
+  const [unsure, setUnsure] = useState<Unsure | null>(null)
+  // An answer can come after the results were asked for again, to what was on the page before.
+  const latest = useRef(revision)
+  latest.current = revision
   /** Reads all of it again. What was pressed goes with what was shown, so the focus is kept on the button that stays. */
   const readAgain = (words = '') => {
     setSaid(words)
@@ -131,6 +146,11 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
   }
   // The held results and their marks, read with the results (and again with them) for a member who may mark only.
   const discussions = useDiscussions(chart, revision)
+  useEffect(() => {
+    if (!unsure || revision === unsure.since || !discussions.settled) return
+    setUnsure(null)
+    setSaid(afterNoAnswer(unsure.change, unsure.result, unsure.version, discussions.failed ? undefined : discussions.list?.results.get(unsure.resultId)))
+  }, [unsure, revision, discussions.settled])
   useEffect(() => {
     let active = true
     setReleased(null)
@@ -209,7 +229,10 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
           <EhrButton ref={printButton} variant="secondary" size="sm" onClick={() => printAsRead(released, onPrint())}>Print result</EhrButton>
         ) : null}
       </p>
-      <div role="status">{said ? <p>{said}</p> : null}{loading ? <p>Loading released results…</p> : checking ? <p>Reading the results again before printing…</p> : null}</div>
+      <div role="status">
+        {unsure ? <p>{DISCUSSED_WORDS[unsure.change === 'mark' ? 'markChecking' : 'withdrawChecking']}</p> : said ? <p>{said}</p> : null}
+        {loading ? <p>Loading released results…</p> : checking ? <p>Reading the results again before printing…</p> : null}
+      </div>
       {error ? <ErrorBox>{error}</ErrorBox> : null}
       {released && withdrew && neverReleased(released.results) ? (
         <Banner title={NEVER_RELEASED}>
@@ -249,7 +272,10 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
               {chart && discussions.list ? (
                 <DiscussedWithPatient key={`${result.id}-${result.currentReleasedVersion}-${revision}`} chart={chart} result={result} item={discussions.list.results.get(result.id) ?? null}
                   cancelled={cancelled} onMarked={discussions.marked} onReadMarks={discussions.again}
-                  onUnconfirmed={(change, version) => readAgain(DISCUSSED_WORDS[change === 'mark' ? 'markUnconfirmed' : 'withdrawUnconfirmed'](index + 1, version))}
+                  onUnconfirmed={(change, version) => {
+                    setUnsure({ change, resultId: result.id, result: index + 1, version, since: latest.current })
+                    readAgain()
+                  }}
                   onWithdrawn={version => readAgain(DISCUSSED_WORDS.withdrawnNow(index + 1, version))} describedBy={`${headingId}-${index}`} />
               ) : null}
             </div>

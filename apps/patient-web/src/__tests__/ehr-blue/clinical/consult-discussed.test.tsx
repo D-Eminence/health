@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -131,6 +131,9 @@ const confirmMark = async (answer: ReturnType<typeof marked>) => {
 }
 
 const NOT_KNOWN_HERE = 'The patient\'s chat may use this result. It can\'t be checked here, because another facility ordered the test.'
+/** What the list can say of a result's consultation. */
+const FINISHED = [['finished', true], ['not finished', false], ['not known here', null]] as const
+const NOT_USED = 'The patient\'s chat doesn\'t use this result. It uses results only from finished consultations, never from cancelled, imported or wrong-patient ones.'
 const LIST_FAILED = 'Which results were discussed with the patient could not be read. Refresh the released results to try again.'
 
 describe('the shapes of hid-system #466', () => {
@@ -314,7 +317,6 @@ describe('Discussed with the patient', () => {
 
   it.each([
     ['nothing is known here', { finishedVisit: null, visibleToPatient: null }, true],
-    ['only the consultation isn’t known here', { finishedVisit: null, visibleToPatient: false }, false],
     ['the chat uses it', { finishedVisit: null, visibleToPatient: true }, false],
   ])('a marked result never says the chat doesn’t use it where %s', async (_what, known, said) => {
     await show([result()], list(row({ discussion: DISCUSSION, ...known })))
@@ -402,6 +404,21 @@ describe('Discussed with the patient', () => {
     expect(screen.getAllByText('The patient\'s chat doesn\'t use this result. It uses results only from finished consultations, never from cancelled, imported or wrong-patient ones.')).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: 'Withdraw' })).toHaveLength(2)
     expect(screen.queryByRole('button', { name: MARK })).toBeNull()
+  })
+
+  it.each([['finished', true], ['not known here', null]] as const)(
+    'says that the chat doesn’t use a result once the answer to its mark says so, where the list read before it had the consultation as %s', async (_, finishedVisit) => {
+      await show([result()], list(row({ finishedVisit })))
+      pressMark()
+      await confirmMark(markedAs({}))
+      expect(screen.getByText(ON_DATE)).toBeTruthy()
+      expect(aboutChat()).toEqual([NOT_USED])
+    })
+
+  it.each(FINISHED)('says it of a marked result the chat doesn’t use, whatever the list says of its consultation (%s)', async (_, finishedVisit) => {
+    await show([result()], list(row({ discussion: DISCUSSION, finishedVisit, visibleToPatient: false })))
+    expect(screen.getByText(ON_DATE)).toBeTruthy()
+    expect(aboutChat()).toEqual([NOT_USED])
   })
 
   it.each(WITHDRAWAL_REASONS.map(reason => [reason.code, reason.words] as const))(
@@ -574,7 +591,6 @@ const OTHER_RECORD = 'This result is from the other record of this patient. The 
 const ONCE_CORRECTED = 'You can mark this result once the lab has released the corrected one. If you have already told the patient about it, tell them that the lab is correcting it.'
 const TELL_CORRECTING = 'Tell the patient that the lab is correcting this result.'
 const CANCELLED_MARKED = 'The patient\'s chat doesn\'t use this result, because the request was cancelled.'
-const FINISHED = [['finished', true], ['not finished', false], ['not known here', null]] as const
 
 describe('a result from the other record of this patient', () => {
   const other = (overrides: Record<string, unknown> = {}) => row({ fromMergedRecord: true, visibleToPatient: false, ...overrides })
@@ -972,17 +988,86 @@ describe('a mark or a withdrawal with no clear answer', () => {
     expect(screen.queryByRole('button', { name: MARK })).toBeNull()
   })
 
-  it('one that gets no clear answer after that says that it isn’t known, and reads the results once more', async () => {
-    await open([result()], list(row()))
-    const answer = deferred<unknown>()
-    calls.mark.mockReturnValue(answer.promise)
-    await markNow()
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
-    await screen.findByRole('button', { name: MARK })
-    calls.list.mockResolvedValue(list(row(DISCUSSED)))
-    await act(async () => { answer.reject(new HidApiError(504, 'Gateway timeout')) })
-    expect(await screen.findByText(ON_DATE)).toBeTruthy()
-    expect(screen.getByRole('status').textContent).toMatch(/^Result 1, version 1: Health ID did not confirm the mark, so it isn't known/)
-    expect(calls.list).toHaveBeenCalledTimes(3)
+  describe('that comes after the results were asked for again', () => {
+    const LOST = new HidApiError(504, 'Gateway timeout')
+    const MARK_UNKNOWN = 'Result 1, version 1: Health ID did not confirm the mark, so it isn\'t known whether it was marked as discussed with the patient.'
+    const WITHDRAW_UNKNOWN = 'Result 1, version 1: Health ID did not confirm the withdrawal, so it isn\'t known whether the mark was withdrawn.'
+    const status = () => screen.getByRole('status').textContent
+
+    /** The change is on its way, the results are read again, and its answer is lost: they are read once more, the marks when `marks` answers. */
+    async function lose(change: 'mark' | 'withdraw') {
+      await open([result()], list(row(change === 'mark' ? {} : DISCUSSED)))
+      const answer = deferred<unknown>()
+      calls[change].mockReturnValue(answer.promise)
+      await (change === 'mark' ? markNow() : withdrawNow())
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
+      await screen.findByRole('button', { name: change === 'mark' ? MARK : 'Withdraw' })
+      const marks = deferred<ReturnType<typeof list>>()
+      calls.list.mockReturnValue(marks.promise)
+      return { marks, lost: () => act(async () => { answer.reject(LOST) }) }
+    }
+
+    it.each([
+      ['a mark that was made', 'mark', row(DISCUSSED), ON_DATE, 'Result 1, version 1: marked as discussed with the patient.'],
+      ['a mark that was not', 'mark', row(), null, 'Result 1, version 1: Health ID did not confirm the mark, and this result is not marked.'],
+      ['a withdrawal that was made', 'withdraw', row({ discussion: WITHDRAWN }), /^Mark withdrawn on 4 Nov 2026: marked by mistake\.$/, 'Result 1, version 1: the mark was withdrawn.'],
+      ['a withdrawal that was not', 'withdraw', row(DISCUSSED), ON_DATE, 'Result 1, version 1: Health ID did not confirm the withdrawal, and this result is still marked.'],
+    ] as const)('%s says so once the marks are read, and never that it isn’t known', async (_, change, now, shown, words) => {
+      const { marks, lost } = await lose(change)
+      await lost()
+      await screen.findByText('Version 1')
+      // The results are there before the marks: neither is said yet.
+      expect(status()).toBe(change === 'mark' ? UNREAD : 'Health ID did not confirm the withdrawal. Reading it again…')
+      expect(document.body.textContent).not.toMatch(/isn't known/)
+      await act(async () => { marks.resolve(list(now)) })
+      expect(status()).toBe(words)
+      if (shown) expect(screen.getByText(shown)).toBeTruthy()
+      else expect(screen.getByRole('button', { name: MARK })).toBeTruthy()
+      expect(calls.list).toHaveBeenCalledTimes(3)
+      calls.list.mockResolvedValue(list(now))
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
+      await screen.findByText('Version 1')
+      expect(status()).toBe('')
+    })
+
+    it.each([
+      ['a mark', 'mark', MARK_UNKNOWN],
+      ['a withdrawal', 'withdraw', WITHDRAW_UNKNOWN],
+    ] as const)('%s isn’t known where the marks can’t be read, aren’t served any more, or have no such version', async (_, change, words) => {
+      for (const answer of ['unreadable', null, list(), list(row({ resultVersion: 2 }))] as const) {
+        calls.list.mockReset()
+        const { marks, lost } = await lose(change)
+        await lost()
+        await screen.findByText('Version 1')
+        expect(document.body.textContent).not.toMatch(/isn't known/)
+        await act(async () => { if (answer === 'unreadable') marks.reject(new HidApiError(503, 'Unavailable')); else marks.resolve(answer as ReturnType<typeof list>) })
+        expect(status()).toBe(words)
+        cleanup()
+      }
+    })
+
+    it('is said also where the results can’t be read again', async () => {
+      const { marks, lost } = await lose('mark')
+      api.labReleasedResultsForOrder.mockRejectedValue(new HidApiError(503, 'Unavailable'))
+      await lost()
+      await act(async () => { marks.resolve(list(row(DISCUSSED))) })
+      expect(screen.queryByText('Version 1')).toBeNull()
+      expect(status()).toBe('Result 1, version 1: marked as discussed with the patient.')
+    })
+
+    it('goes by the newest read where the results are asked for once more before the marks are read', async () => {
+      const { marks, lost } = await lose('mark')
+      await lost()
+      await screen.findByText('Version 1')
+      const newer = deferred<ReturnType<typeof list>>()
+      calls.list.mockReturnValue(newer.promise)
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
+      await screen.findByText('Version 1')
+      await act(async () => { marks.resolve(list(row())) })
+      expect(status()).toBe(UNREAD)
+      await act(async () => { newer.resolve(list(row(DISCUSSED))) })
+      expect(status()).toBe('Result 1, version 1: marked as discussed with the patient.')
+      expect(screen.getByText(ON_DATE)).toBeTruthy()
+    })
   })
 })

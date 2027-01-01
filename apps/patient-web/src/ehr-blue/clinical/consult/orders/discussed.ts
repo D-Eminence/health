@@ -195,6 +195,8 @@ export const DISCUSSED_WORDS = {
   markUnknown: 'Health ID did not confirm the mark, so this result may or may not be marked as discussed with the patient. You can mark it again: it can\'t be marked twice.',
   markNotThere: 'Health ID did not confirm the mark, and this result is not marked. Mark it again if you have told the patient.',
   markUnconfirmed: (result: number, version: number) => `Result ${result}, version ${version}: Health ID did not confirm the mark, so it isn't known whether it was marked as discussed with the patient.`,
+  markNotMade: (result: number, version: number) => `Result ${result}, version ${version}: Health ID did not confirm the mark, and this result is not marked.`,
+  markedNow: (result: number, version: number) => `Result ${result}, version ${version}: marked as discussed with the patient.`,
   withdraw: 'Withdraw',
   withdrawConfirm: 'Withdraw the mark',
   withdrawBody: 'Without the mark, the patient\'s chat doesn\'t use this result.',
@@ -203,6 +205,7 @@ export const DISCUSSED_WORDS = {
   withdrawUnknown: 'Health ID did not confirm the withdrawal, so this result may or may not still be marked as discussed with the patient. You can withdraw the mark again: it can\'t be withdrawn twice.',
   withdrawNotThere: 'Health ID did not confirm the withdrawal, and this result is still marked. Withdraw the mark again if it is wrong.',
   withdrawUnconfirmed: (result: number, version: number) => `Result ${result}, version ${version}: Health ID did not confirm the withdrawal, so it isn't known whether the mark was withdrawn.`,
+  withdrawNotMade: (result: number, version: number) => `Result ${result}, version ${version}: Health ID did not confirm the withdrawal, and this result is still marked.`,
   withdrawnNow: (result: number, version: number) => `Result ${result}, version ${version}: the mark was withdrawn.`,
   reasonCode: 'Why are you withdrawing it?',
   reasonCodeMissing: 'Choose why you are withdrawing the mark.',
@@ -244,13 +247,25 @@ export function withdrawQuestion(item: DiscussionItem, { correcting }: ResultNow
 /**
  * What is said of the chat under a marked result, never more than one sentence: that it doesn't use it, and why, or that it
  * can't be known here. Null where it uses it, and while the laboratory is correcting it, when only the correction is said.
+ * `visibleToPatient` alone decides: an answer to a mark says it anew, and the consultation is then still as the list had it.
  */
 export function chatWords(item: DiscussionItem, { correcting, cancelled }: ResultNow): string | null {
   if (item.fromMergedRecord) return DISCUSSED_WORDS.otherRecord
   if (correcting) return null
   if (cancelled) return DISCUSSED_WORDS.requestCancelled
   if (item.visibleToPatient === null) return DISCUSSED_WORDS.notKnownHere
-  return item.visibleToPatient === false && item.finishedVisit === false ? DISCUSSED_WORDS.visitOpen : null
+  return item.visibleToPatient ? null : DISCUSSED_WORDS.visitOpen
+}
+
+/**
+ * What became of a change with no clear answer, by the marks read after it: `item` is what that list says of the result,
+ * undefined where the list can't be read, isn't served or no longer has it. Only then, or where it is at another version, is it not known.
+ */
+export function afterNoAnswer(change: 'mark' | 'withdraw', result: number, version: number, item: DiscussionItem | undefined): string {
+  const words = DISCUSSED_WORDS
+  const marked = item?.discussion?.state === 'discussed'
+  if (change === 'mark') return (item?.resultVersion !== version ? words.markUnconfirmed : marked ? words.markedNow : words.markNotMade)(result, version)
+  return (item?.resultVersion !== version ? words.withdrawUnconfirmed : marked ? words.withdrawNotMade : words.withdrawnNow)(result, version)
 }
 
 /** A refused mark or withdrawal in plain words: never the server's own text or code. */
