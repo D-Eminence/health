@@ -345,6 +345,20 @@ describe('a result that can’t be shown', () => {
     expect(sent()).toEqual([[{ workItemId: 'w-3', critical: false }]])
   })
 
+  it('any more goes by the newest that was read', async () => {
+    const answers = async () => { if (screen.queryByRole('radiogroup')) say('Potassium', 'No'); await press() }
+    await open([POTASSIUM]); why(); say('Potassium', 'No')
+    results['w-3'] = entered('result-3', { currentVersion: 2, revisions: [revision(), revision({ version: 2, numericValue: 8.4, abnormalFlag: 'critical_candidate' })] })
+    await press(); unread(); await answers(); await answers()
+    expect([kept.length, /^This value was critical\./.test(steps()[0]!)]).toEqual([1, true])
+  })
+
+  it('any more, and was released meanwhile: those who have a copy are told', async () => {
+    results['w-3'] = checked('result-3'); await open([POTASSIUM]); why()
+    unread(); atServer = { ...atServer, tests: [{ ...POTASSIUM, giveOut: { paper: null, file: null } }] }; await press(); await press()
+    expect(steps()).toContain('Tell anyone who has a printed copy not to use it.')
+  })
+
   it('says so before it is ended too, where nobody is asked about it', async () => {
     unread(); await open([{ ...POTASSIUM, giveOut: { paper: 'SWAP_OPEN', file: 'SWAP_OPEN' } }])
     expect(lines()).toEqual([`PotassiumIt has a result: that is taken back, and the test ends.${CANT}`])
