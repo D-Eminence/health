@@ -4370,7 +4370,9 @@ coordinator's points of 29 December.
 - The question before signing out stands over every open dialog, in every browser.
   Escape on it means "Stay signed in", and the dialog under it stays open.
 - A dialog whose first box is switched off takes focus in the next one.
+- Escape pressed as soon as a dialog shows something new closes what is on the screen.
 - A dialog that opens in a hidden part of a page is hidden from its first moment, so it takes no focus.
 - A long action in a new registration ("Register reviewed duplicate as distinct person") goes on two lines on a phone, so that
   the button isn't wider than the page.
-- **Tests:** `ScreenLayer.test.tsx`, `OpenDialogLocked.test.tsx`, `OutreachNoSignal.test.tsx`.
+- **Tests:** `ScreenLayer.test.tsx`, `OpenDialogLocked.test.tsx`, `OutreachNoSignal.test.tsx`,
+  `CloseAtOnce.test.tsx`.

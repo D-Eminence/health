@@ -3,7 +3,7 @@
  * theme toggle. The theme follows the device (prefers-color-scheme); a change made with the toggle holds for the visit
  * only, since this repository persists nothing in browser storage.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react'
 import { Moon, Sun, X } from 'lucide-react'
 import { ScreenLayer, useScreenReady } from './screenLayer'
 import { cx } from './ui'
@@ -94,7 +94,8 @@ export function Modal({ open: asked, onClose, title, description, children, foot
   const closeRef = useRef(onClose)
   const onTop = useLayer(open)
   const topRef = useRef(onTop)
-  useEffect(() => { closeRef.current = onClose; topRef.current = onTop })
+  // Before the browser shows it: a key pressed at once does what is on the screen.
+  useLayoutEffect(() => { closeRef.current = onClose; topRef.current = onTop })
   // Focus moves as the dialog is shown (a layout effect), so a key pressed at once lands inside it.
   useLayoutEffect(() => {
     if (!open) return
@@ -146,7 +147,8 @@ export function Drawer({ open: asked, onClose, title, description, icon, childre
   const closeRef = useRef(onClose)
   const onTop = useLayer(open)
   const topRef = useRef(onTop)
-  useEffect(() => { closeRef.current = onClose; topRef.current = onTop })
+  // Before the browser shows it: a key pressed at once does what is on the screen.
+  useLayoutEffect(() => { closeRef.current = onClose; topRef.current = onTop })
   useLayoutEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
