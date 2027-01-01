@@ -223,24 +223,31 @@ export interface HandOverInput {
   /** Only where it is typed in later. */
   readonly happenedAt: string | null
 }
-/** One result as it is given out. `lines` are the sentences that belong to it, ready to print. */
+/** What was written down when the sample was taken. Null is what nobody answered; a file leaves the medicines, the pregnancy and the last period out. */
+export interface HandOverSample {
+  readonly collectedAt?: string | null; readonly receivedAt?: string | null; readonly drawnBy?: string | null
+  readonly fasting?: string | null; readonly medicines?: string | null; readonly pregnant?: string | null; readonly lastPeriod?: string | null
+}
+/** One result as it is given out. `linesAbove` and `lines` are the sentences that belong to it, ready to print. */
 export interface HandOverResult {
   readonly workItemId: string; readonly testName: string
   readonly resultType: 'numeric' | 'text'; readonly numericValue: number | null; readonly textValue: string | null
   readonly unit: string | null; readonly referenceRange: string | null; readonly abnormalFlag: LabAbnormalFlag
-  readonly collectedAt: string | null; readonly releasedAt: string | null
-  readonly lines?: readonly string[]
+  readonly sample?: HandOverSample | null
+  readonly checkedBy?: string | null; readonly checkedAt?: string | null; readonly releasedBy?: string | null; readonly releasedAt?: string | null
+  readonly linesAbove?: readonly string[]; readonly lines?: readonly string[]
+  /** It was given out before. Its sentence stands in `linesAbove`. */
+  readonly copyOf?: { readonly firstGivenAt: string } | null
 }
-/** Everything the paper or the file may say. A file's has no doctor and no answers about the sample but the fasting. */
+/** Everything the paper or the file may say. A file's has no doctor. */
 export interface HandOverContent {
   readonly laboratory: { readonly name: string; readonly phone: string | null }
   readonly request: { readonly number: string; readonly takenAt: string; readonly doctor?: string | null }
   readonly person: { readonly name: string; readonly sex: string | null; readonly dateOfBirth: string | null; readonly age: WalkInAge | null }
-  readonly sample: { readonly fasting?: string | null; readonly medicines?: string | null; readonly pregnant?: string | null; readonly lastPeriod?: string | null }
+  /** Sentences for the top of the page, above everything. */
+  readonly top?: readonly string[]
   readonly results: readonly HandOverResult[]
   readonly notices: readonly string[]
-  /** It was given out before. */
-  readonly copyOf: { readonly handedOverAt: string; readonly line: string } | null
 }
 /** Written down. Sent again with its key it is looked at again: then `content` is null where it may not be given out any more, and `refusal` says why. */
 export interface HandedOver {
@@ -256,7 +263,7 @@ export interface HandOver {
   readonly by: string | null
   readonly form: HandOverForm; readonly to: HandOverTo
   readonly way: HandOverWay | null; readonly sentTo: HandOverAddress | null
-  readonly testNames: readonly string[]
+  readonly workItemIds?: readonly string[]; readonly testNames: readonly string[]
   readonly wrongAddress: { readonly at: string; readonly by: string | null } | null
 }
 

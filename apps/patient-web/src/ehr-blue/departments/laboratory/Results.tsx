@@ -22,8 +22,9 @@ import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampTe
 import { useEveryMinute, useLasting } from './calls'
 import { NOT_NOW, whyNot } from './handOver'
 import { HandOvers } from './HandOvers'
+import { leftText, useTries } from './handOverTries'
 import { useWalkInRequest } from './walkInRequest'
-import { GiveResult } from './GiveResult'
+import { GiveResult, Said } from './GiveResult'
 import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem } from './stage'
 
 const RESULTS_HREF = '/provider/laboratory/results'
@@ -154,6 +155,8 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   const test = request.data?.tests.find(({ workItemId }) => workItemId === item.id) ?? null
   const held = !walkIn ? '' : !request.data ? heldBack(walkIn) : !test ? NOT_NOW
     : SAID_BY_THE_RESULT.has(test.giveOut?.paper ?? '') && (correcting.length > 0 || released.length === 0) ? '' : whyNot(test, 'paper') ?? ''
+  const tries = useTries()
+  const given = walkIn && shown.givable && !held && gives && request.data && test ? { walkIn, request: request.data, test } : null
   const withdrawn = record.executions.filter(execution => execution.result && isWithdrawn(execution.result))
   const { print, start, notPrinted: lost, area } = usePrint()
   const focus = useFocusById()
@@ -162,6 +165,12 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   /** The print whose result is being read again; leaving the page drops it. */
   const printing = useRef<PrintJob | null>(null)
   useEffect(() => () => { printing.current?.cancel(); printing.current = null }, [])
+  // What was open to give it out goes with its card.
+  const gave = useRef(false), canGive = given !== null
+  useLayoutEffect(() => {
+    if (gave.current && !canGive) focus(['lab-held', 'lab-record-title'], true)
+    gave.current = canGive
+  }, [canGive, focus])
   const number = record.accession?.accessionNumber ?? item.accessionNumber ?? requestOf(item)?.number ?? ''
 
   /** Reads the result again. Null where it is as shown; else what the page says now. */
@@ -214,7 +223,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         <div role="status" className="empty:hidden">{checking ? <p className="m-0 text-[14px] text-ink-3">Reading the result again before printing…</p> : null}</div>
         {notGiven ? <Alert intent="warning" title={notGiven.title}>{notGiven.text}</Alert> : null}
         {shown.givable && !walkIn ? lost : null}
-        {held ? <Alert intent="warning" live={false} title="Don’t give this out now">{held}</Alert> : null}
+        {held ? <div id="lab-held" tabIndex={-1} className="outline-none"><Alert intent="warning" live={false} title="Don’t give this out now">{held}</Alert></div> : null}
         {correcting.length > 0 ? <Alert intent="warning" title="A correction is waiting to be checked">
           {correcting.map(execution => execution.test.name).join(', ')}: the result below is being corrected. Don’t print or give it out until the
           correction is checked and released.</Alert> : null}
@@ -237,13 +246,14 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
       </div>
     </Card>
     {!walkIn || !shown.givable || held ? null : !gives ? <p className="m-0 text-[15px] text-ink-2">Your role can’t give out results here.</p>
-      : request.data && test ? <GiveResult facilityId={facilityId} laboratory={facility?.name ?? 'the laboratory'} row={walkIn} request={request.data} test={test} permissions={permissions}
+      : given ? <GiveResult facilityId={facilityId} laboratory={facility?.name ?? 'the laboratory'} row={given.walkIn} request={given.request} test={given.test} permissions={permissions} tries={tries}
         results={released.map(({ execution, revision }) => ({ workItemId: item.id, resultId: execution.result!.id, resultVersion: revision.version }))} lines={shown.lines}
         onReread={request.reload} onRefused={refusedBecause} />
         : request.status === 'loading' ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading the request…</p>
           : <Alert intent="warning" title="Couldn’t load the request" action={<Button size="sm" icon={RotateCcw} onClick={request.reload}>Try again</Button>}>
             Nothing can be given out without it.</Alert>}
     {request.data && request.error ? <Alert intent="warning" title="Couldn’t load the request again" action={<Button size="sm" icon={RotateCcw} onClick={request.reload}>Try again</Button>}>What is shown may be old.</Alert> : null}
+    {walkIn ? <Said>{given ? '' : leftText(tries.left)}</Said> : null}
     {request.data ? <HandOvers facilityId={facilityId} request={request.data} onReread={request.reload} /> : null}
     {area}
   </FormPage>

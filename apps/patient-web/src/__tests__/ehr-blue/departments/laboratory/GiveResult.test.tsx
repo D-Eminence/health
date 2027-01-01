@@ -61,10 +61,11 @@ const VALUES: Readonly<Record<string, Partial<HandOverContent['results'][number]
 const contentOf = (body: HandOverInput): HandOverContent => ({
   laboratory: { name: 'Demo Laboratory', phone: '+2348099990000' }, request: { number: 'L-000121', takenAt: '2026-10-09T08:00:00.000Z', ...body.form === 'paper' ? { doctor: 'Dr Example, Example Clinic' } : {} },
   person: { name: atServer.details.name, sex: 'female', dateOfBirth: null, age: { value: 34, unit: 'years' } },
-  sample: body.form === 'paper' ? { fasting: 'yes', medicines: null, pregnant: 'no', lastPeriod: null } : { fasting: 'yes' },
+  top: [],
   results: body.results.map(({ workItemId }) => ({ workItemId, testName: 'Lab test', resultType: 'numeric', numericValue: null, textValue: null, unit: null, referenceRange: null, abnormalFlag: 'normal',
-    collectedAt: '2026-10-09T08:10:00.000Z', releasedAt: '2026-10-09T12:00:00.000Z', lines: [], ...VALUES[workItemId] })),
-  notices: ['This result is not in your Health ID.'], copyOf: null,
+    sample: { collectedAt: '2026-10-09T08:10:00.000Z', receivedAt: '2026-10-09T08:20:00.000Z', drawnBy: 'Demo Nurse', fasting: 'yes', ...body.form === 'paper' ? { medicines: null, pregnant: 'no', lastPeriod: null } : {} },
+    checkedBy: 'Demo Checker', checkedAt: '2026-10-09T11:45:00.000Z', releasedBy: 'Demo Scientist', releasedAt: '2026-10-09T12:00:00.000Z', linesAbove: [], lines: [], copyOf: null, ...VALUES[workItemId] })),
+  notices: ['This result is not in your Health ID.'],
 })
 const refusal = (status: number, code: string) => new HidApiError(status, 'not shown', { code })
 const lost = () => new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' })
@@ -82,7 +83,7 @@ async function serve(_facility: string, requestId: string, body: HandOverInput, 
   if (tests.some((test, at) => test.resultVersion !== body.results[at]!.resultVersion)) throw refusal(409, 'RESULT_CHANGED')
   kept.push({ key, body })
   const of: HandOver = { id: `ho-${kept.length}`, at: handedOverAt, recordedAt: handedOverAt, typedLater: false, by: 'Demo Scientist', form: body.form, to: body.to, way: body.way, sentTo: body.sentTo,
-    testNames: tests.map(({ testName }) => testName), wrongAddress: null }
+    workItemIds: tests.map(({ workItemId }) => workItemId), testNames: tests.map(({ testName }) => testName), wrongAddress: null }
   change({ handOvers: [...atServer.handOvers ?? [], of] })
   return { handOverId: of.id, handedOverAt, replayed: false, refusal: null, content: contentOf(body) }
 }
@@ -137,10 +138,14 @@ const wrong = () => [(document.activeElement as HTMLInputElement).labels?.[0]?.t
 /** A second return to the tab within half a second of the first is the same one. */
 const later = () => act(async () => { await new Promise(resolve => { setTimeout(resolve, 550) }) })
 const ticked = () => within(sheet()).getAllByRole<HTMLInputElement>('checkbox').filter(box => box.checked).map(box => box.labels![0]!.textContent)
-/** What the alert says, without its hidden first word. */
-const alertWords = () => within(screen.queryByRole('dialog') ?? document.body).getByRole('alert').textContent!.replace(/^Error: /, '')
-const NEVER_SENT = 'It stands under “Handed over” as given out, though the file wasn’t sent.'
-const TRY_BEFORE = 'The try before this may be written down already: then it stands under “Handed over” on this page.'
+/** What the alerts say, each without its hidden first word. */
+const alertWords = () => within(screen.queryByRole('dialog') ?? document.body).getAllByRole('alert').map(one => one.textContent!.replace(/^(?:Error|Warning): /, '')).join(' ')
+const NEVER_SENT = 'An earlier try stands under “Handed over” as given out, though the file wasn’t sent.'
+const NEVER_PRINTED = 'An earlier try stands under “Handed over” as given out, though nothing was printed.'
+const TRY_BEFORE = 'We don’t know yet if an earlier try was written down. Look under “Handed over” on this page before you give it out again.'
+const CHANGED = 'This was changed a moment ago. Check it all again.'
+/** Everything the page says by itself, where no sheet is open. */
+const said = () => screen.getAllByRole('status').map(one => one.textContent).filter(Boolean).join(' | ')
 const back = async () => { await act(async () => { fireEvent(document, new Event('visibilitychange')); await Promise.resolve() }) }
 
 beforeEach(() => {
@@ -195,15 +200,17 @@ describe('on paper', () => {
     await forPaper()
     await confirm()
     expect(papers[0]).toBe('Demo LaboratoryLaboratory result · Phone 0809 999 0000Ada Example (fictional)34 years · FemaleRequest L-000121 · Asked for 9 Oct 2026, 09:00Doctor: Dr Example, Example Clinic'
-      + 'Fasting: Yes · Medicines: Not given · Pregnant: No · First day of the last period: Not givenTestResultRangeFlagFull blood count7.1 g/dL12.0-15.5LowSample taken 9 Oct 2026, 09:10 · Released 9 Oct 2026, 13:00'
+      + 'Sample taken: 9 Oct 2026, 09:10 · Received: 9 Oct 2026, 09:20 · Drawn by: Demo Nurse · Fasting: Yes · Medicines: Not given · Pregnant: No · First day of the last period: Not given'
+      + 'TestResultRangeFlagFull blood count7.1 g/dL12.0-15.5LowChecked 9 Oct 2026, 12:45 by Demo Checker · Released 9 Oct 2026, 13:00 by Demo Scientist'
       + 'This result is not in your Health ID.')
   })
 
-  it('says on the paper that it is a copy and what belongs to a result, in the server’s words, and never that one is normal', async () => {
+  it('prints the server’s sentences where they belong: at the top, over and under each result, and never that one is normal', async () => {
     request({}, [ready(), ready('work-item-2', { testName: 'Malaria parasite test' })])
-    api.handOverLabResult.mockImplementationOnce(async (facility: string, id: string, body: HandOverInput, key: string) => {
-      const answer = await serve(facility, id, body, key)
-      return { ...answer, content: { ...answer.content!, copyOf: { handedOverAt: '2026-10-01T09:00:00.000Z', line: 'Copy. First given on 1 Oct 2026.' } } }
+    api.handOverLabResult.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => {
+      const answer = await serve(...asked), [first, second] = answer.content!.results
+      return { ...answer, content: { ...answer.content!, top: ['Go to the nearest hospital emergency department now, and take this with you.'],
+        results: [{ ...first!, linesAbove: ['Copy. First given on 1 Oct 2026.'], copyOf: { firstGivenAt: '2026-10-01T09:00:00.000Z' } }, second!] } }
     })
     await open()
     await forPaper()
@@ -211,10 +218,24 @@ describe('on paper', () => {
     tick('Malaria parasite test')
     await confirm()
     expect(sent()[0]!.results).toEqual([{ workItemId: 'work-item-1', resultId: 'result-1', resultVersion: 2 }, { workItemId: 'work-item-2', resultId: 'result-of-work-item-2', resultVersion: 2 }])
-    expect(papers[0]).toContain('Copy. First given on 1 Oct 2026.')
-    expect(papers[0]).toContain('Malaria parasite testNo malaria parasites seenSample taken 9 Oct 2026, 09:10 · Released 9 Oct 2026, 13:00High or low was not marked for this result.')
+    expect(papers[0]).toMatch(/^Go to the nearest hospital emergency department now, and take this with you\.Demo Laboratory/)
+    expect(papers[0]!.split('Flag')[1]).toBe('Copy. First given on 1 Oct 2026.Full blood count7.1 g/dL12.0-15.5LowChecked 9 Oct 2026, 12:45 by Demo Checker · Released 9 Oct 2026, 13:00 by Demo Scientist'
+      + 'Malaria parasite testNo malaria parasites seenChecked 9 Oct 2026, 12:45 by Demo Checker · Released 9 Oct 2026, 13:00 by Demo ScientistHigh or low was not marked for this result.This result is not in your Health ID.')
     expect(papers[0]!.toLowerCase()).not.toContain('normal')
     expect((await screen.findByRole('list', { name: 'Handed over' })).textContent).toContain('Full blood count, Malaria parasite test')
+  })
+
+  it('says what belongs to a sample with each result where there were two', async () => {
+    request({}, [ready(), ready('work-item-2', { testName: 'Malaria parasite test' })])
+    api.handOverLabResult.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => {
+      const answer = await serve(...asked), [first, second] = answer.content!.results
+      return { ...answer, content: { ...answer.content!, results: [first!, { ...second!, sample: { ...second!.sample, collectedAt: '2026-10-08T08:10:00.000Z', drawnBy: null, fasting: 'no' } }] } }
+    })
+    await open(); await forPaper(); tick('Malaria parasite test'); await confirm()
+    const [head, table] = papers[0]!.split('Flag')
+    expect(head).not.toContain('Fasting')
+    expect(table).toContain('7.1 g/dL12.0-15.5LowSample taken: 9 Oct 2026, 09:10 · Received: 9 Oct 2026, 09:20 · Drawn by: Demo Nurse · Fasting: Yes · Medicines: Not given')
+    expect(table).toContain('No malaria parasites seenSample taken: 8 Oct 2026, 09:10 · Received: 9 Oct 2026, 09:20 · Drawn by: Not given · Fasting: No · ')
   })
 
   it('offers only what may be given out with it', async () => {
@@ -561,8 +582,8 @@ describe('as a file', () => {
     await confirm(FILE)
     await waitFor(() => expect(paperPdf).toHaveBeenCalledTimes(1))
     expect(paperPdf.mock.calls[0]![1]).toEqual({ size: 'A4', title: 'Demo Laboratory · Lab result' })
-    expect(paper).toBe('Demo LaboratoryLaboratory result · Phone 0809 999 0000Ada Example (fictional)34 years · FemaleRequest L-000121 · Asked for 9 Oct 2026, 09:00Fasting: Yes'
-      + 'TestResultRangeFlagFull blood count7.1 g/dL12.0-15.5LowSample taken 9 Oct 2026, 09:10 · Released 9 Oct 2026, 13:00This result is not in your Health ID.')
+    expect(paper).toBe('Demo LaboratoryLaboratory result · Phone 0809 999 0000Ada Example (fictional)34 years · FemaleRequest L-000121 · Asked for 9 Oct 2026, 09:00Sample taken: 9 Oct 2026, 09:10 · Received: 9 Oct 2026, 09:20 · Drawn by: Demo Nurse · Fasting: Yes'
+      + 'TestResultRangeFlagFull blood count7.1 g/dL12.0-15.5LowChecked 9 Oct 2026, 12:45 by Demo Checker · Released 9 Oct 2026, 13:00 by Demo ScientistThis result is not in your Health ID.')
     expect([line!.dataset.pdfLost, line!.textContent]).toEqual(['Letters or signs that couldn’t be printed show as “?”. Ask the laboratory.', ''])
     // Nothing of it stays on the page.
     expect(document.querySelector('[data-lab-print]')).toBeNull()
@@ -615,7 +636,7 @@ describe('as a file', () => {
     await back()
     await act(async () => { go() })
     expect(share).not.toHaveBeenCalled()
-    expect(alertWords()).toBe('This was changed a moment ago. Check it all again. It stands under “Handed over” as given out, though the file wasn’t sent.')
+    expect(alertWords()).toBe(`${NEVER_SENT} ${CHANGED}`)
     expect(within(sheet()).getByRole<HTMLButtonElement>('button', { name: FILE }).disabled).toBe(false)
   })
 
@@ -649,29 +670,28 @@ describe('as a file', () => {
     expect(sheet().textContent).toContain('Give the paper only to')
   })
 
-  it('says that a file which never left is on the list all the same, and goes on with that one', async () => {
+  it('says that a file which never left is on the list all the same, and that the next is another', async () => {
     let answer: () => Promise<void> = fails('AbortError')
     const share = device(() => answer())
     await open()
     await forFile()
     await confirm(FILE)
     expect(await within(sheet()).findByText('Nothing was shared. Press Share the file to try again.')).toBeTruthy()
+    // The sheet would send the same one again: there is nothing to say of it yet.
+    expect(screen.queryByText(NEVER_SENT)).toBeNull()
     await press('Cancel', sheet())
     expect(screen.getByText(NEVER_SENT)).toBeTruthy()
     answer = async () => {}
     await forFile()
-    expect(screen.queryByText(NEVER_SENT)).toBeNull()
+    expect(within(sheet()).getByText(NEVER_SENT)).toBeTruthy()
     await confirm(FILE)
     await waitFor(() => expect(share).toHaveBeenCalledTimes(2))
-    expect([kept.length, new Set(keys()).size]).toEqual([1, 1])
-    // That one left: the next is another.
+    expect([kept.length, new Set(keys()).size]).toEqual([2, 2])
     await waitFor(() => expect(closed()).toBe(true))
+    expect(screen.getByText(/^The share list was opened/).textContent).toContain(NEVER_SENT)
+    // That one left, and both were said.
     await forFile()
-    await press('Cancel', sheet())
     expect(screen.queryByText(NEVER_SENT)).toBeNull()
-    await forFile()
-    await confirm(FILE)
-    await waitFor(() => expect(kept).toHaveLength(2))
   })
 
   it('says when the file couldn’t be made, and makes it again under the same key', async () => {
@@ -757,7 +777,7 @@ describe('what was asked of one says nothing of another', () => {
     await open(); await press(PAPER)
     pick(/sister$/); two()
     correct(); await back()
-    expect([alertWords(), ticked()]).toEqual(['This was changed a moment ago. Check it all again.', []])
+    expect([alertWords(), ticked()]).toEqual([CHANGED, []])
     expect(sheet().textContent).toContain(words)
     await confirm()
     expect(api.handOverLabResult).not.toHaveBeenCalled()
@@ -768,7 +788,7 @@ describe('what was asked of one says nothing of another', () => {
     await open(); await press(PAPER)
     tick('Name: Ada Example (fictional)', 'Age: 6 years')
     change({ details: { ...atServer.details, guardian: { name: 'Tolu Example', relation: 'father' } } }); await back()
-    expect([alertWords(), ticked()]).toEqual(['This was changed a moment ago. Check it all again.', []])
+    expect([alertWords(), ticked()]).toEqual([CHANGED, []])
     expect(sheet().textContent).toContain('Give the paper only to Tolu Example, father.')
   })
 
@@ -791,11 +811,25 @@ describe('what was asked of one says nothing of another', () => {
 describe('what whoever collects isn’t offered', () => {
   const offered = () => within(sheet()).queryByRole('radio', { name: /sister$/ }) !== null
   const critical = { giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } } as const
+  const CHILD = { age: { value: 6, unit: 'years' }, guardian: { name: 'Kemi Example', relation: 'mother' } } as const
   it.each<[string, Partial<WalkInRequestTest>, () => void, Record<string, unknown>]>([
-    ['that needs a doctor, where the server says nothing of a talk', { ...critical, privateTalkNeeded: undefined }, () => {}, {}],
+    ['the server says so', critical, () => {}, {}],
+    ['the server wants it talked over with whoever takes it', { ...critical, privateTalkNeeded: true }, () => {}, {}],
+    ['its value is critical on the page', {}, () => reads(execution({ abnormalFlag: 'critical_candidate' })), {}],
+    ['there is somebody to call about it', {}, () => {}, { walkIn: { ...row, call: { about: 'critical', state: 'needed' } } }],
+  ])('is a child’s result that needs a doctor now; an adult’s may be collected: %s', async (_what, test, set, work) => {
+    request(SISTER, [ready('work-item-1', test)]); set()
+    await open(work); await press(PAPER)
+    expect(offered()).toBe(true)
+    pick(/sister$/); two()
+    expect(screen.queryByRole('checkbox', { name: 'We talked in private' }) !== null).toBe(test.privateTalkNeeded === true)
+    await press('Cancel', sheet())
+    change({ details: { ...atServer.details, ...CHILD } }); await later(); await back(); await press(PAPER)
+    expect(offered()).toBe(false)
+    expect(sheet().textContent).toContain('Give the paper only to Kemi Example, mother.')
+  })
+  it.each<[string, Partial<WalkInRequestTest>, () => void, Record<string, unknown>]>([
     ['that the server doesn’t call everyday', { sensitive: undefined }, () => {}, {}],
-    ['whose value is critical on the page', {}, () => reads(execution({ abnormalFlag: 'critical_candidate' })), {}],
-    ['that somebody has to be called about', {}, () => {}, { walkIn: { ...row, call: { about: 'critical', state: 'needed' } } }],
     ['with a word of a private test in it', {}, () => reads(execution({ resultType: 'text', textValue: 'HIV 1 reactive', numericValue: null })), {}],
     ['of a test that isn’t an everyday one', {}, () => reads(execution(), { ...execution({}, 'Genotype'), id: 'execution-2' }), {}],
   ])('is a result %s', async (_what, test, set, work) => {
@@ -811,14 +845,17 @@ describe('what whoever collects isn’t offered', () => {
     expect(offered()).toBe(false)
   })
 
-  it('is another result for the same paper that is private in any of these ways', async () => {
-    request(SISTER, [ready(), ready('w-2', { testName: 'Potassium', ...critical }), ready('w-3', { testName: 'Genotype' }), ready('w-4', { testName: 'Sodium', sensitive: undefined }), ready('w-5', { testName: 'Urinalysis' })])
+  it('is another result for the same paper: the page doesn’t show what stands in it', async () => {
+    request(SISTER, [ready(), ready('w-2', { testName: 'Full blood count' })])
     await open(); await press(PAPER)
-    const others = () => within(within(sheet()).getByRole('group', { name: 'Other results for the same paper' })).getAllByRole<HTMLInputElement>('checkbox').map(box => box.labels![0]!.textContent)
-    pick(/the patient$/)
-    expect(others()).toEqual(['Potassium', 'Genotype', 'Sodium', 'Urinalysis'])
-    pick(/sister$/)
-    expect(others()).toEqual(['Urinalysis'])
+    const others = () => within(sheet()).queryByRole('group', { name: 'Other results for the same paper' })
+    const OPEN_EACH = 'For the other results, open each one: not all may go to Bola Example.'
+    pick(/the patient$/); tick('Full blood count')
+    expect([others() !== null, screen.queryByText(OPEN_EACH)]).toEqual([true, null])
+    pick(/sister$/); two()
+    expect([others(), screen.getByText(OPEN_EACH) !== null]).toEqual([null, true])
+    await confirm()
+    expect(sent().map(({ to, results }) => [to, results.map(({ workItemId }) => workItemId)])).toEqual([['collector', ['work-item-1']]])
   })
 
   it('is a result the server asks a private talk for', async () => {
@@ -843,7 +880,7 @@ describe('a press whose answer was lost', () => {
     const locked = () => within(sheet()).getAllByRole('checkbox').every(box => box.matches(':disabled'))
     expect([locked(), ticked()]).toEqual([true, ['Name: Ada Example (fictional)', 'Age: 34 years']])
     await press('Cancel', sheet())
-    expect(screen.getByText('We don’t know yet if it was written down. Look under “Handed over” on this page before you give it out again.')).toBeTruthy()
+    expect(screen.getByText(TRY_BEFORE)).toBeTruthy()
     await press(PAPER)
     expect([locked(), ticked()]).toEqual([true, ['Name: Ada Example (fictional)', 'Age: 34 years']])
     expect(alertWords()).toContain('We don’t know yet if this was written down.')
@@ -857,8 +894,56 @@ describe('a press whose answer was lost', () => {
     expect([alertWords(), ticked()]).toEqual([TRY_BEFORE, []])
     expect(screen.queryByRole('button', { name: 'Start again' })).toBeNull()
     expect((await screen.findByRole('list', { name: 'Handed over' })).textContent).toContain('On paper, to the patient')
-    two(); await confirm()
+    // Ticked as before, it is the same one again, and there is nothing to warn of.
+    two()
+    expect(screen.queryByText(TRY_BEFORE)).toBeNull()
+    tick('Phone: 0803 123 4567')
+    expect(screen.getByText(TRY_BEFORE)).toBeTruthy()
+    await confirm()
     expect([papers.length, kept.length, new Set(keys()).size]).toEqual([1, 2, 2])
+    expect(said()).toContain(TRY_BEFORE)
+  })
+
+  it('is written down once where it is ticked the same after starting again', async () => {
+    await lostOne()
+    await press('Start again', sheet()); two(); await confirm()
+    expect([papers.length, kept.length, new Set(keys()).size]).toEqual([1, 1, 1])
+    expect(said()).not.toContain('We don’t know yet')
+  })
+
+  it('is still known after nothing could be given out for a while', async () => {
+    await lostOne()
+    change(HELD); await later(); await back()
+    expect(closed()).toBe(true)
+    expect(said()).toContain(TRY_BEFORE)
+    change({ tests: [ready()] }); await later(); await back()
+    await press(PAPER)
+    expect(alertWords()).toContain('We don’t know yet if this was written down.')
+    await confirm()
+    expect([papers.length, kept.length, new Set(keys()).size]).toEqual([1, 1, 1])
+  })
+
+  it('is still known after the other sheet was opened, and where the list can’t be read', async () => {
+    device(async () => {})
+    await lostOne()
+    api.labWalkInRequest.mockRejectedValue(lost())
+    await press('Start again', sheet()); await press('Cancel', sheet())
+    await press(FILE)
+    expect(alertWords()).toContain(TRY_BEFORE)
+    await press('Cancel', sheet())
+    expect(said()).toContain(TRY_BEFORE)
+    await press(PAPER)
+    expect([ticked(), alertWords().startsWith('We don’t know yet if this was written down.')]).toEqual([['Name: Ada Example (fictional)', 'Age: 34 years'], true])
+    // Everything else on the sheet is shut: what is said comes first.
+    expect(document.activeElement?.textContent).toContain('We don’t know yet if this was written down.')
+    await confirm()
+    expect([papers.length, kept.length, new Set(keys()).size]).toEqual([1, 1, 1])
+  })
+
+  it('has the focus on what may stand on the list, once they start again', async () => {
+    await lostOne()
+    await press('Start again', sheet())
+    expect(document.activeElement?.textContent).toContain(TRY_BEFORE)
   })
 
   it('says where it may stand when it is given out in the other way instead', async () => {
@@ -873,7 +958,7 @@ describe('a press whose answer was lost', () => {
     if (closing) await press('Cancel', sheet())
     change({ details: { ...atServer.details, name: 'Ada Corrected (fictional)' } }); await later(); await back()
     if (closing) await press(PAPER)
-    expect(alertWords()).toBe(closing ? TRY_BEFORE : `This was changed a moment ago. Check it all again. ${TRY_BEFORE}`)
+    expect(alertWords()).toBe(closing ? TRY_BEFORE : `${TRY_BEFORE} ${CHANGED}`)
     expect(ticked()).toEqual([])
     tick('Name: Ada Corrected (fictional)', 'Age: 34 years')
     await confirm()
@@ -884,7 +969,8 @@ describe('a press whose answer was lost', () => {
     await lostOne()
     change(HELD)
     await confirm()
-    expect((await screen.findByText('Not printed')).closest('[role]')!.textContent).toBe('Warning: Not printedThe sample may be someone else’s. It stands under “Handed over” as given out.')
+    expect((await screen.findByText('Not printed')).closest('[role]')!.textContent).toBe('Warning: Not printedThe sample may be someone else’s.')
+    expect(await screen.findByText(NEVER_PRINTED)).toBeTruthy()
     expect(screen.queryByText('Not given out')).toBeNull()
     expect(screen.getByRole('list', { name: 'Handed over' })).toBeTruthy()
   })
@@ -919,7 +1005,7 @@ describe('what changes between the press and the paper or the file', () => {
     await confirm()
     change({ details: { ...atServer.details, collector: null } }); await back(); await go()
     expect(papers).toEqual([])
-    expect(alertWords()).toBe('This was changed a moment ago. Check it all again. It stands under “Handed over” as given out, though nothing was printed.')
+    expect(alertWords()).toBe(`${NEVER_PRINTED} ${CHANGED}`)
     expect(within(sheet()).getByRole('button', { name: PAPER })).toBeTruthy()
   })
 
@@ -935,6 +1021,28 @@ describe('what changes between the press and the paper or the file', () => {
     expect(await screen.findByText(NEVER_SENT)).toBeTruthy()
     expect(screen.getByRole('button', { name: PAPER }).getAttribute('aria-disabled')).toBeNull()
   })
+
+  it.each([['name', { name: 'Chika Other (fictional)' }], ['date of birth', { dateOfBirth: '1990-02-03' }]])('prints and shares nothing for another %s than was asked', async (what, details) => {
+    request({ dateOfBirth: '1992-02-03' })
+    const share = device(async () => {})
+    await open()
+    for (const form of ['paper', 'file'] as const) {
+      const other = { ...atServer.details, ...details }
+      await (form === 'paper' ? press(PAPER) : press(FILE))
+      if (form === 'file') pick('Yes', 'Email')
+      tick(/^Name: /, /^Date of birth: /)
+      if (form === 'file') tick('I read the email address back to them')
+      api.handOverLabResult.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => {
+        const answer = await serve(...asked)
+        return { ...answer, content: { ...answer.content!, person: { ...answer.content!.person, name: other.name, dateOfBirth: other.dateOfBirth ?? null } } }
+      })
+      await confirm(form === 'paper' ? PAPER : FILE)
+      expect([what, form, papers.length, share.mock.calls.length, paperPdf.mock.calls.length]).toEqual([what, form, 0, 0, 0])
+      expect([alertWords().endsWith(CHANGED), ticked()]).toEqual([true, []])
+      await press('Cancel', sheet())
+    }
+    expect(said()).toContain(`${NEVER_PRINTED} ${NEVER_SENT}`)
+  }, 20_000)
 
   it('makes no file once the page is left', async () => {
     device(async () => {})
@@ -971,6 +1079,75 @@ describe('what changes between the press and the paper or the file', () => {
     expect(screen.getByText(/^The share list was opened/).textContent).toContain(NEVER_SENT)
     await press(PAPER); await press('Cancel', sheet())
     expect(screen.queryByText(/though the file wasn’t sent/)).toBeNull()
+  })
+
+  it('says it also where a try between them was refused', async () => {
+    let answer: () => Promise<void> = fails('AbortError')
+    device(() => answer())
+    await open(); await forFile(); await confirm(FILE)
+    await within(sheet()).findByText('Nothing was shared. Press Share the file to try again.')
+    pick('Email'); tick('I read the email address back to them')
+    expect(within(sheet()).getByText(NEVER_SENT)).toBeTruthy()
+    refuseOnce(422, 'READ_BACK_NEEDED'); await confirm(FILE)
+    answer = async () => {}
+    pick('Another way'); tick('I read back to them where it goes'); await confirm(FILE)
+    await waitFor(() => expect(closed()).toBe(true))
+    expect(screen.getByText(/^The share list was opened/).textContent).toContain(NEVER_SENT)
+  })
+
+  it('never says that a file wasn’t sent while the share list is open for it, and waits for that list', async () => {
+    let shared = () => {}, closes = () => {}
+    const share = device(() => new Promise<void>((resolve, reject) => { shared = resolve; closes = () => reject(new DOMException('', 'AbortError')) }))
+    await open(); await forFile(); await confirm(FILE)
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
+    change({ details: { ...atServer.details, phone: '+2348055550000' } }); await back()
+    expect(alertWords()).toBe(CHANGED)
+    await act(async () => { shared() })
+    expect(alertWords()).toBe(CHANGED)
+    pick('Yes', 'Email'); two(); tick('I read the email address back to them'); await confirm(FILE)
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(2))
+    await press('Cancel', sheet())
+    expect(said()).not.toContain('wasn’t sent')
+    await act(async () => { closes() })
+    expect(said()).toContain(NEVER_SENT)
+  })
+
+  it('writes the same file down again on a later sheet', async () => {
+    let shared = () => {}
+    const share = device(() => new Promise<void>(resolve => { shared = resolve }))
+    await open(); await forFile(); await confirm(FILE)
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
+    await press('Cancel', sheet()); await forFile(); await act(async () => { shared() })
+    await confirm(FILE)
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(2))
+    expect([kept.length, new Set(keys()).size]).toEqual([2, 2])
+  })
+
+  it('gives up on a file that doesn’t come', async () => {
+    const share = device(async () => {})
+    await open(); await forFile()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      paperPdf.mockReturnValueOnce(new Promise(() => {}))
+      await confirm(FILE)
+      await act(async () => { await vi.advanceTimersByTimeAsync(29_000) })
+      expect(within(sheet()).getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled).toBe(true)
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      expect(alertWords()).toBe('The file could not be made. Check your internet and press Share the file again, or print the result.')
+    } finally { vi.useRealTimers() }
+    await press('Cancel', sheet())
+    expect([closed(), share.mock.calls.length]).toEqual([true, 0])
+  })
+
+  it('says nothing was printed where the request was corrected while it was printed again', async () => {
+    await open(); await forPaper(); await confirm()
+    expect(said()).toContain('Hand the paper over now.')
+    const go = hold()
+    await press('Print it again')
+    change({ details: { ...atServer.details, name: 'Ada Corrected (fictional)' } }); await later(); await back()
+    expect(said()).not.toContain('Hand the paper over now.')
+    await go()
+    expect([papers.length, alertWords()]).toEqual([1, `Nothing was printed. ${CHANGED}`])
   })
 
   it('sends the result as the page shows it, so a newer one is looked at first', async () => {
@@ -1010,7 +1187,8 @@ describe('what the page says afterwards', () => {
     await within(sheet()).findByText('Nothing was shared. Press Share the file to try again.')
     change(HELD)
     await confirm(FILE)
-    expect((await screen.findByText('Not shared')).closest('[role]')!.textContent).toBe('Warning: Not sharedThe sample may be someone else’s. It stands under “Handed over” as given out.')
+    expect((await screen.findByText('Not shared')).closest('[role]')!.textContent).toBe('Warning: Not sharedThe sample may be someone else’s.')
+    expect(await screen.findByText(NEVER_SENT)).toBeTruthy()
     expect(screen.queryByText('Not given out')).toBeNull()
   })
 
@@ -1127,6 +1305,43 @@ describe('where a result may not leave as a file', () => {
     await open(work)
     expect(screen.getByText(/^Needs a doctor now: on paper, and call the patient\./)).toBeTruthy()
     expect(screen.queryByRole('button', { name: FILE })).toBeNull()
+  })
+
+  it('offers no file once the server asked for a private talk', async () => {
+    device(async () => {})
+    await open(); await forPaper(); refuseOnce(422, 'PRIVATE_TALK_NEEDED'); await confirm(); await press('Cancel', sheet())
+    expect(screen.queryByRole('button', { name: FILE })).toBeNull()
+    expect(screen.getByText('On paper only. Hand it to the patient, in private.')).toBeTruthy()
+  })
+
+  it('asks for no private talk for a file, and closes its sheet where the server does', async () => {
+    const share = device(async () => {})
+    await open(); await forFile(); refuseOnce(422, 'PRIVATE_TALK_NEEDED'); await confirm(FILE)
+    expect([closed(), sent()[0]!.privateTalk, share.mock.calls.length]).toEqual([true, false, 0])
+    expect(screen.queryByRole('button', { name: FILE })).toBeNull()
+    expect(document.activeElement?.textContent).toBe('On paper only. Hand it to the patient, in private.')
+  })
+
+  it('says nothing of pressing again where the answer is lost after the sheet closed', async () => {
+    device(async () => {})
+    await open(); await forFile()
+    let lose = () => {}
+    api.handOverLabResult.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => { await serve(...asked); return new Promise((_resolve, reject) => { lose = () => reject(lost()) }) })
+    await confirm(FILE)
+    change(PAPER_ONLY_NOW); await back()
+    await act(async () => { lose() })
+    expect([closed(), screen.queryByRole('alert')]).toEqual([true, null])
+    expect(said()).toContain(TRY_BEFORE)
+  })
+
+  it('puts the focus where it is said, when a sheet closes by itself', async () => {
+    device(async () => {})
+    await open(); await forFile()
+    change(PAPER_ONLY_NOW); await back()
+    expect(document.activeElement?.textContent).toBe('On paper only.')
+    await forPaper()
+    change(HELD); await later(); await back()
+    expect([closed(), document.activeElement?.id]).toEqual([true, 'lab-held'])
   })
 
   it('closes the file’s sheet where that is said while it is open', async () => {

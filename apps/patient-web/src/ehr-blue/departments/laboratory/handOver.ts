@@ -59,8 +59,11 @@ export const ownReceiver = ({ details }: WalkInRequest): Receiver => details.gua
 /** Who was named to collect the paper. */
 export const collectorOf = ({ details }: WalkInRequest): Receiver | null => details.collector
   ? { to: 'collector', name: details.collector.name, is: details.collector.relation } : null
-/** Whether whoever collects may have it: only an everyday result. What the server doesn't say of it is no. */
-export const mayCollect = (test: WalkInRequestTest) => !test.private && test.sensitive === false && !needsTalk(test) && !needsDoctor(test) && everydayTest(test.testName)
+/**
+ * Whether whoever collects may have it: only an everyday result. What the server doesn't say of it is no. One that needs a doctor now
+ * is talked over with whoever takes it, and that alone doesn't keep it from them.
+ */
+export const mayCollect = (test: WalkInRequestTest) => !test.private && test.sensitive === false && (!needsTalk(test) || needsDoctor(test)) && everydayTest(test.testName)
 
 /** The other tests of the request whose results can go on the same paper. */
 export const alsoOnPaper = (request: WalkInRequest, open: string) => request.tests.filter(test => test.workItemId !== open && test.resultId && test.resultVersion != null && whyNot(test, 'paper') === null)
@@ -108,14 +111,15 @@ export function askedFor(form: HandOverForm, request: WalkInRequest, test: WalkI
   const collector = named && !alone && !talkAsked && mayCollect(test) ? named : null
   /** Chosen, or the only one there is. */
   const to = collector ? draft.to : own.to
-  const others = form === 'paper' ? alsoOnPaper(request, test.workItemId).filter(other => to !== 'collector' || mayCollect(other)) : []
+  // The page shows the value of the open result alone, and one that says something private goes to nobody but the patient.
+  const more = form === 'paper' ? alsoOnPaper(request, test.workItemId) : [], others = to === 'collector' ? [] : more
   const also = others.filter(other => draft.also.has(other.workItemId))
   // Somebody who isn't here gets it only at the number on the request.
   const away = form === 'file' && draft.here === 'no'
   const goes: Goes | '' = form === 'paper' ? '' : away ? request.details.phone ? 'number' : '' : draft.goes === 'number' && !request.details.phone ? '' : draft.goes
   const checks = checksOf(request, away)
-  return { own, collector, notCollector: named && !collector ? named : null, to, others, also, away, goes, checks,
-    checked: checks.filter(({ key }) => draft.checked.has(key)).map(({ key }) => key), talk: talkAsked || [test, ...also].some(needsTalk) }
+  return { own, collector, notCollector: named && !collector ? named : null, to, others, also, openEach: more.length > others.length, away, goes, checks,
+    checked: checks.filter(({ key }) => draft.checked.has(key)).map(({ key }) => key), talk: form === 'paper' && (talkAsked || [test, ...also].some(needsTalk)) }
 }
 export type Asked = ReturnType<typeof askedFor>
 
