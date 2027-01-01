@@ -39,9 +39,11 @@
  * worker anywhere but the root), a manifest naming one, any other manifest,
  * file or link.
  *
- * One rule of this repository's own: no regular expression in the built code
+ * Two rules of this repository's own. No regular expression in the built code
  * has a lookbehind, so that older Safari can read it (eslint.config.js keeps it
- * out of the source; this reads the libraries too).
+ * out of the source; this reads the libraries too). And index.html names at
+ * most STARTING_FILES scripts and styles: every page of every site loads them
+ * before it shows anything (vite.config.ts, codeSplitting, keeps them few).
  *
  * Not checked here: the public environment record, which depends on the
  * environment and host being staged.
@@ -112,6 +114,8 @@ const NEWER_SIZE_RULE = /@media[^{;]*\([^)]*[<>]/
 const SHELL_EVENTS = new Set(['install', 'activate', 'fetch', 'message'])
 const TEXT_FILE = /\.(?:html|js|css|svg)$/
 const LOOKBEHIND = /\(\?<[=!]/
+// The scripts and styles index.html may name: the portal's start in one file with its styles, React, the router, Vite's own, and room for a few.
+const STARTING_FILES = 8
 const GOOGLE_SIGN_IN = /accounts\.google\.com|\.apps\.googleusercontent\.com|\bgoogle\.accounts\.id\b|\/gsi\/client\b/
 
 // hid-system's index.html allow-list, copied from health-id-artifact.mjs at
@@ -382,7 +386,13 @@ for (const path of paths) {
   if (path.endsWith('.js') && LOOKBEHIND.test(source)) {
     failures.push(`${path} has a lookbehind, (?<= or (?<!, in a regular expression; without one, older Safari can read it`)
   }
-  if (path === 'index.html') inspectIndexHtml(source, paths, failures)
+  if (path === 'index.html') {
+    inspectIndexHtml(source, paths, failures)
+    const starting = new Set([...source.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)].map(match => match[1])).size
+    if (starting > STARTING_FILES) {
+      failures.push(`index.html names ${starting} files that every page loads at the start, more than ${STARTING_FILES}; keep what the start needs together (vite.config.ts, codeSplitting)`)
+    }
+  }
 }
 if (paths.includes('health-id.webmanifest')) inspectManifest(await readFile(join(dist, 'health-id.webmanifest'), 'utf8'), paths, failures)
 

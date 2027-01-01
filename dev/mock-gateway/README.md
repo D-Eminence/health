@@ -27,6 +27,9 @@ so all three work side by side.
 Options (environment variables):
 
 - `MOCK_FACILITY=classic` shows the classic provider workspace instead of the blue EHR.
+- `MOCK_CARD_SHARES=1` serves the routes of the card by email (BACKEND-NEEDS.md §2), which is switched off everywhere, for UI
+  work only: build or serve the portal with `VITE_HID_CARD_SHARES=true` too. Any six digits open the card except `000000`
+  (a wrong code) and `999999` (a link that opens nothing now).
 - `MOCK_PORT=3001` runs on another port (set `HID_LOCAL_GATEWAY_ORIGIN` in `apps/patient-web/.env.local` to match).
 
 On Windows PowerShell: `$env:MOCK_FACILITY="classic"; npm run dev:mock`.

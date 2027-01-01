@@ -55,6 +55,34 @@ class ReleaseContractTests(unittest.TestCase):
             bad = copy.deepcopy(config); bad['chat'][key] = value
             with self.assertRaises(ValueError): validate_config(bad)
 
+    def test_card_links_switch_is_an_exact_boolean_and_off_in_every_config(self):
+        # Sending the Health ID card by email (BACKEND-NEEDS.md §2) stays off until the coordinator says so.
+        root = pathlib.Path(__file__).parents[1]
+        for environment in ('staging', 'production'):
+            config = json.loads((root / ('config/' + environment + '.json')).read_text())
+            self.assertIs(config['card_shares'], False, environment)
+            validate_config(config, environment)
+            self.assertFalse(any(chat_features(config, app)['cardSharesEnabled'] for app in config['hosts']), environment)
+            for value in ['false', 0, None, 'true']:
+                bad = copy.deepcopy(config); bad['card_shares'] = value
+                with self.assertRaises(ValueError): validate_config(bad, environment)
+            missing = copy.deepcopy(config); del missing['card_shares']
+            with self.assertRaises(ValueError): validate_config(missing, environment)
+            on = copy.deepcopy(config); on['card_shares'] = True
+            validate_config(on, environment)
+            self.assertEqual({app for app in on['hosts'] if chat_features(on, app)['cardSharesEnabled']}, {'web'})
+            # What each staff and portal build is built with (app_environment) says the same as chat_features: off
+            # everywhere today, and on for the portal only once it is switched on. The public site is not given the setting.
+            hosts = HOSTS if environment == 'staging' else PRODUCTION_HOSTS
+            build = load_build()
+            for switch in (config, on):
+                for app, host in hosts.items():
+                    env = build.app_environment(switch, environment, app, host, SOURCE, {})
+                    if app == 'public':
+                        self.assertNotIn('NEXT_PUBLIC_HID_CARD_SHARES', env)
+                    else:
+                        self.assertEqual(env['VITE_HID_CARD_SHARES'], str(chat_features(switch, app)['cardSharesEnabled']).lower(), (environment, app))
+
     def test_manifest_binds_source_config_edge_and_every_archive(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
@@ -185,6 +213,8 @@ class ErrorReportingConfigTests(unittest.TestCase):
             'VITE_HID_BACKEND_CONTRACT': 'novu-v1',
             'VITE_HID_IMPORTED_HISTORY_ENABLED': 'true',
             'VITE_HID_STAFF_PATIENT_CHAT_ENABLED': 'true',
+            # Sending the card by email is the patient portal's only, and off there too.
+            'VITE_HID_CARD_SHARES': 'false',
             'VITE_HID_GOOGLE_CLIENT_ID': config['google_client_id'],
         })
 

@@ -37,6 +37,12 @@ const DEPLOYMENT_PROFILES = Object.freeze({
   }),
 })
 
+/**
+ * The patient portal's pages for the person a card is sent to by email: /card, /card/stop and /card/privacy, in any case, as the
+ * portal's router opens them. Not /card/preview: it is the patient's own, and leads on to the rest of their visit.
+ */
+const CARD_PAGES = /^\/card(?:\/(?:stop|privacy))?\/?$/i
+
 // No Content-Security-Policy yet (hand-off D6). Whenever one is added, the portal hosts need `worker-src 'self'` (the
 // push worker, /sw.js, B6) and `manifest-src 'self'` (/health-id.webmanifest). The Permissions-Policy below governs
 // no push or notification feature, so it stays as it is. Once config/<environment>.json sets `sentry_dsn`, every
@@ -584,6 +590,12 @@ function withSecurityHeaders(response, apiResponse = false, application, path = 
   const headers = new Headers(response.headers)
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value)
   if (application === 'web') headers.set('cross-origin-opener-policy', 'same-origin-allow-popups')
+  // The pages a card's link opens: never framed, and no address of theirs (the link's secret sits after # until the page
+  // reads it) is sent on as a referrer. A narrow policy only: the portal has no full Content-Security-Policy yet (D6).
+  if (application === 'web' && !apiResponse && CARD_PAGES.test(path)) {
+    headers.set('content-security-policy', "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
+    headers.set('referrer-policy', 'no-referrer')
+  }
   headers.set('permissions-policy', PERMISSIONS_BY_APP[application]
     ?? 'camera=(), microphone=(), geolocation=()')
   if (apiResponse) {

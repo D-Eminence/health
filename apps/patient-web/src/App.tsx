@@ -29,6 +29,7 @@ import { LEGACY_PATIENT_PATHS } from './legacyPaths'
 import { ShareRecords } from './routes/ShareRecords'
 import { MyAppointments } from './routes/MyAppointments'
 import { SharedCardPage, SharedCardPreview } from './routes/SharedCard'
+import { cardSharesEnabled } from './cardSharesFlag'
 import { BLUE_FOR_ALL } from './ehr-blue/clinicSwitch'
 import { Button, EmptyState } from './kasuwa/ui'
 import { portalHandsOff, staffHandOffSite } from './sso/singleSignOn'
@@ -55,6 +56,14 @@ const StaffInvitation = lazy(async () => ({ default: (await import('./staff/rout
 const BlueRecovery = /* @__PURE__ */ lazy(async () => ({ default: (await import('./ehr-blue/frame/auth/BlueRecovery')).BlueRecovery }))
 const BlueStaffInvitation = /* @__PURE__ */ lazy(async () => ({ default: (await import('./ehr-blue/frame/auth/BlueStaffInvitation')).BlueStaffInvitation }))
 
+// Sending the Health ID card by email, and the page its link opens (BACKEND-NEEDS.md §2): off (cardSharesFlag.ts), so no
+// address below leads to one of these, and none of their files is ever loaded.
+const CardReceiverPage = lazy(async () => ({ default: (await import('./routes/CardReceiver')).CardReceiverPage }))
+const CardStopPage = lazy(async () => ({ default: (await import('./routes/CardReceiver')).CardStopPage }))
+const CardPrivacyPage = lazy(async () => ({ default: (await import('./routes/CardReceiver')).CardPrivacyPage }))
+const CardLinkPreview = lazy(async () => ({ default: (await import('./routes/CardLinkPreview')).CardLinkPreview }))
+const ShareCard = lazy(async () => ({ default: (await import('./routes/ShareCard')).ShareCard }))
+
 /** An address the portal has no page for (an old or mistyped link): the designed state, with one way on, to Home. */
 export function PatientNotFound() {
   useDocumentTitle('Page not found · Health ID')
@@ -72,8 +81,11 @@ function PatientRoutes() {
       <Route path="/enroll/facilities" element={<ParticipatingFacilitiesPage />} />
       <Route path="/recover" element={<Recovery />} />
       {/* Sharing by card: the patient's preview of the provider's page, and the page a shared link opens (dormant until the
-          one-time-code routes exist: it says it isn't available yet and reads nothing). */}
-      <Route path="/card/preview" element={<RequireAccess requirement={PATIENT_ROUTE}><SharedCardPreview /></RequireAccess>} />
+          one-time-code routes exist: it says it isn't available yet and reads nothing). While the card by email is on, the
+          page a link opens is outside the session, in App below, and what is left here is an address with a secret in its
+          path: nothing of it is read or sent. */}
+      <Route path="/card/preview" element={<RequireAccess requirement={PATIENT_ROUTE}>{cardSharesEnabled()
+        ? <Suspense fallback={<main><p role="status">Loading your card…</p></main>}><CardLinkPreview /></Suspense> : <SharedCardPreview />}</RequireAccess>} />
       <Route path="/card" element={<SharedCardPage />} />
       <Route path="/card/:token" element={<SharedCardPage />} />
       {/* hid-1.0's old addresses open the page that replaces each; nothing of the old address is kept. */}
@@ -86,6 +98,8 @@ function PatientRoutes() {
         <Route path="access" element={<AccessPage />} />
         {/* Share my records (hid-system 0095): opens Access and consent where the backend does not serve sharing (404). */}
         <Route path="access/share" element={<ShareRecords />} />
+        {/* Send my card by email: no page at all while it is off. */}
+        {cardSharesEnabled() && <Route path="access/share/card" element={<Suspense fallback={null}><ShareCard /></Suspense>} />}
         <Route path="notifications" element={<NotificationsPage />} />
         {/* "My appointments", read only (hid-system APPT-1, 0156; Novu only: hid-system main has no such route). */}
         {usesNovuBackend() && <Route path="appointments" element={<MyAppointments />} />}
@@ -145,6 +159,9 @@ function ProductHostnameGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
+const CardPages = ({ children }: { children: React.ReactNode }) =>
+  <Suspense fallback={<main><p role="status">Opening…</p></main>}>{children}</Suspense>
+
 /**
  * One authenticated portal origin, with separate session and permission scopes.
  * A workspace still loading is a main landmark holding its status: a role on
@@ -175,6 +192,12 @@ export function App() {
         (sso/SignInHandOff.tsx); unset, today's workspace exactly. */}
     <Route path="/provider/*" element={staffSite ? <StaffSignInHandOff site={staffSite}>{staffWorkspace}</StaffSignInHandOff> : staffWorkspace} />
     <Route path="/admin/*" element={<Suspense fallback={<main><p role="status">Opening platform workspace…</p></main>}><AdminApp /></Suspense>} />
+    {/* The page a card link opens, /card#<its secret>, with "Stop these emails" and the privacy notice. Outside
+        SessionProvider: it never reads, refreshes or ends a patient's session in this browser. While the card by email is
+        off these are not here, and the addresses lead where PatientRoutes has them. */}
+    {cardSharesEnabled() && <Route path="/card" element={<CardPages><CardReceiverPage /></CardPages>} />}
+    {cardSharesEnabled() && <Route path="/card/stop" element={<CardPages><CardStopPage /></CardPages>} />}
+    {cardSharesEnabled() && <Route path="/card/privacy" element={<CardPages><CardPrivacyPage /></CardPages>} />}
     <Route path="/*" element={<SessionProvider><PatientRoutes /><PatientSupport /></SessionProvider>} />
   </Routes></ProductHostnameGate>
 }

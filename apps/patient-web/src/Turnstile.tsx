@@ -51,6 +51,8 @@ export function loadTurnstileScript(): Promise<void> {
 export function Turnstile({ action, onTokenChange, resetKey }: {
   action: 'patient-enrollment' | 'patient-login' | 'patient-reset-start' | 'staff-reset' | 'admin-reset' | 'provider-enrollment'
     | 'clinician-application' | 'clinician-application-status' | 'staff-invitation' | 'outreach-organiser-signup' | 'outreach-invitation'
+    // Asking for the code that opens a card sent by email, on the patient portal's own host.
+    | 'card-share-code'
   onTokenChange: (token: string | null) => void
   resetKey: number
 }) {

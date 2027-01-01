@@ -439,6 +439,37 @@ describe('retryAfterSeconds', () => {
     expect(retryAfterSeconds(new Error('no'))).toBeNull()
     expect(retryAfterSeconds(undefined)).toBeNull()
   })
+
+  // hid-system's card links name the wait only in the problem body, as `retryAfterSeconds`, with no header.
+  it('falls back to the problem\'s retryAfterSeconds member when there is no header', async () => {
+    const { client } = makeClient({}, [{ status: 429, body: { code: 'CARD_SHARE_LOCKED', retryAfterSeconds: 1800 } }])
+    const error = await client.post('/codes', undefined, { auth: 'none' }).catch((reason: unknown) => reason)
+    expect(retryAfterSeconds(error)).toBe(1800)
+  })
+
+  it('never waits for the body\'s number before a retry of its own', async () => {
+    const wait = async (body: Record<string, unknown>) => {
+      const waits: number[] = []
+      const { client } = makeClient({ sleep: async ms => { waits.push(ms) } }, [{ status: 503, body: { code: 'X', ...body } }, { status: 503, body: { code: 'X', ...body } }, { body: { ok: true } }])
+      await client.get('/cards', { auth: 'none' })
+      return waits
+    }
+    const usual = await wait({})
+    expect(usual).toHaveLength(2)
+    expect(await wait({ retryAfterSeconds: 60 })).toEqual(usual)
+  })
+
+  it('prefers the header to the body, and ignores a body value that is not a whole number of seconds', async () => {
+    const { client } = makeClient({}, [
+      { status: 429, body: { code: 'X', retryAfterSeconds: 1800 }, headers: { 'Retry-After': '42' } },
+      { status: 429, body: { code: 'X', retryAfterSeconds: '1800' } },
+      { status: 429, body: { code: 'X', retryAfterSeconds: -5 } },
+      { status: 429, body: { code: 'X', retryAfterSeconds: 10 ** 9 } },
+    ])
+    const seconds: Array<number | null> = []
+    for (let i = 0; i < 4; i += 1) seconds.push(retryAfterSeconds(await client.post('/codes', undefined, { auth: 'none' }).catch((reason: unknown) => reason)))
+    expect(seconds).toEqual([42, null, null, null])
+  })
 })
 
 describe('beforeAttempt', () => {

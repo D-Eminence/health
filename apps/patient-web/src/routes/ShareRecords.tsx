@@ -11,6 +11,7 @@ import { CARD_LINK_OPENS } from './SharedCard'
 import { useSession } from '../session'
 import { describedBy, sentFromField, useDocumentTitle, useStepFocus } from '../authSteps'
 import { learnShareServed, useShareServed } from '../shareServed'
+import { useCardSharesServed } from '../cardSharesServed'
 import { isAdult, shareCoversPaper, shareCoversPaperText } from '../paperRecordsWording'
 import { usePatientResource } from './usePatientResource'
 import {
@@ -116,6 +117,7 @@ export function ShareRecords() {
 
 function ShareFlow() {
   const { api } = useSession()
+  const sendsCard = useCardSharesServed() === true
   // Paper records are said only to an adult whose age is known (paperRecordsWording.ts): never to an under-18, nor while
   // the profile has not answered.
   const profile = usePatientResource(api.profile)
@@ -294,6 +296,8 @@ function ShareFlow() {
         {choosing && alert}
       </form>
       <button type="button" className="-mx-2 inline-flex min-h-11 cursor-pointer items-center gap-2 self-start border-0 bg-transparent px-2 text-[13px] font-semibold text-brand-ink hover:underline" onClick={() => go('invite')}><Mail className="size-4" aria-hidden />Can’t find them? Invite them by email</button>
+      {/* While the card by email is on and served, the card itself can go to anyone (no Health ID needed). */}
+      {sendsCard && <Link to="/access/share/card" className="-mx-2 inline-flex min-h-11 items-center gap-2 self-start px-2 text-[13px] font-semibold text-brand-ink no-underline hover:underline"><Mail className="size-4" aria-hidden />Or send your card to anyone by email</Link>}
     </>, <><Button to="/access" variant="ghost">Cancel</Button>
       {items.length > 0 && <Button type="submit" form="share-choose" variant="primary" iconRight={ArrowRight}>Continue</Button>}</>)
   }
