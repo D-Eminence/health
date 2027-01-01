@@ -3,10 +3,11 @@ import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } fro
 import { isHidApiError, plainErrorText } from '@hid/http'
 import { useSession } from '../session'
 import { describedBy } from '../authSteps'
+import { mayReadAsNone } from '../firstAllergy'
 import type { ImportedHealthProfile } from '../importedRecords'
 import {
   BLOOD_GROUPS, EDGE_BODY_MAX_BYTES, GENOTYPES, HEALTH_FIELDS, HEALTH_TEXT_FIELDS, HEALTH_TEXT_LIMIT, HISTORY_FIELDS, bloodGroupOf, genotypeOf,
-  hasVisible, jsonBodyBytes, mayReadAsNone, multiLine, saysFact, saysSomething, sentText, type BloodGroup, type Genotype, type HealthFields, type HealthProfile, type HealthTextField,
+  hasVisible, jsonBodyBytes, multiLine, saysFact, saysSomething, sentText, type BloodGroup, type Genotype, type HealthFields, type HealthProfile, type HealthTextField,
   type HistoryField, type HistoryFields,
 } from '../profileParity'
 import { saysNoAllergy } from '../oldTextsThatSayNone'
