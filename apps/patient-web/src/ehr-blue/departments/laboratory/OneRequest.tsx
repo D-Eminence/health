@@ -114,6 +114,7 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
         details.guardian ? ['Adult', person(details.guardian)] : details.noAdultReason ? ['No adult', details.noAdultReason] : null,
         details.collector ? ['May collect the paper', person(details.collector)] : null,
         outside ? ['Doctor’s paper', [outside.prescriberName, outside.facilityName, outside.writtenOn ? formatDate(outside.writtenOn) : null].filter(Boolean).join(', ')] : null,
+        outside && details.doctorPhone !== undefined ? ['Doctor’s phone', details.doctorPhone ? formatPhone(details.doctorPhone) : 'None'] : null,
         outside && typeof details.tellDoctor === 'boolean' ? ['May tell the doctor', details.tellDoctor ? 'Yes' : 'No'] : null,
         clinicalNote ? ['Clinical note', <span className="whitespace-pre-line break-words">{clinicalNote}</span>] : null,
       ]} />

@@ -14,7 +14,7 @@ import { reasonOf, settles } from '../commerce/stillUnsure'
 import { useDeptAccess } from '../parts/access'
 import { useAskBeforeLeaving } from '../parts/askBeforeLeaving'
 import { StepCard } from '../pharmacy/walkIn'
-import { changesOf, correctionOf, DETAIL_BOXES, detailsProblems, DETAILS_WORDS, draftOf, newPhone, onto, signsAgain, type Change } from './correctDetails'
+import { changesOf, correctionOf, DETAIL_BOXES, detailsProblems, DETAILS_WORDS, draftOf, newPhone, onPage, onto, signsAgain, type Change } from './correctDetails'
 import { usePrint } from './labPrint'
 import { requestBanner } from './LabRequest'
 import { LAB_REQUESTS } from './NewRequest'
@@ -52,8 +52,11 @@ export function CorrectDetails({ facilityId, requestId }: { readonly facilityId:
     page={(children, description) => <FormPage wide title={title} back={back} description={description}>{children}</FormPage>} />
 }
 
-/** What became of it: the server's answer, or null where the details say so already. */
-interface Done { readonly answer: DetailsCorrected | null; readonly draft: Draft; readonly unsigned: boolean }
+/**
+ * What became of it: the server's answer, or null where the details say so already. `signed`: whether they signed for a new number; null
+ * where that isn't known, and undefined where there is none. `since`: it was corrected once more before the answer came.
+ */
+interface Done { readonly answer: DetailsCorrected | null; readonly draft: Draft; readonly signed?: boolean | null; readonly since?: boolean }
 type Asked = 'slip' | 'reason' | 'other'
 
 function DetailsForm({ facilityId, facilityName, opened, page }: {
@@ -80,6 +83,8 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
   const [leaving, setLeaving] = useState<(() => void) | null>(null)
   /** The keys whose answer never came: one of them may have been saved. */
   const lost = useRef(new Set<string>())
+  /** What was sent without an answer, until the request is read again. */
+  const tried = useRef<Draft[]>([])
   const keyFor = useAttemptKey()
   const { print, notPrinted, area } = usePrint()
   const gone = useRef(false)
@@ -112,8 +117,12 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
   }
   function check(event: FormEvent) {
     event.preventDefault()
-    if (!complete(detailsProblems(draft, half))) return
-    if (changes.length === 0) { setSame(true); return }
+    if (sending || !complete(detailsProblems(draft, half))) return
+    if (changes.length === 0) {
+      // All is put back, but a try without an answer may have been saved: the request says so.
+      if (unsure) { setSending(true); setRefused(''); void readAgain() } else setSame(true)
+      return
+    }
     setStep(2); setProblem(null); setRefused(''); focus('lab-details-changes')
   }
   function lacks(at: Asked, text: string, box: string) { setProblem({ at, text }); setRefused(''); focus(box) }
@@ -121,6 +130,10 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
   async function save(event: FormEvent) {
     event.preventDefault()
     if (sending || !complete(detailsProblems(draft))) return
+    // At midnight a child may have turned 18, and the adult goes: that is seen before it is saved.
+    if (JSON.stringify(changesOf(before, draft, base.firstTyped)) !== JSON.stringify(changes)) {
+      setSigned(false); setRefused('It is a new day, and their age with it. Look at what changes now, then save again.'); return
+    }
     const typed = other.trim().replace(/\s+/g, ' ')
     if (mustSign && !signed) return lacks('slip', DETAILS_WORDS.SLIP_NEEDED!, 'lab-details-signed')
     if (!reason) return lacks('reason', 'Choose why.', 'lab-details-why-0')
@@ -131,31 +144,46 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
     const came = await walkInAnswer(staffApi.correctLabWalkIn(facilityId, request.id, input, key), DETAILS_WORDS)
     if (gone.current) return
     const code = came.ok || came.notAvailable ? undefined : came.code
-    if (isLostAnswer(came)) lost.current.add(key)
+    if (isLostAnswer(came)) { lost.current.add(key); tried.current.push(draft) }
     // Saved on the version that is corrected here, or refused as it isn't that any more: either way an earlier try is no longer in doubt.
     else if (came.ok || code === 'VERSION_CONFLICT') lost.current.clear()
     else if (settles(came, DETAILS_WORDS, WALK_IN_BEFORE_THE_KEY)) lost.current.delete(key)
     setUnsure(lost.current.size > 0)
     if (lost.current.size === 0) setLeaving(null)
-    if (came.ok) { setSending(false); setDone({ answer: came.data, draft, unsigned: maySign && !signed }); focus('lab-details-done'); return }
-    if (code === 'VERSION_CONFLICT') return changedMeanwhile()
+    if (came.ok) {
+      setSending(false); setDone({ answer: came.data, draft, since: came.data.version > base.detailsVersion + 1, ...(maySign ? { signed } : {}) }); focus('lab-details-done')
+      return
+    }
+    if (code === 'VERSION_CONFLICT') return readAgain()
     setSending(false)
+    if (code === 'IDEMPOTENCY_CONFLICT') keyFor.next()
     if (isLostAnswer(came)) return
     if (code === 'SLIP_NEEDED') { setSlipAsked(true); return lacks('slip', DETAILS_WORDS.SLIP_NEEDED!, 'lab-details-signed') }
-    const boxes = code === 'GUARDIAN_NEEDED' ? ['adult' as const] : code === 'VALIDATION_FAILED' && !came.notAvailable ? (came.named ?? []).map(boxOf).filter(box => box !== null) : []
+    const boxes = (code === 'GUARDIAN_NEEDED' ? ['adult' as const] : code === 'VALIDATION_FAILED' && !came.notAvailable ? (came.named ?? []).map(boxOf).filter(box => box !== null) : [])
+      .filter(box => onPage(box, draft))
     if (boxes.length > 0) complete(Object.fromEntries(boxes.map(box => [box, code === 'GUARDIAN_NEEDED' ? DETAILS_WORDS.GUARDIAN_NEEDED! : 'This wasn’t accepted. Check it.'])))
-    else setRefused(reasonOf(came))
+    else setRefused(code === 'GUARDIAN_NEEDED' ? 'They are under 18 today, so an adult is needed. Check the date of birth, and the date on this device.' : reasonOf(came))
   }
-  /** Somebody saved other details since these were read, or an earlier try here did: what was changed here is put on what it says now. */
-  async function changedMeanwhile() {
-    const now = await readWalkInRequest(facilityId, request.id)
+  /**
+   * Reads what the request says now: somebody saved other details since these were read, or an earlier try here did. What was changed here
+   * is put on that. Where nothing of it is left to save, it is called corrected only if something was changed here.
+   */
+  async function readAgain() {
+    const now = await readWalkInRequest(facilityId, request.id), mine = changes.length > 0
     if (gone.current) return
     setSending(false)
-    if (!now.ok) { setRefused(`${DETAILS_WORDS.VERSION_CONFLICT} They couldn’t be loaded again. Press Save to try once more.`); return }
-    const next = draftOf(now.data), kept = onto(next, before, draft)
+    if (!now.ok) {
+      setRefused(mine ? `${DETAILS_WORDS.VERSION_CONFLICT} They couldn’t be loaded again. Press Save to try once more.` : 'The request couldn’t be loaded again.')
+      return
+    }
+    const next = draftOf(now.data), kept = onto(next, before, draft, tried.current), moved = now.data.detailsVersion !== base.detailsVersion
+    lost.current.clear(); setUnsure(false); setLeaving(null)
+    if (moved) tried.current = []
     setBase(now.data); setDraft(kept); setSigned(false)
-    if (changesOf(next, kept).length === 0) { setDone({ answer: null, draft: kept, unsigned: false }); focus('lab-details-done'); return }
-    setRefused(`${DETAILS_WORDS.VERSION_CONFLICT} Look at what changes now, then save again.`)
+    if (changesOf(next, kept).length > 0) { setStep(2); setProblem(null); setRefused(`${DETAILS_WORDS.VERSION_CONFLICT} Look at what changes now, then save again.`) }
+    else if (mine) { setDone({ answer: null, draft: kept, ...(newPhone(before, draft) ? { signed: null } : {}) }); focus('lab-details-done') }
+    else if (moved) setRefused(`${DETAILS_WORDS.VERSION_CONFLICT} Look at them again.`)
+    else setSame(true)
   }
 
   if (done) return page(<Corrected done={done} request={base} />)
@@ -166,7 +194,7 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
   }
   const wrong = (at: Asked) => problem?.at === at ? `lab-details-${at}-wrong` : undefined
   const lacking = (at: Asked) => problem?.at === at ? <p id={wrong(at)} className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null
-  const failed = sending ? null : unsure ? <NotSaved lost unknown="We don’t know yet if this was saved">{refused} Press Save again: it can’t be saved twice.</NotSaved>
+  const failed = sending ? null : unsure ? <NotSaved lost unknown="We don’t know yet if this was saved">{refused} {step === 1 ? 'Press Continue' : 'Press Save again'}: it can’t be saved twice.</NotSaved>
     : refused ? <Refused focused text={refused} /> : null
   return page(<>
     {requestBanner(base.details)}
@@ -178,7 +206,7 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
         <Questions form={form} child={child} corrected />
         {failed}
         <p role="status" className="m-0 text-[15px] font-medium text-ink empty:hidden">{same ? 'Nothing is changed yet.' : ''}</p>
-        <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" iconRight={ArrowRight}>Continue</Button></FormActions>
+        <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" iconRight={ArrowRight} aria-busy={sending || undefined} aria-disabled={sending || undefined}>Continue</Button></FormActions>
       </form>
     </StepCard>
     <StepCard anchor="lab-details-step-2" n={2} title="Check and save" current={step === 2} done={false}>
@@ -234,23 +262,28 @@ function Changes({ changes }: { readonly changes: readonly Change[] }) {
 }
 
 /** It is saved: what is to be done next because of it, and back to the request. */
-function Corrected({ done: { answer, draft, unsigned }, request: { request, tests } }: { readonly done: Done; readonly request: WalkInRequest }) {
+function Corrected({ done: { answer, draft, signed, since }, request: { request, tests, handOvers = [] } }: { readonly done: Done; readonly request: WalkInRequest }) {
   const { patient } = requestOf(draft)
-  const named = (ids: readonly string[], of: (test: WalkInRequest['tests'][number]) => boolean = () => true) =>
-    tests.filter(test => ids.includes(test.workItemId) && of(test)).map(test => test.testName).join(', ')
-  const again = named(answer?.checkAgain ?? [])
-  const untested = named(answer?.notForAge ?? [], test => !test.resultId), tested = named(answer?.notForAge ?? [], test => Boolean(test.resultId))
+  type Test = WalkInRequest['tests'][number]
+  const checks = (test: Test) => answer ? answer.checkAgain.includes(test.workItemId) : test.checkAgain
+  const young = (test: Test) => answer ? answer.notForAge.includes(test.workItemId) : test.notForAge
+  /** What is checked again has a result, also where it was entered after this page was opened. */
+  const hasResult = (test: Test) => Boolean(test.resultId) || checks(test)
+  const named = (of: (test: Test) => boolean) => tests.filter(test => !test.ended && of(test)).map(test => test.testName).join(', ')
+  const again = named(test => checks(test) && !young(test)), untested = named(test => young(test) && !hasResult(test)), tested = named(test => young(test) && hasResult(test))
+  const files = signed === null && handOvers.some(of => of.form === 'file' && !of.wrongAddress)
   return <Card aria-labelledby="lab-details-done">
     <CardHeader title={<span id="lab-details-done" tabIndex={-1} className="outline-none">The details of {request.number} are corrected</span>}
       description={answer ? undefined : 'They say so already: an earlier try was saved, or somebody else corrected them.'} />
     <div className="flex flex-col gap-4 p-4 sm:p-5">
-      {requestBanner({ ...patient, guardian: null }, true)}
+      {since ? <Alert intent="info" live={false}>They were corrected once more since then. The request shows what they say now.</Alert> : requestBanner({ ...patient, guardian: null }, true)}
       {tested ? <Alert intent="error" live={false} title={`Not for this age: ${tested}`}>Don’t tell anybody the result. Ask the clinical lead.</Alert> : null}
       {untested ? <Alert intent="warning" live={false} title={`Not for this age: ${untested}`}>Cancel it on the request.</Alert> : null}
       {again ? <Alert intent="warning" live={false} title={`Check again: ${again}`}>Sex or age changed. Save and check these results again before you hand them over.</Alert> : null}
-      {answer?.fileSentAt ? <Alert intent="warning" live={false} title="Did a file go to a wrong number?">A result was shared as a file on {formatDateTime(answer.fileSentAt)}, before the phone number was changed. If it went to a wrong number, write that down on the request, at “Handed over”.</Alert> : null}
-      {answer?.reprintNeeded ? <Alert intent="info" live={false} title="Print it again">What was printed before still shows the old details, also the labels on the tubes.</Alert> : null}
-      {unsigned ? <p className="m-0 text-[14px] text-ink-2">They haven’t signed for the new number yet. Until they do, a result goes there as a file only while they are at the laboratory.</p> : null}
+      {answer?.fileSentAt ? <Alert intent="warning" live={false} title="Did a file go to a wrong number?">A result was shared as a file on {formatDateTime(answer.fileSentAt)}, before the phone number was changed. If it went to a wrong number, write that down on the request, at “Handed over”.</Alert>
+        : files ? <Alert intent="warning" live={false} title="Did a file go to a wrong number?">A result was shared as a file. If that was before the phone number was changed, and it went to a wrong number, write that down on the request, at “Handed over”.</Alert> : null}
+      {!answer || answer.reprintNeeded ? <Alert intent="info" live={false} title="Print it again">What was printed before {answer ? 'still shows' : 'may still show'} the old details, also the labels on the tubes.</Alert> : null}
+      {signed === false || signed === null ? <p className="m-0 text-[14px] text-ink-2">{signed === false ? 'They haven’t signed for the new number yet.' : 'This page can’t see whether they signed for the new number.'} Until they do, a result goes there as a file only while they are at the laboratory.</p> : null}
       <Button variant="primary" className="self-start" to={requestHref(request.id)}>Back to the request</Button>
     </div>
   </Card>

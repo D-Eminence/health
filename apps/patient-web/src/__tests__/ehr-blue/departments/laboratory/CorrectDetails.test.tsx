@@ -6,6 +6,7 @@ import type { CorrectDetailsInput, DetailsCorrected, WalkInRequest } from '../..
 import { startStaffSessionGeneration } from '../../../../staff/session'
 import { changesOf, correctionOf, draftOf, newPhone, onto, signsAgain } from '../../../../ehr-blue/departments/laboratory/correctDetails'
 import { Requests } from '../../../../ehr-blue/departments/laboratory/Requests'
+import type { Draft } from '../../../../ehr-blue/departments/laboratory/walkInForm'
 import { fakeFacility, renderDept, walkInRequest, walkInTest, type FakeFacility } from '../harness'
 
 /*
@@ -134,6 +135,36 @@ describe('the details in their boxes, and back', () => {
   })
 })
 
+describe('what was changed here, on what is saved by then', () => {
+  const on = (now: Details, here: Partial<Draft>, was: Details = {}, tried: Partial<Draft>[] = []) => {
+    has(was, { outside: DOCTOR }); const before = draftOf(atServer)
+    has({ ...was, ...now }, { outside: DOCTOR }); const next = draftOf(atServer)
+    const kept = onto(next, before, { ...before, ...here }, tried.map(of => ({ ...before, ...of })))
+    return changesOf(next, kept).map(({ what, now: is, next: will }) => [what, is, will])
+  }
+  const UCHE = { name: 'Uche Example', phone: '+2348061230000' }, BOLA = { name: 'Bola Example', phone: '+2348061239999' }
+
+  it.each<readonly [string, ReturnType<typeof on>, ReturnType<typeof on>]>([
+    ['a date of birth, where an age was saved', on({ dateOfBirth: null, age: { value: 42, unit: 'years' } }, { born: '1984-06-12' }), [['Date of birth or age', '42 years', '12 Jun 1984']]],
+    ['an age, where another date was saved', on({ dateOfBirth: '1984-06-12' }, { by: 'age', age: '41' }), [['Date of birth or age', '12 Jun 1984', '41 years']]],
+    ['a phone, where none was saved', on({ phone: null, noPhoneReason: 'Lost it', secondContact: UCHE }, { phone: '0803 765 4321' }), [['Phone', 'None: Lost it', '0803 765 4321']]],
+    ['who may collect it, where nobody may by now', on({ collector: null }, { collector: 'Chidi Example' }, { collector: { name: 'Chid Example', relation: 'brother' } }), [['May collect the paper', 'Nobody', 'Chidi Example (brother)']]],
+    ['somebody else to call, whole, and never with another one’s number', on({ secondContact: BOLA }, { second: 'Uchenna Example' }, { secondContact: UCHE }),
+      [['Somebody else to call', 'Bola Example, 0806 123 9999', 'Uchenna Example, 0806 123 0000']]],
+    ['an adult, whole', on({ guardian: { name: 'Uche Example', relation: 'father' } }, { adult: 'Bolanle Example' }, { dateOfBirth: '2020-03-01', guardian: { name: 'Bola Example', relation: 'mother' } }),
+      [['Adult', 'Uche Example (father)', 'Bolanle Example (mother)']]],
+  ])('keeps %s', (_what, left, expected) => { expect(left).toEqual(expected) })
+
+  it('leaves what was typed and put aside again, and what wasn’t touched, as it is saved by now', () => {
+    expect(on({ dateOfBirth: '1984-06-12', phone: '+2348061230000' }, { age: '42', unit: 'months' })).toEqual([])
+  })
+
+  it('puts back what an earlier try of theirs saved, and nothing that somebody else did', () => {
+    expect(on({ name: 'Wrong Name' }, {}, {}, [{ name: 'Wrong Name' }])).toEqual([['Name', 'Wrong Name', ADA]])
+    expect(on({ name: 'Ada Other' }, {}, {}, [{ name: 'Wrong Name' }])).toEqual([])
+  })
+})
+
 describe('Correct the details', () => {
   it('is opened from the request, and leads back there', async () => {
     has(); site(ONE)
@@ -181,6 +212,33 @@ describe('Correct the details', () => {
     expect(changes()).toEqual(['Doctor’s phoneNow0802 111 2233NewNone'])
     why('It was typed wrongly'); await press('Save')
     expect(kept.map(({ body }) => [body.doctorPhone, body.tellDoctor])).toEqual([[null, false]])
+    // Taken away, it stays away, though the paper still has it; and the request says so.
+    await act(async () => { fireEvent.click(screen.getAllByRole('link', { name: 'Back to the request' }).at(-1)!) })
+    await screen.findByRole('heading', { level: 1, name: 'Request L-000121' })
+    expect(document.body.textContent).toContain('Doctor’s phoneNone')
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Correct the details' })) })
+    await screen.findByRole('heading', { name: /What is right\?/ })
+    expect(box('Phone of Dr Demo Outside (optional)').value).toBe('')
+    await spelling(); await press('Save')
+    expect(kept.map(({ body }) => body.doctorPhone)).toEqual([null, null])
+  })
+
+  it('says what changes, in the other way of saying it, where a child who came alone is 18 by now', async () => {
+    await open({ dateOfBirth: '2008-12-31', guardian: null, noAdultReason: 'Came from school' }, { outside: DOCTOR })
+    await spelling()
+    expect(changes()).toEqual([`NameNow${ADA}NewAda Exemple (fictional)`, 'AdultNowNone: Came from schoolNewNone'])
+  })
+
+  it('has it looked at again where a child turns 18 before it is saved', async () => {
+    vi.setSystemTime(Date.parse('2027-01-01T22:59:00.000Z'))
+    await open({ dateOfBirth: '2009-01-02', guardian: { name: 'Bola Example', relation: 'mother' } })
+    await spelling()
+    vi.setSystemTime(Date.parse('2027-01-01T23:01:00.000Z'))
+    await press('Save')
+    expect([focused(), kept]).toEqual([expect.stringContaining('It is a new day, and their age with it. Look at what changes now, then save again.'), []])
+    expect(changes()).toEqual([`NameNow${ADA}NewAda Exemple (fictional)`, 'AdultNowBola Example (mother)NewNone'])
+    await press('Save')
+    expect(described()).toBe('Ask for a new signed slip first.')
   })
 
   it('doesn’t go on where nothing is changed, and shows what is wrong with what is', async () => {
@@ -257,7 +315,25 @@ describe('Correct the details', () => {
     why('It was typed wrongly'); sign(); await press('Save')
     await waitFor(() => expect(focused()).toBe(DONE))
     const text = document.body.textContent!
-    for (const words of ['Not for this age: Malaria parasite testDon’t tell anybody the result. Ask the clinical lead.', 'Not for this age: Full blood countCancel it on the request.', 'Check again: Malaria parasite test', 'Print it again']) expect(text).toContain(words)
+    for (const words of ['Not for this age: Malaria parasite testDon’t tell anybody the result. Ask the clinical lead.', 'Not for this age: Full blood countCancel it on the request.', 'Print it again']) expect(text).toContain(words)
+  })
+
+  it('has one order for each test: never both not to tell it and to check it for handing over', async () => {
+    await open()
+    // The result of the blood count was entered after this page was opened.
+    says = { checkAgain: ['w-1', 'w-2'], notForAge: ['w-1'] }
+    await spelling(); await press('Save')
+    expect(screen.getByText('Not for this age: Full blood count').parentElement!.textContent).toContain('Don’t tell anybody the result.')
+    expect(screen.getByText('Check again: Malaria parasite test')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Cancel it on the request.')
+  })
+
+  it('doesn’t show its own details as the last ones where they were corrected once more before the answer came', async () => {
+    await open(); await spelling()
+    says = { version: 3 }
+    await press('Save')
+    expect(document.body.textContent).toContain('They were corrected once more since then. The request shows what they say now.')
+    expect(document.body.textContent).not.toContain('Ada Exemple')
   })
 
   it('takes no second press while it saves, nor a change to what was sent', async () => {
@@ -294,6 +370,85 @@ describe('where it isn’t saved', () => {
     why('They changed what they agreed to'); await press('Save')
     await waitFor(() => expect(focused()).toBe(DONE))
     expect([kept.length, document.body.textContent?.includes('They say so already')]).toEqual([1, true])
+  })
+
+  it('says what is to be done after an earlier try was saved, and that the signature may not be known', async () => {
+    const file = { id: 'h-1', at: '2027-01-01T08:50:00.000Z', recordedAt: '2027-01-01T08:50:00.000Z', typedLater: false, by: 'Lab Staff', form: 'file' as const, to: 'patient' as const,
+      way: 'whatsapp' as const, sentTo: { phone: '+2348031234567' }, testNames: ['Malaria parasite test'], wrongAddress: null }
+    await open({}, {}, { handOvers: [file] })
+    type('Phone', '0803 765 4321'); await press('Continue'); why('They gave a new phone number')
+    api.correctLabWalkIn.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => { await serve(...asked); throw lost() })
+    await press('Save')
+    atServer = { ...atServer, tests: [{ ...FBC, notForAge: true }, { ...MALARIA, checkAgain: true }] }
+    sign(); await press('Save')
+    await waitFor(() => expect(focused()).toBe(DONE))
+    expect(kept.map(({ body }) => body.slipSigned)).toEqual([false])
+    for (const words of ['This page can’t see whether they signed for the new number.', 'Not for this age: Full blood count', 'Check again: Malaria parasite test', 'What was printed before may still show the old details',
+      'If that was before the phone number was changed, and it went to a wrong number, write that down']) expect(document.body.textContent).toContain(words)
+  })
+
+  it('doesn’t call it corrected where somebody else saved another date of birth meanwhile', async () => {
+    await open()
+    type('Date of birth', '1984-06-12'); await press('Continue'); why('It was typed wrongly')
+    atServer = { ...atServer, detailsVersion: 2, details: { ...atServer.details, dateOfBirth: null, age: { value: 42, unit: 'years' } } }
+    await press('Save')
+    await waitFor(() => expect(focused()).toContain('Look at what changes now, then save again.'))
+    expect(changes()).toEqual(['Date of birth or ageNow42 yearsNew12 Jun 1984'])
+    await press('Save')
+    expect(kept.map(({ body }) => [body.patient.dateOfBirth, body.patient.age])).toEqual([['1984-06-12', null]])
+  })
+
+  it('puts back what a try saved whose answer never came', async () => {
+    await open(); await spelling()
+    api.correctLabWalkIn.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => { await serve(...asked); throw lost() })
+    await press('Save')
+    await press('Back'); type('Full name', ADA)
+    expect(document.body.textContent).toContain('Press Continue: it can’t be saved twice.')
+    await press('Continue')
+    await waitFor(() => expect(focused()).toContain('Look at what changes now, then save again.'))
+    expect(changes()).toEqual([`NameNowAda Exemple (fictional)New${ADA}`])
+    await press('Save')
+    expect(kept.map(({ body }) => body.patient.name)).toEqual(['Ada Exemple (fictional)', ADA])
+  })
+
+  it('reads the request where all is put back after a lost answer, and says how it stands', async () => {
+    await open(); await spelling()
+    api.correctLabWalkIn.mockRejectedValueOnce(lost())
+    await press('Save'); await press('Back'); type('Full name', ADA)
+    api.labWalkInRequest.mockRejectedValueOnce(lost())
+    await press('Continue')
+    await waitFor(() => expect(document.body.textContent).toContain('The request couldn’t be loaded again.'))
+    expect(document.body.textContent).toContain('We don’t know yet if this was saved')
+    await press('Continue')
+    await waitFor(() => expect(document.body.textContent).toContain('Nothing is changed yet.'))
+    expect(document.body.textContent).not.toContain('We don’t know yet')
+    // Somebody else's correction meanwhile is shown, and isn't called theirs.
+    await spelling()
+    api.correctLabWalkIn.mockRejectedValueOnce(lost())
+    await press('Save'); await press('Back'); type('Full name', ADA)
+    atServer = { ...atServer, detailsVersion: 2, details: { ...atServer.details, phone: '+2348037654321' } }
+    await press('Continue')
+    await waitFor(() => expect(focused()).toContain('These details were changed a moment ago. Look at them again.'))
+    expect([box('Phone').value, kept]).toEqual(['0803 765 4321', []])
+  })
+
+  it('takes a new press for a new try where the server had other details under the same one', async () => {
+    await open(); await spelling()
+    api.correctLabWalkIn.mockRejectedValueOnce(refusal(409, 'IDEMPOTENCY_CONFLICT'))
+    await press('Save')
+    expect(focused()).toContain('An earlier try was already saved with other details. Look at the request before you save it again.')
+    await press('Save')
+    expect(new Set(api.correctLabWalkIn.mock.calls.map(asked => asked[3] as string)).size).toBe(2)
+  })
+
+  it.each([
+    ['an adult', refusal(422, 'GUARDIAN_NEEDED'), 'They are under 18 today, so an adult is needed. Check the date of birth, and the date on this device.'],
+    ['an age', refusal(400, 'VALIDATION_FAILED', ['patient.age']), ''],
+  ])('says it where the page has no box for what is asked: %s', async (_what, refused, words) => {
+    await open(); await spelling()
+    api.correctLabWalkIn.mockRejectedValueOnce(refused)
+    await press('Save')
+    expect([document.activeElement?.closest('form')?.textContent?.includes('What changes'), focused() !== '', focused()?.includes(words)]).toEqual([true, true, true])
   })
 
   it('puts it on what somebody else saved meanwhile, and has it looked at again', async () => {

@@ -14,6 +14,7 @@ export const DETAILS_WORDS: Readonly<Record<string, string>> = {
   USE_WRONG_PERSON: 'This looks like another person, so it can’t be changed here.',
   VERSION_CONFLICT: 'These details were changed a moment ago.',
   SLIP_NEEDED: 'Ask for a new signed slip first.',
+  IDEMPOTENCY_CONFLICT: 'An earlier try was already saved with other details. Look at the request before you save it again.',
 }
 
 const answered = (said: boolean | null | undefined): YesNo => said === true ? 'yes' : said === false ? 'no' : ''
@@ -24,7 +25,9 @@ export function draftOf({ request: { outside }, details }: WalkInRequest): Draft
   const { age = null, guardian, collector, secondContact } = details
   return {
     ...EMPTY_DRAFT,
-    paper: outside ? 'yes' : 'no', doctor: outside?.prescriberName ?? '', doctorPhone: typedPhone(details.doctorPhone ?? outside?.prescriberPhone),
+    paper: outside ? 'yes' : 'no', doctor: outside?.prescriberName ?? '',
+    // The paper's own only until it was corrected: a number that was taken away stays away.
+    doctorPhone: typedPhone(details.doctorPhone === undefined ? outside?.prescriberPhone : details.doctorPhone),
     name: details.name, sex: details.sex === 'female' || details.sex === 'male' ? details.sex : '',
     by: age && !details.dateOfBirth ? 'age' : 'birth', born: details.dateOfBirth ?? '', age: age ? String(age.value) : '', unit: age?.unit ?? 'years',
     noPhone: !details.phone, phone: typedPhone(details.phone), noPhoneReason: details.noPhoneReason ?? '',
@@ -54,19 +57,26 @@ function bornOrAge(dateOfBirth: string | null, age: { readonly value: number; re
 /** The adult on the request, also once the child is 18: then the patient answers, and the adult goes. */
 const adultOn = ({ adult, adultIs }: Draft): WalkInPerson | null => text(adult) ? { name: text(adult), relation: text(adultIs) } : null
 
-/** Each of the details in words: what it is, and what it says. */
-function said(draft: Draft, guardian: WalkInPerson | null = requestOf(draft).guardian): ReadonlyArray<readonly [what: string, says: string]> {
-  const { patient, noAdultReason, outside, agreed } = requestOf(draft)
+/** The details one by one, each with its boxes: what is typed in one of them says nothing without the others. */
+const PARTS: ReadonlyArray<readonly [what: string, boxes: ReadonlyArray<keyof Draft>]> = [
+  ['Name', ['name']], ['Sex', ['sex']], ['Date of birth or age', ['by', 'born', 'age', 'unit']], ['Phone', ['noPhone', 'phone', 'noPhoneReason']],
+  ['Somebody else to call', ['second', 'secondPhone']], ['Adult', ['noAdult', 'adult', 'adultIs', 'noAdultReason']], ['Doctor’s phone', ['doctorPhone']],
+  ['May tell the doctor', ['tellDoctor']], ['May collect the paper', ['collect', 'collector', 'collectorIs']],
+]
+/** What each of PARTS says. `read`: as the request has it, also an adult, or why there is none, for a child who is 18 by now. */
+function said(draft: Draft, read = false): readonly string[] {
+  const { patient, guardian, noAdultReason, outside, agreed } = requestOf(draft)
+  const alone = read ? draft.noAdult && text(draft.noAdultReason) : noAdultReason
   return [
-    ['Name', patient.name],
-    ['Sex', sexWord(draft.sex) ?? NOT_KNOWN],
-    ['Date of birth or age', bornOrAge(patient.dateOfBirth, patient.age)],
-    ['Phone', patient.phone ? formatPhone(patient.phone) : ['None', patient.noPhoneReason].filter(Boolean).join(': ')],
-    ['Somebody else to call', patient.secondContact ? `${patient.secondContact.name}, ${formatPhone(patient.secondContact.phone)}` : 'Nobody'],
-    ['Adult', person(guardian, ['None', noAdultReason].filter(Boolean).join(': '))],
-    ['Doctor’s phone', outside?.prescriberPhone ? formatPhone(outside.prescriberPhone) : 'None'],
-    ['May tell the doctor', !draft.tellDoctor ? NOT_KNOWN : draft.tellDoctor === 'yes' ? 'Yes' : 'No'],
-    ['May collect the paper', draft.collect ? person(agreed.collector, 'Nobody') : NOT_KNOWN],
+    patient.name,
+    sexWord(draft.sex) ?? NOT_KNOWN,
+    bornOrAge(patient.dateOfBirth, patient.age),
+    patient.phone ? formatPhone(patient.phone) : ['None', patient.noPhoneReason].filter(Boolean).join(': '),
+    patient.secondContact ? `${patient.secondContact.name}, ${formatPhone(patient.secondContact.phone)}` : 'Nobody',
+    person(read ? adultOn(draft) : guardian, ['None', alone].filter(Boolean).join(': ')),
+    outside?.prescriberPhone ? formatPhone(outside.prescriberPhone) : 'None',
+    !draft.tellDoctor ? NOT_KNOWN : draft.tellDoctor === 'yes' ? 'Yes' : 'No',
+    draft.collect ? person(agreed.collector, 'Nobody') : NOT_KNOWN,
   ]
 }
 
@@ -77,9 +87,9 @@ export function changesOf(before: Draft, after: Draft, first?: WalkInRequest['fi
     Name: first.name, Sex: sexWord(first.sex ?? null),
     'Date of birth or age': first.dateOfBirth || first.age ? bornOrAge(first.dateOfBirth ?? null, first.age ?? null) : null,
   } : {}
-  const next = said(after)
-  return said(before, adultOn(before)).flatMap(([what, now], at) => now === next[at]![1] ? []
-    : [{ what, now, next: next[at]![1], first: typed[what] && typed[what] !== now ? typed[what] : null }])
+  const was = said(before, true), is = said(after)
+  return PARTS.flatMap(([what], at) => was[at] === is[at] ? []
+    : [{ what, now: was[at]!, next: is[at]!, first: typed[what] && typed[what] !== was[at] ? typed[what] : null }])
 }
 
 /** Who answers for the patient: a child's adult by name, or the patient. `signed`: whoever it was that signed. */
@@ -96,9 +106,31 @@ export function newPhone(before: Draft, after: Draft): boolean {
   return phone !== null && phone !== requestOf(before).patient.phone
 }
 
-/** What was changed here (`draft`, on what `was` there), kept on what somebody else saved meanwhile (`now`). */
-export const onto = (now: Draft, was: Draft, draft: Draft): Draft =>
-  ({ ...now, ...Object.fromEntries(Object.entries(draft).filter(([box, typed]) => typed !== was[box as keyof Draft])) })
+/**
+ * What was changed here (`draft`, on what `was` there), kept on what is saved by now (`now`): each of the details as a whole, so that no
+ * name stands beside another person's number. `tried`: sent from here without an answer; what such a try saved is put back where it was.
+ */
+export function onto(now: Draft, was: Draft, draft: Draft, tried: readonly Draft[] = []): Draft {
+  const saved = said(now, true), before = said(was, true), here = said(draft), tries = tried.map(of => said(of))
+  const mine = PARTS.filter((_, at) => here[at] !== before[at] || (here[at] !== saved[at] && tries.some(of => of[at] === saved[at])))
+  return { ...now, ...Object.fromEntries(mine.flatMap(([, boxes]) => boxes.map(box => [box, draft[box]]))) }
+}
+
+/** Whether a box stands on the page, as the details are typed now. */
+export function onPage(box: Box, draft: Draft): boolean {
+  const child = isChild(draft), alone = isAlone(draft)
+  switch (box) {
+    case 'born': return draft.by === 'birth'
+    case 'age': return draft.by === 'age'
+    case 'phone': return !draft.noPhone
+    case 'noPhoneReason': return draft.noPhone
+    case 'adult': case 'adultIs': return child && !alone
+    case 'noAdultReason': return alone
+    case 'doctorPhone': case 'tellDoctor': return draft.paper === 'yes'
+    case 'collector': case 'collectorIs': return draft.collect === 'yes'
+    default: return DETAIL_BOXES.includes(box)
+  }
+}
 
 export function correctionOf(draft: Draft, expectedVersion: number, slipSigned: boolean, reason: string): CorrectDetailsInput {
   const { patient, guardian, noAdultReason, outside, agreed: { tellDoctor, collector } } = requestOf(draft)
