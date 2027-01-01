@@ -4301,6 +4301,18 @@ coordinator's points of 29 December.
 - **Code:** `OutreachFollowUps.tsx`, `FollowUpTests.tsx`, `followUpSave.ts`, `followUpWords.tsx`, `outreachServed.ts`.
 - **Tests:** `OutreachFollowUps.test.tsx`, `followUpSave.test.ts`, `outreachFollowUpsWire.test.ts`. Made-up people only.
 
+## 2027-01-01: The card's "See list" knows more words, and an invitation whose email isn't known to have gone out is "saved"
+
+- **The front of the Health ID card** says "See list" in more places where the first words could read as no allergy (Lane D's
+  list): more ways to say that all is well or to give thanks; "none", "except" and "I don't know" in Hausa, Yoruba, Igbo and
+  French; a zero in front of "allergies"; "unsure" and its like. "Strong perfume", "Fits after chloroquine" and "Kosai" are
+  still printed, as are the medicines of the prescribing form.
+- **The number beside the first allergy** is left out where there are several lines and one of them holds a comma, a semicolon
+  or an "and": it may be two allergies or one and what it does, and a number too low would hide one. "See list" stands there.
+- **An invitation to share** whose email isn't known to have gone out is headed "Invitation saved" and says to tell them
+  oneself; in the list it is "Invited", not "Sent".
+- **Tests:** `CardHealthDetails.test.tsx`, `ShareRecords.test.tsx`.
+
 ## 2027-01-01: "Follow-up needed", the clinical lead's later points
 
 - **A save without an answer.** Where a colleague's referral was shown, this person saved theirs over it, no answer came and
