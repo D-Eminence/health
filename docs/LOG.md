@@ -4773,6 +4773,35 @@ coordinator's points on health#460.
   `requestSearch.ts`, `CorrectDetails.tsx`, `correctDetails.ts`, `personFields.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
 - **Tests:** `WhoseSample.test.tsx` (new), `TakeSample.test.tsx`, `GiveResult.test.tsx`, `LabCalls.test.tsx`, `CorrectDetails.test.tsx`, `Requests.test.tsx`. Made-up people only.
 
+## 2027-01-01: Does this result need a doctor now? (demo facilities only)
+
+- **Before a walk-in's result is checked** the page asks "Does this result need a doctor now?", each time, with nothing chosen. "Yes" makes it critical:
+  the page says to release it now and that somebody must be called. At a one-person laboratory it is asked with the same press.
+- **"No" doesn't take a critical flag away,** and the page says how a wrong flag is put right.
+- **Who was looked at** stands above the question as the window opened. Where the details were corrected since, nothing is checked, and they are read
+  again first.
+- **A result nobody had checked** is asked about in the same way before it is withdrawn. After "Yes", or where somebody had said so at its check,
+  the first thing to do is to phone the patient, as for a critical flag.
+- **The answer belongs to the value that was looked at.** If the result changed meanwhile, it is asked again, and the answer can't be changed while it
+  is being saved. After a lost answer the page keeps saying that somebody must be called until the work list says so too.
+- **Where the sample may be someone else's,** a checked critical result says to settle that first, and not to release it.
+- **After a withdrawal with no answer,** where the result is another value by now, the page says that it changed and was not withdrawn, in place of "Press
+  again". This is the one thing that changes at a hospital too.
+- **Why a step can't be done** is said in words of its own where the sample was replaced, the test ended, sex or age changed, or the sample may be
+  someone else's.
+- **Order:** after the calls. The laboratory's server doesn't take the answer yet. Nothing changes for a hospital's orders or at real facilities.
+- **Code:** `laboratory/NeedsDoctor.tsx` (new), `labSteps.tsx`, `LabRequest.tsx`, `WithdrawResult.tsx`, `Tick.tsx`, `staff/labWithdrawal.ts`,
+  `staff/api.ts`, `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `NeedsDoctor.test.tsx` (new), `LabWithdraw.test.tsx`, `onePersonLabApi.test.ts`, `labWithdrawApi.test.ts`. Made-up people only.
+
+## 2027-01-01: What a doctor reads when a pharmacy reverses a dispensing
+
+- **The words:** "{pharmacy} reversed this dispensing on {day}. The patient may have taken some of it: ask them, and contact {pharmacy} before
+  you prescribe it again." Before, it said that the patient may not have the medicine, which could be read as "prescribe it again".
+- **Without a day or a name** the sentence still reads well. "Taken back" is "reversed" in the lines beside it too, as in the order's details.
+- **Only words,** for a prescription sent to another facility's pharmacy. No server change.
+- **Code:** `staff/orderRoutes.ts`. **Tests:** `orderRoutes.test.ts`, `PrescriptionRoute.test.tsx`, `consult-orders.test.tsx`. Made-up people only.
+
 ## 2027-01-01: The card by email, opened with a code, is built and stays off
 
 Branch `feature/card-by-email-link`. Website only. From the drafts health#364

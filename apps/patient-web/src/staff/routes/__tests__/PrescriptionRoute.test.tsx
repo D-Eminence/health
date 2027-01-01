@@ -164,11 +164,11 @@ describe('sending a prescription to a pharmacy at another facility', () => {
         { dispensingId: 'd1', kind: 'reversed', medication: { codeSystem: null, code: null, display: null }, quantityDispensed: null, quantityUnit: null, occurredAt: '2026-10-21T12:00:00.000Z' },
       ] }] })
     await openPrescriptions()
-    expect(await screen.findByText(/^Dispensed by Medplus Yaba on .*\. Open the details to see if it was taken back\.$/)).toBeTruthy()
+    expect(await screen.findByText(/^Dispensed by Medplus Yaba on .*\. Open the details to see if it was reversed\.$/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Show details and dispensing' }))
     expect(await screen.findByText(/^Dispensed by Medplus Yaba: 21 capsules on .* \(Amoxicillin 500 mg capsules\)\.$/)).toBeTruthy()
     expect(screen.getByText(/^Dispensing reversed on .*: contact Medplus Yaba\.$/)).toBeTruthy()
-    expect(screen.getByText(/^Medplus Yaba took this back on .*\. The patient may not have this medicine: ask them, or contact Medplus Yaba\.$/)).toBeTruthy()
+    expect(screen.getByText(/^Medplus Yaba reversed this dispensing on .*\. The patient may have taken some of it: ask them, and contact Medplus Yaba before you prescribe it again\.$/)).toBeTruthy()
     expect(screen.queryByText(/Open the details to see/)).toBeNull()
   })
 })

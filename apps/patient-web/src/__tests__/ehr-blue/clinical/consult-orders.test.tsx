@@ -1947,7 +1947,7 @@ describe('Where each order stands, under its row in the orders list', () => {
       completedAt: ENDED_AT, receivingFacility: { id: PHARMACY_ID, name: 'Demo Pharmacy', available: true } }) })], [], { crossFacilityOrders: true })
     const { row } = await rowOf('Pharmacy · Amoxicillin')
     expect(within(row).getByText('Sent to a pharmacy')).toBeTruthy()
-    expect(within(row).getByText(/^Dispensed by Demo Pharmacy on .+\. Open the order to see if it was taken back\.$/)).toBeTruthy()
+    expect(within(row).getByText(/^Dispensed by Demo Pharmacy on .+\. Open the order to see if it was reversed\.$/)).toBeTruthy()
   })
 
   it('parity row 5: shows classic’s detail line and when each order was recorded (Clinical.tsx recordDetail, :1818-1852)', async () => {
@@ -2051,12 +2051,12 @@ describe('Where each order stands, under its row in the orders list', () => {
     }
     it.each([
       ['dispensed', ['dispensed'], /^Dispensed by Demo Pharmacy on [^.]+\.$/, 'positive'],
-      ['taken back', ['dispensed', 'reversed'], /^Demo Pharmacy took this back on .+\. The patient may not have this medicine: ask them, or contact Demo Pharmacy\.$/, 'caution'],
+      ['taken back', ['dispensed', 'reversed'], /^Demo Pharmacy reversed this dispensing on .+\. The patient may have taken some of it: ask them, and contact Demo Pharmacy before you prescribe it again\.$/, 'caution'],
     ])('%s: checked at once, and read once also when the details are opened', async (_name, kinds, words, tone) => {
       const answer = deferred<{ items: unknown[] }>()
       routes.routes.mockReturnValue(answer.promise)
       await show()
-      expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on .+\. Checking if it was taken back…$/)
+      expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on .+\. Checking if it was reversed…$/)
       await act(async () => { answer.answer({ items: [view(...kinds)] }) })
       expect(status().textContent).toMatch(words)
       expect(status().className).toBe(`hid-ehr-clinical-orders-route-status hid-ehr-clinical-orders-tone-${tone}`)
@@ -2072,17 +2072,17 @@ describe('Where each order stands, under its row in the orders list', () => {
       const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 61_000)
       try {
         fireEvent.click(screen.getByRole('button', { name: 'Show details and dispensing' }))
-        await waitFor(() => expect(status().textContent).toMatch(/^Demo Pharmacy took this back on /))
+        await waitFor(() => expect(status().textContent).toMatch(/^Demo Pharmacy reversed this dispensing on /))
         fireEvent.click(screen.getByRole('button', { name: 'Hide details' }))
         clock.mockReturnValue(now + 200_000)
-        expect(status().textContent).toMatch(/^Demo Pharmacy took this back on /)
+        expect(status().textContent).toMatch(/^Demo Pharmacy reversed this dispensing on /)
         expect(routes.routes).toHaveBeenCalledTimes(2)
       } finally { clock.mockRestore() }
     })
     it('not readable: says so, and opening the details reads them again', async () => {
       routes.routes.mockRejectedValueOnce(UNAVAILABLE()).mockResolvedValue({ items: [view('dispensed')] })
       await show()
-      await waitFor(() => expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on .+\. We couldn’t check if it was taken back: open the details, or contact Demo Pharmacy\.$/))
+      await waitFor(() => expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on .+\. We couldn’t check if it was reversed: open the details, or contact Demo Pharmacy\.$/))
       fireEvent.click(screen.getByRole('button', { name: 'Show details and dispensing' }))
       await waitFor(() => expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on [^.]+\.$/))
     })
