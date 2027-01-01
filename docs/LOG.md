@@ -4802,6 +4802,8 @@ coordinator's points on health#460.
   where a result is withdrawn because it is another person's.
 - **A result nobody had checked** is shown, with "Does this result need a doctor now?". After "Yes", or where a checker had said so, the first thing to
   do is to find out whose sample it was and to phone that patient's clinician, or the patient.
+- **A result that can't be shown** is asked about too, and what to do about it is said all the same. Once it can be shown, it is looked at before anything is sent.
+- **A "Yes" about a result that a colleague took back first** is never lost: the page says that it may not be saved, and whom to phone.
 - **If the request changed while the page was open,** nothing is saved, and it is shown as it is now: its details, its tests, their samples and results.
 - **After it is saved** the page says what was ended and taken back, what stays on the bill, what money to give back, and what to do now: whose sample it
   is, whom to phone, and the new request for the right person.
