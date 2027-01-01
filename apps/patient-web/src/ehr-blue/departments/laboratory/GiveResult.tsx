@@ -294,7 +294,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
     <CardHeader as="h2" title="Give the result" description="Health ID writes down who takes it. It sends nothing itself." />
     <div className="flex flex-col gap-4 p-5">
       {row.call ? <Alert size="sm" live={false} intent={row.call.about === 'critical' ? 'error' : 'warning'}
-        action={callNext(row.call, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: test.workItemId, about: row.call.about })}>Call</Button> : undefined}>{callText(row.call)}</Alert> : null}
+        action={callNext(row, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: test.workItemId, about: row.call.about })}>Call</Button> : undefined}>{callText(row.call)}</Alert> : null}
       <Owing facilityId={facilityId} request={request} permissions={permissions} onPaid={onReread} />
       <div className="flex flex-col items-start gap-2">
         <div className="flex flex-wrap gap-2">

@@ -1,7 +1,7 @@
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { staffApi } from '../../../staff/api'
-import type { LabCall, LabCalls, WalkInCall } from '../../../staff/labWalkIns'
+import type { LabCall, LabCalls, WalkInCall, WalkInRow } from '../../../staff/labWalkIns'
 import type { Tone } from '../../../kasuwa/ui'
 import { useCommerceRead, type CommerceRead } from '../commerce/useCommerceRead'
 import { useTabReturn } from '../commerce/useTabReturn'
@@ -14,6 +14,8 @@ import { walkInAnswer } from './walkInAnswer'
 
 /** What opens and saves the calls: the laboratory's own staff. A nurse, a doctor or an admin reads the work list without it. */
 export const CALLS_PERMISSION = 'lab.result.enter'
+
+const isReleased = ({ state }: Pick<WalkInCall, 'state'>) => state !== 'check_first' && state !== 'release_first'
 
 /**
  * One row of the list, and one call to make: the tests of a request about which the same is to be said, and was done so far.
@@ -29,8 +31,8 @@ const urgent = (calls: readonly LabCall[]): LabCall => calls.length === 1 ? call
 export function callGroups(calls: readonly LabCall[]): CallGroup[] {
   const groups = new Map<string, LabCall[]>()
   for (const call of calls) {
-    const alone = call.state === 'check_first' || call.state === 'release_first' ? call.workItemId : null
-    const key = JSON.stringify([call.requestId, call.about, call.state ?? null, call.sensitive, call.say, call.warned, call.tries, call.lastTry?.at ?? null, call.carriedOnBy, alone])
+    const alone = isReleased(call) ? null : call.workItemId
+    const key = JSON.stringify([call.requestId, call.about, call.state ?? null, call.swapOpen, call.sensitive, call.say, call.warned, call.tries, call.lastTry?.at ?? null, call.carriedOnBy, alone])
     const group = groups.get(key)
     if (group) group.push(call)
     else groups.set(key, [call])
@@ -87,18 +89,16 @@ export function useLabCalls(facilityId: string, again?: unknown) {
 
 const isSame = (one: LabCall, other: LabCall) => one.workItemId === other.workItemId && one.about === other.about
 /**
- * The newest list with what the server answered to a save. The answer may be older than the list, which is read again every minute:
- * it takes away only what was `sent` with the save, and never puts an older result in the place of a newer one.
+ * The newest list with what the server answered to a save. The answer may be older than the list, which is read again every minute, so
+ * it says something only of what was `sent` with the save and is still on the list as it was then, and of calls nobody knew of.
  */
 export function withAnswer(items: readonly LabCall[], sent: readonly LabCall[], answer: readonly LabCall[]): LabCall[] {
-  const older = (one: LabCall, other: LabCall) => (one.resultVersion ?? 0) < (other.resultVersion ?? 0)
   const now = items.flatMap(call => {
-    const said = answer.find(of => isSame(of, call))
-    if (said) return [older(said, call) ? call : said]
-    const was = sent.find(of => isSame(of, call))
-    return was && !older(was, call) ? [] : [call]
+    const was = sent.find(of => isSame(of, call)), said = answer.find(of => isSame(of, call))
+    if (!was || was.resultVersion !== call.resultVersion) return [call]
+    return !said ? [] : [JSON.stringify(was) === JSON.stringify(call) ? said : call]
   })
-  const added = answer.filter(of => !items.some(call => isSame(of, call))), at = now.findIndex(({ requestId }) => requestId === added[0]?.requestId)
+  const added = answer.filter(of => ![...items, ...sent].some(call => isSame(of, call))), at = now.findIndex(({ requestId }) => requestId === added[0]?.requestId)
   return at === -1 ? [...added, ...now] : [...now.slice(0, at), ...added, ...now.slice(at)]
 }
 
@@ -127,8 +127,24 @@ export function useNow(): number {
 const WARN_AFTER_MS = 30 * MINUTE
 /** From when that is; null where nobody knows since when it waits. */
 export const warnableFrom = ({ since }: LabCall): number | null => since === null ? null : Date.parse(since) + WARN_AFTER_MS
-export const mayWarn = (call: LabCall, now = Date.now()) =>
-  call.about === 'critical' && call.state === 'check_first' && !call.warned && (warnableFrom(call) ?? Infinity) <= now
+/**
+ * Whether the patient may be warned, without the value: of a result nobody could check for half an hour, and of one whose sample may
+ * be somebody else's. That one at once if it is released; else it waits its half hour too, and the test is repeated first.
+ */
+export const mayWarn = (call: LabCall, now = Date.now()) => call.about === 'critical' && !call.warned
+  && (isReleased(call) ? call.swapOpen : (call.state === 'check_first' || call.swapOpen) && (warnableFrom(call) ?? Infinity) <= now)
+/** Whether the test is repeated before the patient is warned. */
+export const repeatFirst = (call: LabCall) => !isReleased(call)
+
+/** What comes first: to check the result, to release it, or to settle whose sample it is. Else the call itself. */
+export function stepOf({ about, state, swapOpen }: LabCall): 'check' | 'settle' | 'release' | 'call' {
+  if (state === 'check_first') return 'check'
+  if (swapOpen && (about === 'critical' || about === 'correction')) return 'settle'
+  return state === 'release_first' ? 'release' : 'call'
+}
+export const STEP_WORDS = { check: 'Check it', settle: 'Open the test', release: 'Release it' } as const
+/** Where the patient is warned of this one: before its check on a page of its own. */
+export const warnAddress = (call: LabCall) => callAddress(call, call.state === 'check_first')
 
 /** By when, or how late it is. */
 export function dueWords({ about, dueAt, lateAt, late }: LabCall, now = Date.now()): { readonly text: string; readonly tone: Extract<Tone, 'danger' | 'neutral'> } | null {
@@ -155,9 +171,9 @@ export function triedWords({ tries, lastTry }: LabCall, now = Date.now()): strin
 /** What to say, with the laboratory's own number in its place. */
 export const saidWords = (say: readonly string[], phone: string | null) => say.map(sentence => sentence.replaceAll('{phone}', phone?.replaceAll(' ', '\u00a0') ?? 'the laboratory’s number'))
 
-/** Whether the next step of this test's call is to call: not to check or to release it first. */
-export const callNext = (call: WalkInCall | null | undefined, permissions: readonly string[]) =>
-  call != null && call.state !== 'check_first' && call.state !== 'release_first' && permissions.includes(CALLS_PERMISSION)
+/** The call that comes next for this test: none while it is to be checked or released first, or a changed result waits for whose sample it is. */
+export const callNext = ({ call, swap }: Pick<WalkInRow, 'call' | 'swap'>, permissions: readonly string[]): WalkInCall | null =>
+  call !== null && isReleased(call) && !(call.about === 'correction' && swap !== null) && permissions.includes(CALLS_PERMISSION) ? call : null
 
 /** The address of a call's own page: a test can have two, one about its result and one about a new sample. `warn` before the check. */
 export const callAddress = ({ workItemId, about }: Pick<LabCall, 'workItemId' | 'about'>, warn = false) => `/provider/laboratory/calls/${encodeURIComponent(workItemId)}/${warn ? 'warn' : encodeURIComponent(about)}`

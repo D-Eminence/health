@@ -500,6 +500,31 @@ describe('a result that was withdrawn', () => {
       expect(sheet.textContent).not.toMatch(/Phone the clinician/)
     })
 
+    describe.each([['a child’s', { walkIn: { ...walkIn, age: { value: 17, unit: 'years' } } }], ['one whose age isn’t known', { walkIn: { ...walkIn, age: null }, patient: { fullName: 'Ada Example', sex: 'female', dateOfBirth: null, healthIdLast4: null } }]])('%s', (_whose, who) => {
+      const ADULT = 'hone the patient, or the adult named for a child, and tell them not to use the result.'
+      const ADULT_NOW = 'hone the patient, or the adult named for a child, now. Tell them not to use the result, and to go to a hospital now if they feel unwell.'
+      it('names the adult to phone', async () => {
+        await open(gone(released()), [item(who as Partial<Listed>)])
+        await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
+        expect(steps()[0]).toBe(`No doctor asked for this test here. P${ADULT}`)
+      })
+      it('also in the window, for a critical value', async () => {
+        await open(critical(), [item(who as Partial<Listed>)])
+        expect((await openWindow()).textContent).toContain(`This value was critical. No doctor asked for this test here. P${ADULT_NOW}`)
+      })
+      it('and while the request can’t be read', async () => {
+        api.labWalkInRequest.mockRejectedValue(new Error('offline'))
+        await open(critical(), [item(who as Partial<Listed>)])
+        expect((await openWindow()).textContent).toContain(`If a doctor asked for this test, phone that doctor now. If not, p${ADULT_NOW}`)
+      })
+      it('and once it is withdrawn', async () => {
+        api.labWalkInRequest.mockRejectedValue(new Error('offline'))
+        await open(gone(released()), [item(who as Partial<Listed>)])
+        await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
+        expect(steps()[0]).toBe(`If a doctor asked for this test, phone that doctor now. If not, p${ADULT}`)
+      })
+    })
+
     it('a critical one that may still be true, with no doctor: the lab makes the new request itself, now', async () => {
       await open(gone(critical(), { reason: 'sample_unusable' }), [item({ walkIn })])
       await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
@@ -857,6 +882,10 @@ describe('a press that did not withdraw it, said beside the buttons', () => {
       const sheet = await refused(error, make(), [item({ walkIn })])
       expect(saidByButtons(sheet)).toBe(`${words} Phone the patient, and tell them not to use the result. Then phone the clinical lead now.`)
       expect(sheet.textContent).not.toMatch(/Phone the doctor/)
+    })
+    it('a child’s: the patient, or the adult named', async () => {
+      const sheet = await refused(error, released(), [item({ walkIn: { ...walkIn, age: { value: 6, unit: 'months' } } })])
+      expect(saidByButtons(sheet)).toBe(`${words} Phone the patient, or the adult named for a child, and tell them not to use the result. Then phone the clinical lead now.`)
     })
     it.each([['entered', entered], ['checked', checked]] as const)('%s, never released: the clinical lead only', async (_state, make) => {
       const sheet = await refused(error, make(), [item({ walkIn })])
