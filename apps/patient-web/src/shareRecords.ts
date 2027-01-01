@@ -55,6 +55,9 @@ export interface ShareCreated {
   facilityName: string
   replacedConsentGrantId: string | null
   replayed: boolean
+  /** Whether Health ID emails the provider now: true (being sent, not that it arrived), false (nothing is sent), null (this
+   * was a repeat, which sends nothing itself). An identity-api from before it doesn't say. */
+  emailsClinician?: boolean | null
 }
 
 export type ShareInvitationStatus = 'pending' | 'accepted' | 'confirmed' | 'cancelled' | 'expired'

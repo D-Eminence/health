@@ -307,7 +307,13 @@ function ShareFlow() {
     <Button type="submit" form="share-access" variant="primary" iconRight={ArrowRight}>Continue</Button></>)
 
   if (step === 'confirm' && provider) return frame('confirm', <form id="share-confirm" onSubmit={event => void share(event)} className="flex flex-col gap-5">
-    {heading('Check and share')}
+    {heading('Check and share', <>Sharing with <strong className="font-medium text-ink">{who}</strong>.</>)}
+    {/* The email isn't promised, and what it holds is said, so nobody takes it that the card or the allergies went with it (Lane D's
+        words). Above the summary: after it, on a phone, this lay under the buttons that stay in place. */}
+    <div className="flex gap-2 text-[13px] text-ink-3"><Mail className="mt-0.5 size-3.5 shrink-0" aria-hidden /><div className="flex min-w-0 flex-col gap-2">
+      <p className="m-0">We also email them if we can. It’s best to tell them yourself too. The email doesn’t show your name, your card or any
+        health details. They sign in to Health ID to see your record.</p>
+      <p className="m-0 font-medium text-ink">{TELL_THEM}</p></div></div>
     <div className="flex items-center gap-3 rounded-xl p-3 ring-1 ring-line">
       <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand-ink">{initials(provider.clinicianName)}</span>
       <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-ink">{provider.clinicianName}, {SHARE_ROLE_LABELS[provider.role]}</span>
@@ -324,11 +330,6 @@ function ShareFlow() {
     </dl>
     <p className="m-0 flex gap-2 text-[13px] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />If you already share with them, this replaces it. {SAY.everyViewRecorded}</p>
     {adult && shareCoversPaper(level) && <p className="m-0 text-[13px] text-ink-3">{shareCoversPaperText(level)}</p>}
-    {/* What the email holds, so nobody takes it that the card or the allergies went with it (Lane D's words). */}
-    <div className="flex gap-2 text-[13px] text-ink-3"><Mail className="mt-0.5 size-3.5 shrink-0" aria-hidden /><div className="flex min-w-0 flex-col gap-2">
-      <p className="m-0">We’ll email {provider.clinicianName} that a patient shared their record. The email doesn’t show your name, your card or any
-        health details. They sign in to Health ID to see your record.</p>
-      <p className="m-0 font-medium text-ink">{TELL_THEM}</p></div></div>
     {alert}
   </form>, <><Button disabled={busy} onClick={() => go('level')} icon={ArrowLeft}>Back</Button>
     <Button type="submit" form="share-confirm" variant="primary" icon={Share2} loading={busy} disabled={busy}>{busy ? 'Sharing…' : 'Share my records'}</Button></>)
@@ -336,8 +337,14 @@ function ShareFlow() {
   if (step === 'done' && created) return frame('done', <div className="flex flex-col items-center gap-3 py-4 text-center">
     <span className="inline-flex size-14 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>
     {heading('Your records are shared')}
-    <p className="m-0 max-w-md text-sm text-ink-2">We’re emailing {created.clinicianName ? `${created.clinicianName} at ${created.facilityName}` : `a provider at ${created.facilityName}`} that a patient shared
-      their record. They sign in to Health ID to see it. They can open your records {shareUntil(created.duration, created.expiresAt)}.</p>
+    <p className="m-0 max-w-md text-sm text-ink-2">{created.emailsClinician === true
+      ? <>We’re emailing {created.clinicianName ?? 'a provider'} at {created.facilityName} that a patient shared their record. They sign in to
+        Health ID to see it.</>
+      : <>{created.clinicianName ?? 'A provider'} at {created.facilityName} signs in to Health ID to see your record.
+        {/* It isn't known whether an email goes out: a repeated request, or an identity-api that doesn't say. */}
+        {created.emailsClinician !== false && ' Let them know that you shared it.'}</>} They
+      can open your records {shareUntil(created.duration, created.expiresAt)}.</p>
+    {created.emailsClinician === false && <p className="m-0 max-w-md text-sm text-ink-2">We couldn’t email them, so let them know yourself.</p>}
     <p className="m-0 max-w-md text-sm font-medium text-ink">{TELL_THEM}</p>
     {created.replacedConsentGrantId && <p className="m-0 text-[13px] text-ink-3">This replaces the share you had with them before.</p>}
     {/* Only once a card's link opens the card (CARD_LINK_OPENS), with the share just made (HCS-03). */}
@@ -355,7 +362,7 @@ function ShareFlow() {
         onChange={event => setEmail(event.target.value)} />
     </Field>
     {/* One alert at a time: the email's, when both are wrong. */}
-    <Field label="Their name" optional htmlFor="invite-name" hintId="invite-name-hint" hint="Only you see it. It isn’t put in the email."
+    <Field label="Their name" optional htmlFor="invite-name" hintId="invite-name-hint" hint="The person you invite sees it on Health ID. It isn’t put in the email."
       errorId="invite-name-problem" error={nameProblem ? <span key={problemKey(!emailProblem)} role={problemRole(!emailProblem)}>{nameProblem}</span> : undefined}>
       <InputR id="invite-name" ref={nameProblem && !emailProblem ? fieldFocus.target : undefined} value={name} maxLength={120} autoComplete="off"
         aria-invalid={nameProblem ? true : undefined} aria-describedby={describedBy('invite-name-hint', nameProblem && 'invite-name-problem')}
