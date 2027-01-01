@@ -16,10 +16,8 @@ import './lab.css'
 type PaperKind = 'label' | 'slip'
 
 /** A label prints as a strip as long as its labels; a result slip on A4. Titles name the facility, never the patient. */
-const PAPERS: Readonly<Record<PaperKind, PaperPrint>> = {
-  label: { size: 'slip', kind: 'Sample label' },
-  slip: { size: 'A4', kind: 'Lab result' },
-}
+export const LAB_RESULT_PAPER: PaperPrint = { size: 'A4', kind: 'Lab result' }
+const PAPERS: Readonly<Record<PaperKind, PaperPrint>> = { label: { size: 'slip', kind: 'Sample label' }, slip: LAB_RESULT_PAPER }
 
 /** A print begun in the press that asks for it, and where it is said if the paper wasn't printed after all. */
 interface Started extends PrintJob { readonly tell: (what: PdfLost) => void }
@@ -77,8 +75,9 @@ export interface SlipLine {
   readonly corrected?: string | null
 }
 
+/** `hid`: the Health ID line; null in a file, which anyone who has it can read. */
 export function ResultSlip({ facility, name, ageSex, hid, requestNumber, released, lines }: {
-  readonly facility: string; readonly name: string; readonly ageSex: string | null; readonly hid: string
+  readonly facility: string; readonly name: string; readonly ageSex: string | null; readonly hid: string | null
   readonly requestNumber: string; readonly released: string; readonly lines: readonly SlipLine[]
 }) {
   return <div className="flex flex-col gap-3 p-4 text-black">
@@ -100,5 +99,6 @@ export function ResultSlip({ facility, name, ageSex, hid, requestNumber, release
         <td className="py-1">{line.flag === 'normal' || line.flag === 'unknown' ? '' : FLAG_WORDS[line.flag]}</td>
       </tr>{line.corrected ? <tr className="border-b border-[#999]"><td colSpan={4} className="pb-1 font-semibold">{line.corrected}</td></tr> : null}</Fragment>)}</tbody>
     </table>
+    <p data-pdf-lost="Letters or signs that couldn’t be printed show as “?”. Ask the laboratory." className="m-0 text-[13px] font-semibold" />
   </div>
 }

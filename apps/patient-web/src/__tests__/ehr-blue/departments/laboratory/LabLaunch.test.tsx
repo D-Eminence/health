@@ -413,7 +413,6 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
     it('prints a released result with nothing waiting', async () => {
       await openResult(publishedResult())
       expect(await screen.findByRole('button', { name: 'Print' })).toBeTruthy()
-      expect(screen.getByRole('heading', { name: 'Give the result' })).toBeTruthy()
       expect(screen.queryByText('A correction is waiting to be checked')).toBeNull()
     })
 
@@ -520,7 +519,6 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
       // The released value is still the one shown, but it is not given out.
       expect(screen.getByText('7.1')).toBeTruthy()
       expect(screen.queryByRole('button', { name: 'Print' })).toBeNull()
-      expect(screen.queryByRole('heading', { name: 'Give the result' })).toBeNull()
     })
   })
 })
@@ -757,7 +755,6 @@ describe('lab launch: lists and pages in plain words (loading, empty, access, cl
     renderDept(<Results />, { route: `${RESULTS}/work-item-1` })
     await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })
     expect(await screen.findByText(/^Reference range 12\.0-15\.5/)).toBeTruthy()
-    expect(screen.getByText('A link to this result only.')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/on their Health ID/)
   })
 })
@@ -785,6 +782,8 @@ describe('lab launch: phone width', () => {
     expect(sticky()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     fireEvent.change(await screen.findByLabelText(/^Full name/), { target: { value: 'Ada Example (fictional)' } })
+    expect(screen.getByText('The laboratory calls this number about the result.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/SMS|send the result/)
     expect(sticky()).toEqual([])
     fireEvent.change(screen.getByLabelText(/^Age/), { target: { value: '34' } })
     fireEvent.click(screen.getByRole('radio', { name: 'Female' }))

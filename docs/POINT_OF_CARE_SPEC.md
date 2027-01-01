@@ -97,7 +97,7 @@ type WalkInOrder = {
   items: { catalogueItemId: string; quantity: number; dose?: string | null; frequency?: string | null; durationDays?: number | null }[] }
 
 // LAB. Name, age, sex and phone are required (owner decision: enough to label the sample, read results against the
-// right ranges and send them by SMS). A Health ID is optional.
+// right ranges). A Health ID is optional.
 type WalkInLabRequest = {
   patient: { name: string; ageYears: number; sex: 'female' | 'male'; phone: string /* E.164 */; healthId?: string | null }
   outside?: OutsideOrder | null
@@ -146,12 +146,13 @@ Dispensing takes from the batch that expires first unless the body names `batchI
 `stock: { onHand: number; unit: string } | null` so picking can show "Out of stock". Dispensing more than on hand is
 refused `409 OUT_OF_STOCK`.
 
-## 6. Lab results to outside doctors
+## 6. A walk-in's result, from the laboratory's own device
 
-`POST /api/v1/lab/accessions/:accessionId/result-shares` (`lab.result.share`) body
-`{ channel: 'email' | 'sms'; to: string }` (to the referring doctor, or to the patient), answers
-`{ shareId, sentTo, expiresAt }`. The message carries a link that opens the released result only (the same model as the
-patient's card share). The patient always sees released results on their Health ID.
+Owner decision 2026-12-31: the result goes out as a **file**, with no link and no code. The page makes a PDF of the result on
+the laboratory's device and opens that device's own share list, or saves it there. Health ID sends nothing, and no route is
+needed (an earlier plan, `result-shares` with a link by email or SMS, was never built and is dropped). Who may share:
+`lab.result.share`. On paper only: what may be critical, a patient under 18, and every test that isn't on the page's list of
+everyday ones. "Tell the patient it's ready" shares words alone, with no name, test or value.
 
 ## 7. End of day
 

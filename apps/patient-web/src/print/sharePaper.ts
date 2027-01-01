@@ -34,6 +34,19 @@ export async function paperFile(root: Element, paper: PaperPrint, name: string):
  */
 export type ShareOutcome = 'shared' | 'closed' | 'open' | 'press-again' | 'saved'
 
+/** Whether this browser can hand words to the device's own share list. */
+export const canShareWords = (): boolean => typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+
+/** Opens the device's share list with words alone. Any refusal counts as closed: nothing was shared. */
+export async function shareWords(text: string): Promise<'shared' | 'closed' | 'open'> {
+  try {
+    await navigator.share({ text })
+    return 'shared'
+  } catch (caught) {
+    return (caught instanceof Error || caught instanceof DOMException) && caught.name === 'InvalidStateError' ? 'open' : 'closed'
+  }
+}
+
 /** Opens the device's share list with the file. `justPressed`: the file was ready, so nothing came between the press and this. */
 export async function shareFile(file: File, justPressed: boolean): Promise<ShareOutcome> {
   if (canSharePdf([file])) {

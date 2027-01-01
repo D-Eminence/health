@@ -21,7 +21,7 @@ export const STAGE_LABEL: Readonly<Record<LabStage, string>> = {
   collect: 'Waiting for sample', testing: 'Testing', enter: 'Enter results', check: 'Check & release', done: 'Done',
 }
 
-/** A walk-in's basics (§4): enough to label the sample, read results against the right ranges and send them by SMS. */
+/** A walk-in's basics (§4): enough to label the sample, read results against the right ranges and call about them. */
 export interface WalkInBasics {
   readonly name: string
   readonly ageYears: number
