@@ -640,6 +640,24 @@ describe('the privacy guard refuses before anything is sent', () => {
   ] as const)('says what to remove: %s for %j', (reason, question) => {
     expect(refusalFor(question)).toBe(reason)
   })
+
+  it('reads a date, a time or an amount on its own though one just before it is part of a word', () => {
+    expect(refusalFor('Ward x9:30 / 2026-10-30')).toBeNull()
+    expect(refusalFor('Cost xNGN 1,500,000')).toBeNull()
+    expect(refusalFor('Ward 9:30x2026-10-30 0803')).toBe('number')
+    expect(refusalFor('Why is ada __at__ gmail refused?')).toBe('email')
+    expect(refusalFor('What is ada_ at _gmail for?')).toBeNull()
+  })
+
+  it('reads up to eight dates or times in one row, and answers at once for a longer one', () => {
+    const row = (count: number, unit = '10/10/10') => Array<string>(count).fill(unit).join('-')
+    expect(refusalFor(`Shifts ${row(8, '07:00')} do not show`)).toBeNull()
+    expect(refusalFor(`Reports ${row(8)} are empty`)).toBeNull()
+    const start = performance.now()
+    expect([row(24), `x${row(24)}x`, row(50)].map(refusalFor)).toEqual(['number', 'number', 'number'])
+    // Well under a second here; a machine with much to do gets more.
+    expect(performance.now() - start).toBeLessThan(3_000)
+  })
 })
 
 /** A seeded random source (mulberry32): the same generated questions on every run. */

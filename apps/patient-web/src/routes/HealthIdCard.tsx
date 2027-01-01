@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { BadgeCheck, Camera, CircleAlert, QrCode as QrIcon, RotateCcw, Share2, Trash2, UserRound } from 'lucide-react'
 import logoSrc from '../../../public-web/public/brand/logo.png'
@@ -11,7 +12,7 @@ import { Button, IconChip, cx } from '../kasuwa/ui'
 import { ButtonR } from './profileParts'
 import { PHOTO_SIDE, PhotoProblem, base64Of, reencodePhoto } from '../photoImage'
 import { useAnnounceProfileChange } from '../profileChange'
-import { saysSomething } from '../profileParity'
+import { allergiesOnFront, withLines } from '../profileParity'
 import { useSession } from '../session'
 import { HealthIdCode } from './HealthIdCode'
 import { useActionFocus } from './actionFocus'
@@ -122,8 +123,6 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
   const face = photo.url
     ? <img src={photo.url} alt="" width={PHOTO_SIDE} height={PHOTO_SIDE} className="size-full object-cover" />
     : <span className="text-[5.4cqw] font-light tracking-[.12em] text-white/85" aria-hidden="true">{initialsOf(profile)}</span>
-  // Allergies are free text; each one is listed, and the card prints the first with how many more (never cut off silently).
-  const allergyList = allergyItems(allergies)
   const facts = cardFacts(bloodGroup, genotype)
   const [allergiesOpen, setAllergiesOpen] = useState(false)
   const [adviceHost, setAdviceHost] = useState<HTMLDivElement | null>(null)
@@ -133,8 +132,8 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
   const [back, setBack] = useState(false)
 
   return <div className={cx('flex flex-col gap-3', className)}>
-    {back ? <CardBack name={profile.fullName} hid={profile.hid} /> : <CardFace name={profile.fullName} hid={<HealthIdCode code={profile.hid} adviceIn={adviceHost} />} verified={verified} facts={facts} allergies={allergyList} factsNote={healthNote}
-      onAllergies={() => setAllergiesOpen(true)} medallion={editable ? <label className="group/photo absolute inset-0 cursor-pointer rounded-full">
+    {back ? <CardBack name={profile.fullName} hid={profile.hid} /> : <CardFace name={profile.fullName} hid={<HealthIdCode code={profile.hid} adviceIn={adviceHost} />} verified={verified} facts={facts} factsNote={healthNote}
+      allergies={allergies ? { text: allergies, onOpen: () => setAllergiesOpen(true) } : null} medallion={editable ? <label className="group/photo absolute inset-0 cursor-pointer rounded-full">
         <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full bg-[#071a3d] ring-[.5cqw] ring-white/25 group-focus-within/photo:ring-white">{face}</span>
         {/* Seen as a control: a pill that says what it does; the whole medallion (well over 44px) is its target. */}
         <span aria-hidden="true" className="absolute -bottom-[2.6cqw] left-1/2 inline-flex -translate-x-1/2 items-center gap-[1cqw] rounded-full bg-white px-[2.4cqw] py-[1.1cqw] text-[3cqw] leading-none font-semibold whitespace-nowrap text-[#0d3f99] shadow-[0_2px_6px_rgba(2,5,11,.35)] group-hover/photo:bg-[#eef3fb]">
@@ -158,14 +157,9 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
       {links.includes('profile') && <Button to="/profile" icon={UserRound} className="flex-1">View profile</Button>}
     </div>}
 
-    <Drawer open={allergiesOpen} onClose={() => setAllergiesOpen(false)} title={allergyList.length === 1 ? 'Allergy' : `${allergyList.length} allergies`}
-      icon={<IconChip icon={CircleAlert} tone="warn" />} description={oldAllergies ? OLD_ALLERGIES : 'On your card, and shown to clinicians you share your records with.'}
-      footer={<><Button onClick={() => setAllergiesOpen(false)}>Close</Button><Button to="/profile#health-information" variant="primary" onClick={() => setAllergiesOpen(false)}>Edit allergies</Button></>}>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {allergyList.map(item => <li key={item} className="flex items-center gap-3 rounded-xl bg-warn-soft/50 px-4 py-3 text-sm font-medium [overflow-wrap:anywhere] text-ink ring-1 ring-line">
-          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-warn" />{item}</li>)}
-      </ul>
-    </Drawer>
+    {allergies && <AllergyList text={allergies} open={allergiesOpen} onClose={() => setAllergiesOpen(false)}
+      description={oldAllergies ? OLD_ALLERGIES : 'On your card, and shown to clinicians you share your records with.'}
+      action={<Button to="/profile#health-information" variant="primary" onClick={() => setAllergiesOpen(false)}>Edit allergies</Button>} />}
 
     <Drawer open={open} onClose={close} title="Your card photo" icon={<IconChip icon={Camera} tone="brand" />}
       description="Clinicians see it when you share your records, so they know it’s you."
@@ -186,21 +180,34 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
 }
 
 /**
+ * What the allergies on a card open: the patient's text, whole and as they wrote it (Lane D), with no number and nothing split.
+ * It is put beside the page: the card's column stays in view on a computer, and in it the page's top bar would lie over the list.
+ */
+export function AllergyList({ text, open, onClose, description, action }: { text: string; open: boolean; onClose: () => void; description?: string; action?: ReactNode }) {
+  return createPortal(<Drawer open={open} onClose={onClose} title="Allergies" icon={<IconChip icon={CircleAlert} tone="warn" />} description={description}
+    footer={<><Button onClick={onClose}>Close</Button>{action}</>}>
+    <p className="m-0 rounded-xl bg-warn-soft/50 px-4 py-3 text-sm font-medium whitespace-pre-wrap [overflow-wrap:anywhere] text-ink ring-1 ring-line">{withLines(text)}</p>
+  </Drawer>, document.body)
+}
+
+/** The allergies on a card: the patient's text, and what opens it. The one never comes without the other, as the front may say "See list". */
+export interface CardAllergies { text: string; onOpen: () => void }
+
+/**
  * The card itself, as it looks wherever it appears: on Home and Profile, and on the preview of the page a provider will open
  * (off until its link works, CARD_LINK_OPENS). Everything on it is sized to its own width (cqw), so it is the same card, in the same proportion
  * (ISO ID-1, 85.6 × 54 mm), at any size. The wrapper sways a little when idle; the card leans toward a mouse and a light
  * follows it (through CSS variables, never React state). `medallion` replaces the portrait with a control (the photo
- * picker); `onAllergies` makes the allergies a button.
+ * picker).
  */
-export function CardFace({ name, hid, verified, facts, allergies, factsNote = null, onAllergies, medallion, face, label = 'Patient card', still = false }: {
+export function CardFace({ name, hid, verified, facts, allergies = null, factsNote = null, medallion, face, label = 'Patient card', still = false }: {
   name: string
   hid: ReactNode
   verified: boolean | null
   facts: ReadonlyArray<readonly [string, string]>
-  allergies: readonly string[]
+  allergies?: CardAllergies | null
   /** Printed in the place of blood group, genotype and allergies while they aren't known: that is never left blank (HCS-04). */
   factsNote?: string | null
-  onAllergies?: () => void
   medallion?: ReactNode
   face: ReactNode
   label?: string
@@ -227,11 +234,9 @@ export function CardFace({ name, hid, verified, facts, allergies, factsNote = nu
     for (const name of ['--hid-rx', '--hid-ry', '--hid-mx', '--hid-my']) el.style.removeProperty(name)
     delete el.dataset.lit
   }
-  const firstAllergy = allergies[0] ?? null
-  const allergyText = firstAllergy && <>
-    <span className="truncate text-[3.2cqw] leading-none font-medium tracking-[.02em]">{firstAllergy}</span>
-    {allergies.length > 1 && <span className="shrink-0 rounded-full bg-white/20 px-[1.2cqw] py-[.5cqw] text-[3cqw] leading-none font-semibold">+{allergies.length - 1}</span>}
-    <span className="sr-only">, all allergies: {allergies.join(', ')}.{onAllergies ? ' Open the list.' : ''}</span></>
+  // There is room for about ten letters: where those could read as no allergy, "See list" stands in their place (Lane D).
+  const front = allergies && allergiesOnFront(allergies.text)
+  const allAllergies = allergies && withLines(allergies.text)
   return <div className={cx('@container mx-auto w-full max-w-[480px] [perspective:1100px]', !still && 'motion-safe:animate-[hid-card-idle_7s_ease-in-out_infinite] motion-safe:hover:[animation-play-state:paused]')}>
     <section ref={card} aria-label={`${name}’s Health ID card`} onPointerMove={tilt} onPointerLeave={untilt}
       className="hid-card relative isolate aspect-[1.586/1] w-full overflow-hidden rounded-[4.6cqw] text-white select-none [background:linear-gradient(135deg,#1570ef_0%,#0d3f99_36%,#071a3d_68%,#02050b_100%)] shadow-[0_28px_50px_-26px_rgba(2,5,11,.85),0_2px_6px_rgba(16,24,40,.14)]">
@@ -262,19 +267,20 @@ export function CardFace({ name, hid, verified, facts, allergies, factsNote = nu
 
       {/* What an emergency team needs first, printed under the chip; while it isn't known, the card says so. */}
       {factsNote ? <p className="absolute top-[31cqw] left-[7.5cqw] m-0 w-[59cqw] text-[3.4cqw] leading-tight font-medium tracking-[.02em] text-white/90">{factsNote}</p>
-        : (facts.length > 0 || firstAllergy) && <dl className={cx('absolute top-[30.5cqw] left-[7.5cqw] m-0 flex w-[59cqw]', facts.some(([, value]) => value.length > SHORT) ? 'gap-[2.5cqw]' : 'gap-[3.5cqw]')}>
+        : (facts.length > 0 || allergies) && <dl className={cx('absolute top-[30.5cqw] left-[7.5cqw] m-0 flex w-[59cqw]', facts.some(([, value]) => value.length > SHORT) ? 'gap-[2.5cqw]' : 'gap-[3.5cqw]')}>
         {/* Never wider than this: an old answer in the patient's own words leaves the allergies their place. */}
         {facts.map(([factLabel, value]) => <div key={factLabel} className={cx('min-w-0 shrink-0', factLabel === 'Blood' ? 'max-w-[15cqw]' : 'max-w-[18cqw]')}>
           <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{factLabel}</dt>
           {/* An old answer in the patient's own words is smaller, over two lines, so that its end isn't cut off. It never breaks at a
               hyphen: "AB-" alone on the first line would read as another blood group. */}
           <dd title={value} className={cx('m-0 mt-[1.4cqw] font-semibold tracking-[.02em] text-white', value.length > SHORT ? 'line-clamp-2 text-[2.6cqw] leading-[1.2] break-words' : 'truncate text-[3.6cqw] leading-none')}>{value.length > SHORT ? value.replaceAll('-', '\u2011') : value}</dd></div>)}
-        {firstAllergy && <div className="min-w-0 flex-1">
-          <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{allergies.length > 1 ? 'Allergies' : 'Allergy'}</dt>
-          <dd className="m-0 mt-[.8cqw]">{onAllergies
-            // A pill with a chevron, so it reads as something to tap; its target reaches 44px above and below.
-            ? <button type="button" onClick={onAllergies} title={allergies.join(', ')} className="relative flex max-w-full cursor-pointer items-center gap-[1cqw] rounded-full border-0 bg-white/15 py-[.8cqw] pr-[.8cqw] pl-[1.8cqw] text-left font-[inherit] text-white ring-1 ring-white/40 after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-[''] hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-white">{allergyText}</button>
-            : <span title={allergies.join(', ')} className="flex max-w-full items-center gap-[1.2cqw] text-white/95">{allergyText}</span>}</dd></div>}
+        {allergies && <div className="min-w-0 flex-1">
+          <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{front?.more === 0 ? 'Allergy' : 'Allergies'}</dt>
+          {/* A pill, so it reads as something to tap; its target reaches 44px above and below. */}
+          <dd className="m-0 mt-[.8cqw]"><button type="button" onClick={allergies.onOpen} title={allAllergies ?? undefined} className="relative flex max-w-full cursor-pointer items-center gap-[1cqw] rounded-full border-0 bg-white/15 py-[.8cqw] pr-[.8cqw] pl-[1.8cqw] text-left font-[inherit] text-white ring-1 ring-white/40 after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-[''] hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-white">
+            <span className="truncate text-[3.2cqw] leading-none font-medium tracking-[.02em]">{front ? front.first : 'See list'}</span>
+            {front && front.more > 0 && <span className="shrink-0 rounded-full bg-white/20 px-[1.2cqw] py-[.5cqw] text-[3cqw] leading-none font-semibold">+{front.more}</span>}
+            <span className="sr-only">, all allergies: {allAllergies}. Open the list.</span></button></dd></div>}
       </dl>}
 
       {/* The holder: name, NIN and the ID. */}
@@ -325,23 +331,6 @@ export function cardFacts(bloodGroup?: string | null, genotype?: string | null):
   if (bloodGroup) facts.push(['Blood', bloodGroup])
   if (genotype) facts.push(['Genotype', genotype])
   return facts
-}
-
-/**
- * Allergies as the patient wrote them, one per item: split on commas, semicolons, new lines and a final "and", with
- * repeats dropped. "Penicillin, sulfa drugs and peanuts" is three. That there is none stays as written where it is all they
- * wrote; beside an allergy it goes, as the card prints the first one only.
- */
-export function allergyItems(text: string | null | undefined): string[] {
-  if (!text) return []
-  const seen = new Set<string>()
-  const items = text.split(/[,;\n]+|\s+and\s+/i).map(item => item.trim().replace(/\.$/, '')).filter(item => {
-    const key = item.toLowerCase()
-    if (!item || seen.has(key)) return false
-    seen.add(key); return true
-  }).map(item => item.charAt(0).toUpperCase() + item.slice(1))
-  const allergies = items.filter(saysSomething)
-  return allergies.length > 0 ? allergies : items.slice(0, 1)
 }
 
 /**

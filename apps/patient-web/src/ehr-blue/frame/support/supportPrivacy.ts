@@ -22,6 +22,8 @@
  * against the Health IDs issued.
  */
 
+import { replaceWhere } from '../../../replaceWhere'
+
 export const SUPPORT_PRIVACY_NOTICE = 'For questions about using Health ID. Do not enter patient names, Health IDs, NINs or clinical details.'
 
 export const PERSONAL_DETAILS_REFUSAL = 'Remove patient or personal details before sending.'
@@ -133,7 +135,8 @@ function holdsEmail(read: string): boolean {
   if (read.includes('@')) return true
   const spelled = read
     // "at" and "dot" wrapped in signs, read as the words: "ada (at) example [dot] com", "ada "at" gmail", "ada _at_ x".
-    .replace(/(?:[^\w\s]+|(?<![a-z0-9])_+)\s*(at|dot)\s*(?:[^\w\s]+|_+(?![a-z0-9]))/gi, (_, word: string) => ` ${word} `)
+    // A "_" straight after a letter or digit is part of its word, and stays.
+    .replace(/([a-z0-9]_)|(?:[^\w\s]+|_+)\s*(at|dot)\s*(?:[^\w\s]+|_+(?![a-z0-9]))/gi, (_, kept: string | undefined, word: string) => kept ?? ` ${word} `)
     // "(a)" for @, and a dot in brackets: "ada(a)example.com", "example[.]com".
     .replace(/\s*\(a\)\s*/gi, ' at ')
     .replace(/\s*[[({]\.[\])}]\s*/g, '.')
@@ -166,22 +169,29 @@ const TIME = '(?:(?:[01]?\\d|2[0-3])[:.][0-5]\\d(?:[:.][0-5]\\d)?(?:\\s?[ap]\\.?
 // A date with its time ("2026-10-30 07:15", "2026-10-30T07:15:00Z", "2026-10-30-0915", "30/10/26 1430hrs"), or a time.
 const STAMP = `(?:${DATE}(?:(?:[\\sT_-]+|(?=T))(?:${TIME}(?:Z|[+-]\\d{2}:\\d{2})?|(?:[01]\\d|2[0-3])[0-5]\\d(?:[0-5]\\d)?(?:\\s?(?:h|hrs)\\b)?))?|${TIME})`
 // Dates and times standing alone, one or a range: "09:00-17:30", "2026-10-01 – 2026-10-31", "07.00-15.00 / 15.00-23.00".
-const STAMPS = new RegExp(`(?<![\\w.:/]|\\d[-_ ])${STAMP}(?:\\s*(?:-|/|to)\\s*${STAMP})*(?!\\s?[-_/.:,]?\\s?\\d|[\\w:/])`, 'gi')
+// At most eight joined, more than a question needs: a longer row is read as a number. None stands alone after
+// BEFORE_STAMPS.
+const BEFORE_STAMPS = /(?:[\w.:/]|\d[- ])$/
+const STAMPS = new RegExp(`${STAMP}(?:\\s*(?:-|/|to)\\s*${STAMP}){0,7}(?!\\s?[-_/.:,]?\\s?\\d|[\\w:/])`, 'gi')
 // A version number after its word: "v1.0.2026.1030", "Version 130.0.6723.92", "Build 22631.4317".
 const VERSION = /\b(?:v|ver|version|build)\s?[:.]?\s?\d+(?:\.\d+)+\b/gi
 // A UUID: "0f2b5a5e-7c1d-4e8a-9b3c-2d4e6f8a0b1c".
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi
 // An amount: after a currency, up to 9 digits ("₦25000", "NGN 1,500,000.00", "N25000", "#500"; after N or # at least 3,
 // so "N 4" in a code read out is not one); with thousands commas ("1,000,000") or two decimals ("45000.00"); or before
-// "naira".
+// "naira". None is one after BEFORE_AMOUNT.
+const BEFORE_AMOUNT = /[\w.,]$/
 const CURRENCY = '(?:(?:\u20A6|NGN|\\$|USD|\u00A3|GBP|\u20AC|EUR)\\s?(?=\\d)|[N#]\\s?(?=\\d{3}))'
-const AMOUNT = new RegExp(`(?<![\\w.,])(?:${CURRENCY}(?:\\d{1,3}(?:,\\d{3})+|\\d{1,9})(?:\\.\\d+)?|\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,7}\\.\\d{2}|\\d{1,9}(?:\\.\\d+)?\\s?(?:[Nn]aira|[Kk]obo|NAIRA|KOBO)\\b)(?![\\d,A-Za-z]|\\.\\d)`, 'g')
+const AMOUNT = new RegExp(`(?:${CURRENCY}(?:\\d{1,3}(?:,\\d{3})+|\\d{1,9})(?:\\.\\d+)?|\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,7}\\.\\d{2}|\\d{1,9}(?:\\.\\d+)?\\s?(?:[Nn]aira|[Kk]obo|NAIRA|KOBO)\\b)(?![\\d,A-Za-z]|\\.\\d)`, 'g')
 // What stands for an ordinary number once it is taken out: neither a digit, a letter nor a sign joining numbers.
 const TAKEN_OUT = ' \u00A7 '
 
 /** The question with its ordinary numbers taken out: dates, times, versions, UUIDs and amounts. */
 function withoutOrdinaryNumbers(read: string): string {
-  return [UUID, VERSION, STAMPS, AMOUNT].reduce((rest, ordinary) => rest.replace(ordinary, TAKEN_OUT), read)
+  // Taken out, unless the one or two characters before it say that it is part of something longer.
+  const unless = (before: RegExp) => ({ input, index }: RegExpExecArray) => before.test(input.slice(Math.max(0, index - 2), index)) ? null : TAKEN_OUT
+  const plain = read.replace(UUID, TAKEN_OUT).replace(VERSION, TAKEN_OUT)
+  return replaceWhere(replaceWhere(plain, STAMPS, unless(BEFORE_STAMPS)), AMOUNT, unless(BEFORE_AMOUNT))
 }
 
 /** The runs of digits in a question, counted together across up to 8 signs or spaces; ", " and "; " end one. */

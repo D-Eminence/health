@@ -742,7 +742,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     // Nothing of it was shown, so it is nobody here: the next person started goes on by themselves.
     fireEvent.click(button('Back'))
     api.registrationCase.mockResolvedValue(alone)
-    for (const [label, value] of [[/^First name/, 'Bola'], [/^Last name/, 'Example'], [/^Date of birth/, `${new Date().getFullYear() - 34}-01-01`], [/^NIN/, '00000000000'], [/^Email/, 'bola@example.test'],
+    for (const [label, value] of [[/^First name/, 'Bola'], [/^Last name/, 'Example'], [/^Date of birth/, `${Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Africa/Lagos' }).format()) - 34}-01-01`], [/^NIN/, '00000000000'], [/^Email/, 'bola@example.test'],
       [/^Phone/, '0803 123 4567'], [/^Address/, '3 Example Street'], [/^City or town/, 'Ikeja'], [/^State/, 'LA'], [/^Local government area/, 'Ikeja'], [/^Does the patient already/, 'no']] as const) type(label, value)
     fireEvent.click(screen.getByRole('checkbox', { name: 'They agree to get a Health ID' }))
     fireEvent.click(button('Create Health ID'))

@@ -270,7 +270,7 @@ function PatientRecord({ chart, onClosed }: { chart: Chart; onClosed: () => void
   return (
     <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)] @5xl:grid-cols-[360px_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-3 @3xl:sticky @3xl:top-24">
-        <CardFace name={facts.name} hid={facts.hid} verified={null} facts={[]} allergies={[]} label="Patient"
+        <CardFace name={facts.name} hid={facts.hid} verified={null} facts={[]} label="Patient"
           face={<span className="text-[5.4cqw] font-light tracking-[.12em] text-white/85" aria-hidden="true">{initials}</span>} />
         <Card>
           <div className="flex items-center gap-3 px-4 py-3">
