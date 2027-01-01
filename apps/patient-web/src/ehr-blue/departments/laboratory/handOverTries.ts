@@ -1,22 +1,30 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import type { HandOverInput } from '../../../staff/labWalkIns'
-import type { CommerceResult } from '../commerce/api'
-import { useStillUnsure } from '../commerce/stillUnsure'
+import { staffSessionGeneration } from '../../../staff/session'
+import { isLostAnswer, type CommerceResult } from '../commerce/api'
+import { settles } from '../commerce/stillUnsure'
 import { HAND_OVER_WORDS, type Draft } from './handOver'
 import { WALK_IN_BEFORE_THE_KEY } from './walkInAnswer'
 
 /*
- * What was pressed on the sheets that give out a result (GiveResult.tsx). The page with the list of results holds it (Results.tsx),
- * not the card: the card goes while nothing may be given out, and with each way back to the list, and what it knew of an earlier
- * try would go with it.
+ * What was pressed on the sheets that give out a result (GiveResult.tsx). It is kept beside the pages, not by them: the card goes
+ * while nothing may be given out, and the result with each way out of it, and what was known of an earlier try would go with them.
+ * In this module's memory only, never stored, and for the staff session that pressed it: a page loaded anew knows nothing of it,
+ * and there "Handed over" says what was written down.
  */
 
 /** One hand-over as it is sent, of whom, and as it was ticked. */
 export interface Press {
   readonly sent: string; readonly key: string; readonly body: HandOverInput; readonly draft: Draft
+  /** The staff session it was pressed in. */
+  readonly session: number
   /** The sheet it was pressed on last. */
   sheet: number
-  /** Its answer was lost, or its page was left before one came, and none since says that it was written down. */
+  /** How many of its answers are still to come. */
+  awaiting: number
+  /** An answer to it was lost, and none since says what became of it. */
+  lost: boolean
+  /** Nobody knows whether it was written down: an answer was lost, or its page was left before one came. */
   unsure: boolean
   /** The server wrote it down. */
   written: boolean
@@ -33,41 +41,59 @@ const isLeft = ({ unsure, written, out, sharing }: Press) => sharing === 0 && (u
  */
 export const isAgain = (press: Press, sent: string, sheet: number) => press.sent === sent && (press.unsure || press.sheet === sheet)
 
-/** Everything pressed since the list was opened; gives what was pressed of one test. */
-export function useTries() {
-  const stillUnsure = useStillUnsure(HAND_OVER_WORDS, WALK_IN_BEFORE_THE_KEY)
-  const all = useRef<readonly Press[]>([])
-  const [left, setLeft] = useState<readonly Press[]>([])
-  const [sheet, setSheet] = useState(0)
+interface Kept { readonly generation: number; readonly pressed: readonly Press[]; /** What is left of them, as last noted. */ readonly left: readonly Press[]; /** The number of the sheet opened last. */ readonly sheet: number }
+let kept: Kept = { generation: staffSessionGeneration(), pressed: [], left: [], sheet: 0 }
+const listeners = new Set<() => void>()
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
+/** What an earlier staff session pressed is not this one's to see. */
+function current(): Kept {
+  const generation = staffSessionGeneration()
+  if (kept.generation !== generation) kept = { ...kept, generation, pressed: [], left: [] }
+  return kept
+}
+function keep(change: Partial<Kept>) {
+  const next = { ...current(), ...change }
+  kept = { ...next, left: next.pressed.filter(isLeft) }
+  listeners.forEach(listener => listener())
+}
+
+/** What was pressed of one test's result. */
+export function useTries(workItemId: string) {
+  const { left, sheet } = useSyncExternalStore(subscribe, current)
+  const about = (press: Press) => press.body.results.some(result => result.workItemId === workItemId)
   /** To be called after each change of a press. */
   const note = useCallback((press: Press) => {
-    if (!all.current.includes(press)) all.current = [...all.current, press]
-    setLeft(all.current.filter(isLeft))
+    if (press.session !== staffSessionGeneration()) return
+    const { pressed } = current()
+    keep({ pressed: pressed.includes(press) ? pressed : [...pressed, press] })
   }, [])
-  const answered = useCallback((press: Press, came: CommerceResult<unknown>) => {
-    press.written ||= came.ok
-    press.unsure = stillUnsure(press.key, came) && !press.written
-    note(press)
-  }, [stillUnsure, note])
-  const again = (sent: string): Press | null => all.current.find(press => isAgain(press, sent, sheet)) ?? null
-  return (workItemId: string) => {
-    const about = (press: Press) => press.body.results.some(result => result.workItemId === workItemId)
-    return {
-      left: left.filter(about), sheet, note, answered, again,
-      /**
-       * A sheet opens. What is left of the tries before it: one nobody knows the fate of until somebody does, and any other unless
-       * one went out since, as then that was said beside it.
-       */
-      begin: (): readonly Press[] => {
-        if (all.current.some(press => about(press) && press.out > 0)) all.current = all.current.filter(press => press.unsure || !about(press))
-        const still = all.current.filter(isLeft)
-        setLeft(still); setSheet(number => number + 1)
-        return still.filter(about)
-      },
-    }
+  return {
+    left: left.filter(about), sheet, note,
+    /** One that is pressed for the first time. */
+    press: (of: Pick<Press, 'sent' | 'body' | 'draft'>): Press => ({ ...of, key: crypto.randomUUID(), session: staffSessionGeneration(), sheet, awaiting: 0, lost: false, unsure: false, written: false, out: 0, sharing: 0 }),
+    answered: (press: Press, came: CommerceResult<unknown>) => {
+      press.awaiting -= 1
+      press.written ||= came.ok
+      press.lost = isLostAnswer(came) || (press.lost && !settles(came, HAND_OVER_WORDS, WALK_IN_BEFORE_THE_KEY))
+      press.unsure = !press.written && (press.lost || press.awaiting > 0)
+      note(press)
+    },
+    again: (sent: string): Press | null => current().pressed.find(press => isAgain(press, sent, sheet)) ?? null,
+    /**
+     * A sheet opens, and takes up the one nobody knows the fate of that it would send again (`isIt`). What is left of the tries
+     * before it: one nobody knows the fate of until somebody does, and any other unless one went out since, as then that was said beside it.
+     */
+    begin: (isIt: (press: Press) => boolean): Press | null => {
+      const { pressed, sheet: before } = current()
+      const still = pressed.some(press => about(press) && press.out > 0) ? pressed.filter(press => press.unsure || !about(press)) : pressed
+      const again = still.filter(press => press.unsure && about(press) && isIt(press)).at(-1) ?? null
+      if (again) again.sheet = before + 1
+      keep({ pressed: still, sheet: before + 1 })
+      return again
+    },
   }
 }
-export type Tries = ReturnType<ReturnType<typeof useTries>>
+export type Tries = ReturnType<typeof useTries>
 
 /** What is said of them, in the sheet and on the page. */
 export function leftText(left: readonly Press[]): string {
