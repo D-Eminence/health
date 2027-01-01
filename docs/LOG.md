@@ -4270,7 +4270,8 @@ coordinator's points of 29 December.
 ## 2027-01-01: the Health ID card's sizes on older iPhones
 
 - Every size on the card is a number of `--cq`, a hundredth of the card's width (`index.css`, `hid-card-sizes`). Where the
-  browser has no unit for that (Safari 15), it is what the card comes to on Home and Profile at that width of the screen.
+  browser has no unit for that (Safari 15.4 to 15.8), it is worked out from the width of the screen. Such a browser has no
+  container rules either, so Home and Profile stand in one column there, and the card is 460 px wide at most.
 - In newer browsers nothing changes: the card's 139 elements have the same place, size and style, compared at 320, 390, 820,
   1024 and 1280 px.
 - **Tests:** `CardSizes.test.ts`.

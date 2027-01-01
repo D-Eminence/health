@@ -640,13 +640,10 @@
 @media (prefers-reduced-motion: reduce) { [class*="toast-drop"], .hid-drawer { animation: none !important; } }
 
 /* The Health ID card (HealthIdCard.tsx): a lean toward the pointer, a light that follows it, an idle sway and sheen. */
-/* A hundredth of the card's width: every size on the card is a number of these. Where the browser has no such unit, it is what the
-   card comes to on Home and Profile at that width of the screen. */
+/* A hundredth of the card's width: every size on the card is a number of these. A browser with no such unit lays Home and Profile
+   out in one column at every width of the screen, as it has no container rules either: there it is what the card comes to. */
 .hid-card-sizes { --cq: 1cqw; }
-@supports not (width: 1cqw) {
-  .hid-card-sizes { --cq: min(4.6px, calc((100vw - 2rem) / 100)); }
-  @media (min-width: 820px) and (max-width: 1023px), (min-width: 1112px) { .hid-card-sizes { --cq: 3.4px; } }
-}
+@supports not (width: 1cqw) { .hid-card-sizes { --cq: min(4.6px, calc((100vw - 2rem) / 100)); } }
 .hid-card { transform: rotateX(var(--hid-rx, 0deg)) rotateY(var(--hid-ry, 0deg)); transform-style: preserve-3d; transition: transform .35s cubic-bezier(.2,.8,.2,1); will-change: transform; }
 .hid-card[data-lit] { transition-duration: .08s; }
 .hid-card-glare { opacity: 0; transition: opacity .3s; background: radial-gradient(circle at var(--hid-mx, 30%) var(--hid-my, 20%), rgba(255,255,255,.55), rgba(255,255,255,0) 42%); }
