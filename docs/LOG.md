@@ -4429,3 +4429,16 @@ coordinator's points on health#460.
 - **Code:** `followUpSave.ts`, `followUpOwn.ts`, `followUpWords.tsx`, `FollowUpTests.tsx`, `OutreachFollowUps.tsx`, `sensitiveQueue.ts`.
 - **Tests:** `OutreachFollowUps.test.tsx`, `followUpSave.test.ts` (any order of saves, now with some that arrive late, and
   with and without knowing whose a referral is), `sensitiveQueue.test.ts`.
+
+## 2027-01-01: small points of the dialogs
+
+- On the lock screen, Escape no longer closes the dialog hidden behind it: what was typed in it is there after unlocking.
+- The question before signing out stands over every open dialog, in every browser.
+  Escape on it means "Stay signed in", and the dialog under it stays open.
+- A dialog whose first box is switched off takes focus in the next one.
+- Escape pressed as soon as a dialog shows something new closes what is on the screen.
+- A dialog that opens in a hidden part of a page is hidden from its first moment, so it takes no focus.
+- A long action in a new registration ("Register reviewed duplicate as distinct person") goes on two lines on a phone, so that
+  the button isn't wider than the page.
+- **Tests:** `ScreenLayer.test.tsx`, `OpenDialogLocked.test.tsx`, `OutreachNoSignal.test.tsx`,
+  `CloseAtOnce.test.tsx`.

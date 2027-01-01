@@ -31,6 +31,9 @@ export function useScreenReady(): boolean {
  * The outermost box of one open layer. What opens from inside it (a question over a drawer) is drawn in this box, over
  * it, and outside the style containers the drawer itself has.
  *
+ * Not for a dialog opened from inside an EHR drawer or dialog (packages/ui EhrDrawer, EhrDialog): that one stands over
+ * the whole workspace, this place for layers included, and the workspace can't be used under it. Ask there with EhrDialog.
+ *
  * A part of the page that hides (a list under the record opened from it) hides its open layer too, as when the layer
  * stood in that part. `mark` stays there to tell.
  */
@@ -38,7 +41,11 @@ export function ScreenLayer({ className, children }: { readonly className: strin
   const place = useContext(PlaceContext)
   const [box, setBox] = useState<HTMLElement | null>(null)
   const mark = useRef<HTMLSpanElement>(null)
+  const drawn = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
+    // Hidden as it is drawn, not a drawing later: a dialog asks for the focus right after this.
+    const box = drawn.current
+    setBox(box)
     if (!place || !box) return
     const follow = () => {
       let hidden = false
@@ -55,8 +62,8 @@ export function ScreenLayer({ className, children }: { readonly className: strin
     const watch = new MutationObserver(follow)
     watch.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['hidden', 'inert'] })
     return () => watch.disconnect()
-  }, [place, box])
-  const layer = <div ref={setBox} className={className}><PlaceContext.Provider value={box}>{children}</PlaceContext.Provider></div>
+  }, [place])
+  const layer = <div ref={drawn} className={className}><PlaceContext.Provider value={box}>{children}</PlaceContext.Provider></div>
   if (place === undefined) return layer
   return <><span ref={mark} hidden />{place && createPortal(layer, place)}</>
 }

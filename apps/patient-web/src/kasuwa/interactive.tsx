@@ -3,7 +3,7 @@
  * theme toggle. The theme follows the device (prefers-color-scheme); a change made with the toggle holds for the visit
  * only, since this repository persists nothing in browser storage.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react'
 import { Moon, Sun, X } from 'lucide-react'
 import { ScreenLayer, useScreenReady } from './screenLayer'
 import { cx } from './ui'
@@ -94,19 +94,21 @@ export function Modal({ open: asked, onClose, title, description, children, foot
   const closeRef = useRef(onClose)
   const onTop = useLayer(open)
   const topRef = useRef(onTop)
-  useEffect(() => { closeRef.current = onClose; topRef.current = onTop })
+  // Before the browser shows it: a key pressed at once does what is on the screen.
+  useLayoutEffect(() => { closeRef.current = onClose; topRef.current = onTop })
   // Focus moves as the dialog is shown (a layout effect), so a key pressed at once lands inside it.
   useLayoutEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (!topRef.current()) return
+      // Under the lock screen, or with the part of the page it belongs to hidden, its keys stand down: Escape loses nothing.
+      if (!topRef.current() || ref.current?.closest('[inert], [hidden]')) return
       if (e.key === 'Escape') closeRef.current()
       else keepTabInside(e, ref.current)
     }
     document.addEventListener('keydown', onKey)
     const previous = document.activeElement as HTMLElement | null
     const box = ref.current
-    ;(box?.querySelector<HTMLElement>('[autofocus],input:not([type=hidden]),select,textarea') ?? box?.querySelector<HTMLElement>('button'))?.focus()
+    ;(box?.querySelector<HTMLElement>('[autofocus],input:not([type=hidden]):not(:disabled),select:not(:disabled),textarea:not(:disabled)') ?? box?.querySelector<HTMLElement>('button'))?.focus()
     return () => { document.removeEventListener('keydown', onKey); previous?.focus?.() }
   }, [open])
   if (!open) return null
@@ -145,11 +147,12 @@ export function Drawer({ open: asked, onClose, title, description, icon, childre
   const closeRef = useRef(onClose)
   const onTop = useLayer(open)
   const topRef = useRef(onTop)
-  useEffect(() => { closeRef.current = onClose; topRef.current = onTop })
+  // Before the browser shows it: a key pressed at once does what is on the screen.
+  useLayoutEffect(() => { closeRef.current = onClose; topRef.current = onTop })
   useLayoutEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (!topRef.current()) return
+      if (!topRef.current() || ref.current?.closest('[inert], [hidden]')) return
       if (e.key === 'Escape') closeRef.current()
       else keepTabInside(e, ref.current)
     }

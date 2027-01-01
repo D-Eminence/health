@@ -64,6 +64,9 @@ describe.each(['dialog', 'drawer'] as const)('a %s open on a page of the workspa
     act(() => { tryAgain.focus() })
     expect(fireEvent.keyDown(tryAgain, { key: 'Tab' })).toBe(true)
     expect(document.activeElement).toBe(tryAgain)
+    // And Escape closes nothing behind it, so what was typed there is kept.
+    fireEvent.keyDown(tryAgain, { key: 'Escape' })
+    expect(pressed).not.toHaveBeenCalled()
   })
 
   it('is there again once the session holds', async () => {
