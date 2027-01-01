@@ -375,6 +375,12 @@ describe('a result that can’t be shown', () => {
     expect([kept.length, text().includes('6.9')]).toEqual([0, false])
   })
 
+  it('just now, but was given out and seen: its correction is asked about all the same', async () => {
+    results['w-3'] = released('result-3'); await open([{ ...POTASSIUM, giveOut: { paper: null, file: null } }]); why()
+    unread(); atServer = { ...atServer, tests: [{ ...POTASSIUM, giveOut: { paper: 'CORRECTION_WAITING', file: 'CORRECTION_WAITING' } }] }; await press()
+    expect([kept.length, text().includes(CANT), within(question('Potassium')).queryByRole('radio', { checked: true })]).toEqual([0, true, null])
+  })
+
   it('and was taken back before isn’t to be looked at once it can be read', async () => {
     unread(); await open([{ ...POTASSIUM, giveOut: { paper: 'RESULT_WITHDRAWN', file: 'RESULT_WITHDRAWN' } }, FBC]); why()
     results['w-3'] = entered('result-3', { status: 'entered_in_error' }); await press()
@@ -485,6 +491,12 @@ describe('a request that changed while the page was open', () => {
     expect(within(question('Potassium')).getAllByRole<HTMLInputElement>('radio').map(one => one.checked)).toEqual([false, false])
     say('Potassium', 'Yes'); await press()
     expect(kept[0]!.body.criticalAnswers).toEqual([{ workItemId: 'w-3', critical: true }])
+  })
+
+  it('shows the newest of a result that was given out', async () => {
+    results['w-3'] = released('result-3'); await open([{ ...POTASSIUM, giveOut: { paper: null, file: null } }]); why()
+    results['w-3'] = entered('result-3', { status: 'correction_unverified' as LabResult['status'], currentVersion: 2, currentReleasedVersion: 1, revisions: [revision({ releaseStatus: 'released' }), revision({ version: 2, numericValue: 8.4 })] }); await press()
+    expect([kept.length, text().includes('8.4'), text().includes(LOOK)]).toEqual([0, true, true])
   })
 
   it('has the question asked again of another result, though both are a first version', async () => {

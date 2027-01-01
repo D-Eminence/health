@@ -87,14 +87,14 @@ const hasResult = ({ results }: Opened, test: WalkInRequestTest) => {
 const askedOf = (opened: Opened, also: readonly string[]) => open(opened.request).filter(test => also.includes(test.workItemId) || (test.resultId
   && (opened.results.has(test.workItemId) ? opened.results.get(test.workItemId)!.status === 'entered_unverified' : test.giveOut?.paper === 'RESULT_NOT_RELEASED' || test.giveOut?.paper === 'CORRECTION_WAITING')))
 /** A result that was given out and stands on the page stays there where it can't be read again just now: nobody is asked about it. */
-function withShown(next: Opened, was: Opened, also: readonly string[]): Opened {
-  const asked = askedOf(next, also)
+function withShown(next: Opened, was: Opened): Opened {
+  const asked = askedOf(next, [])
   const kept = open(next.request).flatMap(test => {
     const result = was.results.get(test.workItemId)
-    return result && result.currentReleasedVersion != null && !next.results.has(test.workItemId) && hasResult(next, test) && !asked.includes(test)
+    return result && result.currentReleasedVersion != null && hasResult(next, test) && !asked.includes(test)
       && was.request.tests.some(one => one.resultId === test.resultId && one.resultVersion === test.resultVersion) ? [[test.workItemId, result] as const] : []
   })
-  return { ...next, results: new Map([...next.results, ...kept]) }
+  return { ...next, results: new Map([...kept, ...next.results]) }
 }
 /** What of a result says what to do about it, for one that couldn't be read: nothing but what was answered, or flagged elsewhere. */
 const NOT_READ = { currentVersion: 0, revisions: [] as LabResult['revisions'] } as Pick<LabResult, 'currentVersion' | 'revisions'> as LabResult
@@ -178,7 +178,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
     if (!unsure) {
       const read = await readOpened(facilityId, id)
       if (gone.current) return
-      const next = read.ok ? withShown(read.data, now, also) : null, why = next ? changeIn(now, next) : NOT_LOOKED_AT
+      const next = read.ok ? withShown(read.data, now) : null, why = next ? changeIn(now, next) : NOT_LOOKED_AT
       if (next && !why) take(next)
       else {
         setSending(false); setLeaving(null)
