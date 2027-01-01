@@ -190,6 +190,9 @@ function addedInOnePlace(had: readonly string[], has: readonly string[]): boolea
 }
 
 const TOO_LONG = 'This is too long to save. Shorten the longer answers, then save again.'
+/** The save was sent and no answer to it came, or none that can be read: it may have been made all the same. */
+const UNSURE = 'We couldn’t tell if this was saved. Check your connection, then save again.'
+const unanswered = (cause: unknown) => !isHidApiError(cause) || [0, 408, 504].includes(cause.status) || ['REQUEST_TIMEOUT', 'INVALID_RESPONSE'].includes(cause.code)
 
 function savedOn(value: string | null) {
   return formatDateTime(value) || null
@@ -270,7 +273,11 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
     backTo.current = null
   }, [asking])
   const old = (field: HealthTextField) => seeded ? tooLongFor(fromHid1.content[OLD_TEXTS[field].name]) : null
+  // While a save is on its way nothing changes: its answer replaces what stands here. The text boxes are read-only, so that
+  // they keep the focus and can be read; a select can't be, and is turned off (a save never starts from one); the tick, where
+  // Enter starts a save, says that it can't be changed and keeps the focus.
   const set = <K extends keyof Draft>(field: K, value: Draft[K]) => {
+    if (busy) return
     // The tick was for what stood there: the patient ticks again once they take some of it out, or write where nothing was.
     if (field === 'allergies' && draft && !onlyAdds(draft.allergies, value)) setTicked(null)
     setDraft(current => current ? { ...current, [field]: value } : current)
@@ -315,7 +322,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
         focusAfter(() => document.querySelector<HTMLButtonElement>('#health-save:not(:disabled)') ?? heading.current)
         return
       }
-      setError(plainErrorText(cause, 'Couldn’t save. Try again.', { statuses: { 400: CHECK_DETAILS, 422: CHECK_DETAILS } }))
+      setError(unanswered(cause) ? UNSURE : plainErrorText(cause, 'Couldn’t save. Try again.', { statuses: { 400: CHECK_DETAILS, 422: CHECK_DETAILS } }))
       // The error is just above Save, which keeps focus (HE-06): the refusal does not say which answer it is about.
       focusAfter(() => document.getElementById('health-save'))
     } finally { setBusy(false) }
@@ -345,14 +352,15 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
     {saved && draft && <form className="flex flex-col gap-4" onSubmit={(event: FormEvent) => { event.preventDefault(); void save() }}>
       <div className="grid grid-cols-2 gap-3">
         <Field label={HEALTH_LABELS.bloodGroup} htmlFor="health-bloodGroup" hintId="health-bloodGroup-old" hint={notAChoice.bloodGroup}>
-          <Select id="health-bloodGroup" value={draft.bloodGroup} aria-describedby={describedBy(notAChoice.bloodGroup && 'health-bloodGroup-old')}
+          <Select id="health-bloodGroup" value={draft.bloodGroup} disabled={busy} aria-describedby={describedBy(notAChoice.bloodGroup && 'health-bloodGroup-old')}
             onChange={event => set('bloodGroup', event.target.value as Draft['bloodGroup'])}>
             <option value="">Not stated</option>
             {BLOOD_GROUPS.map(value => <option key={value} value={value}>{value}</option>)}
           </Select>
         </Field>
         <Field label={HEALTH_LABELS.genotype} htmlFor="health-genotype" hintId="health-genotype-old" hint={notAChoice.genotype}>
-          <Select id="health-genotype" value={draft.genotype} aria-describedby={describedBy(notAChoice.genotype && 'health-genotype-old')} onChange={event => set('genotype', event.target.value as Draft['genotype'])}>
+          <Select id="health-genotype" value={draft.genotype} disabled={busy} aria-describedby={describedBy(notAChoice.genotype && 'health-genotype-old')}
+            onChange={event => set('genotype', event.target.value as Draft['genotype'])}>
             <option value="">Not stated</option>
             {GENOTYPES.map(value => <option key={value} value={value}>{value}</option>)}
           </Select>
@@ -364,7 +372,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
           hint={`${TEXT_HINTS[field]} ${LIMIT_HINT}`}>
           {whole && <p id={`health-${field}-old`} className="m-0 text-[13px] text-ink">Your old Health ID {words.more}. All of it is shown below. <strong>{words.again}</strong></p>}
           {/* The old text stands under this box, to copy from: a paste is not cut without a word there, but said to be too long. */}
-          <Textarea id={`health-${field}`} rows={3} maxLength={whole ? undefined : HEALTH_TEXT_LIMIT} value={draft[field]}
+          <Textarea id={`health-${field}`} rows={3} maxLength={whole ? undefined : HEALTH_TEXT_LIMIT} value={draft[field]} readOnly={busy}
             onChange={event => set(field, whole ? multiLine(event.target.value) : multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
             aria-invalid={tooLong === field && error ? true : undefined}
             aria-describedby={describedBy(`health-${field}-hint`, whole && `health-${field}-old`, over && `health-${field}-over`, tooLong === field && error && 'health-error',
@@ -376,9 +384,9 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
             <section aria-label={`${HEALTH_LABELS[field]} on your old Health ID`} className="rounded-sm bg-subtle p-2 break-words whitespace-pre-wrap">{whole}</section>
             <p className="m-0">{words.after}</p>
             {field === 'allergies' && <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm"><input id="health-allergies-every" type="checkbox"
-              className="size-5 shrink-0 accent-[var(--color-brand-fill)]" checked={ticked === whole}
+              className="size-5 shrink-0 accent-[var(--color-brand-fill)]" checked={ticked === whole} aria-disabled={busy || undefined}
               aria-describedby={error === NEEDS_TICK ? 'health-error' : undefined}
-              onChange={event => { setTicked(event.target.checked ? whole : null); if (error === NEEDS_TICK) setError(null) }} />I have written every allergy I have.</label>}
+              onChange={event => { if (busy) return; setTicked(event.target.checked ? whole : null); if (error === NEEDS_TICK) setError(null) }} />I have written every allergy I have.</label>}
           </div>}
         </Field>
       })}
@@ -386,7 +394,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
         <legend className="float-left mb-1 p-0 text-title-3 text-ink">Medical history</legend>
         {HISTORY_FIELDS.map(field => <Field key={field} label={HISTORY_LABELS[field]} htmlFor={`health-${field}`} hintId={`health-${field}-hint`} optional
           hint={`${HISTORY_HINTS[field]} ${LIMIT_HINT}`}>
-          <Textarea id={`health-${field}`} rows={3} maxLength={HEALTH_TEXT_LIMIT} value={draft[field]}
+          <Textarea id={`health-${field}`} rows={3} maxLength={HEALTH_TEXT_LIMIT} value={draft[field]} readOnly={busy}
             onChange={event => set(field, multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
             aria-invalid={tooLong === field && error ? true : undefined}
             aria-describedby={describedBy(`health-${field}-hint`, tooLong === field && error && 'health-error')} />
