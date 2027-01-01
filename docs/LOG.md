@@ -4499,8 +4499,8 @@ coordinator's points on health#460.
 - **A paper that wasn't printed says so on the page:** receipts (the bill, a sale, Take payment), Health ID slips, laboratory
   labels and results, a result in a consultation, the Outreach slip, the call list and the wristband. The words are those
   that prescriptions have: "Not printed. Print it again.", or that its tab was closed before the paper was ready.
-- **Outreach:** a slip with a claim code counts as printed only if it was. Until then the page asks to write the code down,
-  and holds Back.
+- **Outreach:** where a slip with a claim code wasn't printed, the page asks again to write the code down, and holds Back
+  again. Until now it took every slip as printed.
 - **A corrected result** says so on its paper, and on the laboratory's page: "Corrected result: replaces the one released on …".
 - **The Health ID card on paper** has the person's allergies whole under it, where its front has room for one or says "See
   list", and says there if they come from the old account. It prints in its own colours in either theme, also where the

@@ -136,7 +136,8 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   const [codePrinted, setCodePrinted] = useState(false)
   /** `from`: the button pressed, above or under their Health ID. Beside it, it is said if the slip wasn't printed. */
   const printSlip = (from: typeof slipAbove) => {
-    const withCode = healthIdHold === 'claim'
+    // By the code and not by the hold: that is gone already at a second press, and then only the second slip's end is heard.
+    const withCode = Boolean(madeHere?.claimCode) && !isMinor(item)
     if (withCode) setCodePrinted(true)
     for (const place of [slipAbove, slipBelow]) if (place !== from) place.tell()
     const healthId = madeHere?.healthId ?? item.healthId

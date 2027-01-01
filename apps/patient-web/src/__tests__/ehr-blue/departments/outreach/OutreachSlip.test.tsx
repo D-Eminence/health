@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
+import type * as PrintPaper from '../../../../print/printPaper'
+import type { PrintJob } from '../../../../print/printPaper'
 import { renderDept } from '../harness'
 import { OutreachCaseView } from '../../../../ehr-blue/departments/outreach/OutreachCaseView'
 import { forgetUnservedHealthIdWays, MADE_BEFORE } from '../../../../ehr-blue/departments/outreach/CreateHealthId'
@@ -23,6 +25,13 @@ vi.mock('../../../../staff/App', async () => {
 const api = vi.hoisted(() => ({ createUnverifiedOutreachHealthId: vi.fn(), outreachScreening: vi.fn(), startOutreachHealthId: vi.fn() }))
 vi.mock('../../../../staff/api', () => ({ staffApi: api }))
 
+/** A print whose end the test decides; else it is the page's own. */
+const started = vi.hoisted((): { print: null | (() => Pick<PrintJob, 'run'>) } => ({ print: null }))
+vi.mock('../../../../print/printPaper', async importOriginal => {
+  const real = await importOriginal<typeof PrintPaper>()
+  return { ...real, startPrint: (...given: Parameters<typeof real.startPrint>) => started.print ? started.print() : real.startPrint(...given) }
+})
+
 const CAMPAIGN = { id: 'campaign-1', name: 'Demo screening day', status: 'active', services: ['registration'],
   startsAt: '2026-11-14T07:00:00.000Z', endsAt: '2026-11-14T15:00:00.000Z', rowVersion: 1 }
 const ITEM = { id: 'case-1', campaignId: 'campaign-1', status: 'identity_resolution_pending', fullName: 'Kemi Balogun', ageYears: 30, sex: 'female',
@@ -36,6 +45,7 @@ let print: ReturnType<typeof vi.fn>
 beforeEach(() => {
   vi.clearAllMocks()
   print = vi.fn()
+  started.print = null
   vi.stubGlobal('print', print)
   api.outreachScreening.mockResolvedValue(SCREENING)
   sessionStorage.clear()
@@ -323,6 +333,25 @@ describe('leaving the case view while a Health ID is made', () => {
     await act(async () => { window.dispatchEvent(new Event('afterprint')) })
     await press(backButton())
     expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  // Two quick presses, each a PDF still being made (an iPhone): only the later one's answer counts.
+  it.each([['the same button', 0], ['the one at the top of the page', 1]] as const)('holds Back again for the claim code when two slips, one after the other, weren’t printed: %s', async (_which, above) => {
+    api.createUnverifiedOutreachHealthId.mockResolvedValue(MADE)
+    const { onBack } = renderWithWaysOut()
+    const region = await createWithNoEmail()
+    await within(region).findByText('K7Q-4MZ')
+    const lost: Array<() => void> = []
+    started.print = () => ({ run: (_root, _done, tell) => { lost.push(() => tell?.('refused')); return () => undefined } })
+    const under = within(region).getByRole('button', { name: 'Print slip' })
+    await press(under)
+    await press(above ? screen.getAllByRole('button', { name: 'Print slip' })[0]! : under)
+    expect(lost).toHaveLength(2)
+    await act(async () => { for (const lose of lost) lose() })
+    expect(screen.getAllByText('Not printed. Print it again.')).toHaveLength(1)
+    expect(within(region).getByRole('button', { name: 'I’ve written it down' })).toBeTruthy()
+    await press(backButton())
+    expect(onBack).not.toHaveBeenCalled()
   })
 
   it('lets Back go once the slip is printed, and the slip says until when the claim code works', async () => {
