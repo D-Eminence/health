@@ -1115,6 +1115,15 @@ describe('a press whose answer was lost', () => {
     expect((document.activeElement as HTMLInputElement).labels?.[0]?.textContent).toBe('Name: Ada Example (fictional)')
   })
 
+  it('leaves the focus where they put it meanwhile', async () => {
+    await open(); await forPaper()
+    const go = hold()
+    await confirm(); await backAndOpen(); await press(PAPER)
+    const cancel = within(sheet()).getByRole('button', { name: 'Cancel' })
+    cancel.focus(); await go()
+    expect([document.activeElement, within(sheet()).queryByRole('alert')]).toEqual([cancel, null])
+  })
+
   it('ends where the request was corrected since, once another was given out beside it', async () => {
     await lostOne()
     await press('Cancel', sheet())
