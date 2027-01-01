@@ -4190,3 +4190,11 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   type them without the apostrophe or in one word (`mayReadAsNone`).
 - An answer that only says none ("No known allergies") is printed as before,
   and so is every other first allergy, with how many more there are.
+
+## 2027-01-01: older Safari follows the size rules
+
+- The styles are built with their size rules in the form every browser reads, `(max-width: 768px)`. Before, the build wrote
+  `(width <= 768px)`, which Safari before 16.4 leaves out. The numbers are the same, and nothing else in the styles changes:
+  72 rules, compared file by file (`build.cssTarget` in `vite.config.ts`).
+- `npm run audit:launch-build` refuses a build that has one in the newer form.
+- **Tests:** `launchBuildShell.test.ts`.
