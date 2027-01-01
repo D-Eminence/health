@@ -17,7 +17,7 @@ import { noConnection, noConnectionAtAll } from './offlineQueue'
 import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import { ErrorBox, OutreachField, phoneText } from './outreachParts'
 import { campaignHasEnded, knownEndedCampaign, noteFollowUpsNotServed, noteFollowUpsServed } from './outreachServed'
-import { moreResultsText, type PendingSensitiveTests } from './sensitiveQueue'
+import { keepsSensitiveHere, moreResultsText, type PendingSensitiveTests } from './sensitiveQueue'
 import { SENSITIVE_NOT_OPENED } from './SensitiveTests'
 import { unsavedSensitiveTests } from './tabMemory'
 
@@ -36,7 +36,8 @@ import { unsavedSensitiveTests } from './tabMemory'
  * - Offered only to a membership that may read sensitive results, and not for a while once Outreach has answered 404 (an
  *   Outreach before it; outreachServed.ts).
  * - A person recorded here leaves the list at once by what the save answered, with no read of the list.
- * - Results still on this phone aren't on Health ID's list yet, so while there are any it never says that no one is waiting.
+ * - Results still on this phone aren't on Health ID's list yet, so while there are any, or the phone can't be read, it
+ *   never says that no one is waiting.
  * - Outreach lists the people in campaigns this membership is in, and the people in no campaign. The page says so, and
  *   offers no campaign the membership isn't in: it would answer that no one is waiting when it can't say.
  */
@@ -44,6 +45,8 @@ import { unsavedSensitiveTests } from './tabMemory'
 export const FOLLOW_UPS_TITLE = 'Follow-up needed'
 /** The list's first line (Lane D, 28 December 2026), as every sentence of hers below. */
 export const FOLLOW_UPS_ABOUT = 'Open each person, do what is missing, then record it.'
+/** Under it (Lane D, 1 January 2027): who waits longest comes first. */
+export const FOLLOW_UPS_TODAY = 'Some people need care the same day. Look at the newest ones too: they are at the end.'
 export const FOLLOW_UPS_SCOPE = 'It shows people in the campaigns you are in, and people in no campaign.'
 export const FOLLOW_UPS_ALL = 'Everyone you can see'
 /** Never "No one is waiting": someone in a campaign this membership isn't in may be. */
@@ -57,7 +60,9 @@ export const FOLLOW_UPS_NONE_LEFT_HERE = 'No one in this campaign is left on thi
 export const FOLLOW_UPS_CHECK_AGAIN = 'Press Refresh to see if anyone else is waiting.'
 /** While this phone holds sensitive results not sent yet: whose they are, and what they say, isn't said. */
 export const FOLLOW_UPS_ON_PHONE = 'Results still on this phone aren’t on this list yet. Send them, then press Refresh.'
-/** Never while this phone holds results not sent yet, or has since the list was read: someone may be missing then. */
+/** The phone's own storage can't be read, or hasn't answered yet. */
+export const FOLLOW_UPS_PHONE_UNREAD = 'We couldn’t check this phone for results that aren’t sent yet.'
+/** Never while this phone holds results not sent yet or can't be read, or has held some since the list was read: someone may be missing then. */
 export const FOLLOW_UPS_END = 'Everyone you can see who is waiting is shown.'
 export const FOLLOW_UPS_END_HERE = 'Everyone you can see who is waiting in this campaign is shown.'
 export const FOLLOW_UPS_PRIVATE = 'Keep this list private. Don’t leave it open where other people can see your screen.'
@@ -241,6 +246,27 @@ export function useFollowUpList(facilityId: string | undefined, open: boolean, u
   return { ...state, read, more, settle, refuse }
 }
 
+/**
+ * Whether this phone keeps sensitive results not sent yet for this account and group, asked of its own storage: null while
+ * that hasn't answered, and where it can't be read. `waiting`: those the page knows of, a new list each time it is read.
+ */
+export function usePhoneResults(accountId: string | undefined, facilityId: string | undefined, open: boolean, waiting: readonly PendingSensitiveTests[]): { readonly held: boolean | null; readonly check: () => void } {
+  // With whose it was: another account's or group's answer says nothing about this one.
+  const [answered, setAnswered] = useState<{ readonly whose: string; readonly held: boolean | null } | null>(null)
+  const whose = `${accountId ?? ''} ${facilityId ?? ''}`
+  const asked = useRef(0)
+  const check = useCallback(() => {
+    asked.current += 1
+    const turn = asked.current
+    if (!accountId || !facilityId) return
+    void keepsSensitiveHere(accountId, facilityId).then(held => { if (turn === asked.current) setAnswered({ whose, held }) })
+  }, [accountId, facilityId, whose])
+  useEffect(() => { if (open) check() }, [open, waiting, check])
+  useEffect(() => () => { asked.current += 1 }, [])
+  // Nothing is kept here for a membership that only reads.
+  return { held: accountId && facilityId ? (answered?.whose === whose ? answered.held : null) : false, check }
+}
+
 /** The way in, on Outreach's own page: it says nothing about anyone, and how many wait is not read until it is opened. */
 export function FollowUpsLink({ onOpen, className }: { readonly onOpen: () => void; readonly className?: string }) {
   return (
@@ -267,10 +293,14 @@ const COUNT_LINE_ID = 'outreach-follow-ups-count'
 const COUNT_LINE = foundTarget(() => document.getElementById(COUNT_LINE_ID))
 
 /** The list: who is waiting, since when, and what is still to be recorded. Never a test, a result, how many, or a phone number. */
-export function OutreachFollowUpsPage({ list, unsent, onPhone, campaigns, onOpen, onBack }: {
+export function OutreachFollowUpsPage({ list, unsent, unread, onRead, onPhone, campaigns, onOpen, onBack }: {
   readonly list: FollowUpList
   /** This phone holds sensitive results not sent yet, whoever they are for. */
   readonly unsent: boolean
+  /** Whether it does isn't known: its storage can't be read, or hasn't answered yet. */
+  readonly unread: boolean
+  /** Told each time the list is asked for again: the phone is looked at again then too. */
+  readonly onRead: () => void
   /** Those it holds for a registration, by its id: said beside the name as on its card in the registrations. */
   readonly onPhone: ReadonlyMap<string, PendingSensitiveTests>
   /** The campaigns this membership is in (or may be: their members couldn't be read), to look at one campaign's people. */
@@ -285,14 +315,16 @@ export function OutreachFollowUpsPage({ list, unsent, onPhone, campaigns, onOpen
   const [ended, setEnded] = useState(false)
   const { button, retry } = useRetryFocus(COUNT_LINE)
   const { items, total, loading, problem, campaignId } = list
-  const read = (of: string) => { setSaid(''); setEnded(false); return list.read(of) }
+  const read = (of: string) => { onRead(); setSaid(''); setEnded(false); return list.read(of) }
   const refresh = () => { if (!loading) void read(campaignId) }
   const none = items?.length === 0 && !list.nextCursor
   // Nobody was on it, and it is being read again or couldn't be: who is waiting now isn't known, so nothing is said of it.
   const unknown = items === null || (none && (loading === 'list' || problem?.of === 'list'))
   // With one campaign chosen, all of these are about its people only.
   const nobody = list.recorded ? (campaignId ? FOLLOW_UPS_NONE_LEFT_HERE : FOLLOW_UPS_NONE_LEFT) : campaignId ? FOLLOW_UPS_NO_ONE_HERE : FOLLOW_UPS_NO_ONE
-  const noOne = unsent ? FOLLOW_UPS_ON_PHONE : list.behind ? FOLLOW_UPS_CHECK_AGAIN : `${nobody}.`
+  // What this phone holds, or may hold, and the list doesn't: with any of it, no one is said not to be waiting.
+  const beside = unsent ? FOLLOW_UPS_ON_PHONE : unread ? FOLLOW_UPS_PHONE_UNREAD : list.behind ? FOLLOW_UPS_CHECK_AGAIN : null
+  const noOne = beside ?? `${nobody}.`
   // Nothing more to show, but Outreach counts more than are shown: someone was added before where this list had got to.
   const short = items !== null && !none && !list.nextCursor && items.length < total
   const count = `${total === 1 ? '1 person is' : `${total} people are`} waiting${campaignId ? ' in this campaign' : ''}.`
@@ -310,6 +342,7 @@ export function OutreachFollowUpsPage({ list, unsent, onPhone, campaigns, onOpen
       primaryAction={<Button icon={RotateCcw} aria-busy={loading === 'list' || undefined} aria-disabled={loading !== null || undefined}
         className="hid-ehr-dept-outreach-unavailable" onClick={refresh}>Refresh</Button>}>
       <div className="flex flex-col gap-4">
+        <p className="m-0 text-body font-medium text-ink">{FOLLOW_UPS_TODAY}</p>
         <p className="m-0 text-body text-ink-2">{FOLLOW_UPS_SCOPE} {FOLLOW_UPS_PRIVATE}</p>
         {campaigns.length > 1 || campaignId ? (
           <div className="@xl:max-w-sm">
@@ -325,11 +358,11 @@ export function OutreachFollowUpsPage({ list, unsent, onPhone, campaigns, onOpen
         <p role="status" id={COUNT_LINE_ID} tabIndex={-1} className={none ? 'sr-only' : 'm-0 text-body font-medium text-ink outline-none'}>
           {unknown || loading === 'list' ? '' : none ? noOne : count}</p>
         {!unknown && problem?.of === 'list' ? <Alert intent="error" title="Couldn’t refresh this list">{problem.text}</Alert> : null}
-        {!unknown && !none && (unsent || list.behind) ? <Alert intent="info" live={false}>{unsent ? FOLLOW_UPS_ON_PHONE : FOLLOW_UPS_CHECK_AGAIN}</Alert> : null}
+        {!unknown && !none && beside ? <Alert intent="info" live={false}>{beside}</Alert> : null}
         <div id="outreach-follow-ups-body" tabIndex={-1} className="outline-none">
         <PageState loading={loading === 'list'} error={unknown && problem ? problem.text : null} hasData={!unknown} what="this list"
           onRetry={() => retry(() => read(campaignId))} retryRef={button}
-          empty={!none ? null : unsent || list.behind ? { icon: ClipboardList, title: noOne }
+          empty={!none ? null : beside ? { icon: ClipboardList, title: noOne }
             : { icon: CircleCheck, title: nobody, description: list.recorded ? FOLLOW_UPS_CHECK_AGAIN : campaignId ? undefined : FOLLOW_UPS_NONE }}>
           <ul aria-label="People waiting for a follow-up" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
             {(items ?? []).map(item => {
@@ -360,7 +393,7 @@ export function OutreachFollowUpsPage({ list, unsent, onPhone, campaigns, onOpen
               {loading === 'more' ? 'Loading more…' : 'Show more'}</Button>
             {problem?.of === 'more' ? <Alert intent="error" live={false}>{problem.text}</Alert> : null}
           </div>
-        ) : (short || (ended && !unsent && !list.behind)) && !none && items !== null ? <p id="outreach-follow-ups-end" tabIndex={-1} className="m-0 text-body text-ink-2 outline-none">{short ? FOLLOW_UPS_CHANGED : campaignId ? FOLLOW_UPS_END_HERE : FOLLOW_UPS_END}</p> : null}
+        ) : (short || (ended && !beside)) && !none && items !== null ? <p id="outreach-follow-ups-end" tabIndex={-1} className="m-0 text-body text-ink-2 outline-none">{short ? FOLLOW_UPS_CHANGED : campaignId ? FOLLOW_UPS_END_HERE : FOLLOW_UPS_END}</p> : null}
         <p role="status" className="sr-only">{said || (problem?.of === 'more' ? problem.text : '')}</p>
       </div>
     </DeptPage>
@@ -374,7 +407,7 @@ const CALLING_MS = 2000
  * One person opened from the list: who they are and how to reach them, and the follow-up still to be recorded. Opened by
  * their registration's id, so it works for anyone on the list, not only the registrations loaded on Outreach's page.
  */
-export function OutreachFollowUpPerson({ facilityId, item, sex, campaign, canWrite, mayCorrectEnded, canOpenRegistration, unsent, onStanding, onNotAllowed, onBack, leaveRef }: {
+export function OutreachFollowUpPerson({ facilityId, item, sex, campaign, canWrite, mayCorrectEnded, canOpenRegistration, unsent, unread, onStanding, onNotAllowed, onBack, leaveRef }: {
   readonly facilityId: string
   /** The person as the list answered them. */
   readonly item: OutreachFollowUp
@@ -389,6 +422,8 @@ export function OutreachFollowUpPerson({ facilityId, item, sex, campaign, canWri
   readonly canOpenRegistration: boolean
   /** This phone holds results for them that were not sent. */
   readonly unsent: boolean
+  /** Whether it does isn't known: its storage can't be read, or hasn't answered yet. */
+  readonly unread: boolean
   readonly onStanding: (standing: FollowUpStanding) => void
   readonly onNotAllowed: () => void
   readonly onBack: () => void
@@ -452,7 +487,7 @@ export function OutreachFollowUpPerson({ facilityId, item, sex, campaign, canWri
           </div>
         </Card>
         <FollowUpTests facilityId={facilityId} caseId={item.caseId} campaignId={item.campaignId ?? undefined} sex={sex} ageYears={item.ageYears ?? undefined} canWrite={canWrite} ended={ended}
-          canOpenRegistration={canOpenRegistration} unsent={unsent} onStanding={onStanding} onGuardians={setGuardians} onUnsaved={setUnsaved}
+          canOpenRegistration={canOpenRegistration} unsent={unsent} unread={unread} onStanding={onStanding} onGuardians={setGuardians} onUnsaved={setUnsaved}
           onGone={text => { goFrom(FOLLOW_UP_GONE, text); onStanding(FOLLOW_UP_RECORDED) }}
           onNotAllowed={notSaved => { goFrom(FOLLOW_UP_NOT_ALLOWED, notSaved ? `${SENSITIVE_NOT_OPENED} ${notSaved}` : SENSITIVE_NOT_OPENED); onNotAllowed() }} />
         <Button icon={ArrowLeft} className="self-start" onClick={back}>{backLabel}</Button>

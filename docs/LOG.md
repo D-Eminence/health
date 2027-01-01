@@ -4409,6 +4409,91 @@ coordinator's points on health#460.
   `HealthEmergencyLaunch.test.tsx`, `ParityB3Api.test.ts`. Looked at in Chromium
   and WebKit at 320, 390 and 1280 px. Fictional data only.
 
+## 2027-01-01: "Follow-up needed", the clinical lead's later points
+
+- **A save without an answer.** Where a colleague's referral was shown, this person saved theirs over it, no answer came and
+  it never arrived, emptying the box now leaves the colleague's referral, and the page says so. Where it did arrive, it is
+  this person's own to clear. While such a save may still arrive and change what is recorded, the page says "An earlier save
+  had no answer and may still arrive. …", and asks before it is left.
+- **An emptied referral box** never clears a newer referral at once, also where it isn't known whose that is: "This referral
+  stays: …". Emptied again, it is cleared.
+- **Whose it is.** "Someone else recorded: …" is said only where the page can know it. Opened again before a save was answered,
+  opened only minutes ago, saved in another tab (here or at the registration) or from the phone itself: "Health ID now has: …".
+- **Pregnant.** A reactive HIV or hepatitis B test says so in its own block, first, also once the pregnancy's own follow-up
+  is recorded. Syphilis did already.
+- **What needs care today** comes first on a person's page, and the list says to look at the newest ones too.
+- **Words** for someone who doesn't want to hear the result, for a child's result, for how partners are told, and after a
+  refusal ("Keep it on paper. They stay on the “Follow-up needed” list.").
+- **The phone.** Where its storage can't be read, or hasn't answered yet, the list says that it couldn't be checked, and never
+  that no one is waiting.
+- **Code:** `followUpSave.ts`, `followUpOwn.ts`, `followUpWords.tsx`, `FollowUpTests.tsx`, `OutreachFollowUps.tsx`, `sensitiveQueue.ts`.
+- **Tests:** `OutreachFollowUps.test.tsx`, `followUpSave.test.ts` (any order of saves, now with some that arrive late, and
+  with and without knowing whose a referral is), `sensitiveQueue.test.ts`.
+
+## 2027-01-01: small points of the dialogs
+
+- On the lock screen, Escape no longer closes the dialog hidden behind it: what was typed in it is there after unlocking.
+- The question before signing out stands over every open dialog, in every browser.
+  Escape on it means "Stay signed in", and the dialog under it stays open.
+- A dialog whose first box is switched off takes focus in the next one.
+- Escape pressed as soon as a dialog shows something new closes what is on the screen.
+- A dialog that opens in a hidden part of a page is hidden from its first moment, so it takes no focus.
+- A long action in a new registration ("Register reviewed duplicate as distinct person") goes on two lines on a phone, so that
+  the button isn't wider than the page.
+- **Tests:** `ScreenLayer.test.tsx`, `OpenDialogLocked.test.tsx`, `OutreachNoSignal.test.tsx`,
+  `CloseAtOnce.test.tsx`.
+
+## 2027-01-01: Vital signs, High and Low go by age
+
+- **High, Low, Critical and the BMI go by the patient's age when the reading was taken.** From 18 on they are as before, at
+  the same limits. Of a reading taken before the 18th birthday only the temperature and low oxygen are marked, and it has no
+  BMI; it stays so once the patient is an adult. Both keep the marks they had at every age. Temperature: High from 38.0 °C,
+  Low below 35.5 °C, as Outreach goes by at every age; a healthy child isn't at 38.0 °C. Oxygen: Low below 94%, Critical
+  below 90%; WHO has the same two numbers for a child. The age is counted to the day in Lagos, from the reading's own time
+  (`recordedAt`; the time it was saved where there is none). A correction goes by the reading it corrects. A date of birth
+  that hasn't come yet counts as a newborn's.
+- **The page says it.** For a child: "Only temperature and SpO₂ are marked for a child. High and Low aren't marked for the
+  other values, and the BMI isn't worked out: the ranges here are for adults. A value without a mark may still be too high or
+  too low." For an adult's older readings it begins "In readings taken before the age of 18 only temperature and SpO₂ are
+  marked." and goes on in the same way. The pages of an adult with a date of birth have no new words.
+- **No date of birth:** the marks stay as they are for an adult, and the page says "This patient's age isn't known, so High,
+  Low, Critical and the BMI are worked out as for an adult. For a child the temperature and SpO₂ marks still apply;
+  others may be wrong or missing."
+- **An estimated age** (a patient registered as unknown; the lookup's `recordKind` says so) counts by the calendar year, as
+  its date of birth is 1 July of a year: someone put down as 18 is an adult from January on. The sentence about a child ends
+  with "This patient's age is an estimate." For an adult the page says "This patient's age is an estimate. High, Low,
+  Critical and the BMI are worked out as for an adult."
+- **Where the sentence is:** once above the readings of a list, a page or a card, in a quick view, and right above the boxes
+  of the vitals form (Record vitals and a correction), whose group of measurements is described by it for a screen reader.
+  Record vitals has it above the earlier vitals as well, for those.
+- **Limits for children by age are written and off.** `triage/childRanges.ts` has them by completed months (breathing,
+  pulse, blood pressure, temperature, SpO₂). Each block names its source and the ages that source is for, and where a number
+  is used at other ages. They are suggested, not signed: while `CHILD_RANGES_SIGNED` is null no page reads them. Once the
+  clinical lead has signed them and the constant says so, every page marks a child's reading by them through the same rule,
+  and its sentence, Help and the page's guide say so. Then too no child has a BMI, low diastolic pressure and high blood
+  pressure under 1 year have no mark, and under 2 years an estimated age gives none but for temperature (38.0 and 35.5 °C)
+  and oxygen. An adult's marks never come from that table. `ageInMonths` in `packages/ui` counts the months, by the rule `ageInYears` has. A test has the whole
+  table written out, and checks both sides of every limit.
+- **Where:** Record vitals with its earlier vitals, the Triage & Vitals list with its quick view and its search, a reading's
+  page with its correction and its earlier versions, the Vitals card of a consultation, and the chart summary. All of them
+  ask the one rule in `triage/ranges.ts` (`vitalsAge`, `vitalFlag`, `marksNote`). The age has to be handed over, so a page
+  that leaves it out doesn't build, and a test lists the files that may mark a value at all. Help and the page's guide say
+  whom the marks are for, a patient whose age isn't known included.
+- **Tests:** `vital-ranges.test.ts`, `vital-ranges-by-age.test.tsx` (the limits for children, with a made-up signature),
+  `triage.test.tsx`, `consult-vitals.test.tsx`, `chart-summary.test.tsx`, `HelpPage.test.tsx`, `display.test.ts`. Made-up
+  people only.
+
+## 2027-01-01: a sample's times go by the laboratory server's clock
+
+- The page sends when a sample was taken only where somebody typed it, and no longer sends when one was received. Where
+  nothing is typed, the server writes its own time, so a computer whose clock is wrong writes no wrong times.
+- Where the server finds that a time typed can't be right, the page says what to check: the date typed, and the date and
+  time of this computer. A new request names the test, as others may be saved. What is saved there is shown as it is
+  recorded, and no longer typed, asked about or sent again.
+- **Order:** needs lab-api at `dc59d774` (live, and in the release pins). Before an undo of that lab-api, this page goes
+  back first: the earlier one needs both times.
+- **Tests:** `labApi.test.ts`, `Laboratory.test.tsx`, `LabLaunch.test.tsx`.
+
 ## 2027-01-01: what is paid for, and prices in kobo
 
 - **Take payment** lists how many of each thing are paid for, also where it is one ("1 × Consultation"). A long name goes on to
