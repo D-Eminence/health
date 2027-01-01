@@ -57,12 +57,31 @@ describe('Outreach registration case limits (EHR-FORMS-01)', () => {
     expect(notes.maxLength).toBe(2000)
   })
 
+  it('keeps an age as it was typed: “2,5” is never 25, and only whole years from 0 to 130 are sent', async () => {
+    api.createOutreachCase.mockResolvedValue({ id: 'case-1', status: 'identity_resolution_pending', rowVersion: 1 })
+    render(<Outreach />)
+    const form = (await screen.findByRole('button', { name: 'Create case' })).closest('form')!
+    fireEvent.change(within(form).getByRole('textbox', { name: /Full name/ }), { target: { value: 'Ada Example' } })
+    const age = within(form).getByRole('textbox', { name: /Age/ }) as HTMLInputElement
+    expect(age.getAttribute('inputmode')).toBe('numeric')
+    for (const typed of ['2,5', '2.5', '3 4', '34 years', '1e1', '-1', '131']) {
+      fireEvent.change(age, { target: { value: typed } })
+      fireEvent.click(within(form).getByRole('button', { name: 'Create case' }))
+      expect(await screen.findByText('Enter an age in whole years, from 0 to 130.')).toBeTruthy()
+      expect(age.value).toBe(typed)
+    }
+    expect(api.createOutreachCase).not.toHaveBeenCalled()
+    fireEvent.change(age, { target: { value: ' 34 ' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Create case' }))
+    await waitFor(() => expect(api.createOutreachCase).toHaveBeenCalledWith('facility-1', expect.objectContaining({ ageYears: 34 }), expect.anything()))
+  })
+
   it('refuses notes of fewer than 3 characters before sending, and sends none when left blank', async () => {
     api.createOutreachCase.mockResolvedValue({ id: 'case-1', status: 'identity_resolution_pending', rowVersion: 1 })
     render(<Outreach />)
     const form = (await screen.findByRole('button', { name: 'Create case' })).closest('form')!
     fireEvent.change(within(form).getByRole('textbox', { name: /Full name/ }), { target: { value: 'Ada Example' } })
-    fireEvent.change(within(form).getByRole('spinbutton', { name: /Age/ }), { target: { value: '40' } })
+    fireEvent.change(within(form).getByRole('textbox', { name: /Age/ }), { target: { value: '40' } })
     fireEvent.change(within(form).getByRole('textbox', { name: /Operational notes/ }), { target: { value: ' ok ' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Create case' }))
     expect(await screen.findByText('Enter operational notes of at least 3 characters, or leave them blank.')).toBeTruthy()

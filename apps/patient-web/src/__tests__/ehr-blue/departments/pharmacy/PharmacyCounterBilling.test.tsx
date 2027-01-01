@@ -400,6 +400,8 @@ describe('a paper prescription', () => {
     expect(screen.getByRole('link', { name: 'Sell at the counter' }).getAttribute('href')).toBe('/provider/pharmacy/sell')
     const add = screen.getByRole('button', { name: 'Add and pick' })
     expect(add).toHaveProperty('disabled', true)
+    // Once it is on, a quantity that was not taken holds it back, as it does Take payment (Stepper.test.tsx).
+    expect(add.matches('[data-main]')).toBe(true)
     fireEvent.click(add)
     expect(walkIn).not.toHaveBeenCalled()
     expect(screen.queryByText(/Take or choose a photo/)).toBeNull()

@@ -8,6 +8,7 @@ import {
 } from '../../../staff/api'
 import { ninStatusLabel, type PatientSearchCard } from '../../../staff/patientSearch'
 import { useFocusById } from '../../../staff/focus'
+import { birthDateProblem, halfTypedDate } from '../../../typedDate'
 import { noCardText, searchRefusal } from '../../clinical/patients/searchWords'
 import { useDeptAccess } from '../parts/access'
 import { DeptNotice } from '../parts/DeptNotice'
@@ -98,7 +99,8 @@ export function NewArrival({ facilityId }: { readonly facilityId: string }) {
   function arrivalInput(): EdArrivalInput | string {
     if (details.mode === '') return 'Choose how the patient came.'
     const input: { -readonly [K in keyof EdArrivalInput]: EdArrivalInput[K] } = { arrivalMode: details.mode }
-    if (details.time) {
+    // A time typed by half reads as empty, which would say that they arrived just now.
+    if (details.time || halfTypedDate('ed-arrival-time')) {
       const moment = arrivalMoment(details.time)
       if (!moment) return 'Enter the arrival time as hours and minutes, for example 09:05.'
       input.arrivedAt = moment
@@ -347,7 +349,7 @@ function UnknownFields({ value, onChange }: { readonly value: Unknown; readonly 
           </EhrSelect>
         </EhrField>
         <EhrField label="Estimated age in years (optional)" controlId="ed-unknown-age">
-          <EhrInput inputMode="numeric" value={value.age} onChange={event => onChange({ age: event.target.value })} maxLength={3} autoComplete="off" />
+          <EhrInput inputMode="numeric" value={value.age} onChange={event => onChange({ age: event.target.value })} maxLength={20} autoComplete="off" />
         </EhrField>
         <EhrField label="Why they cannot say who they are" controlId="ed-unknown-reason">
           <EhrSelect value={value.reason} onChange={event => onChange({ reason: event.target.value as Unknown['reason'] })}>
@@ -389,6 +391,8 @@ function ArrivalSearch({ facilityId, chosen, onChoose, onPicked }: {
     if (busy) return
     const keys = searchKeys(values)
     setError(''); setSaid(null)
+    const birthProblem = birthDateProblem('ed-search-date-of-birth', values.dateOfBirth)
+    if (birthProblem) { setError(birthProblem); focus('ed-search-date-of-birth'); return }
     if (!keys) { setError(SEARCH_EMPTY); return }
     setBusy(true)
     onChoose(null)

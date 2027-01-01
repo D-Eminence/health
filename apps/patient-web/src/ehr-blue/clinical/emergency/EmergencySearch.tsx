@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { Button, Field, Input } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
 import type { PatientSearchAnswer, PatientSearchCard } from '../../../staff/patientSearch'
+import { birthDateProblem } from '../../../typedDate'
 import { SearchCardFacts } from '../patients/SearchCards'
 import { noCardText, searchRefusal, today } from '../patients/searchWords'
 import { REASON_MIN } from './access'
@@ -70,6 +71,12 @@ export function EmergencyNameSearch({ idBase, facilityId, reason, onReasonMissin
     if (!firstName.trim() || !lastName.trim() || !dateOfBirth) {
       setNamesProblem(EMERGENCY_SEARCH_NAMES)
       document.getElementById(fieldId(!firstName.trim() ? 'firstName' : !lastName.trim() ? 'lastName' : 'dateOfBirth'))?.focus()
+      return
+    }
+    const birthProblem = birthDateProblem(fieldId('dateOfBirth'), dateOfBirth)
+    if (birthProblem) {
+      setNamesProblem(birthProblem)
+      document.getElementById(fieldId('dateOfBirth'))?.focus()
       return
     }
     setNamesProblem('')

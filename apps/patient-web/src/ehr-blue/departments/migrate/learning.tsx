@@ -104,20 +104,16 @@ export function MedicineChange({ item, index, decision, problem, onChange }: {
   </div>
 }
 
-/** Digits only, and never more than the most the service takes, so the box can't hold a number that stops a save. */
-export function capMissed(typed: string): string {
-  const digits = typed.replace(/[^0-9]/g, '').slice(0, 3)
-  return digits && Number(digits) > MAX_MISSED_ITEMS ? String(MAX_MISSED_ITEMS) : digits
-}
-
-/** "The reading missed…": one optional number. Nothing about what was missed is asked or sent. */
+/**
+ * "The reading missed…": one optional number. Nothing about what was missed is asked or sent. The box keeps what is typed:
+ * a letter or a comma dropped at once would join the digits around it. missedTotal refuses it at the save, in words.
+ */
 export function MissedItems({ missed, problem, onChange }: {
   readonly missed: string; readonly problem: FieldProblem | null; readonly onChange: (missed: string) => void
 }) {
   return <EhrField label="The reading missed…" controlId={MISSED_FIELD} error={problemText(problem, MISSED_FIELD)}
     hint={`Optional. If the paper has things the reading didn’t pick out, you can say how many, up to ${MAX_MISSED_ITEMS}. A number only: don’t write what they are. This, and any reason you tap above, only helps the reading get better: none of it is saved in the patient’s record.`}>
-    <EhrInput value={missed} inputMode="numeric" maxLength={3} autoComplete="off"
-      onChange={event => onChange(capMissed(event.target.value))} />
+    <EhrInput value={missed} inputMode="numeric" maxLength={20} autoComplete="off" onChange={event => onChange(event.target.value)} />
   </EhrField>
 }
 

@@ -229,6 +229,19 @@ const NONE_OR_TURNED = [
   'absen\\p{L}*', 'den(?:y\\p{L}*|ied|ies|ials?)', 'unaware', '(?:un|in)(?:aller|applicable)\\p{L}*', 'false?',
   withSlip('without'), '[qes]?ithout', 'w(?:i?[td]?h?[ -]?out| ?/ ?o(?:ut)?)', 'except(?:ing|ion|ions)?', 'excluding', 'unless', 'apart', 'aside', 'but', 'can', withSlip('cannot'), 'ca?n{1,3}[o0]?t',
   'fine', 'fyn', 'ok(?:a?y|ey|eh)?', 'kk', 'good', 'well', 'healthy', 'normal', 'clear(?:ed)?', 'safe', 'al{0,2} ?right', 'god',
+  // More ways to say that all is well. "Strong" only where a sentence ends, or of the body: "Strong perfume" is an allergy.
+  'fit', 'sound health', 'perfect(?:ly)?', 'immune', 'hale', 'hearty', 'stable', 'excellent', 'kampe', 'gidigba', 'lafiya', 'alaafia', 'strong(?= body|[^\\p{L}\\p{N}]*$|[.!?])',
+  'everything', 'anything', 'tolerat(?:e|es|ed|ing)', 'agree(?:s|d)?',
+  // Thanks.
+  'grace', 'thank(?:s|ful)?', 'jesus', 'allah', 'in ?sha?\\p{L}*al+ah', 'ma ?sha?\\p{L}*al+ah', 'alhamd\\p{L}*', 'lord', 'prais(?:e|es|ed|ing)', 'glory', 'h?al{1,2}elu[ijy]ah?', 'amen', 'bless(?:ed|ing|ings)?', 'jehovah', 'oluwa', 'olorun',
+  'chukwu', 'chineke', 'nagode', 'imela', 'daalu', 'dieu',
+  // That it isn't known. "Unknown" where more is said after it.
+  'unsure', 'uncertain', 'untested', 'undiagnosed', 'unknown(?=[^\\p{L}\\p{N}]+[\\p{L}\\p{N}])',
+  // A zero, or an o for one: "0 allergies", "O allergy only", "00 drug reactions".
+  '[o0]+ (?:(?:known|drugs?|foods?|medicines?|medications?|other|such) ){0,2}(?:al{1,2}er?g\\p{L}*|reactions?|problems?)',
+  // "None", "not", "except" and "I don't know" in Hausa, Yoruba, Igbo and French, only as they are spelled: "Kosai" and "PAS" are none of them.
+  'babu', 'ba ni da', 'ba wani', 'ba komai', "a'a", 'ban sani', 'sai', 'ko si', 'rara', 'bee ko', 'ki ?i se', 'lai ?si', 'afi', 'ayafi', 'mba', 'enweghi', 'onweghi', 'o dighi', 'amaghi', 'ewezuga',
+  'aucune?', 'pas (?:d|de|une)', 'rien', 'jamais', 'neant', 'sans', 'sauf', 'inconnue?', 'ne sais',
   // In one word: "noknown", "nonallergic", "notatall".
   'n[o0](?:n|ne|t)?(?:k[now]{2,}|al{1,2}[aeir]|any|drug|food|applicable|at?all)\\p{L}*',
   // Ending in n't, and without its apostrophe, or its t: "dont", "don t", "do nt", "dnt", "donot", "havnt", "didn".
@@ -283,12 +296,14 @@ function allergyItems(text: string): string[] {
  * What the front of the Health ID card says of the allergies: the first one, and how many more there are; or null, for "See
  * list", where that could read as no allergy to somebody who has one. The front has room for about ten letters. So it is null
  * where the first one may read as none, or is only a heading, where one of them says that there is none, and where there is
- * nothing to read. A text that only says none is given as it is written.
+ * nothing to read. So it is also where there are several lines and one of them may hold more than one allergy: a number too
+ * low would hide one. A text that only says none is given as it is written.
  */
 export function allergiesOnFront(text: string): { first: string; more: number } | null {
   if (!hasVisible(text)) return null
   if (onlySaysNone(text)) return { first: text.trim(), more: 0 }
-  const items = allergyItems(text), first = items[0]
+  const items = allergyItems(text), first = items[0], whole = withLines(text).trim()
+  if (whole.includes('\n') && /[,;]|\sand\s/i.test(whole)) return null
   if (first === undefined || !/\p{L}/u.test(first) || CODE.test(text) || onlyHeading(first) || mayReadAsNone(first) || items.some(onlySaysNone)) return null
   return { first: first.charAt(0).toUpperCase() + first.slice(1), more: items.length - 1 }
 }

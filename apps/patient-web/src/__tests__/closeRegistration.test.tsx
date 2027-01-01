@@ -548,6 +548,20 @@ describe('who isn’t shown the possible matches', () => {
   })
 })
 
+it.each(['the hospital’s Patient registration', 'classic registration'] as const)('a date of birth that can’t be is said at its box, and no NIN check is spent on it, on %s', async on => {
+  show(on)
+  if (on !== 'classic registration') fireEvent.click(await screen.findByRole('button', { name: 'Create record' }))
+  await fill(on)
+  const born = screen.getByLabelText(/^Date of birth/)
+  for (const [typed, said] of [['2999-01-02', 'The date of birth can’t be after today.'], ['0090-01-02', 'Type the year of birth in full, like 1990.']] as const) {
+    fireEvent.change(born, { target: { value: typed } })
+    fireEvent.submit(born.closest('form')!)
+    expect(await screen.findByText(said)).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(born))
+  }
+  expect(api.resolveNin).not.toHaveBeenCalled()
+})
+
 describe('classic registration, at another facility by the time Close is answered', () => {
   it.each([['closed', null], ['refused', refusal(403, 'PERMISSION_DENIED')]])('%s: says nothing of it there', async (_how, refused) => {
     api.registrationCase.mockResolvedValue(REVIEW)
@@ -716,7 +730,7 @@ describe('the New Health ID form, and one that was closed', () => {
     says()
     if (!differs) expect(page()).not.toContain('Check with them')
     fireEvent.click(screen.getByRole('button', { name: 'Use HID-ZDEMAA without sending' }))
-    await screen.findByRole('button', { name: /^Yes, add this sale/ })
+    await screen.findByRole('button', { name: /^Yes, put this sale under their name$/ })
     says()
   })
 
