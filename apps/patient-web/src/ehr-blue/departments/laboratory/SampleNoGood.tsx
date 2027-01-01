@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Ban } from 'lucide-react'
 import { ConfirmSheet } from '../../../kasuwa/parts'
 import { Alert, Button, Field, Input, cx } from '../../../kasuwa/ui'
@@ -49,6 +49,9 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
   const gone = useRef(false)
   useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
   const offered = also ?? tests
+  // The next question takes the place of the first, and of the button that was pressed: on to its first answer.
+  const next = also?.[0]?.workItemId
+  useLayoutEffect(() => { if (next) document.getElementById(`${id}-${next}`)?.focus() }, [id, next])
   const names = (of: readonly Test[]) => of.map(test => test.testName).join(', ')
 
   function start() {
@@ -94,7 +97,7 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
   return <>
     <Button variant="ghost" icon={Ban} onClick={start}>Sample no good<span className="sr-only">: {names(tests)}</span></Button>
     <ConfirmSheet open={open} onClose={close} busy={busy} subject={subject} title={also ? 'These too?' : 'Sample no good'}
-      effect={also ? <>These were in the same tube as the one you marked. Tick each one that can’t be used either, or press Cancel.</>
+      effect={also ? <span id={`${id}-also`}>These were in the same tube as the one you marked. Tick each one that can’t be used either, or press Cancel.</span>
         : <>Nothing more can be entered on this sample{tests.length === 1 ? <> for <strong>{tests[0]!.testName}</strong></> : null}. A new one is needed, with nothing more to pay.</>}
       confirmLabel="Mark as no good" onConfirm={() => void save()}>
       {also ? null : <fieldset aria-describedby={problem?.at === 'reason' ? `${id}-wrong` : undefined} className="m-0 flex min-w-0 flex-col border-0 p-0">
@@ -113,7 +116,7 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
       {offered.length > 1 || also ? <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
         <legend className="mb-2 p-0 text-[15px] font-semibold text-ink">{also ? 'In the same tube' : 'For which tests?'}</legend>
         {problem?.at === 'tests' ? <p id={`${id}-none`} className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null}
-        {offered.map(test => <Tick key={test.workItemId} id={`${id}-${test.workItemId}`} on={chosen.has(test.workItemId)} describedBy={problem?.at === 'tests' ? `${id}-none` : undefined}
+        {offered.map(test => <Tick key={test.workItemId} id={`${id}-${test.workItemId}`} on={chosen.has(test.workItemId)} describedBy={problem?.at === 'tests' ? `${id}-none` : also ? `${id}-also` : undefined}
           onTick={on => pick(test.workItemId, on)}>{test.testName}</Tick>)}
       </fieldset> : null}
       {problem?.at === 'save' ? <Alert intent="error" size="sm">{problem.text}</Alert> : null}

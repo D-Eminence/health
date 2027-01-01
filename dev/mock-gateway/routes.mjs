@@ -786,6 +786,7 @@ const pocCatalogue = [
   pocItem('cat-al', 'drug', 'Artemether/Lumefantrine', { strength: '80/480 mg', form: 'tablet', packSize: 'Pack of 6' }, 3500, { 'hmo-nhia': 2500, 'hmo-hygeia': 3200 }),
   pocItem('cat-vitc', 'drug', 'Vitamin C', { strength: '100 mg', form: 'tablet', packSize: 'Strip of 10', prescriptionOnly: false }, 500),
   pocItem('cat-fbc', 'lab_test', 'Full blood count', { packSize: 'Blood, EDTA tube' }, 4000, { 'hmo-nhia': 3000, 'hmo-hygeia': 3800 }),
+  pocItem('cat-widal', 'lab_test', 'Widal test', { packSize: 'Blood' }, 3000),
   pocItem('cat-mp', 'lab_test', 'Malaria parasite test', { packSize: 'Blood film' }, 3500, { 'hmo-nhia': 2500 }),
   pocItem('cat-fbs', 'lab_test', 'Fasting blood sugar', { packSize: 'Blood, fluoride tube' }, 2500, { 'hmo-axa': 2300 }),
   pocItem('cat-ua', 'lab_test', 'Urinalysis', { packSize: 'Urine, clean catch' }, 2000),
@@ -892,7 +893,7 @@ const pocBills = [
   pocBill('bill-rx-7', 'pharmacy', `${POC_PID}6`, [['cat-al', 1, 'rx-7']], { payments: [pocPayment('cash', 1500, { receivedAt: iso(-3 * MIN) })], ago: 4 }),
   pocBill('bill-lw-1', 'lab', DEMO_PATIENT_ID, [['cat-fbc', 1, 'lw-1']], { payments: [pocPayment('hmo', 3000, { hmoId: 'hmo-nhia', reference: 'NHIA-77120' }), pocPayment('cash', 1000)], receiptNumber: 'R-000390', ago: 42 }),
   pocBill('bill-lw-2', 'lab', DEMO_PATIENT_ID, [['cat-mp', 1, 'lw-2']], { ago: 16 }),
-  pocBill('bill-lw-3', 'lab', `${POC_PID}7`, [['cat-fbs', 1, 'lw-3']], { ago: 9 }),
+  pocBill('bill-lw-3', 'lab', `${POC_PID}7`, [['cat-fbs', 1, 'lw-3'], ['cat-fbc', 1, 'lw-3b'], ['cat-mp', 1, 'lw-3c'], ['cat-widal', 1, 'lw-3d']], { ago: 9 }),
   pocBill('bill-otc-1', 'pharmacy', null, [['cat-vitc', 2], ['cat-pcm-syr', 1]], { ago: 2 }),
   pocBill('bill-lab-ua', 'lab', `${POC_PID}2`, [['cat-ua', 1], ['cat-fbc', 1]], { payments: [pocPayment('transfer', 6000, { reference: 'FBN/0091/7723', receivedAt: iso(-25 * MIN) })], receiptNumber: 'R-000389', ago: 28 }),
 ]
@@ -1296,7 +1297,7 @@ labWork.push(
 labWalkIn('L-000121', ['Halima Yusuf', 'female', '1974-06-02', null, '+2348035550101'], [['lw-3', 'Fasting blood sugar', GREY], ['lw-3b', 'Full blood count', PURPLE], ['lw-3c', 'Malaria parasite test', PURPLE], ['lw-3d', 'Widal test', null]],
   { ago: 8, clinicalNote: 'Thirst and tiredness. Rule out diabetes.',
     outside: { prescriberName: 'Dr Funmi Adeyemi', facilityName: 'Grace Family Clinic', writtenOn: iso(-1 * DAY).slice(0, 10), prescriberEmail: 'f.adeyemi@graceclinic.example', prescriberPhone: '+2348021112233', photoFileId: null } })
-labWalkIn('L-000120', ['Sade Cole', 'female', '2026-11-20', null, '+2348055501020'], [['lw-9', 'Full blood count', PURPLE]],
+labWalkIn('L-000120', ['Sade Cole', 'female', '2026-11-20', null, '+2348055501020'], [['lw-9', 'Full blood count', PURPLE, { bill: labPaid(7) }]],
   { ago: 30, guardian: { name: 'Kemi Cole', relation: 'mother', phone: '+2348055501020' } })
 labWalkIn('L-000118', ['Blessing Okon', 'female', null, { value: 26, unit: 'years' }, null],
   [['lw-10', 'Full blood count', PURPLE, { bill: labPaid(6), sample: walkInSample(50), walkIn: { takeAgain: true, call: { about: 'new_sample', state: null, dueAt: iso(20 * MIN), lateAt: null } } }]],

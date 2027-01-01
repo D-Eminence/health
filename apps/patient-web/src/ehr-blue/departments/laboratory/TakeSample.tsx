@@ -57,7 +57,7 @@ const words = (typed: string) => typed.trim().replace(/\s+/g, ' ')
 /** What is still wrong, the first to go to first. `half`: a date typed by half reads as empty, and would send the time of the press. */
 function wrongWith(draft: Draft, { paper, tests, kinds }: { paper: boolean; tests: readonly WalkInRequestTest[]; kinds: ReadonlySet<string> }, received: boolean): Problem | null {
   const unticked = ([['person', draft.person], ['slip', draft.slip], ['paper', draft.paper || !paper]] as const).find(([, ticked]) => !ticked)
-  if (unticked) return { box: unticked[0], text: WALK_IN_WORDS.SAMPLE_CHECKS_NEEDED! }
+  if (unticked) return { box: unticked[0], text: 'Tick each one first.' }
   if (tests.length === 0) return { box: 'tests', text: 'Tick at least one test.' }
   const unsaid = tests.find(test => kinds.has(test.workItemId) && words(draft.kinds[test.workItemId] ?? '').length < 2)
   if (unsaid) return { box: `kind-${unsaid.workItemId}`, text: WALK_IN_WORDS.SPECIMEN_TYPE_NEEDED! }
@@ -262,7 +262,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
             return <div key={key} role="group" aria-label={tube ?? 'Tube not listed'} className="flex flex-col gap-2 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="m-0 text-[15px] font-semibold text-ink">{tube ?? 'No tube is listed for this test'}</p>
-                <Button id={`${box}-open`} size="sm" variant="ghost" onClick={() => { const { [listed]: _, ...rest } = draft.tubes; set({ tubes: other === undefined ? { ...rest, [listed]: '' } : rest }); focus(other === undefined ? box : `${box}-open`) }}>
+                <Button id={`${box}-open`} size="sm" onClick={() => { const { [listed]: _, ...rest } = draft.tubes; set({ tubes: other === undefined ? { ...rest, [listed]: '' } : rest }); focus(other === undefined ? box : `${box}-open`) }}>
                   {other === undefined ? 'Another tube' : 'The listed tube'}<span className="sr-only">: {tests.map(test => test.testName).join(', ')}</span></Button>
               </div>
               {other !== undefined ? <Field label="Which tube did you use?" htmlFor={box} hint="Leave it empty if it was the listed one." hintId={`${box}-hint`}>
@@ -288,7 +288,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
         <div className="flex flex-col gap-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
             <span aria-hidden="true" className="text-[15px] text-ink">Drawn by</span>
-            <Segmented ariaLabel="Drawn by" value={draft.by} onChange={by => { set({ by }); if (by === 'other') focus('lab-take-drawer', true) }} options={[{ value: 'me', label: 'Me' }, { value: 'other', label: 'Someone else' }]} />
+            <Segmented ariaLabel="Drawn by" value={draft.by} onChange={by => set({ by })} options={[{ value: 'me', label: 'Me' }, { value: 'other', label: 'Someone else' }]} />
           </div>
           {draft.by === 'other' ? <Field label="Name of who drew it" htmlFor="lab-take-drawer" error={errorAt('drawer')} errorId="lab-take-drawer-wrong">
             <Input id="lab-take-drawer" value={draft.drawer} maxLength={120} autoComplete="off" className="h-11" {...marked('drawer')} onChange={event => set({ drawer: event.target.value })} />
@@ -336,7 +336,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
             <p className="m-0 text-[14px] text-ink-2 break-words">{[tube, `drawn ${formatDateTime(tests[0]!.sample!.collectedAt)}${tests[0]!.sample!.drawnBy ? ` by ${tests[0]!.sample!.drawnBy}` : ''}`].filter(Boolean).join(' · ')}</p>
           </div>
           {permissions.includes('lab.specimen.reject') && tests.every(test => !test.resultId) ? <SampleNoGood facilityId={facilityId} requestId={row.requestId} tests={tests} known={request.tests} subject={subject}
-            onSaved={ids => { setHere(current => new Map([...current].filter(([id]) => !ids.includes(id)))); setNotice(''); setLate(false); read.reload(); onChanged(); focus('lab-record-title', true) }} /> : null}
+            onSaved={ids => { setHere(current => new Map([...current].filter(([id]) => !ids.includes(id)))); setNotice(''); setLate(false); read.reload(); onChanged(); focus('lab-record-title') }} /> : null}
         </div>)}
       </div>
       {!asked ? <div className="border-t border-line p-5"><FormActions sticky={false}>
