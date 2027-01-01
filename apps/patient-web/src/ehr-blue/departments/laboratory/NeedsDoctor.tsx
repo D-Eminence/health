@@ -1,6 +1,5 @@
 import type { LabResult } from '../../../staff/api'
 import { isCritical } from '../../../staff/labWithdrawal'
-import { FLAG_WORDS } from './labText'
 import { Choose } from './Tick'
 
 /*
@@ -24,7 +23,7 @@ export function NeedsDoctor({ id, answer, onAnswer, wrong, result }: {
       {[true, false].map(critical => <Choose key={String(critical)} id={critical ? id : `${id}-no`} name={id} on={answer === critical} describedBy={wrong ? `${id}-wrong` : undefined}
         onChoose={() => onAnswer(critical)}>{critical ? 'Yes' : 'No'}</Choose>)}
     </div>
-    <div role="status">{flagged ? <p className="m-0 text-[14px] text-ink-2">It is flagged “{FLAG_WORDS.critical_candidate}”, and “No” doesn’t take that away. If the flag is wrong, close this and correct the result first: the same value, the right
-      flag, and the reason “Flag corrected”.</p> : null}</div>
+    <div role="status">{flagged ? <p className="m-0 text-[14px] text-ink-2">It is flagged critical, and “No” doesn’t take the flag away. If the flag is wrong, close this and correct the result first: the same value, the right flag, and the
+      reason “Flag corrected”.</p> : null}</div>
   </div>
 }

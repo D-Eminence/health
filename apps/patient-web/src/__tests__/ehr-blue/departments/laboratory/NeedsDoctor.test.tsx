@@ -175,7 +175,7 @@ describe('whoever checks a walk-in’s result', () => {
   it('hears that “No” takes no flag away', async () => {
     await open(entered({}, { abnormalFlag: 'critical_candidate' }))
     await window_()
-    const hint = () => text().includes('“No” doesn’t take that away')
+    const hint = () => text().includes('“No” doesn’t take the flag away')
     expect(hint()).toBe(false)
     answer('No'); expect(hint()).toBe(true)
     answer('Yes'); expect(hint()).toBe(false)
@@ -184,7 +184,7 @@ describe('whoever checks a walk-in’s result', () => {
   it('hears nothing of a flag that isn’t there', async () => {
     await open()
     await window_(); answer('No')
-    expect(text()).not.toContain('take that away')
+    expect(text()).not.toContain('take the flag away')
   })
 
   it.each([
@@ -209,6 +209,14 @@ describe('whoever checks a walk-in’s result', () => {
     expect(screen.queryByText(QUESTION)).toBeNull()
     why('Ready'); await click(RELEASE, sheet)
     expect(api.releaseLabResult).toHaveBeenCalledWith(DEMO_LABORATORY_ID, checked(), 'Ready')
+  })
+
+  it.each([['a critical one', { about: 'critical', state: 'release_first', dueAt: null, lateAt: null }, ' Critical: call needed.'], ['any other', null, '']] as const)('is told at the release of %s who waits for a call', async (_what, call, words) => {
+    api.releaseLabResult.mockResolvedValue(released())
+    await open(checked(), item(walkInRow({ call })))
+    const sheet = await window_(RELEASE)
+    why('Ready'); await click(RELEASE, sheet)
+    expect(screen.getByText(/version was released/).textContent).toBe(`This exact verified result version was released.${words}`)
   })
 
   it.each([['a hospital’s result', DEMO_LABORATORY_ID, undefined], ['a real laboratory, whatever its list says', 'b1b2b3b4-0000-4000-8000-000000000001', walkInRow()]])('asks nothing of %s', async (_what, id, walkIn) => {

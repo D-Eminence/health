@@ -18,6 +18,7 @@ import { BILLING_WORDS } from '../commerce/api'
 import { errorText } from '../parts/errors'
 import { dateText } from '../parts/format'
 import { NEEDS_DOCTOR, NeedsDoctor } from './NeedsDoctor'
+import { callText } from './walkInRow'
 import {
   ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, noFlagBecause, reasonLength, reasonProblem,
   RESULT_WORDS, revisionText, SPECIMEN_WORDS, typedResult,
@@ -717,7 +718,7 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
       if (decision === 'selfCheck') await staffApi.verifyLabResult(facilityId, result, reason, { selfCheck: true, ...checked })
       else if (decision === 'verify') await (checked ? staffApi.verifyLabResult(facilityId, result, reason.trim(), checked) : staffApi.verifyLabResult(facilityId, result, reason.trim()))
       else await staffApi.releaseLabResult(facilityId, result, reason.trim())
-      setAsking(false); onDone(checked && critical ? `${words.done} Critical: release now.` : words.done, execution)
+      setAsking(false); onDone(checked && critical ? `${words.done} ${callText({ about: 'critical', state: 'release_first' })}` : words.done, execution)
     } catch (caught) {
       const said = decisionProblem(caught, routed)
       if (selfCheck && isHidApiError(caught) && REASON_REFUSED.has(caught.code)) {

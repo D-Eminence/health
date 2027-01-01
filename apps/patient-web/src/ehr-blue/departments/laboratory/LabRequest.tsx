@@ -31,7 +31,7 @@ import { Labels, usePrint } from './labPrint'
 import { RequestLink } from './RequestLinks'
 import { SampleNoGood } from './SampleNoGood'
 import { numberToCall, tubeLabels, tubeOf, useWalkInRequest } from './walkInRequest'
-import { walkInSays } from './walkInRow'
+import { callText, walkInSays } from './walkInRow'
 import { callAddress, callNext, callWord } from './calls'
 import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabStepOn, type LabSubject } from './labSteps'
 import { asShown, CHANGED_FIRST, changedMeanwhile, correctionWaiting, LAB_RESULTS_HIDDEN, labResultsReadDoubt, MOVED_ON, TYPED_BEFORE, stampText } from './labText'
@@ -449,7 +449,9 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
           </div> : overWithdrawn(execution) ? <>
             <Alert intent="warning" size="sm" live={false}>An earlier version of this result was withdrawn, so this one can’t be checked or released. Withdraw it too.</Alert>
             <div className="flex flex-col gap-1"><p className="m-0 text-title-3 text-ink break-words">{execution.test.name}</p><ResultValue result={execution.result!} /></div>
-          </> : <CheckStep {...step} execution={execution} counter={checkedFor} />}
+          </> : <CheckStep {...step} execution={execution} counter={checkedFor}
+            // Once a critical result is released somebody has to call: said with it, as the row's own words above are read out to nobody.
+            onDone={(message, on) => done(walkIn?.call?.about === 'critical' && execution.result?.status === 'verified_not_released' ? `${message} ${callText({ ...walkIn.call, state: 'needed' })}` : message, on)} />}
           {!isCorrecting(execution) ? <div className="flex flex-wrap gap-2 empty:hidden">
             {canCorrect(execution) ? <Button variant="ghost" icon={Pencil} onClick={() => setCorrecting(resultShown(execution))}>
               Correct<span className="sr-only">: {execution.test.name}</span></Button> : null}
