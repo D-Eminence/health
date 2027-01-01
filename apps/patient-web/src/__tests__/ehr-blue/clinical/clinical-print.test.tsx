@@ -147,6 +147,21 @@ describe('clinical paper words', () => {
       expect.objectContaining({ key: 'r3', value: 'Negative', range: '', flag: '' }),
     ])
   })
+
+  it('says of a corrected lab result which one it replaces: the last one released before it, never one that wasn’t', () => {
+    const of = (...revisions: LabResultRevision[]) => labPaperLines([{ id: 'r1', status: 'released', revisions }])[0]!.corrected
+    const first = revision({ version: 1, releasedAt: '2026-10-09T12:00:00.000Z' })
+    const second = revision({ version: 2, releasedAt: '2026-10-10T08:30:00.000Z' })
+    expect(of(first)).toBeNull()
+    expect(of(first, second)).toBe('Corrected result: replaces the one released on 9 Oct 2026, 13:00.')
+    // A paper of the first one may still be about, too.
+    expect(of(first, second, revision({ version: 3 }))).toBe('Corrected result: replaces the one released on 10 Oct 2026, 09:30, and any before it.')
+    // A version that was never released isn't on any paper; one released at a time that isn't sent still is.
+    expect(of(revision({ version: 1, releaseStatus: 'verified_not_released', releasedAt: null }), second)).toBeNull()
+    expect(of(revision({ version: 1, releasedAt: null }), second)).toBe('Corrected result: replaces an earlier one.')
+    // A correction that isn't released yet: the paper has the first one still.
+    expect(of(first, revision({ version: 2, releaseStatus: 'not_released', releasedAt: null }))).toBeNull()
+  })
 })
 
 describe('clinical paper', () => {
@@ -161,6 +176,16 @@ describe('clinical paper', () => {
       'For Ada Example, HID-AB12CD. 1 medicine. Allergies: at the top of the first page.']) {
       expect(paper).toContain(words)
     }
+  })
+
+  it('prints under a corrected result which one it replaces, over the whole width', () => {
+    const line = { key: 'r1', value: '9.8 g/dL', text: false, range: '12.0-15.5', flag: 'Low', released: '10 Oct 2026' }
+    const corrected = 'Corrected result: replaces the one released on 9 Oct 2026, 13:00.'
+    const { container } = render(<LabResultPaper facility="Demo Hospital" patient={PATIENT} test="Haemoglobin" printedAt="16 Nov 2026"
+      lines={[{ ...line, corrected }, { ...line, key: 'r2', value: '4.1 g/dL', corrected: null }]} />)
+    expect([...container.querySelectorAll('tbody tr')].map(row => [...row.children].map(cell => cell.textContent)))
+      .toEqual([['9.8 g/dL', '12.0-15.5', 'Low', '10 Oct 2026'], [corrected], ['4.1 g/dL', '12.0-15.5', 'Low', '10 Oct 2026']])
+    expect(container.querySelector('td[colspan="4"]')!.textContent).toBe(corrected)
   })
 
   it('keeps its last line with the signature, so that no sheet holds that line alone', () => {

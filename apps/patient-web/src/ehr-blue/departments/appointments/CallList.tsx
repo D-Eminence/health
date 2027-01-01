@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import { isHidApiError } from '@hid/http'
 import { formatDateTime, formatPhone } from '@hid/ui/display'
 import { EhrButton, EhrEmptyState, EhrField, EhrInput, EhrSelect } from '@hid/ui/ehr'
-import { startPrint, type PaperPrint, type PrintJob } from '../../../print/printPaper'
+import { useNotPrinted } from '../../../print/notPrinted'
+import { startPrint, type PaperPrint, type PdfLost, type PrintJob } from '../../../print/printPaper'
 import { appointmentsApi, type AppointmentCallListItem } from '../../../staff/api'
 import { PrintHeader } from '../../frame/PrintHeader'
 import { useDeptAccess } from '../parts/access'
@@ -43,15 +44,15 @@ const CALL_LIST_PAPER: PaperPrint = { size: 'A4', kind: 'Call list' }
  * prints in the commit that shows it, and it goes once it has printed.
  */
 function useCallListPrint() {
-  const [paper, setPaper] = useState<{ node: ReactNode; round: number; job: PrintJob } | null>(null)
+  const [paper, setPaper] = useState<{ node: ReactNode; round: number; job: PrintJob; tell: (what: PdfLost) => void } | null>(null)
   const area = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (!paper) return
-    return paper.job.run(area.current, () => setPaper(current => current?.round === paper.round ? null : current))
+    return paper.job.run(area.current, () => setPaper(current => current?.round === paper.round ? null : current), paper.tell)
   }, [paper])
-  const print = useCallback((node: ReactNode) => {
+  const print = useCallback((node: ReactNode, tell: (what: PdfLost) => void) => {
     const job = startPrint(CALL_LIST_PAPER)
-    setPaper(current => ({ node, round: (current?.round ?? 0) + 1, job }))
+    setPaper(current => ({ node, round: (current?.round ?? 0) + 1, job, tell }))
   }, [])
   const portal = paper && typeof document !== 'undefined'
     ? createPortal(<div ref={area} data-call-list-print="" aria-hidden="true">{paper.node}</div>, document.body)
@@ -72,6 +73,7 @@ function CallListPage({ facilityId, initialDay }: { readonly facilityId: string;
   const reading = useRef<AbortController | null>(null)
   const key = JSON.stringify([day, clinicId])
   const { print, area } = useCallListPrint()
+  const { tell, notPrinted } = useNotPrinted()
 
   const load = useCallback(async () => {
     reading.current?.abort()
@@ -109,13 +111,14 @@ function CallListPage({ facilityId, initialDay }: { readonly facilityId: string;
   function printList() {
     if (!items || items.length === 0) return
     print(<CallListPaper facility={facilityName} day={day} clinic={clinicName} items={items} names={names} me={membershipId}
-      printedAt={formatDateTime(new Date().toISOString())} />)
+      printedAt={formatDateTime(new Date().toISOString())} />, tell())
   }
 
   return (
     <DeptPage eyebrow="Appointments" title="Call list" description="Booked patients for one day, with the phone this facility recorded, to call and confirm."
       onBack={() => navigate(BASE)} backLabel="Back to appointments" className="hid-ehr-dept-appointments hid-ehr-dept-appointments-call"
       secondaryActions={<EhrButton variant="secondary" disabled={!items || items.length === 0} onClick={printList}>Print</EhrButton>}>
+      {notPrinted}
       <DeptSection title="Which day" headingId="call-list-filters-title">
         <div className="hid-ehr-dept-form-grid" role="group" aria-labelledby="call-list-filters-title">
           <EhrField label="Day" controlId="call-list-day" hint={isDay(day) ? dayText(day) : 'Choose a day.'}>

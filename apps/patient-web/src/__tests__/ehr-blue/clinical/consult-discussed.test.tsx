@@ -123,6 +123,8 @@ beforeEach(() => {
 })
 
 /** Every sentence on the page, dialogs included, about the patient's chat. */
+/** What the results' own line says; "Not printed" has a line of its own beside Print. */
+const status = () => screen.getAllByRole('status').find(line => !line.hasAttribute('data-not-printed'))!.textContent
 const aboutChat = () => [...document.querySelectorAll('p, [role="alertdialog"] > div:not(:has(p))')].map(node => node.textContent ?? '').filter(words => /chat/i.test(words))
 const pressMark = () => { fireEvent.click(screen.getByRole('button', { name: MARK })); return screen.getByRole('alertdialog') }
 const confirmMark = async (answer: ReturnType<typeof marked>) => {
@@ -559,7 +561,7 @@ describe('Discussed with the patient', () => {
     expect(await screen.findByText('Version 2')).toBeTruthy()
     expect(await screen.findByText(ON_DATE)).toBeTruthy()
     // Which mark was withdrawn is said, so it isn't taken for the one shown.
-    expect(screen.getByRole('status').textContent).toBe('Result 1, version 1: the mark was withdrawn.')
+    expect(status()).toBe('Result 1, version 1: the mark was withdrawn.')
     expect(screen.queryByText(/^Mark withdrawn/)).toBeNull()
     expect(screen.queryByRole('button', { name: MARK })).toBeNull()
     expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(2)
@@ -574,10 +576,10 @@ describe('Discussed with the patient', () => {
     openWithdraw('marked_in_error', 'Marked by mistake')
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw the mark' }))
     expect(await screen.findByRole('alert')).toBeTruthy()
-    expect(screen.getByRole('status').textContent).toBe('Result 1, version 1: the mark was withdrawn.')
+    expect(status()).toBe('Result 1, version 1: the mark was withdrawn.')
     fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
     expect(await screen.findByText('Mark withdrawn on 4 Nov 2026: marked by mistake.')).toBeTruthy()
-    expect(screen.getByRole('status').textContent).toBe('')
+    expect(status()).toBe('')
   })
 
   it('counts the withdrawal reason in characters, not UTF-16 units: 7 emoji are too few, 501 letters too many, 500 emoji are sent', async () => {
@@ -799,7 +801,6 @@ describe('a result the laboratory withdrew', () => {
       fireEvent.click(screen.getAllByRole('button', { name: MARK })[0]!)
       await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: MARK })) })
     }
-    const status = () => screen.getByRole('status').textContent
 
     it('is read again by itself once the mark is refused: its value goes, and it says what to tell the patient', async () => {
       await open([result(), result({ id: 'result-2' })], list(row(), row({ resultId: 'result-2' })))
@@ -1031,11 +1032,11 @@ describe('a mark or a withdrawal with no clear answer', () => {
     calls.list.mockResolvedValue(list(row({ resultVersion: 2 })))
     await markNow()
     expect(await screen.findByText('Version 2')).toBeTruthy()
-    expect(screen.getByRole('status').textContent).toBe('Result 1, version 1: Health ID did not confirm the mark, so it isn\'t known whether it was marked as discussed with the patient.')
+    expect(status()).toBe('Result 1, version 1: Health ID did not confirm the mark, so it isn\'t known whether it was marked as discussed with the patient.')
     expect(await screen.findByRole('button', { name: MARK })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
     await screen.findByText('Version 2')
-    expect(screen.getByRole('status').textContent).not.toMatch(/confirm/)
+    expect(status()).not.toMatch(/confirm/)
   })
 
   it('a withdrawal that is read as done says so, as one that was answered', async () => {
@@ -1044,7 +1045,7 @@ describe('a mark or a withdrawal with no clear answer', () => {
     calls.list.mockResolvedValue(list(row({ discussion: WITHDRAWN })))
     await withdrawNow()
     expect(await screen.findByText('Mark withdrawn on 4 Nov 2026: marked by mistake.')).toBeTruthy()
-    expect(screen.getByRole('status').textContent).toBe('Result 1, version 1: the mark was withdrawn.')
+    expect(status()).toBe('Result 1, version 1: the mark was withdrawn.')
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -1095,7 +1096,6 @@ describe('a mark or a withdrawal with no clear answer', () => {
     const LOST = new HidApiError(504, 'Gateway timeout')
     const MARK_UNKNOWN = 'Result 1, version 1: Health ID did not confirm the mark, so it isn\'t known whether it was marked as discussed with the patient.'
     const WITHDRAW_UNKNOWN = 'Result 1, version 1: Health ID did not confirm the withdrawal, so it isn\'t known whether the mark was withdrawn.'
-    const status = () => screen.getByRole('status').textContent
 
     /** The change is on its way, the results are read again, and its answer is lost: they are read once more, the marks when `marks` answers. */
     async function lose(change: 'mark' | 'withdraw') {

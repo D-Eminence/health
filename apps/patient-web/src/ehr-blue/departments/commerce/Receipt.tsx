@@ -7,6 +7,7 @@ import { naira } from './money'
 import { moneyGivenBack, onlyWaiting, refundedSale, waitingForCheckKobo, WAITING_FOR_CHECK } from './billState'
 import { PrintHeader } from '../../frame/PrintHeader'
 import './commerce.css'
+import { useNotPrinted } from '../../../print/notPrinted'
 import { printReceipt } from '../../../print/printPaper'
 
 /** "18 Nov 2026, 14:05", Lagos time (Q181 A, Q182 A). */
@@ -45,6 +46,7 @@ export function Receipt({ bill, receipt, facilityName, hmos = [], footer, onDone
   readonly onDone?: () => void
   readonly className?: string
 }) {
+  const { tell, notPrinted } = useNotPrinted()
   const shown = receipt?.bill ?? bill
   const number = receipt?.receiptNumber ?? shown.receiptNumber ?? null
   const facility = receipt?.facility.name ?? facilityName ?? null
@@ -124,7 +126,8 @@ export function Receipt({ bill, receipt, facilityName, hmos = [], footer, onDone
 
       {onDone ? (
         <FormActions sticky={false}>
-          <Button icon={Printer} onClick={event => printReceipt(event.currentTarget)}>Print</Button>
+          {notPrinted}
+          <Button icon={Printer} onClick={event => printReceipt(event.currentTarget, 'receipt', tell())}>Print</Button>
           <Button variant="primary" onClick={onDone}>Done</Button>
         </FormActions>
       ) : null}

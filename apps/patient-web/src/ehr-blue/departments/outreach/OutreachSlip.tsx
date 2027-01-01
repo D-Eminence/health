@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import type { OutreachCampaign, OutreachCase } from '../../../staff/api'
 import { dateText } from '../parts/format'
 import { PrintHeader } from '../../frame/PrintHeader'
-import { startPrint, type PrintJob } from '../../../print/printPaper'
+import { startPrint, type PdfLost, type PrintJob } from '../../../print/printPaper'
 import { ageText, caseName, isMinor, sexText } from './outreachParts'
 import './outreachSlip.css'
 
@@ -32,18 +32,18 @@ export const FORGOT_PASSWORD = 'To start using your Health ID, open the Health I
 /**
  * Prints a slip: it is put under <body> (outreachSlip.css hides it on screen and prints it alone), it prints in the
  * commit that shows it (as a PDF in Safari, printPaper.ts: no browser prints its web address on it), and it goes once
- * it has printed. Its title names the facility, never the person.
+ * it has printed. Its title names the facility, never the person. `tell`: the button's page, where it wasn't printed.
  */
 export function useSlipPrint() {
-  const [slip, setSlip] = useState<{ node: ReactNode; round: number; job: PrintJob } | null>(null)
+  const [slip, setSlip] = useState<{ node: ReactNode; round: number; job: PrintJob; tell: (what: PdfLost) => void } | null>(null)
   const area = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (!slip) return
-    return slip.job.run(area.current, () => setSlip(current => current?.round === slip.round ? null : current))
+    return slip.job.run(area.current, () => setSlip(current => current?.round === slip.round ? null : current), slip.tell)
   }, [slip])
-  const print = useCallback((node: ReactNode) => {
+  const print = useCallback((node: ReactNode, tell: (what: PdfLost) => void) => {
     const job = startPrint({ size: 'A6', kind: 'Registration slip' })
-    setSlip(current => ({ node, round: (current?.round ?? 0) + 1, job }))
+    setSlip(current => ({ node, round: (current?.round ?? 0) + 1, job, tell }))
   }, [])
   const portal = slip && typeof document !== 'undefined'
     ? createPortal(<div ref={area} data-outreach-slip="" aria-hidden="true">{slip.node}</div>, document.body)

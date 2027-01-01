@@ -18,6 +18,7 @@ import {
 } from './outreachParts'
 import { LINKS_LATER } from './outreachGroup'
 import { GetHealthIdNow, GUARDIAN_MUST_AGREE } from './GetHealthIdNow'
+import { useNotPrinted } from '../../../print/notPrinted'
 import { HealthChecks, leaveHealthChecks } from './HealthChecks'
 import { AGE_NOT_SAVED, LEAVE_AGE, useCorrectAge } from './correctAge'
 import type { AgeNow } from './OutreachCaseList'
@@ -128,14 +129,23 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   const [refusedUnder18, setRefusedUnder18] = useState(false)
   const [checksServed, setChecksServed] = useState(true)
   const { print, area: slipArea } = useSlipPrint()
+  const slipAbove = useNotPrinted()
+  const slipBelow = useNotPrinted()
   const age = useCorrectAge({ facilityId, item, campaign, canWrite: canWrite && Boolean(onAge), group, onAge, onChanged })
-  const printSlip = () => {
-    if (healthIdHold === 'claim') setHealthIdHold(null)
+  // The claim code shown is on a slip sent to print: leaving needn't wait for it, unless that slip wasn't printed.
+  const [codePrinted, setCodePrinted] = useState(false)
+  /** `from`: the button pressed, above or under their Health ID. Beside it, it is said if the slip wasn't printed. */
+  const printSlip = (from: typeof slipAbove) => {
+    // By the code and not by the hold: that is gone already at a second press, and then only the second slip's end is heard.
+    const withCode = Boolean(madeHere?.claimCode) && !isMinor(item)
+    if (withCode) setCodePrinted(true)
+    for (const place of [slipAbove, slipBelow]) if (place !== from) place.tell()
     const healthId = madeHere?.healthId ?? item.healthId
     print(<OutreachSlip groupName={facility?.name} campaign={campaign} item={item}
       healthId={healthId} claimCode={madeHere?.claimCode ?? keptClaimCode(actorId, facilityId, item.id, healthId)}
       claimExpiresAt={madeHere?.claimCode ? madeHere.claimExpiresAt : undefined}
-      byEmail={madeHere?.byEmail ?? healthIdMadeByEmail(item)} noneForMinor={noneForMinor} />)
+      byEmail={madeHere?.byEmail ?? healthIdMadeByEmail(item)} noneForMinor={noneForMinor} />,
+      from.tell(() => { if (withCode) setCodePrinted(false) }))
   }
 
   async function linkExisting(event: FormEvent<HTMLFormElement>) {
@@ -329,7 +339,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
     // One way back at the top-left, before the name (phone round 2, m2), and again at the end of the page, both named for
     // where they go. Both hold while the link is sent, a Health ID is made, or a claim code is not yet noted, so nothing is lost.
     // While the page scrolls, their name and "Next person" stay at the top (PersonPage.tsx).
-    <PersonPage name={caseName(item)} about={personAbout(item)} actions={<Button icon={Printer} onClick={printSlip}>Print slip</Button>} onBack={back} backLabel={backLabel}
+    <PersonPage name={caseName(item)} about={personAbout(item)} actions={<Button icon={Printer} onClick={() => printSlip(slipAbove)}>Print slip</Button>} onBack={back} backLabel={backLabel}
       held={held} onNext={next && (() => nextRef.current?.())}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
@@ -338,8 +348,9 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
           {next ? null : <span>{ageText(item)} · {sexText(item)}</span>}
           <span className="text-ink-3">Registered {dateText(item.createdAt)}</span>
           {age.button}
-          {next ? <Button icon={Printer} className="ml-auto" onClick={printSlip}>Print slip</Button> : null}
+          {next ? <Button icon={Printer} className="ml-auto" onClick={() => printSlip(slipAbove)}>Print slip</Button> : null}
         </div>
+        {slipAbove.notPrinted}
         {age.form}
         <ErrorBox message={listError} />
         {/* Mounted throughout, so what was recorded is announced. */}
@@ -369,7 +380,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
             {/* Where Outreach can make the Health ID (its registrations carry healthId), that comes first, and the person's own
                 sign-up is the fallback; elsewhere the sign-up is the way, while the registration waits for a Health ID. */}
             {(pending && !linked) || item.healthId
-              ? <CreateHealthId facilityId={facilityId} item={item} canWrite={canWrite} onPrintSlip={printSlip} onHold={setHealthIdHold} onToCheck={setHealthIdToCheck}
+              ? <CreateHealthId facilityId={facilityId} item={item} canWrite={canWrite} onPrintSlip={() => printSlip(slipBelow)} notPrinted={slipBelow.notPrinted} codePrinted={codePrinted} onHold={setHealthIdHold} onToCheck={setHealthIdToCheck}
                 onRefusedUnder18={() => setRefusedUnder18(true)} group={group} auto={created && group}
                 onCreated={made => { if (made) setMadeHere(made); void onChanged() }} /> : null}
             {/* Not once they have a Health ID, made here just now or before: signing up too would make them a second one. */}

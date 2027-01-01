@@ -1369,7 +1369,7 @@
   grid-column: 1 / -1;
 }
 
-/* A measurement's input with its flag beside it, as typed (outside the adult range). */
+/* A measurement's input with its flag beside it, as typed (outside the range for the age). */
 .hid-ehr .hid-ehr-clinical-triage-input {
   display: flex;
   align-items: center;

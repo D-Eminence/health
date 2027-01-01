@@ -65,6 +65,9 @@
 .hid-clinical-paper table { width: 100%; border-collapse: collapse; text-align: left; }
 .hid-clinical-paper th, .hid-clinical-paper td { border-bottom: .5pt solid #999; padding: 1mm 2mm 1mm 0; vertical-align: top; }
 .hid-clinical-paper th { border-bottom: 1pt solid #000; }
+/* A corrected result, and which one it replaces, on the line under it: read as one. */
+.hid-clinical-paper tr.hid-clinical-paper-replaces { break-after: avoid; page-break-after: avoid; }
+.hid-clinical-paper tr.hid-clinical-paper-replaces td { border-bottom: 0; padding-bottom: 0; }
 .hid-clinical-paper-note { white-space: pre-wrap; }
 .hid-clinical-paper-lines { white-space: pre-line; }
 .hid-clinical-paper-sign { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4mm 8mm; margin-top: 6mm; break-inside: avoid; page-break-inside: avoid; }

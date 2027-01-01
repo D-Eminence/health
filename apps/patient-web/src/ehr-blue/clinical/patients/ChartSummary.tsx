@@ -11,10 +11,10 @@ import { orderStatusLabel, ownDepartment } from '../consult/orders/orders'
 import { labNeedsAttention, ownProgressWords } from '../consult/orders/progress'
 import { fromPatient } from '../parts/cameFrom'
 import type { Chart } from '../parts/chart'
-import { ageInYears, courseWords, decimalText, formatDate, formatWhen, statusWords } from '../parts/format'
+import { courseWords, decimalText, formatDate, formatWhen, statusWords } from '../parts/format'
 import { useWorkspaceHref } from '../parts/Workspace'
 import { recordKey } from '../triage/records'
-import { vitalFlag, worstFlag } from '../triage/ranges'
+import { marksNote, vitalFlag, vitalsAge, worstFlag, type VitalsAge } from '../triage/ranges'
 import { VITAL_FIELDS, bodyMassIndex, vitalNumber } from '../triage/vitals'
 import {
   PROGRESS_UNKNOWN, parseChartSummary, type ChartList, type ChartSummary as Summary, type LatestVital,
@@ -26,9 +26,6 @@ export const REFRESH_FAILED = 'Couldn’t refresh the chart summary'
 
 /** Said whether or not there are rows: every list here is this facility's alone, and a list with one medicine looks complete too. */
 export const ONLY_FROM_HERE = 'Only what this facility recorded, and only what your role may see. Ask the patient about anything from elsewhere, on paper or in an old Health ID.'
-
-/** In a child's vitals: the marks and the BMI go by adults' ranges, and an unmarked value would read as a normal one. */
-export const NO_MARKS_FOR_A_CHILD = 'High and Low aren’t marked for a child, and the BMI isn’t worked out: the ranges here are for adults.'
 
 type Read =
   | { readonly status: 'loading' }
@@ -106,17 +103,17 @@ export function ChartSummary({ chart, canStart, opens, fallback }: {
       actions={read.status === 'shown' ? <Button size="sm" icon={RotateCcw} aria-disabled={busy || undefined} aria-busy={busy || undefined}
         onClick={() => void refresh()}>{busy ? 'Refreshing…' : 'Refresh'}</Button> : undefined} />
     {read.status === 'loading' ? <LoadingRows rows={3} label="Loading the chart summary" />
-      : <SummarySections summary={read.summary} canStart={canStart} child={(ageInYears(chart.facts.dateOfBirth) ?? 18) < 18} laboratory={ownDepartment('laboratory', chart.facilityName)}
+      : <SummarySections summary={read.summary} canStart={canStart} facts={chart.facts} laboratory={ownDepartment('laboratory', chart.facilityName)}
         consultOpen={opens('consult') && chart.can('ehr.encounter.read')} vitalsOpen={opens('triage')} />}
     {problem ? <div className="border-t border-line px-5 py-3"><Alert intent="error" title={REFRESH_FAILED}>{problem}</Alert></div> : null}
   </Card>
 }
 
-function SummarySections({ summary, canStart, child, laboratory, consultOpen, vitalsOpen }: {
+function SummarySections({ summary, canStart, facts, laboratory, consultOpen, vitalsOpen }: {
   summary: Summary
   canStart: boolean
-  /** Known to be under 18. */
-  child: boolean
+  /** The patient, for the age each latest vital goes by (vitalsAge). */
+  facts: Chart['facts']
   /** This hospital's own laboratory by name (ownDepartment), which a lab request it received names, as the Orders card does. */
   laboratory: string
   /**
@@ -129,6 +126,8 @@ function SummarySections({ summary, canStart, child, laboratory, consultOpen, vi
   const href = useWorkspaceHref()
   const back = fromPatient(href('open'))
   const { limits } = summary
+  /** The age a latest value goes by: the patient's when it was taken. */
+  const ageOf = (row: LatestVital) => vitalsAge(facts, row.recordedAt)
   /** A row's link into Consultation, or none where Consultation does not open for this role. */
   const consult = (path: string) => consultOpen ? { to: href.to('consult', path), state: back } : {}
   return <div className="divide-y divide-line">
@@ -152,12 +151,12 @@ function SummarySections({ summary, canStart, child, laboratory, consultOpen, vi
     {/* Shown by the Allergies card above; only a section left out is said here, where it would be. */}
     {summary.allergies.shown ? null : <Section title="Allergies" section={summary.allergies} empty="">{() => null}</Section>}
     <Section title="Latest vitals" section={summary.latestVitals} empty="No vitals recorded at this facility yet."
-      note={child && summary.latestVitals.shown && summary.latestVitals.value.length ? NO_MARKS_FOR_A_CHILD : null}>
+      note={summary.latestVitals.shown ? marksNote(summary.latestVitals.value.map(ageOf)) : null}>
       {rows => [...rows.map(row => <li key={row.measure}>
         <ListRow to={vitalsOpen ? href.to('triage', recordKey(row.encounterId, row.vitalId)) : undefined} state={vitalsOpen ? back : undefined}
-          title={<VitalTitle text={`${vitalLabel(row)}: ${vitalValue(row)}`} flag={child ? null : latestFlag(row)} />}
+          title={<VitalTitle text={`${vitalLabel(row)}: ${vitalValue(row)}`} flag={latestFlag(row, ageOf(row))} />}
           subtitle={[formatWhen(row.recordedAt), row.corrected ? 'Corrected' : ''].filter(Boolean).join(' · ') || undefined} />
-      </li>), ...(child ? [] : latestBmi(rows)).map(bmi => <li key="bmi">
+      </li>), ...latestBmi(rows, ageOf).map(bmi => <li key="bmi">
         <ListRow to={vitalsOpen ? href.to('triage', recordKey(bmi.reading.encounterId, bmi.reading.vitalId)) : undefined} state={vitalsOpen ? back : undefined}
           title={`BMI: ${bmi.value} kg/m²`}
           subtitle={[formatWhen(bmi.reading.recordedAt), bmi.corrected ? 'Corrected' : '', 'Worked out from weight and height'].filter(Boolean).join(' · ')} />
@@ -280,12 +279,12 @@ function vitalValue(row: LatestVital): string {
   return !unit ? value : unit === '%' ? `${value}%` : `${value} ${unit}`
 }
 
-/** A latest value's flag outside the adult range, as the vitals entry flags it (ranges.ts); blood pressure by its worse number. */
-function latestFlag(row: LatestVital): FlagLevel | null {
+/** A latest value's flag outside the range for its age, as the vitals entry flags it (ranges.ts); blood pressure by its worse number. */
+function latestFlag(row: LatestVital, age: VitalsAge): FlagLevel | null {
   if (typeof row.value !== 'number') {
-    return worstFlag(vitalFlag('systolicMmhg', row.value.systolicMmhg), vitalFlag('diastolicMmhg', row.value.diastolicMmhg))
+    return worstFlag(vitalFlag('systolicMmhg', row.value.systolicMmhg, age), vitalFlag('diastolicMmhg', row.value.diastolicMmhg, age))
   }
-  return row.measure === 'bloodPressure' ? null : vitalFlag(row.measure, row.value)
+  return row.measure === 'bloodPressure' ? null : vitalFlag(row.measure, row.value, age)
 }
 
 function VitalTitle({ text, flag }: { text: string; flag: FlagLevel | null }) {
@@ -297,11 +296,11 @@ function VitalTitle({ text, flag }: { text: string; flag: FlagLevel | null }) {
  * readings (a child's height months ago) is not worked out. Corrected when either value is, as their rows say. None,
  * or one.
  */
-function latestBmi(rows: readonly LatestVital[]): { value: string; reading: LatestVital; corrected: boolean }[] {
+function latestBmi(rows: readonly LatestVital[], ageOf: (row: LatestVital) => VitalsAge): { value: string; reading: LatestVital; corrected: boolean }[] {
   const weight = rows.find(row => row.measure === 'weightKg')
   const height = rows.find(row => row.measure === 'heightCm')
   if (!weight || !height || weight.vitalId !== height.vitalId) return []
-  const value = bodyMassIndex(weight.value, height.value)
+  const value = bodyMassIndex(weight.value, height.value, ageOf(weight))
   return value ? [{ value, reading: weight, corrected: weight.corrected || height.corrected }] : []
 }
 

@@ -1322,8 +1322,8 @@ result is saved with its follow-up not recorded yet (the result given in person,
 were referred), longest first, to a membership holding `outreach.sensitive-test.read`. It never says which test,
 the result or how many, and it says whom it can show (the campaigns this membership is in, and people in no
 campaign). It is read only when a person opens it or presses Refresh, stays in the page's memory while it is on
-screen, and is let go when it is left. While the phone holds sensitive results that were not sent, it never says
-that no one is waiting. Its button goes for ten minutes once Outreach has answered 404 (`outreachServed.ts`).
+screen, and is let go when it is left. While the phone holds sensitive results that were not sent, or its storage
+can't be read (`keepsSensitiveHere`), it never says that no one is waiting. Its button goes for ten minutes once Outreach has answered 404 (`outreachServed.ts`).
 
 A person opened from it has a page of their own (`FollowUpTests.tsx`), online only: it reads
 `/outreach/registration-cases/{id}/sensitive-tests`, shows the result and takes the follow-up, and saves straight to
@@ -1334,6 +1334,9 @@ what a colleague cleared or corrected since stays as they left it, a change to t
 asked about once, a result changed or withdrawn meanwhile is never put back, and after a save with no answer what
 Health ID holds is read before anything is said or sent again. Where that is what such a save sent, a colleague may
 have recorded the same, and nothing Health ID answers tells which: the page asks then too, without saying whose it is.
+Nor does it say so where this person may have saved from elsewhere: before the site was opened, in another tab, or from
+the phone's own queue (`followUpOwn.ts`). While a save with no answer may still get there and change what is recorded
+now, the page says that, and asks before it is left.
 
 On the hospital EHR's site, where workstations are often shared, the facts (an
 account id and display name, the hospital's and its campaigns' names) stay in
@@ -1466,6 +1469,14 @@ saved on the device. The PDF is never uploaded, its file name holds the bill's o
 person, and Health ID doesn't learn to whom, or whether, it was sent. The directions are in the page's memory only, never
 in browser storage: the page says that the Medicine list is their only copy, and asks before the next sale and before it is
 left while the list was neither printed, shared nor saved (Sign out doesn't ask).
+
+Every button that prints a paper says so when it wasn't printed, on the page, in the same words (`print/notPrinted.tsx`:
+`useNotPrinted`; prescriptions and letters take the words from there, and the counter keeps its own, as it also shares). The
+line is a live region that is always there, and the next press takes it away. A paper left behind, its page closed while the
+PDF was being made, never prints the page that is open now.
+
+The Health ID card has no Print of its own: the browser prints the page it is on. It prints in its own colours in either
+theme (`print.css`), and the person's allergies stand whole under it, as paper opens no list.
 
 ## Production requirements
 

@@ -100,14 +100,15 @@ export function Modal({ open: asked, onClose, title, description, children, foot
   useLayoutEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (!topRef.current()) return
+      // Under the lock screen, or with the part of the page it belongs to hidden, its keys stand down: Escape loses nothing.
+      if (!topRef.current() || ref.current?.closest('[inert], [hidden]')) return
       if (e.key === 'Escape') closeRef.current()
       else keepTabInside(e, ref.current)
     }
     document.addEventListener('keydown', onKey)
     const previous = document.activeElement as HTMLElement | null
     const box = ref.current
-    ;(box?.querySelector<HTMLElement>('[autofocus],input:not([type=hidden]),select,textarea') ?? box?.querySelector<HTMLElement>('button'))?.focus()
+    ;(box?.querySelector<HTMLElement>('[autofocus],input:not([type=hidden]):not(:disabled),select:not(:disabled),textarea:not(:disabled)') ?? box?.querySelector<HTMLElement>('button'))?.focus()
     return () => { document.removeEventListener('keydown', onKey); previous?.focus?.() }
   }, [open])
   if (!open) return null
@@ -151,7 +152,7 @@ export function Drawer({ open: asked, onClose, title, description, icon, childre
   useLayoutEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (!topRef.current()) return
+      if (!topRef.current() || ref.current?.closest('[inert], [hidden]')) return
       if (e.key === 'Escape') closeRef.current()
       else keepTabInside(e, ref.current)
     }

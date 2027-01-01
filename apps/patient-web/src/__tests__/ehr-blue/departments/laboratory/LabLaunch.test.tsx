@@ -446,6 +446,32 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
       printing.mockRestore()
     })
 
+    it('says when the browser didn’t print it', async () => {
+      const printing = vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('refused') })
+      await openResult(publishedResult())
+      fireEvent.click(await screen.findByRole('button', { name: 'Print' }))
+      expect(await screen.findByText('Not printed. Print it again.')).toBeTruthy()
+      expect(document.querySelector('[data-lab-print="slip"]')).toBeNull()
+      printing.mockRestore()
+    })
+
+    it('says of a corrected result, on the page and on its paper, when the one it replaces was released', async () => {
+      const printing = vi.spyOn(window, 'print').mockImplementation(() => {})
+      const released = { verificationStatus: 'verified' as const, releaseStatus: 'released' as const }
+      await openResult(draftResult({ status: 'released', verificationStatus: 'verified', currentVersion: 3, currentReleasedVersion: 3, revisions: [
+        revision({ version: 1, ...released, releasedAt: '2026-10-09T12:00:00.000Z' }), revision({ version: 2, releasedAt: null }),
+        revision({ version: 3, ...released, numericValue: 11.7, releasedAt: '2026-10-10T08:30:00.000Z' })] }))
+      const words = 'Corrected result: replaces the one released on 9 Oct 2026, 13:00.'
+      expect(await screen.findByText(words)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+      await waitFor(() => expect(printing).toHaveBeenCalledTimes(1))
+      // Under its result, over the whole width of the paper.
+      const rows = [...document.querySelectorAll('[data-lab-print="slip"] tbody tr')]
+      expect(rows.map(row => [...row.children].map(cell => cell.textContent))).toEqual([['Hemoglobin', '11.7 g/dL', '12.0-15.5', 'Low'], [words]])
+      expect(rows[1]!.firstElementChild!.getAttribute('colspan')).toBe('4')
+      printing.mockRestore()
+    })
+
     describe('printed from a page left open', () => {
       const print = async () => {
         const printing = vi.spyOn(window, 'print').mockImplementation(() => {})
@@ -839,13 +865,44 @@ describe('lab launch: phone width', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     fireEvent.change(taken, { target: { value: '2026-09-01T09:10' } })
     fireEvent.click(screen.getByRole('button', { name: 'Collect samples' }))
-    const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
+    let sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
     expect(sheet.textContent).toContain('Full blood count (Blood): taken 1 Sep 2026, 09:10')
     expect(sheet.textContent).toContain('Use a sample taken earlier only if you are sure that it is this person’s.')
+    // Lab finds the time typed for one of them wrong: its test is named, as another may be saved. It is registered by then.
+    const wrongTime = new HidApiError(422, 'Not allowed', { code: 'SAMPLE_TIME_NOT_ALLOWED' })
+    const say = (test: string) => `The time of the sample for ${test} can’t be right, so it wasn’t saved. Check the date you typed, and the date and time of this computer.`
+    api.transitionSpecimen.mockRejectedValueOnce(wrongTime)
     await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Collect samples' })) })
-    expect(api.transitionSpecimen.mock.calls.map(call => call[5])).toEqual(['2026-09-01T08:10:00.000Z', undefined])
+    expect(screen.getByText(say('Full blood count')).closest('[role="alert"]')).toBeTruthy()
+    expect(screen.getByText(/^Full blood count:/).textContent).toBe('Full blood count: Blood. The sample is not recorded as taken yet.')
+    expect(screen.queryByLabelText(/^Sample for Full blood count/)).toBeNull()
+    expect((screen.getByLabelText(/^When it was taken: Full blood count/) as HTMLInputElement).value).toBe('2026-09-01T09:10')
+    // The first is saved now, and the second refused: only the second is typed, asked about and sent again.
+    fireEvent.change(screen.getByLabelText(/^When it was taken: Urea/), { target: { value: '2026-09-02T09:10' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Collect samples' }))
+    sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
+    const save = api.transitionSpecimen.getMockImplementation()!
+    api.transitionSpecimen.mockImplementationOnce(save).mockRejectedValueOnce(wrongTime)
+    await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Collect samples' })) })
+    expect(screen.getByText(say('Urea'))).toBeTruthy()
+    expect(screen.getByText(/^Full blood count:/).textContent).toBe('Full blood count: Blood. Recorded as taken 1 Sep 2026, 09:10.')
+    expect(screen.queryByLabelText(/^When it was taken: Full blood count/)).toBeNull()
+    expect(screen.queryByLabelText(/^Why the test/)).toBeNull()
+    api.transitionSpecimen.mockClear()
+    fireEvent.change(screen.getByLabelText(/^When it was taken: Urea/), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Collect sample' }))
+    sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
+    expect(sheet.textContent).toContain('Collect the sample from Ada Example (fictional)?')
+    expect(sheet.textContent).not.toContain('Full blood count')
+    await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Collect sample' })) })
+    expect(api.transitionSpecimen.mock.calls.map(call => [call[1], call[5]])).toEqual([['accession-w-2', undefined]])
+    expect(api.createLabAccession).toHaveBeenCalledTimes(2)
     fireEvent.click(await screen.findByRole('button', { name: 'Print labels' }))
     expect([...document.querySelectorAll('[data-lab-label]')].map(label => label.lastElementChild!.textContent)).toEqual(['ACC-w-1 · 1 Sep 2026, 09:10', 'ACC-w-2 · 3 Nov 2026, 10:05'])
+    act(() => { window.dispatchEvent(new Event('afterprint')) })
+    vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('refused') })
+    fireEvent.click(screen.getByRole('button', { name: 'Print labels' }))
+    expect(screen.getByText('Not printed. Print it again.')).toBeTruthy()
   })
 
   it('keeps New request’s buttons in place on a phone, so they never cover the Total', async () => {

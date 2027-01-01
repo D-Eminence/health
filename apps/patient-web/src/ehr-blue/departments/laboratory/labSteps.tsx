@@ -72,6 +72,7 @@ const busyMark = (busy: boolean) => ({ 'aria-busy': busy || undefined, 'aria-dis
  * `fallback`.
  */
 function sampleProblem(caught: unknown, fallback: string, routed: boolean) {
+  if (isHidApiError(caught) && caught.code === TIME_REFUSED) return TIME_NOT_ALLOWED
   // Payment first, asked by Lab itself: said as everywhere else, not as "changed somewhere else".
   if (isHidApiError(caught) && (caught.code === 'PAYMENT_REQUIRED' || caught.code === 'PAYMENT_PENDING_CHECK')) return BILLING_WORDS[caught.code]!
   return isHidApiError(caught) ? errorText(new HidApiError(caught.status, fallback, { code: caught.code }), fallback, routed) : fallback
@@ -242,9 +243,16 @@ export function takenProblem(id: string, taken: string): string {
   // A field filled in by half reads as empty, which would send the time of this press.
   if ((document.getElementById(id) as HTMLInputElement | null)?.validity.badInput) return 'Enter the date and the time, or clear both.'
   if (!taken) return ''
-  if (!(at <= Date.now())) return 'This time is still to come. Enter when the sample was taken.'
+  if (!(at <= Date.now())) return 'This time is still to come. Enter when the sample was taken. If it is right, check the date and time of this computer.'
   return at < oldestTaken() ? 'This is more than a year ago. Check the year.' : ''
 }
+
+/** Lab refuses a time typed that can't be true by its own clock: met where this device's date is wrong, as takenProblem goes by that. */
+export const TIME_REFUSED = 'SAMPLE_TIME_NOT_ALLOWED'
+const CHECK_THE_TIME = 'Check the date you typed, and the date and time of this computer.'
+export const TIME_NOT_ALLOWED = `The time of this sample can’t be right, so nothing was saved. ${CHECK_THE_TIME}`
+/** The same for a new request: the sample is registered by then, and others may be saved. */
+export const timeNotAllowedFor = (test: string) => `The time of the sample for ${test} can’t be right, so it wasn’t saved. ${CHECK_THE_TIME}`
 
 /** From this many days back the date is asked about, and nobody is stopped: a late entry from paper is true. */
 const TAKEN_DAYS_ASKED = 7

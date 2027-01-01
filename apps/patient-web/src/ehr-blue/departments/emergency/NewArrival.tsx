@@ -23,6 +23,7 @@ import {
 } from './edRules'
 import { useIdempotencyKeys } from './hooks'
 import { PrintHeader } from '../../frame/PrintHeader'
+import { useNotPrinted } from '../../../print/notPrinted'
 import { printPaper, receiptFor, type PaperPrint } from '../../../print/printPaper'
 // Prints a [data-receipt-print] paper alone, black on white, on a slip (as the new Health ID slip in Pharmacy).
 import '../commerce/commerce.css'
@@ -313,6 +314,7 @@ function Arrived({ done, onAnother }: {
  */
 function Wristband({ made }: { readonly made: UnknownPatientMade }) {
   const { facility } = useDeptAccess()
+  const { tell, notPrinted } = useNotPrinted()
   return (
     <DeptSection title="Wristband" headingId="ed-wristband" className="hid-ehr-dept-emergency-wristband">
       <p className="hid-ehr-dept-waiting-hint">Write or print this on the patient’s wristband now. It is not shown again once you leave this page.</p>
@@ -321,9 +323,10 @@ function Wristband({ made }: { readonly made: UnknownPatientMade }) {
       <div className="hid-ehr-dept-form-actions">
         {/* The wristband slip alone, as a paper (printPaper: a PDF in Safari and on an iPhone or iPad, so no browser
             prints its web address on it, owner 23 Nov 2026), never the page as it is. */}
-        <EhrButton variant="secondary" onClick={event => printPaper(receiptFor(event.currentTarget, 'health-id'), WRISTBAND_PAPER)}>
+        <EhrButton variant="secondary" onClick={event => printPaper(receiptFor(event.currentTarget, 'health-id'), WRISTBAND_PAPER, tell())}>
           Print wristband
         </EhrButton>
+        {notPrinted}
       </div>
       <section data-receipt-print="health-id" aria-hidden="true" className="hidden print:block">
         <div className="flex flex-col gap-2 p-4 text-black">

@@ -23,6 +23,7 @@ import { Receipt } from './Receipt'
 import { billReadSince, findPayment, findSent, forgetUnanswered, holdUnanswered, notShownYet, unansweredOn, type Attempt } from './unanswered'
 import { useBillRead } from './useBillRead'
 import { useCommerceRead } from './useCommerceRead'
+import { useNotPrinted } from '../../../print/notPrinted'
 import { printReceipt } from '../../../print/printPaper'
 
 const METHOD_ICON: Readonly<Record<PaymentMethod, Icon>> = {
@@ -174,6 +175,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const read = useBillRead(facilityId ? `bill:${facilityId}:${billId}` : null, signal => commerce.bill(facilityId!, billId, signal), 'billId' in given ? null : given)
   const bill: Bill | null = read.data ?? ('billId' in given ? null : given)
   const [stage, setStage] = useState<Stage>(() => facilityId && unansweredOn(facilityId, billId).length > 0 ? { kind: 'unknown' } : { kind: 'form' })
+  const { tell: tellPrint, notPrinted } = useNotPrinted()
   const [saving, setSaving] = useState(false)
   /** The payment is on its way; the readings after it (`saving` too) are only readings. */
   const [sending, setSending] = useState(false)
@@ -490,7 +492,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
 
   let footer
   if (stage.kind === 'receipt') footer = <>
-    {stage.method === 'hmo' || stage.reading !== 'done' ? null : <Button icon={Printer} onClick={event => { if (!justShown()) printReceipt(event.currentTarget) }}>Print</Button>}
+    {notPrinted}
+    {stage.method === 'hmo' || stage.reading !== 'done' ? null : <Button icon={Printer} onClick={event => { if (!justShown()) printReceipt(event.currentTarget, 'receipt', tellPrint()) }}>Print</Button>}
     <Button variant="primary" onClick={leave} disabled={changeToCome}>Done</Button>
   </>
   else if (stage.kind === 'unknown') footer = <>
@@ -726,7 +729,7 @@ function foundWords(method: PaymentMethod, taker: 'other' | 'unknown', due: bool
   return taker === 'other' ? `Yours was not saved: ${next}.` : `${yours} If it isn’t, yours was not saved: ${next}.`
 }
 
-/** The bill in short: what for, its lines, and the amount due as the screen's one large number. */
+/** The bill in short: what for, its lines with how many of each (one too), and the amount due as the screen's one large number. */
 export function BillSummary({ bill }: { readonly bill: Bill }) {
   // Nobody pays a refunded sale or a cancelled bill, whatever the server still counts as due on it.
   const over = refundedSale(bill) ? 'Refunded. Nothing to pay' : bill.status === 'void' ? 'Cancelled. Nothing to pay' : null
@@ -740,7 +743,7 @@ export function BillSummary({ bill }: { readonly bill: Bill }) {
         {bill.lines.filter(line => !line.cancelled).map(line => (
           <li key={line.id} className="flex flex-col text-[13px]">
             <span className="flex items-baseline justify-between gap-3">
-              <span className="min-w-0 truncate text-ink">{line.quantity > 1 ? `${line.quantity} × ` : ''}{line.name}{line.checkQuantity ? <span className="text-warn-ink"> · check quantity</span> : null}{line.dispensingReversed ? <span className="text-warn-ink"> · dispensing reversed</span> : null}</span>
+              <span className="min-w-0 break-words text-ink"><span className="tabular">{line.quantity} ×</span> {line.name}{line.checkQuantity ? <span className="text-warn-ink"> · check quantity</span> : null}{line.dispensingReversed ? <span className="text-warn-ink"> · dispensing reversed</span> : null}</span>
               <span className="shrink-0 text-ink-2 tabular">{naira(line.totalKobo)}</span>
             </span>
             {/* Each HMO cover and waiver is for one line (item 8): what is on this one. */}
