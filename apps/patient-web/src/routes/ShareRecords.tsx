@@ -378,10 +378,16 @@ function ShareFlow() {
 
   if (step === 'invited' && invited) return frame('invited', <div className="flex flex-col items-center gap-3 py-4 text-center">
     <span className="inline-flex size-14 items-center justify-center rounded-full bg-brand-soft text-brand-ink"><Mail className="size-7" aria-hidden /></span>
-    {heading('Invitation sent')}
-    <p className="m-0 max-w-md text-sm text-ink-2">We’ll email {invited.email}. When they accept, you’ll get a notice and confirm before they can see anything.</p>
-    {invited.deliveryOutcome === 'not_confirmed' && <p className="m-0 text-[13px] text-warn-ink">Delivery not confirmed. The invitation stays open
-      until {shareDay(invited.expiresAt)}, and you can cancel it in Access & sharing.</p>}
+    {/* Where it isn't known whether the email went out, only what is certain is said: it is saved, and they can be told. */}
+    {invited.deliveryOutcome === 'not_confirmed' ? <>
+      {heading('Invitation saved')}
+      <p className="m-0 max-w-md text-sm [overflow-wrap:anywhere] text-ink-2">We don’t know if our email to {invited.email} went out. Tell them yourself: they join or sign in to Health ID
+        with this email address and accept. You then confirm before they can see anything.</p>
+      <p className="m-0 text-[13px] text-ink-3">The invitation stays open until {shareDay(invited.expiresAt)}, and you can cancel it in Access & sharing.</p>
+    </> : <>
+      {heading('Invitation sent')}
+      <p className="m-0 max-w-md text-sm text-ink-2">We’ll email {invited.email}. When they accept, you’ll get a notice and confirm before they can see anything.</p>
+    </>}
   </div>, <><Button onClick={() => startAgain('invite')}>Invite someone else</Button>
     <Button to="/access?tab=granted" variant="primary">Back to Access & sharing</Button></>)
 
