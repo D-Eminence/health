@@ -91,26 +91,27 @@ export type DispensingsRead = 'not-read' | 'reading' | 'unreadable' | readonly O
 /**
  * A prescription another facility's pharmacy completed: "Dispensed" alone only once its details say no dispensing was
  * reversed, as the summary the lists read doesn't. A reversal belongs to its dispensing by id: a pharmacy can dispense
- * again after one. `where`: what to open to see it.
+ * again after one. By then the patient may have taken some of it, so the line never reads as if they had none, which would
+ * have it prescribed twice. `where`: what to open to see it.
  */
 function dispensedStatus(route: OrderRouteSummary, facility: string, read: DispensingsRead, where: string): RouteStatus {
   const on = (at: string | null | undefined) => (at ? ` on ${routeDay(at)}` : '')
   const dispensed = `Dispensed by ${facility}${on(route.completedAt)}.`
-  if (read === 'not-read') return { tone: 'information', text: `${dispensed} Open ${where} to see if it was taken back.` }
-  if (read === 'reading') return { tone: 'information', text: `${dispensed} Checking if it was taken back…` }
+  if (read === 'not-read') return { tone: 'information', text: `${dispensed} Open ${where} to see if it was reversed.` }
+  if (read === 'reading') return { tone: 'information', text: `${dispensed} Checking if it was reversed…` }
   const inOrder = read === 'unreadable' ? [] : [...read].sort((first, second) => (first.occurredAt ?? '').localeCompare(second.occurredAt ?? ''))
   const reversals = inOrder.filter(item => item.kind === 'reversed')
   const given = inOrder.filter(item => item.kind === 'dispensed')
   // Nothing listed, or a reversal that names no dispensing among several: which one stands can't be said.
   const unclear = (!given.length && !reversals.length)
     || (given.length > 1 && reversals.some(item => !given.some(other => other.dispensingId && other.dispensingId === item.dispensingId)))
-  if (unclear) return { tone: 'warning', text: `${dispensed} We couldn’t check if it was taken back: open the details, or contact ${facility}.` }
+  if (unclear) return { tone: 'warning', text: `${dispensed} We couldn’t check if it was reversed: open the details, or contact ${facility}.` }
   const standing = given.length === 1 && reversals.length ? [] : given.filter(item => !reversals.some(other => other.dispensingId === item.dispensingId))
   const lastReversal = reversals.at(-1)
   if (!lastReversal) return { tone: 'success', text: dispensed }
-  if (!standing.length) return { tone: 'warning', text: `${facility.charAt(0).toUpperCase()}${facility.slice(1)} took this back${on(lastReversal.occurredAt)}. `
-    + `The patient may not have this medicine: ask them, or contact ${facility}.` }
-  return { tone: 'warning', text: `Dispensed by ${facility}${on(standing.at(-1)!.occurredAt)}. Another dispensing was taken back${on(lastReversal.occurredAt)}: open the details.` }
+  if (!standing.length) return { tone: 'warning', text: `${facility.charAt(0).toUpperCase()}${facility.slice(1)} reversed this dispensing${on(lastReversal.occurredAt)}. `
+    + `The patient may have taken some of it: ask them, and contact ${facility} before you prescribe it again.` }
+  return { tone: 'warning', text: `Dispensed by ${facility}${on(standing.at(-1)!.occurredAt)}. Another dispensing was reversed${on(lastReversal.occurredAt)}: open the details.` }
 }
 
 /** What the details of a prescription's route say of its dispensings, by where their read stands. */

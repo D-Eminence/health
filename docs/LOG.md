@@ -4793,3 +4793,11 @@ coordinator's points on health#460.
 - **Code:** `laboratory/NeedsDoctor.tsx` (new), `labSteps.tsx`, `LabRequest.tsx`, `WithdrawResult.tsx`, `Tick.tsx`, `staff/labWithdrawal.ts`,
   `staff/api.ts`, `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
 - **Tests:** `NeedsDoctor.test.tsx` (new), `LabWithdraw.test.tsx`, `onePersonLabApi.test.ts`, `labWithdrawApi.test.ts`. Made-up people only.
+
+## 2027-01-01: What a doctor reads when a pharmacy reverses a dispensing
+
+- **The words:** "{pharmacy} reversed this dispensing on {day}. The patient may have taken some of it: ask them, and contact {pharmacy} before
+  you prescribe it again." Before, it said that the patient may not have the medicine, which could be read as "prescribe it again".
+- **Without a day or a name** the sentence still reads well. "Taken back" is "reversed" in the lines beside it too, as in the order's details.
+- **Only words,** for a prescription sent to another facility's pharmacy. No server change.
+- **Code:** `staff/orderRoutes.ts`. **Tests:** `orderRoutes.test.ts`, `PrescriptionRoute.test.tsx`, `consult-orders.test.tsx`. Made-up people only.
