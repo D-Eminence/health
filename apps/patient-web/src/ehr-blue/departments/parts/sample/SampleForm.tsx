@@ -122,7 +122,7 @@ export function SampleForm({ fields, initial = {}, context = {}, submitLabel, co
                   <EhrTextarea ref={control(field.key)} rows={3} required={required} value={value} onChange={event => change(field.key, event.target.value)} />
                 ) : (
                   <EhrInput ref={control(field.key)} required={required} value={value}
-                    // A number box of the browser drops the comma: "2,5" became 25. The number keyboard of an iPhone has no minus.
+                    // A text box, as a number box of the browser doesn't keep a comma. The number keyboard of an iPhone has no minus.
                     {...(field.type === 'number' ? { inputMode: field.key === 'delta' ? undefined : 'decimal', autoComplete: 'off' } : { type: field.type ?? 'text' })}
                     onChange={event => change(field.key, event.target.value)} />
                 )}

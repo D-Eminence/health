@@ -275,8 +275,8 @@ function onScreen(words: HTMLElement | null): boolean {
 }
 
 /**
- * A quantity stepper: big − and + either side of the number, which can also be typed. The box keeps what is typed: a
- * browser's own number box makes "2,5" 25. Only a whole number from 1 to the most there is becomes the quantity. With
+ * A quantity stepper: big − and + either side of the number, which can also be typed. The box keeps what is typed, which
+ * a browser's own number box doesn't. Only a whole number from 1 to the most there is becomes the quantity. With
  * anything else the quantity from before stays; the box shows it again once it is left, with why in words.
  *
  * Every press elsewhere does its work at once, but the page's main button ("Take payment") never sells a number nobody

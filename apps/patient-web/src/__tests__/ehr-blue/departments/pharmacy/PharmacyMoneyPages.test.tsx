@@ -58,6 +58,15 @@ beforeEach(() => {
   commerceApi.stock = async () => ok({ items: [], nextPage: null })
 })
 
+/** A payment window that an earlier test closed keeps presses by hand off the page behind it for half a second: until that is over. */
+const pressesHeard = () => waitFor(() => {
+  const heard = vi.fn()
+  document.body.addEventListener('click', heard, { once: true })
+  fireEvent.click(document.body, { detail: 1 })
+  document.body.removeEventListener('click', heard)
+  expect(heard).toHaveBeenCalled()
+})
+
 describe('a counter sale paid by a transfer nobody has confirmed yet', () => {
   it('does not open the hand-over: it waits, says who confirms and not to give the items, and goes on once confirmed', async () => {
     commerceApi.pharmacyWalkIn = async () => ok({ workItemIds: [], bill: sale() })
@@ -378,7 +387,8 @@ describe('what each box takes', () => {
   })
 
   it.each([['a tap', 1], ['a screen reader or a voice command', 0]])(
-    'never sells 25 for a quantity typed as "2,5": a press by %s goes back to it and says it is still 1, and the next sells that', async (_how, detail) => {
+    'sends a press by %s back to a quantity typed as "2,5", which says it is still 1, and the next sells that', async (_how, detail) => {
+      await pressesHeard()
       const walkIn = vi.fn(async (..._args: unknown[]) => ok({ workItemIds: [], bill: sale() }))
       commerceApi.pharmacyWalkIn = walkIn
       commerceApi.bill = async () => ok(sale())
@@ -443,7 +453,7 @@ describe('what each box takes', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Ciprofloxacin/ }))
     fireEvent.change(screen.getByLabelText('Batch number'), { target: { value: 'CIP-0042' } })
     fireEvent.change(screen.getByLabelText('Expiry date'), { target: { value: '2030-01-31' } })
-    // As typed: "2,5" was read as 25.
+    // As typed.
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2,5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save stock received' }))
     expect(await screen.findByText('Type how many, as a whole number up to 1,000,000.')).toBeTruthy()

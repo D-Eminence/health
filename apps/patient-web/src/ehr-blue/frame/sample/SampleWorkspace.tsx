@@ -232,7 +232,7 @@ function FieldInputs({ fields, values, problems, choices, onChange }: {
               <EhrTextarea value={text} required={field.required} rows={3} onChange={event => onChange(field.key, event.target.value)} data-field={field.key} />
             ) : (
               <EhrInput
-                // A number box of the browser drops the comma: "2,5" became 25. The number keyboard of an iPhone has no minus.
+                // A text box, as a number box of the browser doesn't keep a comma. The number keyboard of an iPhone has no minus.
                 {...(field.type === 'number' ? { inputMode: field.key === 'delta' ? undefined : 'decimal', autoComplete: 'off' } : { type: field.type ?? 'text' })}
                 value={text}
                 required={field.required}

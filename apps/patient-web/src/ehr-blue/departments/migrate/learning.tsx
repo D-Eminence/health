@@ -106,7 +106,7 @@ export function MedicineChange({ item, index, decision, problem, onChange }: {
 
 /**
  * "The reading missed…": one optional number. Nothing about what was missed is asked or sent. The box keeps what is typed:
- * a letter or a comma dropped at once made "2to5" and "2,5" 25. missedTotal refuses it at the save, in words.
+ * a letter or a comma dropped at once would join the digits around it. missedTotal refuses it at the save, in words.
  */
 export function MissedItems({ missed, problem, onChange }: {
   readonly missed: string; readonly problem: FieldProblem | null; readonly onChange: (missed: string) => void

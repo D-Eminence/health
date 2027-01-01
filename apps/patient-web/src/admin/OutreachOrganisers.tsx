@@ -150,7 +150,7 @@ function CampaignRescue({ onDone }: { onDone: (text: string) => void }) {
   const [version, setVersion] = useState('')
   const [reason, setReason] = useState('')
   const campaign = campaignId.trim()
-  // One number, with or without the word copied in front of it. "2,5" is two: it was read as 25.
+  // One number, with or without the word copied in front of it. "2,5" is two.
   const campaignVersion = Number(/^\D*(\d{1,9})\D*$/.exec(version)?.[1] ?? 0)
   const member = membershipId.trim()
   const reasonOk = reason.trim().length >= 8 && reason.trim().length <= 500

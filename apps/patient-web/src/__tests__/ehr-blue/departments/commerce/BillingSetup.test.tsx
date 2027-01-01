@@ -88,7 +88,7 @@ describe('the price list', () => {
     expect(update.mock.calls[0]![2]).toEqual({ expectedVersion: 4, prices: { cashKobo: 175000, hmo: [{ hmoId: HMO_ID, amountKobo: 120000 }] } })
   })
 
-  it('never reads a price of "12,50" as ₦1,250.00: neither the cash price nor an HMO’s', async () => {
+  it('refuses a price of "12,50": the cash price and an HMO’s', async () => {
     commerceApi.catalogueItems = async () => ok({ items: [amoxicillin], nextPage: null })
     const update = vi.fn()
     commerceApi.updateCatalogueItem = update
@@ -458,7 +458,7 @@ describe('End of day', () => {
     expect(closeShift).not.toHaveBeenCalled()
   })
 
-  it('never reads cash of "2000,5" as ₦20,005.00, to open or to close a day', async () => {
+  it('refuses cash of "2000,5", to open and to close a day', async () => {
     const HOW = 'Write thousands like 1,250 and kobo after a point, like 1,250.50.'
     commerceApi.currentShift = async () => ok(null)
     const openShift = vi.fn()

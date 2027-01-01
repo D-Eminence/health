@@ -815,7 +815,7 @@ describe('Take payment', () => {
     expect(await screen.findByText('That is more than is due. Enter the amount due or less.')).toBeTruthy()
   })
 
-  it('never reads "2,5" as ₦25.00: neither the amount nor the cash given, and says how to write it', async () => {
+  it('refuses "2,5" as the amount and as the cash given, and says how to write it', async () => {
     commerceApi.bill = async () => ok(unpaidBill())
     const recordPayment = vi.fn()
     commerceApi.recordPayment = recordPayment
