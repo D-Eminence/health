@@ -4283,6 +4283,24 @@ coordinator's points of 29 December.
 - A long email address or other long word breaks inside a dialog by the dialog's own rule, not by one of the page around it.
 - Measured in Safari 18.0 and Chrome 120 at 390 and 1280 px: each dialog and its last button are on the screen.
 
+## 2027-01-01: "Follow-up needed", the people with something still to be recorded after a test
+
+- **Why.** Nothing left empty stops a sensitive result being saved (the owner, 17 December), so its follow-up can be
+  forgotten. Outreach lists those people (hid-system#447), and the page shows them, longest first.
+- **The list** never says which test, the result or how many. It is read only when it is opened or refreshed, and is let
+  go when it is left. While this phone holds results not sent yet it says so, never that no one is waiting.
+- **The person's own page** shows the result and takes the follow-up. It works online only, saves straight to Health ID
+  and writes nothing to the phone. It sends only what was typed there: what a colleague took off or corrected meanwhile
+  stays, and where both changed the same thing the page shows what is there and asks once. It names someone else only
+  where it can't be this person's own save that got no answer.
+  Emptying the box after that lets the colleague's referral stay: it comes back in the box, and only emptying it again
+  removes it.
+- **The end of the list** is named only when this phone holds no results that aren't sent.
+- Most of its words are the clinical lead's (28 December).
+- **Not in it yet:** the note "Follow-up not recorded" in a registration's own sensitive tests.
+- **Code:** `OutreachFollowUps.tsx`, `FollowUpTests.tsx`, `followUpSave.ts`, `followUpWords.tsx`, `outreachServed.ts`.
+- **Tests:** `OutreachFollowUps.test.tsx`, `followUpSave.test.ts`, `outreachFollowUpsWire.test.ts`. Made-up people only.
+
 ## 2027-01-01: The card's "See list" knows more words, and an invitation whose email isn't known to have gone out is "saved"
 
 - **The front of the Health ID card** says "See list" in more places where the first words could read as no allergy (Lane D's
