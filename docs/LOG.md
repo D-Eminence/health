@@ -4743,3 +4743,20 @@ coordinator's points on health#460.
   `OneRequest.tsx`, `NewRequest.tsx`, `requestSearch.ts`, `walkInForm.ts`, `walkInSlip.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list
   of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
 - **Tests:** `CorrectDetails.test.tsx` (new). Made-up people only.
+
+## 2027-01-01: Whose sample is it? (demo facilities only)
+
+- **"Whose sample is it?"** where a sample of a request may be someone else's. It opens by itself when a sample is marked as no good for that
+  reason, and from the request, each of its tests, its results and the list of calls. Until it is answered nothing of the request is given out,
+  and it can be left open.
+- **No, it is theirs:** with how they know. **Yes, it could be:** the other requests it could belong to are found by number, phone number or name, and
+  ticked. Nothing of those is given out either until it is settled there too, and the page leads to each of them.
+- **On a request that another one named,** "yes" isn't saved: the page says to mark its samples as no good, or to take new ones, and leads to the tests.
+- **After it is saved** the page says which new samples are still to be taken, and which samples of the same request to look at too.
+- **After a lost answer** the same press can't save twice. If a colleague answered first, the page says so.
+- **Ticked requests stay** while another is searched for; one unticked by mistake stays until the next search.
+- **Order:** after correcting the details. The laboratory's server doesn't have this route yet. Real facilities see none of it.
+- **Code:** `laboratory/WhoseSample.tsx`, `PickRequests.tsx`, `MaySwapped.tsx`, `requestFinder.ts` (new; the last was part of `Requests.tsx`), `Requests.tsx`,
+  `OneRequest.tsx`, `LabRequest.tsx`, `TakeSample.tsx`, `SampleNoGood.tsx`, `Results.tsx`, `CallPage.tsx`, `CallsCard.tsx`, `calls.ts`, `handOver.ts`, `walkInRow.ts`,
+  `requestSearch.ts`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `WhoseSample.test.tsx` (new), `TakeSample.test.tsx`, `GiveResult.test.tsx`, `LabCalls.test.tsx`, `Requests.test.tsx`. Made-up people only.

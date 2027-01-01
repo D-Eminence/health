@@ -130,8 +130,10 @@ describe('whose sample it is', () => {
     expect([screen.getByText(/^1 other request for/).textContent, ticks()]).toEqual(['1 other request for “Example”.', [['Bola Example30 y · Male · Widal testL-000007 · 1 Jan 2027', false]]])
     tick(/^Bola/); await search('Chidi')
     expect(ticks().map(([, on]) => on)).toEqual([true, false])
-    tick(/^Chidi/); tick(/^Bola/)
+    tick(/^Chidi/); await search('Chidi')
+    expect(ticks()).toHaveLength(2)
     // Unticked by mistake: still there to tick again.
+    tick(/^Bola/)
     expect(ticks().map(([, on]) => on)).toEqual([false, true])
     tick(/^Bola/)
     type('What happened?', 'Two tubes lay together'); await press('Save')
@@ -259,8 +261,8 @@ describe('where it isn’t saved', () => {
 
   it('leaves freely once it is known that an earlier try, or a colleague, answered it', async () => {
     await open()
-    api.answerLabSwap.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => { await serve(...asked); throw lost() }).mockRejectedValueOnce(refusal(409, 'NOT_ASKED'))
-    await no(); await press('Save')
+    api.answerLabSwap.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => { await serve(...asked); throw lost() })
+    await no(); type('How do you know?', 'The label was read again'); await press('Save')
     await waitFor(() => expect(focused()).toContain('This is answered already'))
     await follow('Back to the request')
     expect([where(), screen.queryByRole('dialog')]).toEqual([ONE, null])
