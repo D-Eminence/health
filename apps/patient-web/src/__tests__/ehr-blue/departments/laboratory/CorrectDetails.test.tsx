@@ -4,7 +4,7 @@ import { Route, Routes, useLocation } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import type { CorrectDetailsInput, DetailsCorrected, WalkInRequest } from '../../../../staff/labWalkIns'
 import { startStaffSessionGeneration } from '../../../../staff/session'
-import { changesOf, correctionOf, draftOf, newPhone, onto, signsAgain } from '../../../../ehr-blue/departments/laboratory/correctDetails'
+import { changesOf, correctionOf, draftOf, newPhone, onto, saysSo, signsAgain } from '../../../../ehr-blue/departments/laboratory/correctDetails'
 import { Requests } from '../../../../ehr-blue/departments/laboratory/Requests'
 import type { Draft } from '../../../../ehr-blue/departments/laboratory/walkInForm'
 import { fakeFacility, renderDept, walkInRequest, walkInTest, type FakeFacility } from '../harness'
@@ -430,6 +430,13 @@ describe('where it isn’t saved', () => {
     expect(changesOf(now, onto(now, was, { ...was, name: 'Ada Exemple' })).map(({ what }) => what)).toEqual(['Name'])
   })
 
+  it('knows an adult who was corrected, also where the patient is of age by now', () => {
+    has({ dateOfBirth: '2015-06-02', guardian: { name: 'Bola Example', relation: 'mother' } })
+    const was = draftOf(atServer), draft = { ...was, adult: 'Bola Exemple' }
+    has({ dateOfBirth: '1995-06-02', guardian: { name: 'Bola Exemple', relation: 'mother' } })
+    expect(saysSo(draftOf(atServer), was, draft)).toBe(true)
+  })
+
   it('keeps Save on the screen where the words above it push it down', async () => {
     await open(); await spelling()
     api.correctLabWalkIn.mockRejectedValueOnce(lost())
@@ -535,6 +542,21 @@ describe('where it isn’t saved', () => {
     await press('Save')
     await waitFor(() => expect(focused()).toContain('Look at what changes now, then save again.'))
     expect([document.body.textContent?.includes('We don’t know yet'), screen.getByRole<HTMLInputElement>('checkbox', { name: 'They signed the new slip' }).checked]).toEqual([false, false])
+  })
+
+  it('doesn’t take for its own what a colleague saved later, though it is the same as an earlier try', async () => {
+    await open(); await spelling()
+    api.correctLabWalkIn.mockRejectedValueOnce(lost())
+    await press('Save')
+    why('They gave a new phone number')
+    atServer = { ...atServer, detailsVersion: 2, details: { ...atServer.details, doctorPhone: null, secondContact: { name: 'Uche Example', phone: '+2348061230000' } } }
+    await press('Save')
+    await waitFor(() => expect(focused()).toContain('Look at what changes now, then save again.'))
+    await press('Back'); type('Full name', ADA); type('Phone', '0809 876 5432'); await press('Continue'); why('They gave a new phone number')
+    atServer = { ...atServer, detailsVersion: 3, details: { ...atServer.details, name: 'Ada Exemple (fictional)' } }
+    await press('Save')
+    await waitFor(() => expect(focused()).toContain('Look at what changes now, then save again.'))
+    expect(changes()).toEqual([expect.stringMatching(/^Phone/)])
   })
 
   it('goes on trying where what somebody else saved can’t be read', async () => {
