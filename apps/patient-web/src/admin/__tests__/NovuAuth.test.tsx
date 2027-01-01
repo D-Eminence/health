@@ -13,7 +13,7 @@ beforeEach(() => {
   vi.resetModules()
 })
 afterEach(() => {
-  vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); Reflect.deleteProperty(navigator, 'locks')
+  vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); Reflect.deleteProperty(navigator, 'locks')
   document.cookie = 'hid_access_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'
 })
 
@@ -260,6 +260,8 @@ describe('a request refused because the session was renewed while it was on its 
 
   it('is no longer joined by the next workspace\'s same read', async () => {
     const { adminApi, closeAdminSession, setAdminSessionAccount, sent, ended, down, renew, outcome } = await openWorkspaceApi()
+    // The wait before a read is tried again is random, from nothing to 300 ms: here the longest, so that the workspace closes first.
+    vi.spyOn(Math, 'random').mockReturnValue(1)
     down.add(OVERVIEW)
     const earlier = outcome(adminApi.overview())
     await settle()
