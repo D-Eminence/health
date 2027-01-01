@@ -31,7 +31,7 @@ const WORDS = new Set([...TESTS, `
   leucocyte leucocytes leukocyte leukocytes erythrocytes pus epithelial cast casts crystal crystals
   sodium potassium chloride bicarbonate na k cl hco3 bun egfr ast alt alp sgot sgpt ggt direct indirect conjugated unconjugated albumin globulin
   cholesterol tc tg triglyceride triglycerides hdl ldl vldl ratio
-  g dl l ml ul \u03bcl mmol umol \u03bcmol mol mg ug \u03bcg ng iu u fl pg mm hr hrs hour hours h x x10 meq mosm min m2`]
+  g dl l ml ul \u03bcl mmol umol \u03bcmol mol mg ug \u03bcg ng iu u fl pg mm mm3 cumm million cells x109 x1012 hr hrs hour hours h x x10 meq mosm min m2`]
   .flatMap(names => names.split(/[\s/]+/)).map(word => word.replace(/^\d+/, '')).filter(Boolean))
 
 /** "Full blood count (FBC)", "FBC and malaria parasite test": each name in it has to be on the list. */
@@ -43,11 +43,16 @@ function everydayTest(test: string): boolean {
 }
 /** "Salmonella typhi O 1:80". An O or an A elsewhere may be a blood group. */
 const SALMONELLA = /\b(?:salmonella |s\. ?)?(?:para)?typhi(?: [abc])?(?:[ -][oh])?\b/g
+const FALCIPARUM = /\bp\. ?falciparum\b/g
+/** A yes or a no to a test that isn't named, or only as "HB" or "PG": hepatitis B and pregnancy are written that way too. */
+const NAMED = /\b(?:malaria(?: parasites?)?(?: rapid)?(?: diagnostic)?|widal) tests?\b/g
+const UNNAMED = /\b(?:hb|pg|tests?)\b[^a-z]*(?:and\b[^a-z]*)?(?:pos|neg|not|nil|no|none|present|absent|detected|seen)/
 /** "7.1g/dL", "No malaria parasites seen": nothing private in it, and every word on the list. A number alone has none. */
 function everydayWords({ value, unit, range }: SlipLine): boolean {
   const text = [value, unit, range].filter(Boolean).join(' ; ').normalize('NFKC').toLowerCase()
   if (PRIVATE_WORDS.test(text) || GENOTYPE_ALONE.test(value.normalize('NFKC'))) return false
-  const words = text.replace(SALMONELLA, ' ').match(/[\p{L}\p{M}\p{N}]*[\p{L}\p{M}][\p{L}\p{M}\p{N}]*/gu) ?? []
+  if (UNNAMED.test(text.replace(NAMED, ' '))) return false
+  const words = text.replace(SALMONELLA, ' ').replace(FALCIPARUM, ' ').match(/[\p{L}\p{M}\p{N}]*[\p{L}\p{M}][\p{L}\p{M}\p{N}]*/gu) ?? []
   return words.every(word => WORDS.has(word.replace(/^\p{N}+/u, '')))
 }
 

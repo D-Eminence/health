@@ -298,12 +298,14 @@ describe('what stays on paper', () => {
   })
 
   it.each(['No malaria parasites seen', 'Plasmodium falciparum seen ++, 2 to 5 per field', 'Hb 12.1g/dL\nWBC 5.6 x10^9/L\nNeutrophils 60%, lymphocytes 35%\nPlatelets 210 x 10⁹/L', 'PROTEIN: trace; glucose: nil; pH 6.0',
-    'Creatinine 80 µmol/L', 'Creatinine 80 μmol/l', '5.6 mmol/L', 'HbA1c 6.1%', 'Hypersegmented neutrophils', 'Salmonella typhi O 1:80', 'Target cells seen', 'Negative', '5.4'])('may leave as a file with these words: %s', value => {
+    'Creatinine 80 µmol/L', 'Creatinine 80 μmol/l', '5.6 mmol/L', 'HbA1c 6.1%', 'Hypersegmented neutrophils', 'Salmonella typhi O 1:80', 'Target cells seen', 'Negative', '5.4',
+    'P. falciparum ++', 'WBC 5,000 /mm³', 'WBC 6.1 x10^9/L', 'RBC 4.5 million/uL', 'Malaria rapid diagnostic test: positive', 'Widal test: negative', 'Hb 12.1 g/dL'])('may leave as a file with these words: %s', value => {
     expect(onPaperOnly(34, [line({ text: true, value })])).toBeNull()
   })
 
   // The clinical reader's words, and any word the list of everyday ones doesn't know.
   it.each(['HIV1 reactive', 'HepB positive', 'RPR 1:8', 'HbAS', 'A/S', 'A A', 'Hb S present', 'Lymphoblasts 10%', 'MTB detected', 'HCVAb negative', 'R.V.S negative', 'O positive', 'Blood: A positive',
+    'HB: positive', 'HB negative', 'PG: positive', 'Urine test: positive', 'Blood test not detected', 'Rapid diagnostic test 1 and 2: positive',
     'Hb 12.1 g/dL\nHBsAg: negative', 'Pregnancy test positive', 'HIV1/2: negative', 'H.I.V negative', 'ＨＩＶ negative', 'RVST: negative', 'Hep B: negative', 'HBs-Ag negative', 'bHCG negative', 'RPR negative', 'TPHA negative',
     'HbSS', 'Hb AS', 'Hb S: nil', 'AFB seen', 'CD4 count 400', 'Viral load low', 'Not fit for work', 'Négatif', 'Ba a gani ba'])('stays on paper with these words: %s', value => {
     expect(onPaperOnly(34, [line({ text: true, value })])).toBe(PRIVATE)

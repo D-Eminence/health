@@ -4530,7 +4530,7 @@ coordinator's points on health#460.
   isn't shared, and the sheet closes where the page shows another result by then. Afterwards the page says when the share list was opened, never "sent".
 - **On paper only:** a result that may be critical ("Needs a doctor now: on paper, and call the patient."), a patient under
   18, every test that isn't on the page's list of everyday ones, and a typed result with a private word (the clinical reader's
-  list) or with any word that isn't an everyday one. The laboratory's server will say this itself once its walk-in routes are
+  list) with any word that isn't an everyday one, or with a yes or a no that names no test ("HB: positive"). The laboratory's server will say this itself once its walk-in routes are
   there; then its answer takes the lists' place.
 - **"Tell the patient it's ready"** shares words alone: no name, test, value or link. Without a share list it opens WhatsApp.
 - The file has no Health ID on it. A paper of several tests names the last release. A result's PDF, in Safari's Print too, says
