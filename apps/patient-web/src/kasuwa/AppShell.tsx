@@ -15,6 +15,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight, ChevronsUpDown, Loader2, LogOut, Menu as MenuIcon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plus, UserRound, X } from 'lucide-react'
 import { Avatar, cx, type Icon } from './ui'
 import { keepTabInside, layerOpen, ThemeSwitch } from './interactive'
+import { ScreenLayers } from './screenLayer'
 import { focusLost, focusPageHeading } from '../pageFocus'
 
 /** Router state on a move made from the menu or the tab bar: a page chosen there opens as a page, never in a drawer. */
@@ -314,7 +315,8 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
     </span>{item.label}</>
   const sidebarWidth = rail ? 'w-[76px]' : 'w-[264px]'
 
-  return <div className="min-h-dvh bg-surface">
+  // The page is a style container: its dialogs and drawers are drawn beside it, at the end of the shell.
+  return <div className="min-h-dvh bg-surface"><ScreenLayers>
     {skipLink && mainAs === 'main' && <a href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus() }}
       className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[var(--z-toast)] focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-ink focus:ring-2 focus:ring-brand">{skipLink}</a>}
     <aside className={cx('fixed inset-y-0 left-0 z-30 hidden border-r border-line bg-surface transition-[width] duration-200 lg:block print:hidden!', sidebarWidth)}>{sidebar}</aside>
@@ -356,5 +358,5 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
         <button type="button" data-hid-menu-button onClick={() => menu ? closeMenu() : openMenu()} aria-pressed={menu} className={cx(tabCls(menu), 'cursor-pointer border-0 bg-transparent')}>{tabInner({ icon: MenuIcon, label: 'Menu' }, menu)}</button>
       </div>
     </nav>
-  </div>
+  </ScreenLayers></div>
 }

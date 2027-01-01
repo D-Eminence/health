@@ -4207,3 +4207,14 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   72 rules, compared file by file (`build.cssTarget` in `vite.config.ts`).
 - `npm run audit:launch-build` refuses a build that has one in the newer form.
 - **Tests:** `launchBuildShell.test.ts`.
+
+## 2027-01-01: dialogs stand on the screen in every browser
+
+- A page's dialogs, drawers and the record chat's source panel are drawn in a place of their own at the end of the
+  page's shell (`kasuwa/screenLayer.tsx`), beside the page and not inside it. The page is a style container
+  (`@container`), and until 2024 browsers laid what is fixed in such a box over the box, not over the screen.
+- The place is inside the shell, not at the end of the document: a dialog still hides, and can't be used, with the
+  workspace it belongs to (session check, a question about signing out), and keeps the shell's look and print rules. A
+  part of a page that hides takes its open dialog with it, as before. Outreach's "No signal" page has the same place.
+- A question opened from a drawer is drawn over it, outside the drawer's own scrolling box.
+- Measured in Safari 18.0 and Chrome 120 at 390 and 1280 px: each dialog and its last button are on the screen.

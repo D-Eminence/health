@@ -56,4 +56,21 @@ describe('New registration with no signal', () => {
     expect(document.querySelector('[data-form-actions]')?.getAttribute('data-form-actions')).toBe('sticky')
     expect(document.querySelector('[data-hid-bottom-nav]')).toBeNull()
   })
+
+  it('asks "Discard this registration?" on the screen: beside the page, not in the box the page is measured by', async () => {
+    serve({})
+    await openStaffApp('/provider/outreach')
+    await screen.findByText('No signal. You can keep registering. Your work stays on this phone.')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New registration' })) })
+    await screen.findByRole('heading', { level: 1, name: 'New registration' })
+    const name = document.getElementById('outreach-case-name')!
+    expect(name.closest('[class~="@container"]')).not.toBeNull()
+    fireEvent.change(name, { target: { value: 'Patient One' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    const question = screen.getByRole('dialog', { name: 'Discard this registration?' })
+    expect(question.parentElement!.closest('[class~="@container"]')).toBeNull()
+    // Still the EHR's look, and still inside what a question about signing out makes unusable.
+    expect(question.closest('.hid-ehr')).not.toBeNull()
+    expect(question.closest('main')).toBe(name.closest('main'))
+  })
 })
