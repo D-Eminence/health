@@ -4277,5 +4277,8 @@ coordinator's points of 29 December.
   part of a page that hides takes its open dialog with it, as before. Outreach's "No signal" page has the same place.
 - A question opened from a drawer is drawn over it, outside the drawer's own scrolling box.
 - The allergy list of the Health ID card stands there too, and no longer beside the whole page, where it didn't hide with it.
+- A receipt printed from an open dialog prints once, whole, at the top of its first page, and no empty page follows it, on
+  80 mm paper and on A4: what holds the receipt doesn't place it on the paper, and nothing beside it takes room there
+  (`commerce.css`).
 - A long email address or other long word breaks inside a dialog by the dialog's own rule, not by one of the page around it.
 - Measured in Safari 18.0 and Chrome 120 at 390 and 1280 px: each dialog and its last button are on the screen.
