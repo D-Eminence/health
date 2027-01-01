@@ -9,7 +9,7 @@ import { CloseRegistration } from '../../../staff/CloseRegistration'
 import { useFocusById } from '../../../staff/focus'
 import {
   afterRefusedDecision, AS_ON_THEIR_HEALTH_ID, canBeLinked, CLOSE_UNKNOWN, isNinTaken, matchesHidden, ninTakenText, NO_LONGER_ACTIVE, NOBODY_TO_LINK, registeredAs, REGISTRATION_ALREADY_DECIDED,
-  REGISTRATION_COMPLETED, REGISTRATION_GENDERS, REGISTRATION_UNDECIDED, registrationErrorText, useCommandKey, waitingText,
+  REGISTRATION_COMPLETED, REGISTRATION_GENDERS, REGISTRATION_UNDECIDED, registrationErrorText, useCommandKey, waitingText, isWrittenDifferently,
 } from '../../../staff/registrationFlow'
 import { useDeptAccess } from '../parts/access'
 import { useAnswers } from '../parts/answers'
@@ -831,7 +831,9 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
           if (noAnswer(caught) || statusOf(caught) === 409) someones.current.add(nin)
           // Refused, so this press started nothing: the same Create pressed again is a new start.
           if (!noAnswer(caught)) asked.current = { key: '', at: '' }
-          await offerOwn(caught)
+          // Nothing was started, and the same person is found under another name and date of birth: the rest on the form stays theirs.
+          if (isWrittenDifferently(caught)) givenFor.current = { name: '', born: '', nin, latest: nin }
+          else await offerOwn(caught)
           throw caught
         })
       someones.current.add(nin)

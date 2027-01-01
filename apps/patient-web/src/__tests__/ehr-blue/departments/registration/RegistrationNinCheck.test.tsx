@@ -231,7 +231,7 @@ describe('a NIN QoreID has no record of, at the desk (owner Q117; hid-system #27
     fill()
     const typed = (screen.getByLabelText(/^First name/) as HTMLInputElement).value
     fireEvent.click(verifyButton())
-    await screen.findByText('This NIN is on a Health ID that is written differently. If it is the same person, type the name and date of birth as they are on the Health ID.')
+    await screen.findByText('This NIN is on a Health ID with another name or date of birth. If it is the same person, type the name and date of birth as they are on the Health ID. If it is someone else, stop and tell an approver.')
     expect(document.body.textContent).not.toMatch(/NIN_RECORD|Adaeze|1990/)
     expect(document.body.textContent).not.toContain(VERIFY_FAILED)
     expect(typed).not.toBe('')

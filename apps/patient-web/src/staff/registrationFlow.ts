@@ -18,6 +18,9 @@ export const REGISTRATION_GENDERS: ReadonlyArray<{ value: NonNullable<ResolveNin
   { value: 'other', label: 'Other' }, { value: 'unknown', label: 'Unknown' },
 ]
 
+/** Whether a Health ID has this NIN with another name or date of birth: nothing was started, and the same person is found by typing those. */
+export const isWrittenDifferently = (caught: unknown) => caught instanceof HidApiError && caught.code === 'NIN_RECORD_DIFFERS'
+
 /** Plain words for the refusals registration knows; never Identity's own text. */
 const REGISTRATION_REFUSALS: Readonly<Record<string, string>> = {
   NIN_ALREADY_REGISTERED: 'This person already has a Health ID. Search for them instead.',
@@ -26,7 +29,7 @@ const REGISTRATION_REFUSALS: Readonly<Record<string, string>> = {
   NIN_VERIFICATION_FAILED: `${NIN_DETAILS_CHECK} If this NIN is already on a Health ID, type the name and date of birth as they are on it.`,
   // The NIN service confirmed what was typed, and a Health ID has this NIN with another name or date of birth. Until the desk can
   // look at both and say whether it is the same person, this is what finds them. What the answer says of the record isn't shown.
-  NIN_RECORD_DIFFERS: 'This NIN is on a Health ID that is written differently. If it is the same person, type the name and date of birth as they are on the Health ID.',
+  NIN_RECORD_DIFFERS: 'This NIN is on a Health ID with another name or date of birth. If it is the same person, type the name and date of birth as they are on the Health ID. If it is someone else, stop and tell an approver.',
   // The NIN check's own answers (ninCheck.ts); a screen that can say when a held NIN may be checked says that instead.
   NIN_CHECK_IN_PROGRESS: NIN_IN_PROGRESS,
   NIN_CHECK_HELD: NIN_HELD_FEW_MINUTES,
@@ -90,7 +93,7 @@ const cannotClose = new WeakSet<RegistrationCase>()
  */
 export const isNinTaken = (caught: unknown) => caught instanceof HidApiError && caught.status === 409
   && (caught.code === 'NIN_ALREADY_LINKED' || (caught.code === 'CONFLICT' && caught.detail === 'This NIN is already linked to a canonical patient'))
-/** How checking the NIN again finds that patient: any other name or date of birth is refused (NIN_VERIFICATION_FAILED). */
+/** How checking the NIN again finds that patient: any other name or date of birth is refused (NIN_VERIFICATION_FAILED, NIN_RECORD_DIFFERS). */
 export const AS_ON_THEIR_HEALTH_ID = 'with the name and date of birth on their Health ID'
 export const ninTakenText = (registration: RegistrationCase) => 'A patient already has this NIN, so nobody can be linked and no Health ID can be made here.'
   + (canBeClosed(registration) ? ` Close this registration, then check their NIN again, ${AS_ON_THEIR_HEALTH_ID}, to find them.` : ' It can’t be closed here yet. Open it again later to try.')

@@ -4805,8 +4805,10 @@ coordinator's points on health#460.
 ## 2027-01-01: A NIN that is on a Health ID written differently
 
 - **At the registration desk and at a pharmacy's counter:** where the server says that a Health ID has this NIN with another name or date of birth,
-  the page says so: "If it is the same person, type the name and date of birth as they are on the Health ID." Before, it would have said only
-  that the NIN couldn't be checked. Nothing of what is on the Health ID is shown.
+  the page says so: "If it is the same person, type the name and date of birth as they are on the Health ID. If it is someone else, stop and
+  tell an approver." Before, the desk would have read only that the NIN couldn't be checked, and the counter that somebody may have changed
+  something. Nothing of what is on the Health ID is shown.
+- **At the counter** the rest of the form stays as the name and the date of birth are typed, until another NIN is typed.
 - **For now:** the page where the desk looks at both and says whether it is the same person comes with the server's part.
 - **Order:** before the server starts to answer so. Until then nothing changes.
-- **Code:** `staff/registrationFlow.ts`. **Tests:** `ninCheckWire.test.ts`, `RegistrationNinCheck.test.tsx`, `HealthIdForSale.test.tsx`. Made-up people only.
+- **Code:** `staff/registrationFlow.ts`, `pharmacy/newHealthId.tsx`. **Tests:** `ninCheckWire.test.ts`, `RegistrationNinCheck.test.tsx`, `HealthIdForSale.test.tsx`. Made-up people only.

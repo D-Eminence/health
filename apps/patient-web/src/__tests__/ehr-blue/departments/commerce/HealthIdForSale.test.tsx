@@ -549,11 +549,39 @@ it('a NIN that is on a Health ID written differently says how to find them, and 
   await PLACES[0]![3]()
   api.resolveNin.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'NIN_RECORD_DIFFERS', detail: 'Adaeze Example, 1990-04-01' }))
   await start('Ada')
-  await screen.findByText('This NIN is on a Health ID that is written differently. If it is the same person, type the name and date of birth as they are on the Health ID.')
+  await screen.findByText('This NIN is on a Health ID with another name or date of birth. If it is the same person, type the name and date of birth as they are on the Health ID. If it is someone else, stop and tell an approver.')
   expect(document.body.textContent).not.toMatch(/NIN_RECORD|Adaeze|This couldn’t be done/)
   expect((screen.getByLabelText(/^First name/) as HTMLInputElement).value).toBe('Ada')
   expect((screen.getByLabelText(/^NIN/) as HTMLInputElement).value).not.toBe('')
   expect([sent(), added()]).toEqual([[], []])
+})
+
+it('a NIN that is on a Health ID written differently: the rest stays as both details are put right, and nobody else’s registration is offered', async () => {
+  identity('live', ['Ada'])
+  await PLACES[0]![3]()
+  begun.set(CASE, new Date().toISOString())
+  api.resolveNin.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'NIN_RECORD_DIFFERS' }))
+  await start('Ada')
+  await screen.findByText(/^This NIN is on a Health ID with another name or date of birth\./)
+  expect(wayBack()).toEqual([])
+  const value = (label: RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value, held = [/^NIN/, /^Email/, /^Phone/, /^Address/].map(value)
+  for (const [label, now] of [[/^First name/, 'Adaeze'], [/^Last name/, 'Example'], [/^Date of birth/, '1990-04-01']] as const) { type(label, now); await act(async () => { fireEvent.blur(screen.getByLabelText(label)) }); await settled() }
+  expect([/^NIN/, /^Email/, /^Phone/, /^Address/].map(value)).toEqual(held)
+  await act(async () => { fireEvent.click(button('Create Health ID')) })
+  await waitFor(() => expect(api.resolveNin).toHaveBeenCalledTimes(2))
+  const [first, second] = api.resolveNin.mock.calls
+  expect(second![1]).toMatchObject({ firstName: 'Adaeze', dateOfBirth: '1990-04-01', nin: first![1].nin })
+  expect(second![2]).not.toBe(first![2])
+})
+
+it('a NIN that is on a Health ID written differently: another NIN is another person, and the rest goes', async () => {
+  identity('live', ['Ada'])
+  await PLACES[0]![3]()
+  api.resolveNin.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'NIN_RECORD_DIFFERS' }))
+  await start('Ada')
+  await screen.findByText(/^This NIN is on a Health ID with another name or date of birth\./)
+  type(/^First name/, 'Bola'); type(/^Date of birth/, '1985-03-04'); type(/^NIN/, '12345678901')
+  expect([/^NIN/, /^Email/, /^Phone/, /^Address/].map(label => (screen.getByLabelText(label) as HTMLInputElement).value)).toEqual(['12345678901', '', '', ''])
 })
 
 it('an accepted decision that answers with another person than the one pressed is shown, and neither sent nor added', async () => {
