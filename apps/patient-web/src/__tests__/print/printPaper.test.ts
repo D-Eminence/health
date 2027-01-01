@@ -416,4 +416,18 @@ describe('point-of-care slips', () => {
     expect(chosen).toEqual(['receipt', 'slip'])
     expect(document.querySelectorAll('[data-print-chosen]')).toHaveLength(0)
   })
+
+  it('prints a sale’s Medicine list for its own Print, and never as the receipt', () => {
+    document.body.innerHTML = '<main><section data-receipt-print="medicine-list" id="list"></section><div><button id="print">Print list</button></div></main>'
+    const button = document.getElementById('print')
+    expect(receiptFor(button, 'medicine-list')?.id).toBe('list')
+    expect(receiptFor(button)).toBeNull()
+    expect(receiptFor(button, 'health-id')).toBeNull()
+    browser(CHROME)
+    let title = ''
+    vi.spyOn(window, 'print').mockImplementation(() => { title = document.title })
+    printReceipt(button, 'medicine-list')
+    expect(title).toBe('Medicine list')
+    expect(document.getElementById('list')!.hasAttribute('data-print-chosen')).toBe(true)
+  })
 })

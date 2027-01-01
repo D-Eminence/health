@@ -162,7 +162,10 @@ export const PAGE_GUIDES: Readonly<Record<string, PageGuide>> = {
   },
   'pharmacy/sell': {
     purpose: 'Sell over the counter at the pharmacy.',
-    steps: ['Select the products to add them.', 'Add customer or Find by Health ID if the sale is for a patient.', 'Select Take payment.'],
+    steps: ['Select the products to add them.', 'Select Directions to say how to take a medicine. You can skip this.',
+      'Add customer or Find by Health ID if the sale is for a patient.', 'Select Take payment, then Handed over.',
+      'Print or share the receipt or the Medicine list.'],
+    tips: ['Health ID does not save the directions. Print or share the Medicine list before the next sale.'],
   },
   'pharmacy/sales': {
     purpose: 'Today’s bills and receipts at the pharmacy, paid or not.',

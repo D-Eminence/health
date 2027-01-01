@@ -7,6 +7,8 @@ export const LIMITS = {
   paymentKobo: 1_000_000_000,
   /** An item's price, and what a delivery's item cost: ₦1,000,000.00. */
   priceKobo: 100_000_000,
+  /** How a medicine is taken, as typed at the counter: how much each time, how often, anything else. */
+  dose: 80, frequency: 120, directionsMore: 200,
   paperReceipt: 30, posReference: 20, reference: 60, reason: 500,
   prescriberMin: 2, prescriber: 120, prescriberFacility: 120, customer: 120,
   supplier: 120, invoice: 60, batch: 60,

@@ -716,7 +716,7 @@ describe('the New Health ID form, and one that was closed', () => {
     says()
     if (!differs) expect(page()).not.toContain('Check with them')
     fireEvent.click(screen.getByRole('button', { name: 'Use HID-ZDEMAA without sending' }))
-    await screen.findByRole('button', { name: /^Yes, add this sale/ })
+    await screen.findByRole('button', { name: /^Yes, put this sale under their name$/ })
     says()
   })
 
