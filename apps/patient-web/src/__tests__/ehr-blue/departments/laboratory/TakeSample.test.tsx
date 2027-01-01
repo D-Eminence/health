@@ -991,6 +991,31 @@ describe('a lost answer, and a sample that is there', () => {
     expect(screen.queryByText(/Print the labels now/)).toBeNull()
   })
 
+  it.each([['at once', 0], ['much later', 40 * 60_000]])('says that the test was ended meanwhile, %s', async (_when, wait) => {
+    await open()
+    api.takeLabWalkInSamples.mockRejectedValueOnce(lost()).mockRejectedValueOnce(refusal(409, 'WORK_ENDED'))
+    if (wait) api.labWalkInRequest.mockRejectedValueOnce(lost())
+    tick(...CHECKS)
+    const ended = () => api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, ended: 'cancelled' }]))
+    if (!wait) ended()
+    await click('Drawn and received')
+    if (wait) { ended(); vi.setSystemTime(NOW + wait); await click('Drawn and received') }
+    expect(sent(1)).toEqual(sent(0))
+    expect(await screen.findByText('This test was cancelled or ended.')).toBeTruthy()
+    expect(screen.queryByText(/Press the same button again|it wasn’t saved/)).toBeNull()
+  })
+
+  it('shows none as taken that was marked as no good before the page looked', async () => {
+    await open([FBC, MALARIA])
+    api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
+    api.labWalkInRequest.mockResolvedValueOnce(walkInRequest({}, [{ ...FBC, sample: sample() }, { ...MALARIA, sample: sample(), takeAgain: true }])).mockRejectedValue(lost())
+    tick(...CHECKS)
+    await click('Drawn and received')
+    expect(await screen.findByText('A new sample is needed')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Sample no good: .*Malaria/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Sample no good: Full blood count' })).toBeTruthy()
+  })
+
   it('keeps the form, as it was filled, while one of those sent still waits', async () => {
     await open([FBC, SUGAR])
     api.takeLabWalkInSamples.mockRejectedValueOnce(lost())

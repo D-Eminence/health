@@ -221,6 +221,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
       if (unsure) unknown(answer.ok || isLostAnswer(answer) ? '' : reasonOf(answer))
       return answer
     }
+    const stillWaits = ({ tests }: WalkInRequest) => tests.some(test => waitsForSample(test) && body.samples.some(({ workItemId }) => workItemId === test.workItemId))
     const pressed = () => body.samples.flatMap(({ workItemId }) => { const was = lost.current.get(workItemId); return was ? [{ workItemId, ...was }] : [] })
     /** Those pressed before that have another sample now. A press is saved for all its tests or for none. */
     const savedSince = (found: WalkInRequest) => pressed().filter(({ workItemId, sample }) => sample !== sampleOf(found, workItemId)).length
@@ -243,7 +244,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
         setRefused(`A sample was saved after you pressed this at ${at}. Look at it before you take another.`)
         return
       }
-      if (late && saved < earlier.length) {
+      if (late && saved < earlier.length && stillWaits(found.data)) {
         sent.current = null; read.replace(found.data)
         goTo({ box: isNow, text: `You pressed this at ${at}, and it wasn’t saved. Type when it was ${isNow === 'taken' ? 'taken' : 'received'}.` })
         return
@@ -254,8 +255,8 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     if (sent.current) {
       const found = await readWalkInRequest(facilityId, row.requestId)
       if (gone.current || sent.current !== now || !found.ok) return
-      if (savedSince(found.data) < body.samples.length) { read.replace(found.data); return }
-      // There are samples, these or a colleague's: the same press again says which, and can't save anything twice.
+      if (stillWaits(found.data) && savedSince(found.data) < body.samples.length) { read.replace(found.data); return }
+      // There are samples, these or a colleague's, or the tests were ended: the same press again says which, and can't save anything twice.
       result = await send()
       if (gone.current || sent.current) return
       there = found.data
@@ -263,7 +264,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     }
     if (result.ok) {
       const answered = new Map(result.data.tests.map(test => [test.workItemId, test]))
-      addHere(body.samples.filter(({ workItemId }) => answered.has(workItemId)).map(({ workItemId, tube }) => [workItemId, {
+      addHere(body.samples.filter(({ workItemId }) => answered.has(workItemId) && !there?.tests.some(test => test.workItemId === workItemId && waitsForSample(test))).map(({ workItemId, tube }) => [workItemId, {
         tube: answered.get(workItemId)!.tube ?? tube ?? request.tests.find(test => test.workItemId === workItemId)?.tube ?? null,
         sample: there?.tests.find(test => test.workItemId === workItemId)?.sample ?? { collectedAt: body.collectedAt ?? now.at, drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod },
       }]))

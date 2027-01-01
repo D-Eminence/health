@@ -938,6 +938,8 @@ describe('a press whose answer was lost', () => {
     expect(document.activeElement?.textContent).toContain('We don’t know yet if this was written down.')
     await confirm()
     expect([papers.length, kept.length, new Set(keys()).size]).toEqual([1, 1, 1])
+    // It opened with the focus in it, and still gives it back.
+    expect(document.activeElement?.textContent).toBe(PAPER)
   })
 
   it('has the focus on what may stand on the list, once they start again', async () => {

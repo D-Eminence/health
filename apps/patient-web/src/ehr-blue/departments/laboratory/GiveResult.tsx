@@ -99,6 +99,8 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   const [busy, setBusy] = useState(false)
   /** The press nobody knows the fate of: the sheet stays as it was sent, and pressed again it sends the same. */
   const [doubt, setDoubt] = useState<Press | null>(null)
+  /** The sheet opened with its words. They get the focus after the sheet has, so that it goes back to the button as the sheet closes. */
+  const [opening, setOpening] = useState(false)
   const [refused, setRefused] = useState('')
   const [said, setSaid] = useState('')
   /** The paper was sent to the printer, and nothing says that it wasn't printed. */
@@ -154,6 +156,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
     made.current = null
     setSaid(''); setPrinted(null); setAsking(form); onRefused(null)
     setDoubt(again); setDraft(again?.draft ?? EMPTY); setProblem(null); setRefused(again ? stillUnknown(form) : '')
+    setOpening(again !== null)
     if (again) focus(`${id}-refused`)
     onReread()
   }
@@ -190,7 +193,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   }
 
   async function send(now: Press) {
-    setBusy(true); setRefused(''); setSaid('')
+    setBusy(true); setOpening(false); setRefused(''); setSaid('')
     const came = await walkInAnswer(staffApi.handOverLabResult(facilityId, request.request.id, now.body, now.key), HAND_OVER_WORDS)
     tries.answered(now, came)
     if (!now.unsure) setDoubt(null)
@@ -355,7 +358,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
         </div> : null}
       </fieldset>
       {open && others ? <div id={`${id}-left`} tabIndex={-1} className="outline-none"><Alert intent="warning" size="sm">{others}</Alert></div> : null}
-      {refused && open ? <Refused id={`${id}-refused`} focused text={refused} /> : null}
+      {refused && open ? <Refused id={`${id}-refused`} focused={opening ? 'later' : true} text={refused} /> : null}
       {doubt && !busy ? <div><Button size="sm" icon={RotateCcw} onClick={startAgain}>Start again</Button></div> : null}
     </ConfirmSheet>
   </Card>
