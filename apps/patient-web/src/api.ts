@@ -14,6 +14,7 @@ import { endSessionHref } from './sso/handOff'
 import { portalHandsOff } from './sso/singleSignOn'
 import { ACCESS_LOG_PAGE_SIZE, parseAccessLog, type AccessLogPage } from './accessLog'
 import { getEnvironment } from './env'
+import type { CardShareCreated, CardShareInput, CardShareList } from './cardShares'
 import { learnPatientEntriesServed, learnPatientEntryFilesServed, saysPatientEntriesNotServed } from './patientEntriesServed'
 import { startsAsType } from './fileSignature'
 import {
@@ -152,6 +153,10 @@ export interface EnrollmentSignupDetails {
  */
 export const PATIENT_ENTRY_KINDS = ['visit', 'test', 'imaging', 'medicine', 'diagnosis', 'vaccination', 'other'] as const
 export type PatientEntryKind = typeof PATIENT_ENTRY_KINDS[number]
+/** What each kind of record the patient adds is called, as "Add a record" names it (AddRecord.tsx). */
+export const PATIENT_ENTRY_KIND_LABELS: Readonly<Record<PatientEntryKind, string>> = {
+  visit: 'Visit', test: 'Test result', imaging: 'Scan or X-ray', medicine: 'Medicine', diagnosis: 'Diagnosis', vaccination: 'Vaccine', other: 'Other',
+}
 
 /** What the patient enters for a record they add themselves: the Save's whole body. */
 export interface OwnRecordInput {
@@ -422,7 +427,11 @@ export interface PatientRecords {
    * the patient can still add text entries.
    */
   patientEntryFiles?: unknown
-  encounters: Array<{ id: string; facilityId: string; encounterType: string; status: string; startedAt: string; endedAt: string | null }>
+  /** True when the patient has added more records than the newest 50 in `patientEntries`. */
+  patientEntriesMore?: unknown
+  encounters: Array<{ id: string; facilityId: string; encounterType: string; status: string; startedAt: string; endedAt: string | null
+    /** Where a hospital's scanned papers are kept: listed among the visits, and not one (the card a link opens names it). */
+    importedPaperRecords?: boolean }>
   notes: Array<{ id: string; encounterId: string; facilityId: string; noteType: string; title: string; status: string; revisionNo: number; content: string; signedAt: string | null }>
   vitals: Array<{ id: string; encounterId: string; facilityId: string; recordedAt: string; heightCm: number | null; weightKg: number | null; temperatureC: number | null; pulseBpm: number | null; respiratoryRate: number | null; systolicMmhg: number | null; diastolicMmhg: number | null; oxygenSaturationPercent: number | null; source: string }>
   diagnoses: Array<{ id: string; encounterId: string; facilityId: string; codeSystem: string; code: string; display: string; clinicalStatus: string; verificationStatus: string; onsetAt: string | null; abatementAt: string | null; notes: string | null }>
@@ -924,8 +933,24 @@ export function createPatientApi(sender: ApiClient) {
       if (signal?.aborted) throw cancelled()
       return { alreadyUploaded: false, document: await completeOwnRecordDocument(entryId, intent.document.id, signal) }
     },
-    // The card a shared link opens is dormant (routes/SharedCard.tsx): it waits for the one-time-code routes of the owner's
-    // decision 25, and the open read with the link's secret in its address (identity.sharedCard) is no longer called.
+    // Sending the card by email (BACKEND-NEEDS.md §2), called only while that is on (cardSharesFlag.ts). The list is also the
+    // check that it is served. What reads the answers comes with the first of these, never with the portal, and before
+    // anything is sent: a file that can't be loaded then never follows a send that worked. The page the link opens has a
+    // client of its own, outside the session (cardReceiverApi.ts).
+    cardShares: async (signal?: AbortSignal): Promise<CardShareList> => {
+      const { parseCardShareList } = await import('./cardShares')
+      return parseCardShareList(await call<unknown>('GET', 'identity/me/card-shares', undefined, { signal }))
+    },
+    // Exactly these fields: the backend refuses any other, and records the check step's version itself (CARD_SHARE_CONSENT_VERSION).
+    createCardShare: async (body: CardShareInput, idempotencyKey: string): Promise<CardShareCreated> => {
+      const { parseCardShareCreated } = await import('./cardShares')
+      return parseCardShareCreated(await call<unknown>('POST', 'identity/me/card-shares', {
+        email: body.email, ...(body.label ? { label: body.label } : {}), scope: body.scope, duration: body.duration,
+      }, { headers: { 'Idempotency-Key': idempotencyKey } }))
+    },
+    endCardShare: async (shareId: string): Promise<void> => {
+      await call<unknown>('POST', `identity/me/card-shares/${encodeURIComponent(shareId)}/end`)
+    },
     // ADR-063: public, by name and place only. Empty while the facility route is off.
     participatingFacilities: () => call<ParticipatingFacilities>('GET', 'identity/patient-enrollments/participating-facilities'),
     // The NIN start checks the NIN with QoreID, which can take longer than the client's usual 15 s (ninCheck.ts).

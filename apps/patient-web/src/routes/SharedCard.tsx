@@ -46,7 +46,8 @@ export const CARD_LINK_OPENS = false
 
 export interface CardData { name: string; hid: string; verified: boolean | null; bloodGroup: string | null; genotype: string | null; allergies: string | null; healthNote: string | null; photoUrl: string | null }
 
-function Face({ card, still }: { card: CardData; still?: boolean }) {
+/** The card as the person it was shared with sees it: the same front, and the same list behind its allergies, as the patient's own. */
+export function Face({ card, still }: { card: CardData; still?: boolean }) {
   const [allergiesOpen, setAllergiesOpen] = useState(false)
   const face = card.photoUrl ? <img src={card.photoUrl} alt="" className="size-full object-cover" />
     : <span className="text-[5.4cqw] font-light tracking-[.12em] text-white/85" aria-hidden="true">{initialsOf({ fullName: card.name })}</span>

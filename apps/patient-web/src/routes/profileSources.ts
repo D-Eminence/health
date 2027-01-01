@@ -3,7 +3,8 @@ import { isHidApiError } from '@hid/http'
 import type { PatientApi, PatientProfile, PatientRecords } from '../api'
 import { usesNovuBackend } from '../backendContract'
 import { saysNoAllergy } from '../oldTextsThatSayNone'
-import { bloodGroupOf, genotypeOf, saysFact, type HealthProfile, type ProfileDetails } from '../profileParity'
+import type { ImportedHealthProfile } from '../importedRecords'
+import { bloodGroupOf, genotypeOf, saysFact, type HealthFields, type HealthProfile, type ProfileDetails } from '../profileParity'
 import { useSession } from '../session'
 import { usePatientResource } from './usePatientResource'
 import { neverSaved } from './HealthInformation'
@@ -74,17 +75,34 @@ export function oldDetailsAwaited(health: Read<HealthProfile | null>, records: R
   return health.data !== null && neverSaved(health.data) ? oldDetailsMissing(health, records) : null
 }
 
+/** What a card says in the place of blood group, genotype and allergies while they aren't known. */
+export const HEALTH_UNAVAILABLE = 'Health details unavailable', HEALTH_LOADING = 'Loading health details…'
+
 /** An old blood group or genotype, only where it says something. */
 const oldFact = (text: string | undefined) => text && saysFact(text) ? text : null
 /** Old allergies, whole; not where they only say that there is none: an old "NKDA" on the card would read as an answer of today. */
 const oldWords = (text: string | undefined) => text && !saysNoAllergy(text) ? text : null
 
 /**
+ * Blood group, genotype and allergies as a Health ID card prints them, from what the patient saved here (`saved`) and what
+ * they kept in hid-1.0 (`old`, given only until they first save). An old blood group or genotype is printed as the form
+ * has it, where it is one of its choices. The same on the patient's own card and on one a link opens (CardShareView.tsx).
+ */
+export function printedHealth(saved: Pick<HealthFields, 'bloodGroup' | 'genotype' | 'allergies'> | null, old: ImportedHealthProfile['content'] | undefined) {
+  const oldAllergies = oldWords(old?.allergies)
+  return {
+    bloodGroup: saved?.bloodGroup || bloodGroupOf(old?.blood_group) || oldFact(old?.blood_group),
+    genotype: saved?.genotype || genotypeOf(old?.genotype) || oldFact(old?.genotype),
+    allergies: saved?.allergies || oldAllergies, oldAllergies: !saved?.allergies && oldAllergies !== null,
+  }
+}
+
+/**
  * The patient's health as the Health ID card prints it, the same on every page: what they saved here, or what they kept
  * in hid-1.0 until they first save (also where Health ID keeps none of their own, a 404); nothing rather than "Not added".
  * An empty place means that it was read and there is nothing to print: until then `healthNote` stands there, as a blank
  * card reads as if no allergy is recorded. `failed` is the read without which it isn't known, and its `reload` reads all
- * that is missing. An old blood group or genotype is printed as the form has it, where it is one of its choices.
+ * that is missing.
  */
 export function cardHealth(health: Read<HealthProfile | null>, records: Read<PatientRecords | null>) {
   const never = health.data === null ? !health.loading && !health.error : neverSaved(health.data)
@@ -94,13 +112,8 @@ export function cardHealth(health: Read<HealthProfile | null>, records: Read<Pat
   const known = !failed && !loading
   const saved = known ? health.data : null
   const old = known && never ? records.data?.importedHealthProfile?.content : undefined
-  const oldAllergies = oldWords(old?.allergies)
-  return { failed, printed: {
-    bloodGroup: saved?.bloodGroup || bloodGroupOf(old?.blood_group) || oldFact(old?.blood_group),
-    genotype: saved?.genotype || genotypeOf(old?.genotype) || oldFact(old?.genotype),
-    allergies: saved?.allergies || oldAllergies, oldAllergies: !saved?.allergies && oldAllergies !== null,
-    healthNote: failed ? 'Health details unavailable' : loading ? 'Loading health details…' : null,
-  } }
+  return { failed, printed: { ...printedHealth(saved, old),
+    healthNote: failed ? HEALTH_UNAVAILABLE : loading ? HEALTH_LOADING : null } }
 }
 
 /**
