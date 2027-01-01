@@ -511,6 +511,65 @@ describe('a request whose answer was lost', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('asks for no second request when one that was sent before is saved again as it is', async () => {
+    await lose()
+    type('Full name', 'Patient One B'); ask()
+    await save()
+    api.takeLabWalkIn.mockRejectedValueOnce(lost())
+    await act(async () => { press('Make a second request') })
+    await save()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const calls = api.takeLabWalkIn.mock.calls
+    expect(calls).toHaveLength(3)
+    expect(calls[2]![2]).toBe(calls[1]![2])
+  })
+
+  it('sends nobody from one question back to the other: leaving names the work list', async () => {
+    await lose()
+    fireEvent.click(screen.getByRole('link', { name: 'Back to the work list' }))
+    const sheet = screen.getByRole('dialog', { name: 'Leave this page?' })
+    expect(sheet.textContent).toContain('We don’t know yet if the request was made, and what you typed goes with the page. The work list shows whether it was made.')
+    expect(sheet.textContent).not.toMatch(/save it again/)
+  })
+
+  it('keeps the page, and what it says, where the tests are no longer served meanwhile', async () => {
+    await lose()
+    press('Back')
+    api.labWalkInTests.mockRejectedValue(refusal(404, 'NOT_FOUND'))
+    type('Search lab tests', 'mal')
+    await waitFor(() => expect(api.labWalkInTests).toHaveBeenCalledTimes(2))
+    await act(async () => {})
+    expect(screen.queryByText('New requests aren’t open here yet')).toBeNull()
+    expect(screen.getByText(UNSURE)).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', { name: 'Back to the work list' }))
+    expect(screen.getByRole('dialog', { name: 'Leave this page?' })).toBeTruthy()
+  })
+
+  it('asks while it is being saved too, and stops asking once the answer is there', async () => {
+    let answered: (made: WalkInMade) => void = () => {}, refused: (error: unknown) => void = () => {}
+    const wait = () => api.takeLabWalkIn.mockImplementationOnce(() => new Promise<WalkInMade>((resolve, reject) => { answered = resolve; refused = reject }))
+    wait(); await toPatient(); patient(); ask(); await save()
+    const leave = () => fireEvent.click(screen.getByRole('link', { name: 'Back to the work list' }))
+    leave()
+    expect(screen.getByRole('dialog', { name: 'Leave this page?' })).toBeTruthy()
+    await act(async () => { refused(refusal(400, 'VALIDATION_FAILED', [{ field: 'patient.phone', messages: ['is wrong'] }])) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement?.id).toBe('lab-new-phone')
+    wait(); await save(); leave()
+    await act(async () => { answered(MADE) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText('Request L-000123 is made')).toBeTruthy()
+  })
+
+  it('is forgotten with the next person', async () => {
+    await lose()
+    type('Full name', 'Patient One B'); ask()
+    await save()
+    await act(async () => { press('Make a second request') })
+    press('Pay later'); press('New request')
+    expect(screen.queryByText(UNSURE)).toBeNull()
+  })
+
   it('isn’t settled by a refusal of who may come in, which is given before the key is looked for', async () => {
     await lose()
     api.takeLabWalkIn.mockRejectedValueOnce(refusal(403, 'WALK_IN_ACCESS_DENIED'))

@@ -106,8 +106,8 @@ function RequestForm({ facilityId, facilityName, permissions }: { readonly facil
     event.preventDefault()
     if (sending || made || !complete(patientProblems(draft, half))) return
     const request = requestOf(draft), key = keyFor(JSON.stringify([facilityId, request]))
-    // The same request again is made once; a changed one beside a first that may be there is a second.
-    if (unsure.some(other => other !== key)) setAsking({ leave: false, go: () => void send(request, key) })
+    // One that was sent before is made once, however often; a new one beside one that may be there is a second.
+    if (unsure.length > 0 && !unsure.includes(key)) setAsking({ leave: false, go: () => void send(request, key) })
     else void send(request, key)
   }
   async function send(request: WalkInRequestInput, key: string) {
@@ -116,7 +116,9 @@ function RequestForm({ facilityId, facilityName, permissions }: { readonly facil
     setSending(false)
     const others = unsure.filter(other => other !== key), lost = stillUnsure(key, result)
     setUnsure(lost ? [...others, key] : others)
-    if (result.ok) { setAsking(null); setMade({ answer: result.data, request, twice: others.length > 0 }); focus('lab-new-made'); return }
+    // What "Leave this page?" asked about is known now.
+    if (!lost) setAsking(null)
+    if (result.ok) { setMade({ answer: result.data, request, twice: others.length > 0 }); focus('lab-new-made'); return }
     const code = result.notAvailable ? undefined : result.code, named = result.notAvailable ? [] : result.named ?? []
     if (code === 'IDEMPOTENCY_CONFLICT') keyFor.next()
     const about = draft.tests.filter(test => named.includes(test.catalogueItemId))
@@ -140,7 +142,8 @@ function RequestForm({ facilityId, facilityName, permissions }: { readonly facil
   const page = (children: ReactNode, description?: string) =>
     <FormPage title="New request" back={{ to: WORK, label: 'Back to the work list' }} wide description={description}>{children}</FormPage>
   if (made) return page(<Made facilityId={facilityId} facilityName={facilityName} permissions={permissions} made={made} onAgain={again} />)
-  if (read.status === 'off') return page(<EmptyState icon={FlaskConical} title="New requests aren’t open here yet"
+  // Not while a request may have been made: that is still said, and asked before the page is left.
+  if (read.status === 'off' && !sending && unsure.length === 0) return page(<EmptyState icon={FlaskConical} title="New requests aren’t open here yet"
     description="This laboratory can’t take people who walk in on Health ID yet. Requests from doctors are in the work list."
     action={<Button to={WORK}>Open the work list</Button>} />)
 
@@ -174,7 +177,7 @@ function RequestForm({ facilityId, facilityName, permissions }: { readonly facil
     <ConfirmSheet open={asking !== null} onClose={() => setAsking(null)} title={asking?.leave === false ? 'Make a second request?' : 'Leave this page?'}
       confirmLabel={asking?.leave === false ? 'Make a second request' : 'Leave this page'} onConfirm={() => { setAsking(null); asking?.go() }}
       effect={asking?.leave === false ? 'You changed it after its answer was lost, so the first one may be there too. Look in the work list first.'
-        : 'We don’t know yet if the request was made, and what you typed goes with the page. Cancel and save it again first: the same request won’t be made twice.'} />
+        : 'We don’t know yet if the request was made, and what you typed goes with the page. The work list shows whether it was made.'} />
   </>, `Step ${step} of 2`)
 }
 
