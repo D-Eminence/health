@@ -1125,6 +1125,19 @@ describe('one call', () => {
         expect(inDoubt()).toEqual([[], 0])
       })
 
+      it('names both where one parts from the call after the other', async () => {
+        const glucose = call({ workItemId: 'w-3', testName: 'Glucose', resultId: 'result-3' }), back = (of: LabCall) => ({ ...of, about: 'ended' as const, state: null, say: ['We took back a result.'] })
+        minutes(); calls(call(), SODIUM, glucose)
+        api.labWalkInRequest.mockResolvedValue(walkInRequest({ dateOfBirth: '1984-06-02' }))
+        renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/critical' })
+        await screen.findByText('L-000121 · Potassium, Sodium, Glucose')
+        pick('Ada Example (fictional), the patient')
+        calls(call(), glucose, back(SODIUM)); await minute()
+        expect(screen.getByText(/^There is something new about Sodium: see/)).toBeTruthy()
+        calls(call(), back(SODIUM), back(glucose)); await minute()
+        expect(screen.getByText(/^There is something new about Sodium, Glucose: see/)).toBeTruthy()
+      })
+
       it('goes on saying that who they are changed when the other one leaves after it', async () => {
         minutes(); await both()
         api.labWalkInRequest.mockResolvedValue(walkInRequest({ dateOfBirth: '1985-06-02' })); await minute()
@@ -1629,6 +1642,14 @@ describe('one call', () => {
     await click('Save')
     expect(await screen.findByText(words)).toBeTruthy()
     expect(screen.queryByText(untrue)).toBeNull()
+  })
+
+  it('says what to do by where the result stands now, not by the refusal before', async () => {
+    await open(); pick('Ada Example (fictional), the patient'); pick('Nobody answered')
+    api.saveLabCall.mockRejectedValueOnce(refusal(409, 'RESULT_NOT_RELEASED')); calls(call({ state: 'release_first' }))
+    await click('Save')
+    expect(await screen.findByText('Release the result first, then call.')).toBeTruthy()
+    expect(screen.queryAllByText(/release it first/i)).toEqual([])
   })
 
   it('says that it is too early for a warning only until it isn’t', async () => {

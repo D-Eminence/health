@@ -313,7 +313,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
     {read.status === 'loading' && !read.data ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
     <div role="status" aria-live="polite">{did === 'over' && first ? <p className="m-0 text-[15px] font-semibold text-ink">There is a new call about this patient.</p>
       : said ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{said}</p>
-        : closed && first ? <p className="m-0 text-[15px] font-semibold text-ink">{closed}: no call is needed any more.{refused?.text === ONE_CLOSED && !refusal && shown ? ' Look at what is left, then save again.' : ''}</p> : null}</div>
+        : closed && first ? <p className="m-0 text-[15px] font-semibold text-ink">{closed}: no call is needed any more.{refused?.text === ONE_CLOSED ? ' Look at what is left, then save again.' : ''}</p> : null}</div>
     {first ? <Alert intent={first.about === 'critical' ? 'error' : 'warning'} live={false} title={first.state === 'check_first' ? 'Critical, and not checked yet.' : callText(first)}>
       {[due?.text, tried, first.carriedOnBy ? `${first.carriedOnBy} goes on with this.` : null, first.warned ? 'The patient was warned.' : null].filter(Boolean).join(' ')}</Alert>
       : read.data && !refusal && !said ? <Alert intent="info" live={had}>{more.length > 0 ? NOT_NEEDED : nothing}</Alert> : null}

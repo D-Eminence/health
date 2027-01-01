@@ -154,7 +154,7 @@ function HandOn({ facilityId, groups, onOpen, onRead, onAnswers, onDone }: {
       else if (!result.notAvailable && (result.status === 404 || result.status === 409)) old = true
       not.push(`${about}: ${came.unsure ? 'we don’t know yet if this was saved.' : result.notAvailable ? 'this can’t be saved here yet.' : result.error}`)
     }
-    return { not, unsure, old, answers, some: answers.some(({ calls }) => calls.some(call => call.carriedOnBy === typed && handed.current.has(keyOf(call)))) }
+    return { not, unsure, old, answers, some: answers.some(({ calls }) => calls.some(({ carriedOnBy }) => carriedOnBy === typed)) }
   }
 
   async function save() {
