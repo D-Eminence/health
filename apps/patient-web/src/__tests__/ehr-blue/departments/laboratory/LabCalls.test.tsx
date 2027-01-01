@@ -46,7 +46,26 @@ const revision = (version: number, numericValue: number) => ({ version, resultTy
   entrySource: 'manual', verificationStatus: 'verified', releaseStatus: 'released', enteredAt: ago(20), releasedAt: ago(10), correctionReason: null })
 const refusal = (status: number, code: string, more: Record<string, unknown> = {}) => new HidApiError(status, 'not shown', { code, ...more })
 const lost = () => new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' })
-const calls = (...items: LabCall[]) => api.labCalls.mockResolvedValue({ items })
+/** What the server has open. */
+let atServer: LabCall[] = []
+const calls = (...items: LabCall[]) => { atServer = items }
+/** The server in small: each key is saved once, and an answer says how things stand, not that it was heard. */
+let kept: { key: string; requestId: string; body: LabCallInput }[] = []
+async function serve(_facility: string, requestId: string, body: LabCallInput, key: string) {
+  if (!kept.some(one => one.key === key)) {
+    kept.push({ key, requestId, body })
+    const about = body.about === 'warning' ? 'critical' : body.about
+    const closes = body.about !== 'warning' && body.reached && (body.person === 'patient' || body.person === 'guardian' || body.doctorIsContactingPatient === true)
+    atServer = atServer.flatMap(one => one.requestId !== requestId || one.about !== about || !body.tests.some(({ workItemId }) => workItemId === one.workItemId) ? [one]
+      : closes ? [] : [body.how === 'handed_on' ? { ...one, carriedOnBy: body.carriedOnBy }
+        : { ...one, tries: one.tries + 1, lastTry: { at: new Date().toISOString(), person: body.person, how: body.how }, warned: one.warned || (body.about === 'warning' && body.reached && body.person === 'patient') }])
+  }
+  return { calls: atServer.filter(one => one.requestId === requestId) }
+}
+/** The next press is saved, and its answer is lost. */
+const loseTheAnswer = () => api.saveLabCall.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => { await serve(...asked); throw lost() })
+/** The next press never arrives. */
+const neverArrives = () => api.saveLabCall.mockRejectedValueOnce(lost())
 
 const Where = () => <output data-testid="where" hidden>{useLocation().pathname}</output>
 const where = () => screen.getByTestId('where').textContent
@@ -55,6 +74,8 @@ const click = async (name: string | RegExp, place: HTMLElement = document.body) 
 const pick = (name: string | RegExp) => fireEvent.click(screen.getByRole('radio', { name }))
 const tick = (...names: (string | RegExp)[]) => { for (const name of names) fireEvent.click(screen.getByRole('checkbox', { name })) }
 const type = (name: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } })
+/** As tick, once the result that is to be said is on the page. */
+const tell = async (...names: (string | RegExp)[]) => { await screen.findByRole('checkbox', { name: 'Said the result' }); tick(...names) }
 const link = (name: string | RegExp) => screen.getByRole('link', { name }).getAttribute('href')
 /** Where the focus is, and what is wrong there. */
 const wrong = () => [document.activeElement?.id, document.activeElement?.getAttribute('aria-describedby')?.split(' ').map(id => document.getElementById(id)?.textContent).join(' ')
@@ -93,7 +114,9 @@ beforeEach(() => {
   api.labWorkItems.mockImplementation(async () => ({ items: [] }))
   api.labExecutions.mockResolvedValue({ items: [] })
   api.labResultHistory.mockResolvedValue({ id: 'result-1', executionId: 'execution-1', status: 'released', verificationStatus: 'verified', currentVersion: 3, currentReleasedVersion: 2, revisions: [revision(1, 5.9), revision(2, 6.9), revision(3, 4.2)] })
-  api.saveLabCall.mockResolvedValue({ calls: [] })
+  atServer = []; kept = []
+  api.labCalls.mockImplementation(async () => ({ items: [...atServer] }))
+  api.saveLabCall.mockImplementation(serve)
 })
 afterEach(() => { vi.useRealTimers() })
 
@@ -145,6 +168,45 @@ describe('the calls on the work list', () => {
   it('joins no two tests with other words to say, other tries, somebody else who goes on, or only one that was warned of', async () => {
     await list(call(), call({ workItemId: 'w-2', say: ['Something else.'] }), call({ workItemId: 'w-3', tries: 2, lastTry: { at: ago(5), person: 'patient', how: 'phone' } }), call({ workItemId: 'w-4', carriedOnBy: 'Chidi Example' }), call({ workItemId: 'w-5' }), call({ workItemId: 'w-6', warned: true }))
     expect(rows().map(row => row.querySelector('a')!.getAttribute('href'))).toEqual(['w-1', 'w-2', 'w-3', 'w-4', 'w-6'].map(id => `/provider/laboratory/calls/${id}/critical`))
+  })
+
+  it('shows the most urgent time of the tests in a row', async () => {
+    await list(call({ about: 'correction', state: null, dueAt: ago(-50), lateAt: null }), call({ workItemId: 'w-2', testName: 'Sodium', about: 'correction', state: null, dueAt: ago(90), lateAt: null, late: true }))
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]!.textContent).toContain('Late. It was due by 08:30.')
+  })
+
+  it('leaves each result that waits for its release in a row of its own', async () => {
+    await list(call({ state: 'release_first' }), call({ state: 'release_first', workItemId: 'w-2', testName: 'Sodium' }))
+    expect(screen.getAllByRole('link', { name: /^Release it/ }).map(of => of.getAttribute('href'))).toEqual(['/provider/laboratory/work/w-1', '/provider/laboratory/work/w-2'])
+  })
+
+  it('reads itself again every minute, as nobody gets an alarm, and lets a call fall due', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], now: NOW })
+    const minutes = (count: number) => act(async () => { await vi.advanceTimersByTimeAsync(count * 60_000) })
+    openTill(); await minutes(0.1)
+    expect(screen.getByText('Nobody to call now.')).toBeTruthy()
+    calls(call({ dueAt: ago(-5), lateAt: ago(-30) }))
+    await minutes(1)
+    expect(rows()[0]!.textContent).toContain('Call by 10:05')
+    await minutes(5)
+    expect(rows()[0]!.textContent).toContain('Due since 10:05')
+    await minutes(25)
+    expect(rows()[0]!.textContent).toContain('Late. It was due by 10:05.')
+    // Nobody looks at a page that is hidden.
+    const reads = api.labCalls.mock.calls.length, hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await minutes(3)
+    expect(api.labCalls.mock.calls.length).toBe(reads)
+    hidden.mockRestore()
+  })
+
+  it.each([404, 501])('keeps what it showed when the server stops knowing it (%i)', async status => {
+    await list(call())
+    api.labCalls.mockRejectedValueOnce(refusal(status, 'API_ROUTE_NOT_FOUND'))
+    await click('Refresh')
+    expect(await screen.findByText('Couldn’t load the calls')).toBeTruthy()
+    expect(screen.getByText('Try again in a moment. What is shown may be old.')).toBeTruthy()
+    expect(rows()).toHaveLength(1)
   })
 
   it('says that it is still loading when that takes long, and nothing before', async () => {
@@ -369,16 +431,135 @@ describe('handing the calls on for the night', () => {
     expect(new Set(api.saveLabCall.mock.calls.map(([, , , key]) => key)).size).toBe(1)
   })
 
-  it('reads the calls again when it is closed after a refusal', async () => {
+  it('reads the calls again after a refusal, with the sheet still open', async () => {
     await list(call())
     await click('Hand on for the night')
     type('Name of who goes on', 'Chidi Example')
     api.saveLabCall.mockRejectedValue(refusal(409, 'RESULT_CHANGED'))
+    const reads = api.labCalls.mock.calls.length
     await click('Hand on', sheet())
     expect(within(sheet()).getByRole('listitem').textContent).toBe('Ada Example (fictional), Potassium: There is a newer result. Look at it before you call.')
-    const reads = api.labCalls.mock.calls.length
-    await click('Cancel', sheet())
-    expect(api.labCalls.mock.calls.length).toBe(reads + 1)
+    // Once to hand on what is open now, and once for the list behind the sheet.
+    expect(api.labCalls.mock.calls.length).toBe(reads + 2)
+    expect(screen.queryByText(/The others are handed on/)).toBeNull()
+  })
+
+  it('never says a name that the list doesn’t: a lost press saved after all, then a colleague’s name, then the first again', async () => {
+    await list(call())
+    await click('Hand on for the night')
+    type('Name of who goes on', 'Chidi Example')
+    loseTheAnswer()
+    await click('Hand on', sheet())
+    expect(within(sheet()).getByText(/Press Hand on again\. What is saved isn’t saved twice\./)).toBeTruthy()
+    type('Name of who goes on', 'Dayo Example')
+    await click('Hand on', sheet())
+    expect(await screen.findByText('Handed on to Dayo Example.')).toBeTruthy()
+    await click('Hand on for the night')
+    type('Name of who goes on', 'Chidi Example')
+    await click('Hand on', sheet())
+    expect(await screen.findByText('Handed on to Chidi Example.')).toBeTruthy()
+    expect(kept.map(({ body }) => body.carriedOnBy)).toEqual(['Chidi Example', 'Dayo Example', 'Chidi Example'])
+    expect(rows()[0]!.textContent).toContain('Chidi Example goes on with this.')
+  })
+
+  it('says it again where a colleague named somebody else while the answer was lost', async () => {
+    await list(call())
+    await click('Hand on for the night')
+    type('Name of who goes on', 'Chidi Example')
+    loseTheAnswer()
+    await click('Hand on', sheet())
+    calls(call({ carriedOnBy: 'Dayo Example' }))
+    await click('Hand on', sheet())
+    expect(await screen.findByText('Handed on to Chidi Example.')).toBeTruthy()
+    expect(kept.map(({ body }) => body.carriedOnBy)).toEqual(['Chidi Example', 'Chidi Example'])
+    expect(rows()[0]!.textContent).toContain('Chidi Example goes on with this.')
+  })
+
+  it('doesn’t say it where the server has another name all the same', async () => {
+    await list(call())
+    await click('Hand on for the night')
+    type('Name of who goes on', 'Chidi Example')
+    api.saveLabCall.mockImplementation(async () => ({ calls: [call({ carriedOnBy: 'Dayo Example' })] }))
+    await click('Hand on', sheet())
+    expect(within(sheet()).getByRole('listitem').textContent).toBe('Ada Example (fictional), Potassium: not handed on yet.')
+    expect(screen.queryByText(/Handed on to/)).toBeNull()
+  })
+
+  describe('with two calls of which one wasn’t saved', () => {
+    const other = { requestId: 'lr-2', workItemId: 'w-2', name: 'Bola Example', number: 'L-000122' }
+    /** The first is saved for Chidi, and the second is refused. */
+    const half = async () => {
+      await list(call(), call(other))
+      await click('Hand on for the night')
+      type('Name of who goes on', 'Chidi Example')
+      api.saveLabCall.mockImplementationOnce(serve).mockRejectedValueOnce(refusal(429, 'RATE_LIMITED'))
+      await click('Hand on', sheet())
+      expect(sheet().textContent).toContain('The others are handed on.')
+      expect(sheet().textContent).not.toContain('Press Hand on again.')
+    }
+    it('sends only the other one again', async () => {
+      await half()
+      await click('Hand on', sheet())
+      expect(await screen.findByText('Handed on to Chidi Example.')).toBeTruthy()
+      expect(kept.map(({ requestId }) => requestId)).toEqual(['lr-1', 'lr-2'])
+    })
+    it('gives both to the new name when it is changed', async () => {
+      await half()
+      type('Name of who goes on', 'Dayo Example')
+      await click('Hand on', sheet())
+      expect(await screen.findByText('Handed on to Dayo Example.')).toBeTruthy()
+      expect(kept.map(({ requestId, body }) => [requestId, body.carriedOnBy])).toEqual([['lr-1', 'Chidi Example'], ['lr-1', 'Dayo Example'], ['lr-2', 'Dayo Example']])
+    })
+    it('claims no others for a new name that got none', async () => {
+      await half()
+      type('Name of who goes on', 'Dayo Example')
+      api.saveLabCall.mockRejectedValue(refusal(429, 'RATE_LIMITED'))
+      await click('Hand on', sheet())
+      expect(within(sheet()).getAllByRole('listitem')).toHaveLength(2)
+      expect(sheet().textContent).not.toContain('The others are handed on.')
+    })
+    it('hands on the newer result of the first one too', async () => {
+      await half()
+      calls(call({ resultVersion: 3 }), call(other))
+      await back()
+      await click('Hand on', sheet())
+      expect(await screen.findByText('Handed on to Chidi Example.')).toBeTruthy()
+      expect(kept.map(({ body }) => body.tests[0]!.resultVersion)).toEqual([2, 3, 2])
+    })
+  })
+
+  it('hands on a second evening to the same name', async () => {
+    await list(call())
+    for (const evening of [1, 2]) {
+      await click('Hand on for the night')
+      type('Name of who goes on', 'Chidi Example')
+      await click('Hand on', sheet())
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(kept).toHaveLength(evening)
+    }
+  })
+
+  it('stays open where what is left can’t be read', async () => {
+    await list(call())
+    await click('Hand on for the night')
+    type('Name of who goes on', 'Chidi Example')
+    api.saveLabCall.mockRejectedValueOnce(refusal(409, 'CALL_NOT_OPEN')); api.labCalls.mockRejectedValueOnce(refusal(503, 'SERVICE_UNAVAILABLE'))
+    await click('Hand on', sheet())
+    expect(within(sheet()).getByText('Not handed on')).toBeTruthy()
+    expect(screen.queryByText('Nothing to call about any more.')).toBeNull()
+  })
+
+  it('doesn’t come back once the list said something else', async () => {
+    await list(call({ about: 'new_sample', state: null }))
+    await click('Hand on for the night')
+    type('Name of who goes on', 'Chidi Example')
+    await click('Hand on', sheet())
+    expect(await screen.findByText('Handed on to Chidi Example.')).toBeTruthy()
+    for (const now of [[], [call({ about: 'new_sample', state: null })], [call({ about: 'new_sample', state: null, carriedOnBy: 'Dayo Example' })], [call({ about: 'new_sample', state: null, carriedOnBy: 'Chidi Example' })]]) {
+      calls(...now)
+      await click('Refresh')
+      expect(screen.queryByText('Handed on to Chidi Example.')).toBeNull()
+    }
   })
 })
 
@@ -428,7 +609,7 @@ describe('one call', () => {
 
   it('closes when somebody was reached, and says so once', async () => {
     await open()
-    pick('Ada Example (fictional), the patient'); spoke(); tick(...SAID)
+    pick('Ada Example (fictional), the patient'); spoke(); await tell(...SAID)
     calls()
     await click('Save')
     expect(screen.getByText('Saved. Nothing more to call about here.').closest('[role=status]')).toBeTruthy()
@@ -454,7 +635,7 @@ describe('one call', () => {
 
   it('claims nothing that was ticked before somebody else turned out to answer', async () => {
     await open()
-    pick('Ada Example (fictional), the patient'); tick(...SAID); pick('Somebody else answered')
+    pick('Ada Example (fictional), the patient'); await tell(...SAID); pick('Somebody else answered')
     await click('Save')
     expect(sent()[2]).toMatchObject({ reached: false, identityChecked: false, valueSaid: false, readBack: false })
   })
@@ -462,7 +643,7 @@ describe('one call', () => {
   it('asks the doctor on the paper whether they are contacting the patient', async () => {
     await open()
     pick('Dr Demo Outside, the doctor on the paper'); spoke()
-    tick('Said who they are, and the patient’s name and date of birth', 'Said the result', 'They read it back')
+    await tell('Said who they are, and the patient’s name and date of birth', 'Said the result', 'They read it back')
     await click('Save')
     expect(screen.getByText('Choose Yes or No.')).toBeTruthy()
     expect(api.saveLabCall).not.toHaveBeenCalled()
@@ -474,7 +655,7 @@ describe('one call', () => {
   it('wants to know which hospital rang', async () => {
     await open()
     pick('A hospital’s doctor who rings us'); spoke()
-    tick('Said who they are, and the patient’s name and date of birth', 'Said the result', 'They read it back')
+    await tell('Said who they are, and the patient’s name and date of birth', 'Said the result', 'They read it back')
     await click('Save')
     expect(wrong()).toEqual(['lab-call-note', 'Type who rang, and from which hospital.'])
     type('Who rang, and from which hospital?', 'Dr Example,  Demo Hospital')
@@ -524,7 +705,7 @@ describe('one call', () => {
     expect(screen.getByText('No phone number')).toBeTruthy()
     pick('Kemi Example, the adult with the child'); pick('In person')
     expect(screen.getByText('Ask who is speaking. They say the child’s name too.')).toBeTruthy()
-    tick('Said the child’s name and date of birth', 'Said the result', 'They read it back')
+    await tell('Said the child’s name and date of birth', 'Said the result', 'They read it back')
     await click('Save')
     expect(sent()[2]).toMatchObject({ person: 'guardian', how: 'in_person', reached: true })
   })
@@ -544,7 +725,7 @@ describe('one call', () => {
 
   it('saves it once when the answer is lost, also where the list no longer has it', async () => {
     await open()
-    pick('Ada Example (fictional), the patient'); spoke(); tick(...SAID)
+    pick('Ada Example (fictional), the patient'); spoke(); await tell(...SAID)
     api.saveLabCall.mockRejectedValueOnce(lost()); calls()
     await click('Save')
     expect(screen.getByText('We don’t know yet if this was saved. Press the same button again: it can’t be saved twice.')).toBeTruthy()
@@ -568,7 +749,7 @@ describe('one call', () => {
   describe('when what there is to tell changes while the page is open', () => {
     const CHANGED = 'What there is to tell changed while this page was open. Look at it again, then tick what you did.'
     const ticked = () => screen.queryAllByRole('checkbox', { checked: true }).map(box => box.id)
-    const told = async () => { await open(); pick('Ada Example (fictional), the patient'); type(/^Note/, 'Rang twice.'); spoke(); tick(...SAID) }
+    const told = async () => { await open(); pick('Ada Example (fictional), the patient'); type(/^Note/, 'Rang twice.'); spoke(); await tell(...SAID) }
     const inDoubt = () => [ticked(), screen.queryAllByRole('radio', { name: 'Spoke to them', checked: true }).length]
 
     it.each<[string, LabCall[]]>([
@@ -664,6 +845,179 @@ describe('one call', () => {
     })
   })
 
+  describe('after a press of which nobody knows what became', () => {
+    const told = async () => { await open(); pick('Ada Example (fictional), the patient'); spoke(); await tell(...SAID) }
+
+    it('is another call as soon as something is changed: about what is true now', async () => {
+      await open()
+      pick('Ada Example (fictional), the patient'); pick('Nobody answered')
+      neverArrives()
+      await click('Save')
+      calls(call({ about: 'ended', state: null, resultVersion: 3, say: ['We took back a result.'] }))
+      await back()
+      // Still the page that was sent: the same press sends the same call.
+      expect(screen.getByText('Critical: call needed.')).toBeTruthy()
+      await act(async () => { pick('Spoke to them') })
+      expect(await screen.findByText('The result was taken back. Tell them.')).toBeTruthy()
+      expect(screen.getByText('We took back a result.')).toBeTruthy()
+      expect([screen.queryByText(/6\.9/), screen.queryByText(/Your potassium is high/)]).toEqual([null, null])
+      expect(screen.queryByRole('radio', { name: 'Spoke to them', checked: true })).toBeNull()
+      expect(screen.getByText(/What there is to tell changed/)).toBeTruthy()
+    })
+
+    it('sends the same person, though the request names an adult by now', async () => {
+      const mine = call({ people: [{ person: 'second_contact', name: 'Uche Example', phone: '+2348061230000' }] })
+      await open(mine)
+      pick('Ada Example (fictional), the patient'); pick('In person'); await tell(...SAID)
+      neverArrives()
+      await click('Save')
+      api.labWalkInRequest.mockResolvedValue(walkInRequest({ guardian: { name: 'Kemi Example', relation: 'mother' } }))
+      await back()
+      await click('Save')
+      expect(sent(1)).toEqual(sent(0))
+      expect(sent(1)[2]).toMatchObject({ person: 'patient', reached: true })
+    })
+
+    it('sends the same call, though it may be somebody else’s sample by now', async () => {
+      await told()
+      neverArrives()
+      await click('Save')
+      api.labWalkInRequest.mockResolvedValue({ ...walkInRequest({ dateOfBirth: '1984-06-02' }), swap: 'asked' })
+      await back()
+      expect(screen.getByRole('heading', { level: 1, name: 'Call the patient' })).toBeTruthy()
+      await click('Save')
+      expect(sent(1)).toEqual(sent(0))
+    })
+
+    it('says that it was saved, and that there is a newer result', async () => {
+      await told()
+      neverArrives()
+      await click('Save')
+      const now = call({ resultVersion: 3 })
+      calls(now); api.saveLabCall.mockResolvedValueOnce({ calls: [now] })
+      await click('Save')
+      expect(screen.getByText('Saved. There is a newer result. Look at it before you call.')).toBeTruthy()
+      expect(screen.queryAllByRole('radio', { checked: true })).toEqual([])
+    })
+
+    it('keeps the key of a try while another one is refused without a word about it', async () => {
+      await open()
+      pick('Ada Example (fictional), the patient'); pick('Nobody answered')
+      loseTheAnswer()
+      await click('Save')
+      type(/^Note/, 'Rang twice.')
+      api.saveLabCall.mockRejectedValueOnce(refusal(429, 'RATE_LIMITED'))
+      await click('Save')
+      type(/^Note/, '')
+      await click('Save')
+      expect([sent(2)[2], sent(2)[3]]).toEqual([sent(0)[2], sent(0)[3]])
+      expect(kept).toHaveLength(1)
+    })
+
+    it('counts the same try again once another one was saved in between', async () => {
+      await open()
+      const nobody = () => { pick('Ada Example (fictional), the patient'); pick('Nobody answered') }
+      nobody(); loseTheAnswer(); await click('Save')
+      type(/^Note/, 'Rang twice.'); await click('Save')
+      nobody(); await click('Save')
+      expect(kept.map(({ body }) => body.note)).toEqual([null, 'Rang twice.', null])
+    })
+  })
+
+  it('goes on with the other test when the one it was opened for is closed', async () => {
+    const two = call({ workItemId: 'w-2', testName: 'Sodium', resultId: 'result-2' })
+    calls(call(), two)
+    api.labWalkInRequest.mockResolvedValue(walkInRequest({ dateOfBirth: '1984-06-02' }))
+    renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/critical' })
+    await screen.findByText(/2 Jun 1984/)
+    pick('Ada Example (fictional), the patient'); spoke(); await tell(...SAID)
+    api.saveLabCall.mockRejectedValueOnce(refusal(409, 'CALL_NOT_OPEN')); calls(two)
+    await click('Save')
+    expect(await screen.findByText('One of these tests needs no call any more. Look at what is left, then save again.')).toBeTruthy()
+    expect(screen.getByText('L-000121 · Sodium')).toBeTruthy()
+    await click('Save')
+    await waitFor(() => expect(kept).toHaveLength(1))
+    expect(sent(1)[2].tests).toEqual([{ workItemId: 'w-2', resultId: 'result-2', resultVersion: 2 }])
+  })
+
+  it('goes on with it also where nobody pressed anything', async () => {
+    const two = call({ workItemId: 'w-2', testName: 'Sodium', resultId: 'result-2' })
+    calls(call(), two)
+    api.labWalkInRequest.mockResolvedValue(walkInRequest())
+    renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/critical' })
+    await screen.findByText('L-000121 · Potassium, Sodium')
+    calls(two)
+    await back()
+    expect(await screen.findByText('L-000121 · Sodium')).toBeTruthy()
+    expect(screen.queryByText('Nothing to call about any more.')).toBeNull()
+  })
+
+  it('shows a new call about the same test after one was saved', async () => {
+    await open()
+    pick('Ada Example (fictional), the patient'); spoke(); await tell(...SAID)
+    await click('Save')
+    expect(screen.getByText('Saved. Nothing more to call about here.')).toBeTruthy()
+    calls(call({ resultVersion: 3 }))
+    await back()
+    expect((await screen.findByText('There is a new call about this patient.')).closest('[role=status]')).toBeTruthy()
+    expect(screen.getByText('Critical: call needed.')).toBeTruthy()
+    expect(screen.queryByText('Saved. Nothing more to call about here.')).toBeNull()
+    expect(screen.queryAllByRole('radio', { checked: true })).toEqual([])
+  })
+
+  it('says why, also where the newer result has to be checked first', async () => {
+    await open()
+    pick('Ada Example (fictional), the patient'); spoke(); await tell(...SAID)
+    api.saveLabCall.mockRejectedValueOnce(refusal(409, 'RESULT_CHANGED')); calls(call({ resultVersion: 3, state: 'check_first' }))
+    await click('Save')
+    expect(await screen.findByText('Check the result first.')).toBeTruthy()
+    expect(screen.getByText('There is a newer result. Look at it before you call.')).toBeTruthy()
+    expect(screen.getByText('What there is to tell changed while this page was open.')).toBeTruthy()
+  })
+
+  it('keeps saying whom to speak to, though the page now names them', async () => {
+    await open()
+    pick('Ada Example (fictional), the patient'); spoke(); await tell(...SAID)
+    api.saveLabCall.mockRejectedValueOnce(refusal(409, 'RECEIVER_NOT_ALLOWED'))
+    api.labWalkInRequest.mockResolvedValue(walkInRequest({ dateOfBirth: '1984-06-02', guardian: { name: 'Kemi Example', relation: 'mother' } }))
+    await click('Save')
+    expect(await screen.findByText(/What there is to tell changed/)).toBeTruthy()
+    expect(screen.getByText('Speak to the adult named on the request.')).toBeTruthy()
+  })
+
+  it('reads every minute what there is to tell, and whose sample it is', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: NOW })
+    await open()
+    pick('Ada Example (fictional), the patient'); spoke(); await tell(...SAID)
+    api.labWalkInRequest.mockResolvedValue({ ...walkInRequest({ dateOfBirth: '1984-06-02' }), swap: 'asked' })
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(screen.getByRole('heading', { level: 1, name: 'Warn the patient' })).toBeTruthy()
+    expect(screen.queryByText(/6\.9/)).toBeNull()
+  })
+
+  it('can’t be said and read back before the result is on the page', async () => {
+    api.labResultHistory.mockRejectedValueOnce(refusal(503, 'SERVICE_UNAVAILABLE'))
+    await open()
+    pick('Ada Example (fictional), the patient'); spoke()
+    expect(await screen.findByText(/Couldn’t load the result/)).toBeTruthy()
+    tick('Said name and date of birth')
+    expect(screen.queryByRole('checkbox', { name: 'Said the result' })).toBeNull()
+    await click('Save')
+    expect(screen.getByText('The result isn’t shown yet. Say it first, then save.')).toBeTruthy()
+    expect(api.saveLabCall).not.toHaveBeenCalled()
+    await click('Try again')
+    await tell('Said the result', 'They read it back')
+    await click('Save')
+    expect(sent()[2]).toMatchObject({ valueSaid: true, readBack: true })
+  })
+
+  it('is no result to say where the version of the call isn’t among them', async () => {
+    await open(call({ resultVersion: 9 }))
+    pick('Ada Example (fictional), the patient')
+    expect(await screen.findByText('Not recorded')).toBeTruthy()
+    expect(screen.queryByRole('checkbox', { name: 'Said the result' })).toBeNull()
+  })
+
   describe('until the request is read', () => {
     const wait = async (answer: () => Promise<unknown>, of = call()) => {
       calls(of); api.labWalkInRequest.mockImplementation(answer)
@@ -708,7 +1062,7 @@ describe('one call', () => {
   it('goes on to the other calls about the same patient while they are on the phone', async () => {
     const other = call({ workItemId: 'w-3', testName: 'HIV', sensitive: true })
     await open()
-    pick('Ada Example (fictional), the patient'); spoke(); tick(...SAID)
+    pick('Ada Example (fictional), the patient'); spoke(); await tell(...SAID)
     api.saveLabCall.mockResolvedValueOnce({ calls: [other] }); calls(other)
     await click('Save')
     expect(screen.getByText('Saved. There is more about this patient.')).toBeTruthy()
@@ -750,7 +1104,7 @@ describe('one call', () => {
     const shown = vi.fn()
     Object.assign(Element.prototype, { scrollIntoView(this: Element) { shown(this.textContent) } })
     await open()
-    pick('Ada Example (fictional), the patient'); spoke(); tick(...SAID)
+    pick('Ada Example (fictional), the patient'); spoke(); await tell(...SAID)
     api.saveLabCall.mockRejectedValueOnce(refusal(409, code))
     const reads = api.labCalls.mock.calls.length
     await click('Save')
@@ -811,7 +1165,7 @@ describe('warning somebody before the check', () => {
     warned()
     await click('Save')
     expect(wrong()).toEqual(['lab-call-repeated', 'Repeat the test first.'])
-    tick('The test was repeated', 'Said name and date of birth', 'Said the result', 'They read it back')
+    await tell('The test was repeated', 'Said name and date of birth', 'Said the result', 'They read it back')
     const after = call({ ...WAITS, warned: true })
     api.saveLabCall.mockResolvedValue({ calls: [after] }); calls(after)
     await click('Save')
@@ -864,13 +1218,61 @@ describe('warning somebody before the check', () => {
 
   it('turns into the warning when the server says that it may be someone else’s sample', async () => {
     await open()
-    warned(); tick('Said name and date of birth', 'Said the result', 'They read it back')
-    api.saveLabCall.mockRejectedValueOnce(refusal(409, 'SWAP_OPEN'))
+    warned(); await tell('Said name and date of birth', 'Said the result', 'They read it back')
+    api.saveLabCall.mockRejectedValueOnce(refusal(409, 'SWAP_OPEN')); api.labWalkInRequest.mockReturnValue(new Promise(() => undefined))
     await click('Save')
     expect(screen.getByRole('heading', { level: 1, name: 'Warn the patient' })).toBeTruthy()
     expect(screen.getAllByText('It may be someone else’s sample. Warn them without the value.')).toHaveLength(1)
     expect(screen.queryByText(/6\.9/)).toBeNull()
     for (const box of screen.queryAllByRole('checkbox')) expect((box as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('goes back to the call once it is clear whose sample it is', async () => {
+    await open()
+    warned(); await tell('Said name and date of birth', 'Said the result', 'They read it back')
+    const asks = { ...walkInRequest({ dateOfBirth: '1984-06-02' }), swap: 'asked' as const }
+    api.saveLabCall.mockRejectedValueOnce(refusal(409, 'SWAP_OPEN')); api.labWalkInRequest.mockResolvedValue(asks)
+    await click('Save')
+    expect(screen.getByRole('heading', { level: 1, name: 'Warn the patient' })).toBeTruthy()
+    api.labWalkInRequest.mockResolvedValue({ ...asks, swap: null })
+    await back()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Call the patient' })).toBeTruthy()
+    expect(screen.queryByText('It may be someone else’s sample. Warn them without the value.')).toBeNull()
+  })
+
+  it.each([
+    ['the doctor on the paper isn’t contacting them', 'Dr Demo Outside, the doctor on the paper'],
+    ['a hospital’s doctor rang', 'A hospital’s doctor who rings us'],
+  ])('isn’t a warning to the patient where %s', async (_what, name) => {
+    await open(WAITS, { warn: true })
+    pick(name); pick('Spoke to them')
+    await tell('The test was repeated', 'Said who they are, and the patient’s name and date of birth', 'Said the result', 'They read it back')
+    const contacting = screen.queryByRole('radiogroup', { name: 'Are you contacting the patient now?' })
+    if (contacting) fireEvent.click(within(contacting).getByRole('radio', { name: 'No' }))
+    else type('Who rang, and from which hospital?', 'Dr Example, Demo Hospital')
+    await click('Save')
+    expect(kept).toHaveLength(1)
+    expect(screen.getByText('Saved. They aren’t warned yet.')).toBeTruthy()
+    expect(screen.queryByText('The warning is saved.')).toBeNull()
+  })
+
+  it('asks again for the repeat when there is a newer result, also before the request was read', async () => {
+    calls(WAITS); api.labWalkInRequest.mockRejectedValue(refusal(503, 'SERVICE_UNAVAILABLE'))
+    renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/warn' })
+    await screen.findByText('Couldn’t load this request')
+    tick('The test was repeated')
+    calls(call({ ...WAITS, resultVersion: 3 })); api.labWalkInRequest.mockResolvedValue(walkInRequest({ dateOfBirth: '1984-06-02' }))
+    await back()
+    expect(await screen.findByText(/What there is to tell changed/)).toBeTruthy()
+    expect((screen.getByRole('checkbox', { name: 'The test was repeated' }) as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('doesn’t call a result checked that was taken back', async () => {
+    calls(call({ about: 'ended', state: null })); api.labWalkInRequest.mockResolvedValue(walkInRequest())
+    renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/warn' })
+    expect(await screen.findByText('There is something else to tell the patient now.')).toBeTruthy()
+    expect(screen.queryByText(/The result is checked/)).toBeNull()
+    expect(link('Go to the call')).toBe('/provider/laboratory/calls/w-1/ended')
   })
 
   it('says what comes next once they were warned of a sample that may be someone else’s', async () => {
@@ -893,7 +1295,7 @@ describe('warning somebody before the check', () => {
 
   it('says from when a warning is possible', async () => {
     await open(WAITS, { warn: true })
-    warned(); tick('The test was repeated', 'Said name and date of birth', 'Said the result', 'They read it back')
+    warned(); await tell('The test was repeated', 'Said name and date of birth', 'Said the result', 'They read it back')
     api.saveLabCall.mockRejectedValueOnce(refusal(409, 'WARNING_TOO_EARLY', { allowedAt: '2027-01-01T09:12:00.000Z' }))
     await click('Save')
     expect(screen.getByText('Check it first. A warning is possible from 10:12.')).toBeTruthy()

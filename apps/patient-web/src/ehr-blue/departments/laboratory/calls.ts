@@ -1,5 +1,5 @@
 import { formatTimeOrDateTime } from '@hid/ui/display'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { staffApi } from '../../../staff/api'
 import type { LabCall, LabCalls, WalkInCall } from '../../../staff/labWalkIns'
 import type { Tone } from '../../../kasuwa/ui'
@@ -21,8 +21,10 @@ export const CALLS_PERMISSION = 'lab.result.enter'
  */
 export interface CallGroup { readonly key: string; readonly first: LabCall; readonly calls: readonly LabCall[] }
 
-/** One thing to tell about one test. */
-export const callId = ({ workItemId, about }: Pick<LabCall, 'workItemId' | 'about'>) => JSON.stringify([workItemId, about])
+const earliest = (times: readonly (string | null)[]) => times.filter(at => at !== null).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null
+/** One row says the most urgent time of its tests. */
+const urgent = (calls: readonly LabCall[]): LabCall => calls.length === 1 ? calls[0]!
+  : { ...calls[0]!, dueAt: earliest(calls.map(({ dueAt }) => dueAt)), lateAt: earliest(calls.map(({ lateAt }) => lateAt)), late: calls.some(({ late }) => late) }
 
 export function callGroups(calls: readonly LabCall[]): CallGroup[] {
   const groups = new Map<string, LabCall[]>()
@@ -33,13 +35,30 @@ export function callGroups(calls: readonly LabCall[]): CallGroup[] {
     if (group) group.push(call)
     else groups.set(key, [call])
   }
-  return [...groups].map(([key, group]) => ({ key, first: group[0]!, calls: group }))
+  return [...groups].map(([key, group]) => ({ key, first: urgent(group), calls: group }))
 }
 
-/** The calls of a laboratory, read again when the person comes back to this tab, and whenever `again` changes. */
-export function useLabCalls(facilityId: string | null, again?: unknown) {
-  const read = useCommerceRead<LabCalls>(facilityId ? `lab-calls:${facilityId}` : null, signal => walkInAnswer(staffApi.labCalls(facilityId!, signal)))
+const MINUTE = 60_000
+/** Runs `again` every minute while the page is in view. */
+export function useEveryMinute(again: () => void) {
+  const latest = useRef(again)
+  useLayoutEffect(() => { latest.current = again })
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (document.visibilityState !== 'hidden') latest.current() }, MINUTE)
+    return () => window.clearInterval(timer)
+  }, [])
+}
+
+/**
+ * The calls of a laboratory. This list is the only reminder there is, so it is read again every minute, when the person comes
+ * back to this tab, and whenever `again` changes; and once it was read it never goes away without a word.
+ */
+export function useLabCalls(facilityId: string, again?: unknown) {
+  const key = `lab-calls:${facilityId}`
+  const read = useCommerceRead<LabCalls>(key, signal => walkInAnswer(staffApi.labCalls(facilityId, signal)))
   const { reload } = read
+  const [kept, setKept] = useState<{ readonly key: string; readonly data: LabCalls } | null>(null)
+  if (read.data && read.data !== kept?.data) setKept({ key, data: read.data })
   // The list's first answer comes with this one's: only a later one asks again.
   const before = useRef(again)
   useEffect(() => {
@@ -48,7 +67,8 @@ export function useLabCalls(facilityId: string | null, again?: unknown) {
     if (had != null && had !== again) reload()
   }, [again, reload])
   useTabReturn(reload)
-  return read
+  useEveryMinute(reload)
+  return read.status === 'off' && kept?.key === key ? { ...read, status: 'error' as const, data: kept.data, error: 'Try again in a moment.' } : read
 }
 
 /** Whether something is still waited for after a second: until then nothing is said of it. */
@@ -62,7 +82,6 @@ export function useSlow(waiting: boolean): boolean {
   return waiting && slow
 }
 
-const MINUTE = 60_000
 /** The time, again every half minute: a call falls due while the page is open. */
 export function useNow(): number {
   const [now, setNow] = useState(() => Date.now())
