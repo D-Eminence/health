@@ -73,6 +73,10 @@ function ageProblem({ age, unit }: Draft): string | undefined {
 /** Tests nobody can have without a doctor's paper, when there is none. */
 export const needsPaper = (draft: Draft) => draft.paper === 'no' ? draft.tests.filter(test => test.needsRequest) : []
 
+/** The number of the doctor on the paper, which may be left out. */
+export const doctorPhoneProblem = (draft: Draft): Problems => text(draft.doctorPhone) && !phoned(draft.doctorPhone)
+  ? { doctorPhone: `${A_PHONE.slice(0, -1)}, or leave it empty.` } : {}
+
 /** What is missing in the first step. `half`: whether a date box holds a date typed by half, which reads as empty. */
 export function testsProblems(draft: Draft, half: (box: Box) => boolean = () => false, today = lagosDay()): Problems {
   const missing: Problems = {}
@@ -84,7 +88,7 @@ export function testsProblems(draft: Draft, half: (box: Box) => boolean = () => 
   else if (unpapered.length > 0) missing.paper = `Needs a doctor’s paper: ${unpapered.map(test => test.name).join(', ')}.`
   if (draft.paper !== 'yes') return missing
   if (!named(draft.doctor)) missing.doctor = 'Type the doctor’s name as written.'
-  if (text(draft.doctorPhone) && !phoned(draft.doctorPhone)) missing.doctorPhone = `${A_PHONE.slice(0, -1)}, or leave it empty.`
+  Object.assign(missing, doctorPhoneProblem(draft))
   if (half('writtenOn') || (draft.writtenOn && !isDay(draft.writtenOn))) missing.writtenOn = 'Type the date as written, with a four-digit year.'
   else if (draft.writtenOn > today) missing.writtenOn = 'The date can’t be after today.'
   if (text(draft.notTaken) && !(wholeNumber(draft.notTaken) <= 50)) missing.notTaken = 'Type how many, like 2, or leave it empty.'
@@ -157,6 +161,8 @@ const BOX_OF: Readonly<Record<string, Box>> = {
   'patient.name': 'name', 'patient.sex': 'sex', 'patient.dateOfBirth': 'born', 'patient.age': 'age', guardian: 'adult', 'guardian.relation': 'adultIs', noAdultReason: 'noAdultReason',
   'patient.phone': 'phone', 'patient.noPhoneReason': 'noPhoneReason', 'patient.secondContact': 'second', 'patient.secondContact.phone': 'secondPhone',
   agreed: 'agreed', 'agreed.tellDoctor': 'tellDoctor', 'agreed.collector': 'collector', 'agreed.collector.relation': 'collectorIs',
+  // As a correction names them.
+  doctorPhone: 'doctorPhone', tellDoctor: 'tellDoctor', collector: 'collector', 'collector.relation': 'collectorIs',
 }
 export function boxOf(field: string): Box | null {
   for (let name = field; name; name = name.slice(0, Math.max(0, name.lastIndexOf('.')))) if (Object.hasOwn(BOX_OF, name)) return BOX_OF[name]!

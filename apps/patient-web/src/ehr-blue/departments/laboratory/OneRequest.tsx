@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { formatDate, formatDateTime, formatPhone } from '@hid/ui/display'
-import { ArrowRight, RotateCcw } from 'lucide-react'
+import { ArrowRight, Pencil, RotateCcw } from 'lucide-react'
 import { FormPage, PageState } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, DescriptionList } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
@@ -15,7 +15,7 @@ import { HandOvers } from './HandOvers'
 import { requestBanner } from './LabRequest'
 import { Owing } from './Owing'
 import { Refused } from './Refused'
-import { REQUESTS_HREF } from './requestSearch'
+import { detailsHref, REQUESTS_HREF } from './requestSearch'
 import { ENDED } from './stage'
 import { owed, useWalkInRequest, waitsForSample } from './walkInRequest'
 
@@ -98,7 +98,7 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
     </Card>
     <HandOvers facilityId={facilityId} request={request} onReread={read.reload} />
     <Card>
-      <CardHeader as="h2" title="Details" />
+      <CardHeader as="h2" title="Details" actions={permissions.includes('lab.walk-in.create') ? <Button size="sm" icon={Pencil} to={detailsHref(requestId)}>Correct the details</Button> : undefined} />
       <DescriptionList items={[
         ['Phone', details.phone ? formatPhone(details.phone) : 'None'],
         details.secondContact ? ['Somebody else to call', `${details.secondContact.name}, ${formatPhone(details.secondContact.phone)}`] : null,

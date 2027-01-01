@@ -16,8 +16,11 @@ function Row({ label, children }: { readonly label: string; readonly children: R
  * and their signature. The patient takes the second home: the number to bring, and no test's name on it, as anyone at home
  * may read it.
  */
-export function RequestSlip({ facility, made, request: { patient, guardian, noAdultReason, outside, agreed } }: {
-  readonly facility: string; readonly made: WalkInMade; readonly request: WalkInRequestInput
+export function RequestSlip({ facility, made, request: { patient, guardian, noAdultReason, outside, agreed }, corrected = false }: {
+  readonly facility: string; readonly made: Pick<WalkInMade, 'request' | 'slip'> & { readonly bill: { readonly number: string } | null }
+  readonly request: Pick<WalkInRequestInput, 'patient' | 'guardian' | 'noAdultReason' | 'outside' | 'agreed'>
+  /** It takes the place of the one they signed first. */
+  readonly corrected?: boolean
 }) {
   const { request, bill, slip } = made
   const baby = babysAge(patient.dateOfBirth)
@@ -26,6 +29,7 @@ export function RequestSlip({ facility, made, request: { patient, guardian, noAd
     <section className="flex flex-col gap-2">
       <div><PrintHeader facility={facility} /><p className="m-0">Laboratory’s part. Keep it at the laboratory.</p></div>
       <p className="m-0 text-[17px] font-semibold">Request {request.number}</p>
+      {corrected ? <p className="m-0 font-semibold">Corrected. This slip takes the place of the one signed before.</p> : null}
       <table className="w-full border-collapse"><tbody>
         <Row label="Patient">{patient.name}</Row>
         <Row label="Sex">{sexWord(patient.sex)}</Row>
@@ -36,7 +40,7 @@ export function RequestSlip({ facility, made, request: { patient, guardian, noAd
         {noAdultReason ? <Row label="No adult, because">{noAdultReason}</Row> : null}
         {outside ? <Row label="Doctor’s paper">{[outside.prescriberName, outside.facilityName, outside.writtenOn ? formatDate(outside.writtenOn) : null].filter(Boolean).join(', ')}</Row> : null}
         <Row label="Tests">{slip.tests.join(', ')}</Row>
-        <Row label="Made on">{formatDateTime(request.takenAt)} · Bill {bill.number}</Row>
+        <Row label="Made on">{formatDateTime(request.takenAt)}{bill ? ` · Bill ${bill.number}` : ''}</Row>
         <Row label="I agree to these tests">{yesNo(agreed.tests)}</Row>
         {slip.tellDoctor !== null && outside ? <Row label={`You may tell ${outside.prescriberName} about the result`}>{yesNo(slip.tellDoctor)}</Row> : null}
         <Row label="Somebody else may collect the result">{slip.collector ? `Yes: ${slip.collector.name} (${slip.collector.relation})` : 'No'}</Row>
