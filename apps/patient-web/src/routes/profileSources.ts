@@ -2,11 +2,11 @@ import { useMemo } from 'react'
 import { isHidApiError } from '@hid/http'
 import type { PatientApi, PatientProfile, PatientRecords } from '../api'
 import { usesNovuBackend } from '../backendContract'
-import { bloodGroupOf, genotypeOf, saysSomething, type HealthProfile, type ProfileDetails } from '../profileParity'
+import { saysNoAllergy } from '../oldTextsThatSayNone'
+import { bloodGroupOf, genotypeOf, saysFact, type HealthProfile, type ProfileDetails } from '../profileParity'
 import { useSession } from '../session'
 import { usePatientResource } from './usePatientResource'
 import { neverSaved } from './HealthInformation'
-import { allergyItems } from './HealthIdCard'
 import { contactsToCount, readEmergencyContacts, type ContactsView } from './AccountSafety'
 import { completionServed, profileCompletion, type ProfileCompletion } from './profileCompletion'
 
@@ -74,8 +74,10 @@ export function oldDetailsAwaited(health: Read<HealthProfile | null>, records: R
   return health.data !== null && neverSaved(health.data) ? oldDetailsMissing(health, records) : null
 }
 
-/** Printed only where it says something: an old "NKDA" on the card would read as an answer of today. */
-const oldFact = (text: string | undefined) => text && saysSomething(text) ? text : null
+/** An old blood group or genotype, only where it says something. */
+const oldFact = (text: string | undefined) => text && saysFact(text) ? text : null
+/** Old allergies, whole; not where they only say that there is none: an old "NKDA" on the card would read as an answer of today. */
+const oldWords = (text: string | undefined) => text && !saysNoAllergy(text) ? text : null
 
 /**
  * The patient's health as the Health ID card prints it, the same on every page: what they saved here, or what they kept
@@ -92,11 +94,11 @@ export function cardHealth(health: Read<HealthProfile | null>, records: Read<Pat
   const known = !failed && !loading
   const saved = known ? health.data : null
   const old = known && never ? records.data?.importedHealthProfile?.content : undefined
-  const oldAllergies = allergyItems(old?.allergies).filter(saysSomething).join(', ')
+  const oldAllergies = oldWords(old?.allergies)
   return { failed, printed: {
     bloodGroup: saved?.bloodGroup || bloodGroupOf(old?.blood_group) || oldFact(old?.blood_group),
     genotype: saved?.genotype || genotypeOf(old?.genotype) || oldFact(old?.genotype),
-    allergies: saved?.allergies || oldAllergies || null, oldAllergies: !saved?.allergies && oldAllergies !== '',
+    allergies: saved?.allergies || oldAllergies, oldAllergies: !saved?.allergies && oldAllergies !== null,
     healthNote: failed ? 'Health details unavailable' : loading ? 'Loading health details…' : null,
   } }
 }

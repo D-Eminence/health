@@ -156,6 +156,30 @@ const startOf = (saved: HealthProfile, fromHid1: ImportedHealthProfile | null): 
 
 const CONFLICT = 'Your health information was changed somewhere else, so this wasn’t saved. '
   + 'The latest is shown, and your changes are kept. Check them, then save again.'
+/**
+ * Whether all that was written is still there and only more was put in, in one place: whole words, or letters in one word, as
+ * while typing. Spaces, lines and punctuation don't count. Other words pasted over the first may hold all its letters
+ * ("Rice", then "Rash from insect bites, cassava, eggs"), so the words are compared. Where nothing was written, or only that
+ * there is none, anything written is more than an addition: the tick was given for having no allergy.
+ */
+function onlyAdds(before: string, after: string): boolean {
+  const words = (text: string): string[] => text.match(/[\p{L}\p{N}]+/gu) ?? []
+  const had = words(before), has = words(after)
+  if (had.join('') === has.join('')) return true
+  if (!saysSomething(before)) return false
+  if (addedInOnePlace(had, has)) return true
+  const changed = had.findIndex((word, at) => word !== has[at])
+  return had.length === has.length && had.every((word, at) => at === changed || word === has[at]) && addedInOnePlace([...had[changed]!], [...has[changed]!])
+}
+/** Whether the second is the first with one piece put in: what they share at the start and at the end is all of the first. */
+function addedInOnePlace(had: readonly string[], has: readonly string[]): boolean {
+  if (has.length < had.length) return false
+  let start = 0, end = 0
+  while (start < had.length && had[start] === has[start]) start += 1
+  while (end < had.length && had[had.length - 1 - end] === has[has.length - 1 - end]) end += 1
+  return start + end >= had.length
+}
+
 const TOO_LONG = 'This is too long to save. Shorten the longer answers, then save again.'
 
 function savedOn(value: string | null) {
@@ -238,6 +262,8 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   }, [asking])
   const old = (field: HealthTextField) => seeded ? tooLongFor(fromHid1.content[OLD_TEXTS[field].name]) : null
   const set = <K extends keyof Draft>(field: K, value: Draft[K]) => {
+    // The tick was for what stood there: the patient ticks again once they take some of it out, or write where nothing was.
+    if (field === 'allergies' && draft && !onlyAdds(draft.allergies, value)) setTicked(null)
     setDraft(current => current ? { ...current, [field]: value } : current)
     setNotice(null)
     if (field === tooLong) setTooLong(null)
