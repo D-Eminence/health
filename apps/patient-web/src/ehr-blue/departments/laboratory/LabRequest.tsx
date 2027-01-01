@@ -177,7 +177,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const onSaid = ({ id, currentVersion }: LabResult, needsDoctor: boolean, anew = true) => setUrgent(current => {
     const before = current.get(id), next = new Map(current)
     if (!needsDoctor) next.delete(id)
-    else if (!before || (anew && before.version !== currentVersion)) next.set(id, { version: currentVersion, listed: !anew })
+    else if (anew || !before) next.set(id, { version: currentVersion, listed: !anew })
     return next
   })
   const listSays = walkIn?.call?.about === 'critical'
