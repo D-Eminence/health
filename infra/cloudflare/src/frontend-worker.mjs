@@ -37,8 +37,11 @@ const DEPLOYMENT_PROFILES = Object.freeze({
   }),
 })
 
-/** The patient portal's pages for a card sent by email: /card, /card/stop, /card/privacy, /card/preview and /card/<anything>. */
-const CARD_PAGES = /^\/card(?:\/|$)/
+/**
+ * The patient portal's pages for the person a card is sent to by email: /card, /card/stop and /card/privacy, in any case, as the
+ * portal's router opens them. Not /card/preview: it is the patient's own, and leads on to the rest of their visit.
+ */
+const CARD_PAGES = /^\/card(?:\/(?:stop|privacy))?\/?$/i
 
 // No Content-Security-Policy yet (hand-off D6). Whenever one is added, the portal hosts need `worker-src 'self'` (the
 // push worker, /sw.js, B6) and `manifest-src 'self'` (/health-id.webmanifest). The Permissions-Policy below governs

@@ -1184,17 +1184,21 @@ test('the public site\'s static files a product site serves are none of the port
   }
 })
 
-test('the card link pages on the patient portal cannot be framed and send no referrer', async () => {
+test('the pages a card link opens cannot be framed and send no referrer, and no other page of the patient portal changes', async () => {
   const config = environment({ APP_NAME: 'web', EXPECTED_HOST: 'app.healthidentitydirectory.com' })
-  for (const path of ['/card', '/card/stop', '/card/privacy', '/card/preview']) {
+  // In any case and with or without a closing slash, as the portal's router opens them.
+  for (const path of ['/card', '/card/', '/Card', '/card/stop', '/card/stop/', '/card/privacy', '/CARD/Privacy']) {
     const response = await worker.fetch(new Request(`https://app.healthidentitydirectory.com${path}`), config)
     assert.equal(response.status, 200, path)
     assert.equal(response.headers.get('x-frame-options'), 'DENY', path)
     assert.equal(response.headers.get('content-security-policy'), "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'", path)
     assert.equal(response.headers.get('referrer-policy'), 'no-referrer', path)
   }
-  // Other pages keep today's headers: no policy is added to them by this.
-  const other = await worker.fetch(new Request('https://app.healthidentitydirectory.com/cards'), config)
-  assert.equal(other.headers.get('content-security-policy'), null)
-  assert.equal(other.headers.get('referrer-policy'), 'strict-origin-when-cross-origin')
+  // Every other page keeps today's headers, the patient's own preview among them: it leads on to the rest of their visit,
+  // and to the sign-in, inside the same page.
+  for (const path of ['/card/preview', '/card/preview/', '/card/abc', '/card/stop/x', '/cards', '/access/share/card', '/']) {
+    const response = await worker.fetch(new Request(`https://app.healthidentitydirectory.com${path}`), config)
+    assert.equal(response.headers.get('content-security-policy'), null, path)
+    assert.equal(response.headers.get('referrer-policy'), 'strict-origin-when-cross-origin', path)
+  }
 })
