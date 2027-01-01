@@ -4180,6 +4180,34 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   words, and that the Health ID alone still finds a patient who has been there.
 - The pin of identity-api moves to its live commit, 2c7bf2ae.
 
+## 2026-12-31: the first allergy on the front of the Health ID card, or "See list"
+
+- The front has room for about ten letters of the first allergy. Where that
+  allergy holds a word that says none, or turns round what is said ("No known
+  allergies but reacts to latex"), the front now says "See list" under
+  "Allergies", without a number, and the list it opens has the whole text. The
+  words are Lane D's (health#455, 29 December), with the same words as people
+  type them without the apostrophe or in one word (`mayReadAsNone`).
+- An answer that only says none ("No known allergies") is printed as before,
+  and so is every other first allergy, with how many more there are.
+
+## 2026-12-31: older Safari can read the patterns
+
+- The website's regular expressions are written without a lookbehind (`(?<=`, `(?<!`), so that older Safari can read it. What
+  each one finds is the same as before. `replaceWhere.ts` is a replace that looks at what stands before a match.
+- ESLint refuses one in a pattern, a string or a template, and `npm run audit:launch-build` refuses a build that has one, the
+  libraries' code included.
+- **Tests:** `replaceWhere.test.ts`, `RecordAnswer.test.tsx`, `outreachExport.test.ts`, `PharmacyLaunch.test.tsx`,
+  `EhrBlueSupportChat.test.tsx`, `launchBuildShell.test.ts`.
+
+## 2027-01-01: older Safari follows the size rules
+
+- The styles are built with their size rules in the form every browser reads, `(max-width: 768px)`. Before, the build wrote
+  `(width <= 768px)`, which Safari before 16.4 leaves out. The numbers are the same, and nothing else in the styles changes:
+  72 rules, compared file by file (`build.cssTarget` in `vite.config.ts`).
+- `npm run audit:launch-build` refuses a build that has one in the newer form.
+- **Tests:** `launchBuildShell.test.ts`.
+
 ## 2027-01-01: "Follow-up needed", the people with something still to be recorded after a test
 
 - **Why.** Nothing left empty stops a sensitive result being saved (the owner, 17 December), so its follow-up can be

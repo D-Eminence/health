@@ -640,6 +640,14 @@ describe('the privacy guard refuses before anything is sent', () => {
   ] as const)('says what to remove: %s for %j', (reason, question) => {
     expect(refusalFor(question)).toBe(reason)
   })
+
+  it('reads a date, a time or an amount on its own though one just before it is part of a word', () => {
+    expect(refusalFor('Ward x9:30 / 2026-10-30')).toBeNull()
+    expect(refusalFor('Cost xNGN 1,500,000')).toBeNull()
+    expect(refusalFor('Ward 9:30x2026-10-30 0803')).toBe('number')
+    expect(refusalFor('Why is ada __at__ gmail refused?')).toBe('email')
+    expect(refusalFor('What is ada_ at _gmail for?')).toBeNull()
+  })
 })
 
 /** A seeded random source (mulberry32): the same generated questions on every run. */

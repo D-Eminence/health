@@ -51,6 +51,9 @@ export default defineConfig(({ mode }) => {
     build: {
       // The portal's source, comments included, is not published beside it.
       sourcemap: false,
+      // Vite's own targets, with an older Safari for the styles alone: it writes a size rule as (max-width: 768px), which every
+      // browser reads, and not as (width <= 768px), which Safari before 16.4 leaves out, and a phone then gets the wide page.
+      cssTarget: ['chrome111', 'edge111', 'firefox114', 'safari15.4', 'ios15.4'],
       rollupOptions: {
         output: {
           manualChunks(id: string) {

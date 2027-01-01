@@ -64,6 +64,13 @@ describe('dash cleanup',()=>{
   expect(cleanAssistantText(`anaemia${EM} recorded`)).toBe('anaemia, recorded')
   expect(cleanAssistantText(`Smith${EN}Jones`)).toBe('Smith-Jones')
  })
+ it('reads two dashes in a row one by one, each with what stands before it',()=>{
+  expect(cleanAssistantText(`anaemia${EM}${EM}recorded`)).toBe('anaemia, , recorded')
+  expect(cleanAssistantText(`anaemia ${EM}${EM} recorded`)).toBe('anaemia, , recorded')
+  expect(cleanAssistantText(`anaemia ${EM} ${EM} recorded`)).toBe('anaemia, - recorded')
+  expect(cleanAssistantText(`anaemia\u00a0${EM} ${EM} recorded`)).toBe('anaemia\u00a0-, recorded')
+  expect(cleanAssistantText(`\u00a0${EM} recorded`)).toBe('\u00a0- recorded')
+ })
  it('keeps dates and minus signs, and only reads a dash between numbers as a range',()=>{
   expect(cleanAssistantText(`Seen on 2026${EN}09${EN}21.`)).toBe('Seen on 2026-09-21.')
   expect(cleanAssistantText('10 − 3 = 7')).toBe('10 - 3 = 7')

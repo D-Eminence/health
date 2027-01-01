@@ -8,12 +8,12 @@ import type { ExportMeta, ExportTable } from './outreachExport'
  * Excel and Word files are Office Open XML: a few XML files in a zip, written here rather than with a large library.
  */
 
-/** Characters XML 1.0 does not allow (control characters, lone surrogates, U+FFFE and U+FFFF), dropped. */
+/** Characters XML 1.0 does not allow (control characters, lone surrogates, U+FFFE and U+FFFF), dropped; a pair is kept ($1). */
 // eslint-disable-next-line no-control-regex -- matching the control characters XML forbids is the point
-const NOT_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
+const NOT_XML = /([\uD800-\uDBFF][\uDC00-\uDFFF])|[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/g
 
 export function xmlText(value: string): string {
-  return value.replace(NOT_XML, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  return value.replace(NOT_XML, '$1').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
