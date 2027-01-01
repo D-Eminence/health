@@ -6,7 +6,7 @@ import { ConsultWorkspace } from '../../../ehr-blue/clinical/consult/ConsultWork
 import { PatientsWorkspace } from '../../../ehr-blue/clinical/patients/PatientsWorkspace'
 import type * as ChildRanges from '../../../ehr-blue/clinical/triage/childRanges'
 import {
-  AGE_ESTIMATED, ESTIMATED_BEFORE_2, MARKS_BEFORE_18_BY_AGE, MARKS_BY_A_CHILDS_AGE, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD,
+  AGE_ESTIMATED, ESTIMATED_BEFORE_2, MARKS_BEFORE_18_BY_AGE, MARKS_BY_AN_ESTIMATED_AGE, MARKS_BY_A_CHILDS_AGE, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD,
   NO_MARKS_UNDER_2_ESTIMATED, marksNote, vitalFlag, vitalsAge,
 } from '../../../ehr-blue/clinical/triage/ranges'
 import { TriageWorkspace } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
@@ -64,9 +64,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 /** The age of someone `months` old on 1 January 2027. */
-function aged(months: number, more: { readonly dateOfBirthEstimated?: boolean } = {}) {
+function aged(months: number) {
   const born = new Date(Date.UTC(2027, -months, 1)).toISOString().slice(0, 10)
-  return vitalsAge({ dateOfBirth: born, ...more }, TODAY, TODAY)
+  return vitalsAge({ dateOfBirth: born }, TODAY, TODAY)
+}
+/** The age someone was put down as, in January 2027: stored as 1 July of the year it gives, and today for a baby. */
+function guessed(years: number) {
+  return vitalsAge({ dateOfBirth: years === 0 ? '2027-01-01' : `${2027 - years}-07-01`, dateOfBirthEstimated: true }, TODAY, TODAY)
 }
 const everyMonth = Array.from({ length: 216 }, (_, month) => month)
 
@@ -112,16 +116,15 @@ describe('with a table made up for the test, once it is signed', () => {
   })
 
   it('marks nothing under 2 years where the age is an estimate, and goes by the table from then on', () => {
-    const estimated = { dateOfBirthEstimated: true }
-    for (const months of [0, 11, 12, 23]) for (const value of [1, 400]) {
-      expect(vitalFlag('pulseBpm', value, aged(months, estimated))).toBeNull()
-      expect(vitalFlag('systolicMmhg', value, aged(months, estimated))).toBeNull()
+    for (const years of [0, 1]) for (const value of [1, 400]) {
+      expect(vitalFlag('pulseBpm', value, guessed(years))).toBeNull()
+      expect(vitalFlag('systolicMmhg', value, guessed(years))).toBeNull()
     }
-    expect([1, 400].map(value => vitalFlag('pulseBpm', value, aged(24, estimated)))).toEqual(['low', 'high'])
+    expect([1, 400].map(value => vitalFlag('pulseBpm', value, guessed(2)))).toEqual(['low', 'high'])
   })
 
   it('is not read for an adult, nor where the age isn’t known: their marks are the adult table’s', () => {
-    for (const age of [aged(216), aged(216, { dateOfBirthEstimated: true }), aged(500), vitalsAge({}, TODAY, TODAY)]) {
+    for (const age of [aged(216), guessed(18), aged(500), vitalsAge({}, TODAY, TODAY)]) {
       expect([49, 50, 100, 101].map(value => vitalFlag('pulseBpm', value, age))).toEqual(['low', null, null, 'high'])
       expect([35.4, 35.5, 37.9, 38].map(value => vitalFlag('temperatureC', value, age))).toEqual(['low', null, null, 'high'])
       expect(bodyMassIndex(70, 165, age)).toBe('25.7')
@@ -187,12 +190,12 @@ describe('what a page says once it is signed', () => {
   })
 
   it('is that an estimated age is one, and that nothing is marked by it under 2 years', () => {
-    expect(marksNote([aged(80, estimated)])).toBe(`${MARKS_BY_A_CHILDS_AGE} ${AGE_ESTIMATED}`)
-    expect(marksNote([aged(23, estimated), aged(5, estimated)])).toBe(NO_MARKS_UNDER_2_ESTIMATED)
-    expect(marksNote([aged(30, estimated), aged(20, estimated)])).toBe(`${MARKS_BY_A_CHILDS_AGE} ${ESTIMATED_BEFORE_2}`)
+    expect(marksNote([guessed(6)])).toBe(`${MARKS_BY_A_CHILDS_AGE} ${AGE_ESTIMATED}`)
+    expect(marksNote([guessed(1), guessed(0)])).toBe(NO_MARKS_UNDER_2_ESTIMATED)
+    expect(marksNote([guessed(2), guessed(1)])).toBe(`${MARKS_BY_A_CHILDS_AGE} ${ESTIMATED_BEFORE_2}`)
     expect(marksNote([ADULT, before(15, estimated)])).toBe(`${MARKS_BEFORE_18_BY_AGE} ${AGE_ESTIMATED}`)
     expect(marksNote([ADULT, before(1, estimated)])).toBe(`${MARKS_BEFORE_18_BY_AGE} ${ESTIMATED_BEFORE_2}`)
-    expect(marksNote([aged(300, estimated)])).toBeNull()
+    expect(marksNote([guessed(25)])).toBe(MARKS_BY_AN_ESTIMATED_AGE)
   })
 
   it.each([[null, true], [SIGNED, false]] as const)('is the same in Help and in the page’s guide (signed: %o)', async (signed, adultsOnly) => {

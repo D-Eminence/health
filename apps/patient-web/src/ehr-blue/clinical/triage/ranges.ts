@@ -1,4 +1,4 @@
-import { ageInMonths, ageInYears, type Moment } from '@hid/ui/display'
+import { ageInMonths, ageInYears, lagosClock, lagosDay, type Moment } from '@hid/ui/display'
 import type { FlagLevel } from '../../../kasuwa/parts'
 import type { VitalMeasurement } from '../../../staff/api'
 import type { PatientFacts } from '../parts/PatientHeader'
@@ -47,19 +47,36 @@ export interface VitalsAge {
   readonly months: number | null
 }
 
+type BirthFacts = Pick<PatientFacts, 'dateOfBirth' | 'dateOfBirthEstimated'>
+
+/**
+ * Completed months at a moment, null where they can't be worked out. An estimated date of birth is 1 July of the year the
+ * estimate gives (see patientFacts), so its day and month mean nothing: it counts by the calendar year. Someone put down
+ * as 18 is 18 all that year, not 17 until July, and keeps an adult's marks.
+ */
+function monthsAt({ dateOfBirth, dateOfBirthEstimated }: BirthFacts, at: Moment): number | null {
+  if (!dateOfBirthEstimated) return ageInMonths(dateOfBirth, at)
+  const clock = lagosClock(at)
+  const years = clock ? ageInYears(dateOfBirth, `${clock.year}-12-31`) : null
+  return years === null ? null : years * 12
+}
+
 /**
  * The age one reading goes by: the patient's when it was taken, never today's, so a reading taken at 17 isn't marked by
- * the adult ranges a year later. A reading without a time, or timed before the date of birth, goes by today's age.
+ * the adult ranges a year later. A reading without a time, or timed before the date of birth, goes by today's age. A date
+ * of birth that hasn't come yet is taken for a newborn's: none is registered, so the computer's clock is likely behind.
  */
-export function vitalsAge(facts: Pick<PatientFacts, 'dateOfBirth' | 'dateOfBirthEstimated'>, takenAt: Moment, today: Moment = Date.now()): VitalsAge {
-  const now = ageInYears(facts.dateOfBirth, today)
-  const then = (takenAt ? ageInYears(facts.dateOfBirth, takenAt) : null) ?? now
-  const group = then === null ? 'unknown' : then < ADULT_FROM_YEARS ? 'child' : 'adult'
+export function vitalsAge(facts: BirthFacts, takenAt: Moment, today: Moment = Date.now()): VitalsAge {
+  const newborn = !!facts.dateOfBirth && lagosDay(facts.dateOfBirth) > lagosDay(today) ? 0 : null
+  const now = monthsAt(facts, today) ?? newborn
+  const then = (takenAt ? monthsAt(facts, takenAt) : null) ?? newborn
+  const months = then ?? now
+  const group = months === null ? 'unknown' : months < ADULT_FROM_YEARS * 12 ? 'child' : 'adult'
   return {
     group,
-    adultToday: now !== null && now >= ADULT_FROM_YEARS,
-    estimated: then !== null && facts.dateOfBirthEstimated === true,
-    months: group === 'child' && takenAt ? ageInMonths(facts.dateOfBirth, takenAt) : null,
+    adultToday: now !== null && now >= ADULT_FROM_YEARS * 12,
+    estimated: months !== null && facts.dateOfBirthEstimated === true,
+    months: group === 'child' ? then : null,
   }
 }
 
@@ -71,6 +88,8 @@ export const NO_MARKS_BEFORE_18 = 'Readings taken before the age of 18 aren’t 
 export const MARKS_WITHOUT_AN_AGE = 'This patient’s age isn’t known, so High, Low and the BMI are worked out as for an adult. They don’t apply to a child.'
 /** Added for a child whose age someone estimated (an unknown patient): they may be older or younger than it says. */
 export const AGE_ESTIMATED = 'This patient’s age is an estimate.'
+/** The same for an adult, whose marks stay: at any age, as how far off a guess may be isn't for the page to say. */
+export const MARKS_BY_AN_ESTIMATED_AGE = `${AGE_ESTIMATED} High, Low, Critical and the BMI are worked out as for an adult.`
 
 /** In place of the two about a child, once the limits for children are signed (childRanges.ts). */
 export const MARKS_BY_A_CHILDS_AGE = 'High and Low go by limits for a child’s age, not an adult’s. A value with no limit at that age isn’t marked, and the BMI isn’t worked out.'
@@ -83,8 +102,8 @@ export const ESTIMATED_BEFORE_2 = 'This patient’s age is an estimate, so readi
 const tooYoungToEstimate = (age: VitalsAge) => age.estimated && (age.months ?? 0) < ESTIMATED_AGE_FROM_MONTHS
 
 /**
- * What a page or card says once about the marks on one patient's readings, given the age each goes by; null where there
- * is nothing to say: an adult's readings, or none.
+ * What a page or card says about the marks on one patient's readings, given the age each goes by; null where there is
+ * nothing to say: no readings, or those of an adult with a date of birth.
  */
 export function marksNote(ages: readonly VitalsAge[]): string | null {
   const asAChild = ages.filter(age => age.group === 'child')
@@ -98,7 +117,8 @@ export function marksNote(ages: readonly VitalsAge[]): string | null {
     const said = child.adultToday ? NO_MARKS_BEFORE_18 : NO_MARKS_FOR_A_CHILD
     return child.estimated ? `${said} ${AGE_ESTIMATED}` : said
   }
-  return ages.some(age => age.group === 'unknown') ? MARKS_WITHOUT_AN_AGE : null
+  if (ages.some(age => age.group === 'unknown')) return MARKS_WITHOUT_AN_AGE
+  return ages.some(age => age.estimated) ? MARKS_BY_AN_ESTIMATED_AGE : null
 }
 
 /**

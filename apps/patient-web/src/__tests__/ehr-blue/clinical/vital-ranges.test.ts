@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { patientFacts } from '../../../ehr-blue/clinical/parts/PatientHeader'
 import { CHILD_RANGES_SIGNED } from '../../../ehr-blue/clinical/triage/childRanges'
 import {
-  AGE_ESTIMATED, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD, marksNote, vitalFlag, vitalsAge, type VitalsAge,
+  AGE_ESTIMATED, MARKS_BY_AN_ESTIMATED_AGE, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD, marksNote, vitalFlag, vitalsAge, type VitalsAge,
 } from '../../../ehr-blue/clinical/triage/ranges'
 import { bodyMassIndex, readingAge } from '../../../ehr-blue/clinical/triage/vitals'
 import type { VitalMeasurement } from '../../../staff/api'
@@ -36,10 +36,19 @@ describe('the age a reading goes by', () => {
     expect(CHILD).toMatchObject({ group: 'child', adultToday: false })
   })
 
-  it.each([['no date of birth', undefined], ['an empty one', ''], ['one that is no date', 'about 1990'], ['one that has not come yet', '2031-01-01']])(
+  it.each([['no date of birth', undefined], ['an empty one', ''], ['one that is no date', 'about 1990'], ['one of 150 years ago', '1870-01-01']])(
     'is not known with %s', (_what, dateOfBirth) => {
       expect(vitalsAge({ dateOfBirth }, TODAY, TODAY)).toMatchObject({ group: 'unknown', adultToday: false })
     })
+
+  it('is a newborn’s where the date of birth hasn’t come yet, as on a computer whose clock is a day behind', () => {
+    for (const dateOfBirth of ['2027-01-02', '2027-01-01T23:00:00.000Z', '2031-01-01']) {
+      for (const takenAt of [TODAY, '2026-12-31T08:00:00.000Z', null]) {
+        expect(vitalsAge({ dateOfBirth }, takenAt, TODAY)).toMatchObject({ group: 'child', adultToday: false, months: 0 })
+      }
+      expect(vitalFlag('pulseBpm', 130, vitalsAge({ dateOfBirth }, TODAY, TODAY))).toBeNull()
+    }
+  })
 
   it('is today’s where the reading has no time, or one before the date of birth', () => {
     for (const takenAt of [null, undefined, '', 'not a time', '1970-01-01T00:00:00.000Z']) {
@@ -127,10 +136,25 @@ describe('an estimated age', () => {
     expect(marksNote([before18])).toBe(`${NO_MARKS_BEFORE_18} ${AGE_ESTIMATED}`)
   })
 
-  it('changes nothing for an adult, and without one the age isn’t known', () => {
+  it('counts by the calendar year, as its date of birth is 1 July of a year: 18 is an adult’s in January too', () => {
+    const at = (dateOfBirth: string, takenAt: string, recordKind = 'unknown') => vitalsAge(facts({ recordKind, dateOfBirth }), takenAt, takenAt)
+    for (const day of ['2027-01-01', '2027-06-30', '2027-07-01', '2027-12-31']) {
+      const eighteen = at('2009-07-01', `${day}T12:00:00.000Z`)
+      expect([day, eighteen.group, eighteen.adultToday]).toEqual([day, 'adult', true])
+      expect([vitalFlag('oxygenSaturationPercent', 82, eighteen), vitalFlag('systolicMmhg', 70, eighteen)]).toEqual(['critical', 'low'])
+      expect([day, at('2010-07-01', `${day}T12:00:00.000Z`).group]).toEqual([day, 'child'])
+      // A date of birth someone gave still counts to the day.
+      expect([day, at('2009-07-01', `${day}T12:00:00.000Z`, 'standard').group]).toEqual([day, day < '2027-07-01' ? 'child' : 'adult'])
+    }
+    // The year changes at midnight in Lagos.
+    expect(at('2009-07-01', '2026-12-31T22:59:00.000Z').group).toBe('child')
+    expect(at('2009-07-01', '2026-12-31T23:00:00.000Z').group).toBe('adult')
+  })
+
+  it('is said for an adult too, whose marks stay; without one the age isn’t known', () => {
     const adult = vitalsAge(facts({ recordKind: 'unknown', dateOfBirth: '1990-07-01' }), TODAY, TODAY)
-    expect(marksNote([adult])).toBeNull()
     expect(vitalFlag('pulseBpm', 130, adult)).toBe('high')
+    expect(marksNote([adult])).toBe(MARKS_BY_AN_ESTIMATED_AGE)
     expect(marksNote([vitalsAge(facts({ recordKind: 'unknown', dateOfBirth: undefined }), TODAY, TODAY)])).toBe(MARKS_WITHOUT_AN_AGE)
   })
 })

@@ -16,7 +16,8 @@ export interface PatientFacts {
  * The facts an allowed lookup carries. The name falls back to the Health ID, as today's chart does.
  *
  * The lookup also says what kind of record it is (`recordKind`, hid-system 0145, which the shared type doesn't name). A
- * patient registered as unknown has an estimated age, if any: their date of birth is then 1 July of the year it gives.
+ * patient registered as unknown has an estimated age, if any: their date of birth is then 1 July of the year it gives, or
+ * the day they were registered for an age of 0 before July, as it is never after that day.
  */
 export function patientFacts(patient: ActivePatient): PatientFacts {
   const summary: PatientSummary & { readonly recordKind?: unknown } = patient.lookup.patient
