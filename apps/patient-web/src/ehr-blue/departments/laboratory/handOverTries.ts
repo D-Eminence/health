@@ -18,6 +18,8 @@ export interface Press {
   readonly sent: string; readonly key: string; readonly body: HandOverInput; readonly draft: Draft
   /** The staff session it was pressed in. */
   readonly session: number
+  /** The tests of it whose pages still speak of it. */
+  about: readonly string[]
   /** The sheet it was pressed on last. */
   sheet: number
   /** How many of its answers are still to come. */
@@ -57,10 +59,12 @@ function keep(change: Partial<Kept>) {
   listeners.forEach(listener => listener())
 }
 
+const testsOf = (body: HandOverInput) => body.results.map(result => result.workItemId)
+
 /** What was pressed of one test's result. */
 export function useTries(workItemId: string) {
   const { left, sheet } = useSyncExternalStore(subscribe, current)
-  const about = (press: Press) => press.body.results.some(result => result.workItemId === workItemId)
+  const about = (press: Press) => press.about.includes(workItemId)
   /** To be called after each change of a press. */
   const note = useCallback((press: Press) => {
     if (press.session !== staffSessionGeneration()) return
@@ -70,7 +74,7 @@ export function useTries(workItemId: string) {
   return {
     left: left.filter(about), sheet, note,
     /** One that is pressed for the first time. */
-    press: (of: Pick<Press, 'sent' | 'body' | 'draft'>): Press => ({ ...of, key: crypto.randomUUID(), session: staffSessionGeneration(), sheet, awaiting: 0, lost: false, unsure: false, written: false, out: 0, sharing: 0 }),
+    press: (of: Pick<Press, 'sent' | 'body' | 'draft'>): Press => ({ ...of, key: crypto.randomUUID(), session: staffSessionGeneration(), about: testsOf(of.body), sheet, awaiting: 0, lost: false, unsure: false, written: false, out: 0, sharing: 0 }),
     answered: (press: Press, came: CommerceResult<unknown>) => {
       press.awaiting -= 1
       press.written ||= came.ok
@@ -78,15 +82,21 @@ export function useTries(workItemId: string) {
       press.unsure = !press.written && (press.lost || press.awaiting > 0)
       note(press)
     },
+    /** One that was thought to have gone out didn't: each of its pages speaks of it, also where it was forgotten since. */
+    notOut: (press: Press) => { press.out -= 1; press.about = testsOf(press.body); note(press) },
     again: (sent: string): Press | null => current().pressed.find(press => isAgain(press, sent, sheet)) ?? null,
     /**
-     * A sheet opens, and takes up the one nobody knows the fate of that it would send again (`isIt`). What is left of the tries
-     * before it: one nobody knows the fate of until somebody does, and any other unless one went out since, as then that was said beside it.
+     * A sheet of this `form` opens, and takes up the one nobody knows the fate of that it would send again; `stands` is whether the
+     * page would still send a press as it was sent. What is left of the tries before it: all, until one went out since, as then they
+     * were said beside it. After that only one nobody knows the fate of that can still be sent again, until somebody does.
      */
-    begin: (isIt: (press: Press) => boolean): Press | null => {
+    begin: (form: HandOverInput['form'], stands: (press: Press) => boolean): Press | null => {
       const { pressed, sheet: before } = current()
-      const still = pressed.some(press => about(press) && press.out > 0) ? pressed.filter(press => press.unsure || !about(press)) : pressed
-      const again = still.filter(press => press.unsure && isIt(press)).at(-1) ?? null
+      const over = pressed.some(press => about(press) && press.out > 0) ? pressed.filter(press => about(press) && !(press.unsure && stands(press))) : []
+      // The page of another test on the same paper was told nothing.
+      for (const press of over) press.about = press.about.filter(test => test !== workItemId)
+      const still = pressed.filter(press => press.about.length > 0)
+      const again = still.filter(press => press.unsure && press.body.form === form && stands(press)).at(-1) ?? null
       if (again) again.sheet = before + 1
       keep({ pressed: still, sheet: before + 1 })
       return again
