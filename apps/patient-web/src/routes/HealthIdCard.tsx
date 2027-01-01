@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { BadgeCheck, Camera, CircleAlert, QrCode as QrIcon, RotateCcw, Share2, Trash2, UserRound } from 'lucide-react'
 import logoSrc from '../../../public-web/public/brand/logo.png'
@@ -181,13 +180,12 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
 
 /**
  * What the allergies on a card open: the patient's text, whole and as they wrote it (Lane D), with no number and nothing split.
- * It is put beside the page: the card's column stays in view on a computer, and in it the page's top bar would lie over the list.
  */
 export function AllergyList({ text, open, onClose, description, action }: { text: string; open: boolean; onClose: () => void; description?: string; action?: ReactNode }) {
-  return createPortal(<Drawer open={open} onClose={onClose} title="Allergies" icon={<IconChip icon={CircleAlert} tone="warn" />} description={description}
+  return <Drawer open={open} onClose={onClose} title="Allergies" icon={<IconChip icon={CircleAlert} tone="warn" />} description={description}
     footer={<><Button onClick={onClose}>Close</Button>{action}</>}>
     <p className="m-0 rounded-xl bg-warn-soft/50 px-4 py-3 text-sm font-medium whitespace-pre-wrap [overflow-wrap:anywhere] text-ink ring-1 ring-line">{withLines(text)}</p>
-  </Drawer>, document.body)
+  </Drawer>
 }
 
 /** The allergies on a card: the patient's text, and what opens it. The one never comes without the other, as the front may say "See list". */
