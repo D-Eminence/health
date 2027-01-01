@@ -128,6 +128,9 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers() })
 
+/** Where it is settled whose sample it is. */
+const WHOSE = '/provider/laboratory/requests/lr-1/whose-sample'
+
 describe('the calls on the work list', () => {
   it('says who must be called, why, by when, and that nobody gets an alarm', async () => {
     await list(call(), call({ requestId: 'lr-2', number: 'L-000130', workItemId: 'w-9', name: 'Bola Example', testName: 'Malaria parasite test', about: 'new_sample', state: null, dueAt: null, lateAt: null, tries: 2, lastTry: { at: ago(5), person: 'patient', how: 'phone' }, carriedOnBy: 'Chidi Example' }))
@@ -353,16 +356,16 @@ describe('a call about a sample that may be someone else’s, on the list', () =
   it('is a warning at once where the result is released', async () => {
     await list(call({ swapOpen: true }))
     expect(here().textContent).toContain('It may be someone else’s sample. Warn them without the value.')
-    expect(buttons()).toEqual([['Warn the patient', '/provider/laboratory/calls/w-1/critical'], ['Open the test', '/provider/laboratory/work/w-1']])
+    expect(buttons()).toEqual([['Warn the patient', '/provider/laboratory/calls/w-1/critical'], ['Whose sample is it?', WHOSE]])
   })
   it('is to be settled first where a result changed, or they were warned', async () => {
     await list(call({ swapOpen: true, about: 'correction', state: null }))
     expect(here().textContent).toContain('Settle first whose sample it is.')
-    expect(buttons()).toEqual([['Open the test', '/provider/laboratory/work/w-1']])
+    expect(buttons()).toEqual([['Whose sample is it?', WHOSE]])
     calls(call({ swapOpen: true, warned: true })); await back()
     await waitFor(() => expect(here().textContent).toContain('The patient was warned.'))
     expect(here().textContent).toContain('Settle first whose sample it is.')
-    expect(buttons()).toEqual([['Open the test', '/provider/laboratory/work/w-1']])
+    expect(buttons()).toEqual([['Whose sample is it?', WHOSE]])
   })
   it('changes nothing for one that was taken back, or a new sample', async () => {
     await list(call({ swapOpen: true, about: 'ended', state: null }))
@@ -2003,12 +2006,12 @@ describe('warning somebody before the check', () => {
     expect(sent()[2]).toMatchObject({ about: 'warning', tests: [{ workItemId: 'w-1', resultId: 'result-1', resultVersion: 2 }], reached: true, valueSaid: false, readBack: false, testRepeated: null })
   })
 
-  it.each([['checked and not released', 'release_first', 'Settle first whose sample it is. A warning is possible from 10:29.', 'Open the test'],
+  it.each([['checked and not released', 'release_first', 'Settle first whose sample it is. A warning is possible from 10:29.', 'Whose sample is it?'],
     ['waiting for its check', 'check_first', 'Check the result first. A warning is possible from 10:29.', 'Check it']])('waits the half hour and has the test repeated where it is %s', async (_what, state, words, next) => {
     minutes(); calls(call({ state, swapOpen: true, since: ago(1) })); api.labWalkInRequest.mockResolvedValue(walkInRequest({ dateOfBirth: '1984-06-02' }))
     renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/critical' })
     expect(await screen.findByText(words)).toBeTruthy()
-    expect(link(next)).toBe('/provider/laboratory/work/w-1')
+    expect(link(next)).toBe(next === 'Check it' ? '/provider/laboratory/work/w-1' : WHOSE)
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
     calls(call({ state, swapOpen: true, since: ago(40) })); await minute()
     warned(); tick('Said name and date of birth')
@@ -2025,7 +2028,7 @@ describe('warning somebody before the check', () => {
       calls({ ...CHANGED, swapOpen: true }); api.labWalkInRequest.mockResolvedValue(walkInRequest({ dateOfBirth: '1984-06-02' }))
       renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/correction' })
       expect(await screen.findByText('Settle first whose sample it is.')).toBeTruthy()
-      expect(link('Open the test')).toBe('/provider/laboratory/work/w-1')
+      expect(link('Whose sample is it?')).toBe(WHOSE)
       expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
       expect(screen.queryByText(/A result we gave you has changed|Warn the patient|Warn them/)).toBeNull()
     })
@@ -2152,7 +2155,7 @@ describe('warning somebody before the check', () => {
     calls(call({ warned: true, swapOpen: true })); api.labWalkInRequest.mockResolvedValue(walkInRequest())
     renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/critical' })
     expect(await screen.findByText('The patient was warned. Say no value until it is clear whose sample it is.')).toBeTruthy()
-    expect(link('Open the test')).toBe('/provider/laboratory/work/w-1')
+    expect(link('Whose sample is it?')).toBe(WHOSE)
     expect(screen.queryByText('It may be someone else’s sample. Warn them without the value.')).toBeNull()
   })
 

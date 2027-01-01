@@ -1734,7 +1734,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
         const { specimenType, tube } = body.samples[index]
         const accession = labAccession(work.id, specimenType ?? (work.walkIn.tube.startsWith('Urine') ? 'Urine' : 'Blood'), body.received ? 'received' : 'collected')
         work.sample = { collectedAt: new Date(drawn).toISOString(), drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod }
-        Object.assign(work.walkIn, { takeAgain: false, call: null, tube: tube ?? work.walkIn.tube })
+        Object.assign(work.walkIn, { takeAgain: false, call: null, tube: tube ?? work.walkIn.tube, swap: work.walkIn.swap === 'named' ? null : work.walkIn.swap })
         return { workItemId: work.id, accessionId: accession.id, accessionNumber: accession.accessionNumber, specimen: accession.specimens[0].id, tube: work.walkIn.tube }
       })
       return keep({ tests, lateSample: drawn < Date.now() - DAY })

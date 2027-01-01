@@ -35,6 +35,7 @@ const ALL = ['lab.work-item.read', 'lab.accession.create', 'lab.accession.read',
 const PURPLE = 'Purple top (EDTA), 1 tube', GREY = 'Grey top (fluoride), 1 tube'
 /** Nigeria's clock says 10:00 on Friday 1 January 2027. */
 const NOW = Date.parse('2027-01-01T09:00:00.000Z')
+const WHOSE = '/provider/laboratory/requests/lr-1/whose-sample'
 
 const item = (id: string, testName: string, walkIn: Partial<WalkInRow> = {}, overrides: Record<string, unknown> = {}): LabWorkItem => ({
   id, patientId: null, version: 1, status: 'accepted', testName, accessionId: null, accessionNumber: null, acceptedAt: '2027-01-01T08:50:00.000Z', priority: 'routine',
@@ -337,7 +338,8 @@ describe('Take the sample', () => {
 
   it('says that the sample may be swapped', async () => {
     await open([FBC], { row: { swap: 'asked' } })
-    expect(screen.getByText('The sample may be someone else’s. Nothing of this request is given out until that is answered.')).toBeTruthy()
+    expect(screen.getByText('The sample may be someone else’s').closest('[role]')?.textContent ?? document.body.textContent).toContain('Nothing of this request is given out until that is settled.')
+    expect(screen.getByRole('link', { name: 'Whose sample is it?' }).getAttribute('href')).toBe(WHOSE)
   })
 
   it('asks whether the time is right when it was drawn more than a day ago, and takes it', async () => {
@@ -1158,6 +1160,16 @@ describe('Sample no good', () => {
     expect(marked(1)[2]).toEqual({ workItemIds: ['w-2'], reason: 'too_little', note: null })
     expect(marked(1)[3]).not.toBe(marked(0)[3])
     await waitFor(() => expect(api.labWalkInRequest.mock.calls.length).toBe(reads + 1))
+  })
+
+  it.each([['at once', []], ['also where the other tests of the tube are left alone', ['w-2']]])('goes on to whose sample it is where it may be someone else’s, %s', async (_when, sameTube) => {
+    api.labWalkInSampleNoGood.mockResolvedValueOnce({ takeAgain: ['w-1'], sameTube, swapQuestion: true })
+    await open(IN)
+    await click(/^Sample no good/)
+    await why('It may be someone else’s')
+    await click('Mark as no good', await sheet())
+    if (sameTube.length > 0) { expect(where()).toBe('/provider/laboratory/work/w-1'); await click('Cancel', await sheet('These too?')) }
+    expect(where()).toBe(WHOSE)
   })
 
   it('has saved the first also when the second question is closed', async () => {

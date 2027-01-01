@@ -167,16 +167,18 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
   </>)
 }
 
-/** The samples of the request, by their tube: when each was drawn, by whom, and whether it is used. */
+/** The samples of the request, one for each tube that was drawn: when, by whom, and whether it is used. */
 function Samples({ request: { tests } }: { readonly request: WalkInRequest }) {
-  const drawn = byTube(tests.filter(test => test.sample))
+  const noGood = new Set(tests.filter(test => test.takeAgain).map(test => test.workItemId))
+  // A tube stays one tube where it is no good for only one of its tests.
+  const drawn = byTube(tests.filter(test => test.sample).map(test => ({ ...test, takeAgain: false })))
   return drawn.length === 0 ? null : <Card>
     <CardHeader as="h2" titleId="lab-whose-samples" title={drawn.length === 1 ? 'The sample' : 'The samples'} />
     <ul aria-labelledby="lab-whose-samples" className="m-0 list-none divide-y divide-line p-0">
-      {drawn.map(({ key, tube, tests: these }) => { const { collectedAt, drawnBy } = these[0]!.sample!; return <li key={key} className="px-5 py-3">
+      {drawn.map(({ key, tube, tests: these }) => { const { collectedAt, drawnBy } = these[0]!.sample!, bad = these.filter(test => noGood.has(test.workItemId)); return <li key={key} className="px-5 py-3">
         <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{these.map(test => test.testName).join(', ')}</p>
         <p className="m-0 text-[14px] text-ink-2 [overflow-wrap:anywhere]">{[tube, `drawn ${formatDateTime(collectedAt)}${drawnBy ? ` by ${drawnBy}` : ''}`].filter(Boolean).join(' · ')}</p>
-        {these[0]!.takeAgain ? <p className="m-0 text-[14px] text-ink-2">Marked as no good.</p> : null}
+        {bad.length > 0 ? <p className="m-0 text-[14px] text-ink-2 [overflow-wrap:anywhere]">Marked as no good{bad.length < these.length ? ` for ${bad.map(test => test.testName).join(', ')}` : ''}.</p> : null}
       </li> })}
     </ul>
   </Card>
