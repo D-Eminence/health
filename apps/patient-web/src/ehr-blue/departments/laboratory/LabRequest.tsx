@@ -268,6 +268,10 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const open = useRef(true)
   useLayoutEffect(() => { open.current = true; return () => { open.current = false } }, [])
 
+  /** Whose sample it is may be settled since, which the request says as well as the list. */
+  const settledSince = () => { if (counter?.swap) counterRead.reload() }
+  const readListAgain = () => { settledSince(); onListChanged() }
+
   async function withdraw(execution: LabExecution, reason: WithdrawReason, critical?: boolean) {
     if (sending || !subject.named) return
     const result = execution.result!
@@ -282,6 +286,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       const answer = await (critical === undefined ? staffApi.withdrawLabResult(facilityId, result, reason, key) : staffApi.withdrawLabResult(facilityId, result, reason, key, critical))
       onWithdrawn()
       if (!open.current) return
+      settledSince()
       onSaid(result, marked, critical === true)
       own.current.add(asShown(execution))
       setWithdrawnHere(current => new Map(current).set(result.id, { execution, answer, asked: reason, critical }))
@@ -297,7 +302,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       if (asksAnew(caught)) counterRead.reload()
       setProblem({ ...said, executionId: execution.id, version: result.currentVersion, critical: said.unknown ? criticalWarning(result, asked, marked) : null })
       // It may be withdrawn, or not what this page shows any more.
-      if (said.unknown || said.changed) { record.reload(); onListChanged() }
+      if (said.unknown || said.changed) { record.reload(); readListAgain() }
     } finally { if (open.current) setSending(false) }
   }
   // What the last read shows of the test whose window is open. Withdrawn by then, by this press or by a colleague: the window
@@ -314,7 +319,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const about = problem && executions.find(execution => execution.id === problem.executionId)
   const kept = problem && !(about?.result && isWithdrawn(about.result)) ? problem : null
   // With another value there by now, nothing was withdrawn, and the same press again would take back what nobody has looked at.
-  const stands = kept?.unknown && about?.result && about.result.currentVersion !== kept.version ? { ...kept, text: RESULT_CHANGED, critical: null } : kept
+  const stands = kept?.unknown && about?.result && about.result.currentVersion !== kept.version ? { ...kept, text: RESULT_CHANGED, critical: criticalWarning(about.result, asked) } : kept
 
   /**
    * A step `on` a sample or a test was refused, or its answer never came: the record is read again where that leaves access
@@ -331,7 +336,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       setCorrecting(current => on && 'test' in on && current === resultShown(on) ? null : current)
       setWaitingFor(record.reads)
       record.reload()
-      onListChanged()
+      readListAgain()
       return
     }
     setRefused('')
@@ -345,7 +350,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     if (doubt === 'unverified') own.current.add(pressed)
     setNotice(''); setMovedFrom(asRead); setWaitingFor(record.reads); setPerhapsOwn(own.current.has(pressed))
     // Its row on the work list moved on too. Registering, with no accession yet, asks for the list itself.
-    if ((moved || (doubt === 'unverified' && atCounter)) && accessionId) onListChanged()
+    if ((moved || (doubt === 'unverified' && atCounter)) && accessionId) readListAgain()
   }
 
   /** A step was recorded `on` a sample or a test. */
@@ -356,7 +361,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     if (on) setLost(previous => new Map([...previous].filter(([test]) => test !== on.id)))
     setWaitingFor(record.reads)
     record.reload()
-    onListChanged()
+    readListAgain()
   }
 
   // A label names every test in its tube, also when it is printed again from one of them.
@@ -428,7 +433,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {stands && !about && !withdrawing ? <Alert intent="error" live={false} title={stands.critical}>{stands.text}</Alert> : null}
     {movedOn || typedBefore.length > 0 ? <Alert intent="warning">{!movedOn ? TYPED_BEFORE : perhapsOwn ? MOVED_ON : CHANGED_FIRST}
       {/* It stands at the top too, where a screen reader isn't told of it. */}
-      {movedOn && unlisted ? <span className="sr-only"> {callText(row!.call!, inDoubt)}</span> : null}
+      {movedOn && row?.call?.about === 'critical' ? <span className="sr-only"> {callText(row.call, inDoubt)}</span> : null}
       {typedBefore.map(execution => <span key={execution.id} className="mt-1 block break-words whitespace-pre-line">
         {record.executions.length > 1 ? `${execution.test.name}\n` : ''}{lost.get(execution.id)?.join('\n')}</span>)}</Alert> : null}
     {listedWithdrawn ? <Alert intent="info" live={false}>The lab withdrew this result. If this patient still needs the test, {asked.walkIn ? 'make' : 'ask the doctor for'} a new request.</Alert> : null}
