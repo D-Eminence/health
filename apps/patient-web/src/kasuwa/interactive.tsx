@@ -99,7 +99,8 @@ export function Modal({ open: asked, onClose, title, description, children, foot
   useLayoutEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (!topRef.current()) return
+      // Under the lock screen, or with the part of the page it belongs to hidden, its keys stand down: Escape loses nothing.
+      if (!topRef.current() || ref.current?.closest('[inert], [hidden]')) return
       if (e.key === 'Escape') closeRef.current()
       else keepTabInside(e, ref.current)
     }
@@ -149,7 +150,7 @@ export function Drawer({ open: asked, onClose, title, description, icon, childre
   useLayoutEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (!topRef.current()) return
+      if (!topRef.current() || ref.current?.closest('[inert], [hidden]')) return
       if (e.key === 'Escape') closeRef.current()
       else keepTabInside(e, ref.current)
     }

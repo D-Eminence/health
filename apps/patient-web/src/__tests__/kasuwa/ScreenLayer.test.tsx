@@ -137,6 +137,33 @@ describe('a layer hides with what it belongs to', () => {
     await waitFor(() => expect(layerOf('Payment').hasAttribute('hidden')).toBe(false))
   })
 
+  it('is hidden from its first moment when it opens in a hidden part of the page', () => {
+    const page = (open: boolean) => <Shell><input aria-label="Search" /><div hidden>
+      <Modal open={open} onClose={() => undefined} title="Payment"><label>Amount<input /></label></Modal></div></Shell>
+    const view = render(page(false))
+    // Whether the dialog was hidden when it asked for the focus: a browser refuses it then, jsdom doesn't.
+    const asked: boolean[] = []
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement) { asked.push(this.closest('[hidden]') !== null) })
+    view.rerender(page(true))
+    focus.mockRestore()
+    expect(asked).toEqual([true])
+  })
+
+  it('closes nothing with Escape while it is hidden, and does again once it shows', () => {
+    const gate = (hidden: boolean) => <div hidden={hidden} inert={hidden}><Shell><Counter kind="drawer" /></Shell></div>
+    const view = render(gate(false))
+    openPayment()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel this bill' }))
+    view.rerender(gate(true))
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    view.rerender(gate(false))
+    expect(screen.getByRole('dialog', { name: 'Payment' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Cancel this bill?' })).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Cancel this bill?' })).toBeNull()
+  })
+
   it('goes with the page it belongs to', () => {
     const view = render(<Shell><Counter kind="modal" /></Shell>)
     openPayment()
@@ -168,6 +195,14 @@ describe('the source', () => {
     const found = files.filter(file => /<(?!ScreenLayer\b)[a-z]+\b[^>]*className="[^"]*\bfixed\b[^"]*\binset-0\b/i.test(text(file)))
     expect(found).toEqual(['kasuwa/AppShell.tsx'])
     expect(files.filter(file => text(file).includes('record-chat-drawer-layer') && !text(file).includes('<ScreenLayer className="record-chat-drawer-layer"'))).toEqual([])
+  })
+
+  it('the question before signing out stands over every dialog', () => {
+    const css = (file: string) => readFileSync(join(SRC, file), 'utf8')
+    expect(css('staff/style.css')).toMatch(/\.staff-sign-out-prompt-backdrop \{[^}]*z-index: calc\(var\(--z-dialog\) \+ 1\)/)
+    const order = (name: string) => Number(new RegExp(`--z-${name}: (\\d+);`).exec(css('../../../packages/ui/src/tokens.css'))?.[1])
+    expect(order('drawer')).toBeLessThan(order('dialog'))
+    expect(order('dialog') + 1).toBeLessThan(order('toast'))
   })
 
   it('has the place for layers in every page frame that is a style container', () => {

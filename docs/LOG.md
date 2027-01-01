@@ -4218,3 +4218,10 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   part of a page that hides takes its open dialog with it, as before. Outreach's "No signal" page has the same place.
 - A question opened from a drawer is drawn over it, outside the drawer's own scrolling box.
 - Measured in Safari 18.0 and Chrome 120 at 390 and 1280 px: each dialog and its last button are on the screen.
+
+## 2027-01-01: small points of the dialogs
+
+- On the lock screen, Escape no longer closes the dialog hidden behind it: what was typed in it is there after unlocking.
+- The question before signing out stands over every open dialog, in every browser.
+- A dialog that opens in a hidden part of a page is hidden from its first moment, so it takes no focus.
+- **Tests:** `ScreenLayer.test.tsx`, `OpenDialogLocked.test.tsx`.
