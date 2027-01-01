@@ -4306,4 +4306,6 @@ coordinator's points of 29 December.
 - On the lock screen, Escape no longer closes the dialog hidden behind it: what was typed in it is there after unlocking.
 - The question before signing out stands over every open dialog, in every browser.
 - A dialog that opens in a hidden part of a page is hidden from its first moment, so it takes no focus.
+- A long action in a new registration ("Register reviewed duplicate as distinct person") goes on two lines on a phone, so that
+  the button isn't wider than the page.
 - **Tests:** `ScreenLayer.test.tsx`, `OpenDialogLocked.test.tsx`.
