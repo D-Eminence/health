@@ -4725,3 +4725,21 @@ coordinator's points on health#460.
   `kasuwa/parts.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`,
   the stand-in server.
 - **Tests:** `Requests.test.tsx` (new), `Laboratory.test.tsx`. Made-up people only.
+
+## 2027-01-01: Correct the details of a request (demo facilities only)
+
+- **"Correct the details"** on a request's own page: the name, sex, date of birth or age, the phone numbers, the adult who came with a child,
+  and what the patient agreed to. Only for the same person: a request made for somebody else can't be turned into another person's here.
+- **Two steps.** First what is right, then what changes: what was typed first, what it says now and what it will say, and why.
+- **A new slip** is printed and signed where somebody else answers for the patient, where the doctor may be told now, or where somebody new may
+  collect the paper. For a new phone number it is offered, not asked for.
+- **After it is saved** the page says which results have to be checked again, which tests aren't done at the new age, and what to print again.
+- **If somebody else corrected it meanwhile,** nothing is saved: the page shows what it says now beside what they typed, each detail as a whole,
+  and asks them to look again. A signature is asked for again too. It says "corrected" only where all of theirs is what the request says now.
+- **After a lost answer** the same press can't save twice, and what an earlier try saved can be put back.
+- **The doctor's number** stands on the request's page too.
+- **Order:** after finding a request again. The laboratory's server doesn't have this route yet. Real facilities don't see any of it.
+- **Code:** `laboratory/CorrectDetails.tsx`, `correctDetails.ts`, `personFields.tsx` (new; the last was part of `NewRequest.tsx`), `Requests.tsx`,
+  `OneRequest.tsx`, `NewRequest.tsx`, `requestSearch.ts`, `walkInForm.ts`, `walkInSlip.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list
+  of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `CorrectDetails.test.tsx` (new). Made-up people only.

@@ -1294,6 +1294,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${POINT_OF_CARE} One request with how to reach the patient, and each of its tests with its sample.`)),
   proposed(r('lab.walkInSearch','lab','/api/v1/lab/walk-in-requests/search',P,false,one('POST','lab.work-item.read'),
     `${POINT_OF_CARE} Requests by their number, a phone number or a name, however old. What is looked for is in the body, never in the address.`)),
+  proposed(r('lab.walkInDetails','lab','/api/v1/lab/walk-in-requests/:requestId/details',P,false,one('POST','lab.walk-in.create'),
+    `${POINT_OF_CARE} What was written down wrongly about the same person, or what they agreed to now.`)),
   proposed(r('lab.walkInCancel','lab','/api/v1/lab/walk-in-requests/:requestId/cancel',P,false,one('POST','lab.walk-in.create'),
     `${POINT_OF_CARE} Tests that won't be done: off the bill before their sample is taken, and on it after.`)),
   proposed(r('lab.walkInCollect','lab','/api/v1/lab/walk-in-requests/:requestId/collect',P,false,one('POST','lab.specimen.collect'),

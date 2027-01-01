@@ -27,7 +27,7 @@ import {
   DOCUMENT_TYPES_NOT_SERVED, DOCUMENT_TYPES_NOT_SERVED_MESSAGE, documentTypesServed, isDocumentType, type DocumentType,
 } from '../documentTypes'
 import type { LabWithdrawal, WithdrawReason } from './labWithdrawal'
-import type { CancelTestsInput, FoundRequests, HandedOver, HandOver, HandOverInput, LabCallInput, LabCalls, LabCallSaved, SampleNoGoodAnswer, SampleNoGoodInput, SamplesTaken, TakeSamplesInput, TestsCancelled, WalkInMade, WalkInRequest, WalkInRequestInput, WalkInRow, WalkInTests } from './labWalkIns'
+import type { CancelTestsInput, CorrectDetailsInput, DetailsCorrected, FoundRequests, HandedOver, HandOver, HandOverInput, LabCallInput, LabCalls, LabCallSaved, SampleNoGoodAnswer, SampleNoGoodInput, SamplesTaken, TakeSamplesInput, TestsCancelled, WalkInMade, WalkInRequest, WalkInRequestInput, WalkInRow, WalkInTests } from './labWalkIns'
 import { SOURCE_DELETED, isSourceDeletedRefusal, type DocumentDownload, type DocumentLink } from '../documentSource'
 import {
   emergencySearchBody, parsePatientSearchAnswer, patientSearchBody,
@@ -3382,6 +3382,9 @@ export const staffApi = {
   /** Requests by their number, a phone number or at least three letters of a name, however old: what is looked for is never in the address. */
   findLabWalkIns: (facilityId: string, q: string, page: number, signal?: AbortSignal) =>
     client.post<FoundRequests>('/api/v1/lab/walk-in-requests/search', { q, page }, { headers: { ...facilityHeaders(facilityId), ...keyHeaders() }, signal }),
+  /** What was written down wrongly about a walk-in, or what they agreed to now. The same key again answers how things stand now. */
+  correctLabWalkIn: (facilityId: string, requestId: string, input: CorrectDetailsInput, key: string) =>
+    client.post<DetailsCorrected>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/details`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
   /** Tests of a walk-in's request that won't be done, all cancelled or none. The same key again answers how things stand now. */
   cancelLabWalkInTests: (facilityId: string, requestId: string, input: CancelTestsInput, key: string) =>
     client.post<TestsCancelled>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/cancel`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),

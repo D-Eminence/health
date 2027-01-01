@@ -8,14 +8,16 @@ import { useFocusById } from '../../../staff/focus'
 import type { FoundRequest, WalkInRequest } from '../../../staff/labWalkIns'
 import { focusLost } from '../../../pageFocus'
 import { useDeptAccess } from '../parts/access'
+import { CorrectDetails } from './CorrectDetails'
 import { OneRequest } from './OneRequest'
 import { keepSearch, keptSearch, requestHref, searchedFor, SEARCH_BY, SEARCH_MAX } from './requestSearch'
 import { ageWords, ENDED, sexWord } from './stage'
 import { walkInAnswer } from './walkInAnswer'
 
-const openId = (pathname: string): string | null => {
-  const match = /\/laboratory\/requests\/([^/]+)\/?$/.exec(pathname)
-  return match ? decodeURIComponent(match[1]!) : null
+/** The request that is open by its address, and whether its details are being corrected. */
+function opened(pathname: string): { readonly id: string | null; readonly correcting: boolean } {
+  const match = /\/laboratory\/requests\/([^/]+)(\/details)?\/?$/.exec(pathname)
+  return { id: match ? decodeURIComponent(match[1]!) : null, correcting: Boolean(match?.[2]) }
 }
 
 /** A search as it stands: `shown` is what was typed for it, and `next` the page that comes next. */
@@ -35,7 +37,7 @@ export function Requests() {
 }
 
 function Find({ facilityId, permissions }: { readonly facilityId: string; readonly permissions: readonly string[] }) {
-  const id = openId(useLocation().pathname)
+  const { id, correcting } = opened(useLocation().pathname)
   const focus = useFocusById()
   const [typed, setTyped] = useState(() => keptSearch(facilityId))
   const [wrong, setWrong] = useState(false)
@@ -74,14 +76,14 @@ function Find({ facilityId, permissions }: { readonly facilityId: string; readon
     if (text) arrive.current(text)
   }, [facilityId])
 
-  const last = useRef(id)
+  const last = useRef({ id, correcting })
   useLayoutEffect(() => {
     const was = last.current
-    last.current = id
+    last.current = { id, correcting }
     // Lost with the page they leave: the frame gives it to the heading before this does.
-    if (was && !id) focus([`lab-found-${was}`, 'lab-find-title'], !focusLost())
-    else if (id && id !== was) focus('lab-record-title')
-  }, [id, focus])
+    if (was.id && !id) focus([`lab-found-${was.id}`, 'lab-find-title'], !focusLost())
+    else if (id && (id !== was.id || correcting !== was.correcting)) focus(correcting ? 'lab-details-title' : 'lab-record-title')
+  }, [id, correcting, focus])
   /** The list says what the request itself says by now. */
   const [readNow] = useState(() => ({ request: { id: requestId }, details, tests }: WalkInRequest) => setFound(current => current && { ...current,
     items: current.items.map(item => item.id !== requestId ? item : { ...item, name: details.name, sex: details.sex ?? null, dateOfBirth: details.dateOfBirth ?? null, age: details.age ?? null,
@@ -90,7 +92,7 @@ function Find({ facilityId, permissions }: { readonly facilityId: string; readon
   const count = found?.items.length ?? 0
   const more = found !== null && found.next !== null
   return <div>
-    {id ? <OneRequest key={id} facilityId={facilityId} requestId={id} permissions={permissions} onRead={readNow} /> : null}
+    {id && correcting ? <CorrectDetails key={id} facilityId={facilityId} requestId={id} /> : id ? <OneRequest key={id} facilityId={facilityId} requestId={id} permissions={permissions} onRead={readNow} /> : null}
     <div hidden={id !== null} className="flex flex-col gap-5">
       <PageHeader title={<span id="lab-find-title" tabIndex={-1} className="outline-none">Find a request</span>} description="One made at the counter, however old." />
       <form role="search" noValidate className="flex flex-col gap-2" onSubmit={(event: FormEvent) => { event.preventDefault(); search(typed) }}>

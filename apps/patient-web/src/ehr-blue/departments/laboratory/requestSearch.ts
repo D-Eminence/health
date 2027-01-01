@@ -5,6 +5,8 @@ import { normalizePhone } from '../pharmacy/walkIn'
 /** The page that finds a request again, however old. */
 export const REQUESTS_HREF = '/provider/laboratory/requests'
 export const requestHref = (requestId: string) => `${REQUESTS_HREF}/${encodeURIComponent(requestId)}`
+/** Where its details are corrected. */
+export const detailsHref = (requestId: string) => `${requestHref(requestId)}/details`
 
 /** Said where nothing could be found by what was typed. */
 export const SEARCH_BY = 'Type a request number, a phone number, or at least 3 letters of a name.'

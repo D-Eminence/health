@@ -118,11 +118,17 @@ export interface WalkInRequest {
     readonly guardian: WalkInPerson | null
     /** Who may fetch the paper for them. */
     readonly collector?: WalkInPerson | null
+    readonly noPhoneReason?: string | null; readonly noAdultReason?: string | null
+    /** Null without a doctor's paper. */
+    readonly tellDoctor?: boolean | null
+    readonly doctorPhone?: string | null
   }
+  /** Who it was made for, before anything was corrected. */
+  readonly firstTyped?: { readonly name?: string | null; readonly sex?: string | null; readonly dateOfBirth?: string | null; readonly age?: WalkInAge | null } | null
   readonly tests: readonly WalkInRequestTest[]
   /** What was given out already, as it was written down. */
   readonly handOvers?: readonly HandOver[]
-  readonly bill?: { readonly id: string; readonly status: WalkInMade['bill']['status']; readonly dueKobo: number; readonly refundDueKobo?: number
+  readonly bill?: { readonly id: string; readonly number?: string; readonly status: WalkInMade['bill']['status']; readonly dueKobo: number; readonly refundDueKobo?: number
     /** A transfer that nobody has confirmed yet. */
     readonly pendingCheckKobo?: number } | null
   readonly laboratory?: { readonly name: string; readonly phone: string | null } | null
@@ -141,6 +147,26 @@ export interface FoundRequest {
 }
 /** Newest first. */
 export interface FoundRequests { readonly items: readonly FoundRequest[]; readonly nextPage: number | null }
+
+/** The details of a request as they are right, all of them, also what didn't change. */
+export interface CorrectDetailsInput extends Pick<WalkInRequestInput, 'patient' | 'guardian' | 'noAdultReason'> {
+  readonly expectedVersion: number
+  readonly doctorPhone: string | null; readonly tellDoctor: boolean | null; readonly collector: WalkInPerson | null
+  /** They signed for it anew. */
+  readonly slipSigned: boolean
+  readonly reason: string
+}
+export interface DetailsCorrected {
+  readonly version: number
+  /** Their sex or age changed: these results are saved and checked again before they are given out. */
+  readonly checkAgain: readonly string[]
+  readonly notForAge: readonly string[]
+  /** What was printed before shows the old details. */
+  readonly reprintNeeded: boolean
+  /** A result went out as a file before the phone number was changed. */
+  readonly fileSentAt: string | null
+  readonly replayed?: boolean
+}
 
 export interface CancelTestsInput { readonly workItemIds: readonly string[]; readonly reason: string }
 export interface TestsCancelled {
