@@ -778,6 +778,36 @@ describe('lab launch: phone width', () => {
     expect(sticky()).toEqual([])
   })
 
+  it('keeps an age as it was typed: “2,5” is never 25, and only whole years go on and are sent', async () => {
+    as([...WORK, 'lab.walk-in.create'])
+    commerceApi.catalogueItems = async () => ({ ok: true, data: { items: [{ id: 'cat-1', kind: 'lab_test', name: 'Full blood count',
+      prescriptionOnly: false, prices: { cashKobo: 500000 }, active: true, version: 1 }] } })
+    const sent = vi.fn(async (..._args: unknown[]) => ({ ok: false as const, code: 'NOT_TODAY', message: 'Not today' }))
+    commerceApi.labWalkIn = sent
+    renderDept(<NewRequest />, { route: '/provider/laboratory/new' })
+    fireEvent.click(await screen.findByRole('button', { name: /^Add: Full blood count/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.change(await screen.findByLabelText(/^Full name/), { target: { value: 'Ada Example (fictional)' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Female' }))
+    fireEvent.change(screen.getByLabelText(/^Phone/), { target: { value: '0803 123 4567' } })
+    const age = screen.getByRole('textbox', { name: /^Age/ }) as HTMLInputElement
+    expect(age.getAttribute('inputmode')).toBe('numeric')
+    for (const typed of ['2,5', '1,2', ',5', '2.5', '3 4', '34 years', '1e1', '-1', '½', '131', '']) {
+      fireEvent.change(age, { target: { value: typed } })
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      expect(age.value, typed).toBe(typed)
+      expect(screen.getByText('Type their age in years, like 34. Under one: 0.'), typed).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Skip' }), typed).toBeNull()
+    }
+    // Pasted, with a space before it and a mark after it that can't be seen.
+    fireEvent.change(age, { target: { value: ' 34\u200e' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Make request/ }))
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
+    expect(JSON.stringify(sent.mock.calls[0])).toContain('"ageYears":34')
+  })
+
   it('takes, for each sample, when one used again was really taken, and prints that time on its label', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:00:00.000Z') })
     as([...WORK, 'lab.walk-in.create', 'lab.accession.create', 'lab.specimen.collect'])

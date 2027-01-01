@@ -8,7 +8,7 @@ import { useDeptAccess } from '../parts/access'
 import { commerce, isLostAnswer, METHOD_LABEL, type CommerceResult, type DayCloseBy, type ListPage, type PaymentSettings, type RecordedMethod, type Shift, type Till } from './api'
 import { useAttemptKey } from './attemptKey'
 import { namesField, NOT_ACCEPTED } from './limits'
-import { naira, parseNaira } from './money'
+import { amountWords, naira, parseNaira } from './money'
 import { NotSaved } from './NotSaved'
 import { BILLING_OFF, NOT_SWITCHED_ON, NotSwitchedOn } from './NotSwitchedOn'
 import { reasonOf, useStillUnsure } from './stillUnsure'
@@ -315,7 +315,7 @@ function OpenTheDay({ of, again, onOpened }: { readonly of: DayOf; readonly agai
   const stillUnsure = useStillUnsure()
   const toast = useToast()
   const opening = text.trim() === '' ? 0 : parseNaira(text)
-  const error = opening === null ? 'Type an amount like 20,000 or 0.' : opening > CASH_MAX_KOBO ? CASH_TOO_MUCH : null
+  const error = opening === null ? amountWords(text, 'Type an amount like 20,000 or 0.') : opening > CASH_MAX_KOBO ? CASH_TOO_MUCH : null
   const errorShown = (tried ? error : null) ?? (refused ? NOT_ACCEPTED : null)
   const title = of.kind === 'till' ? `Open ${of.till.name}` : of.kind === 'cashier' ? 'Open your day' : 'Open the day'
 
@@ -382,7 +382,7 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
   useEffect(() => { if (movedFrom !== null) setAsking(false) }, [movedFrom])
   const counted = countedText.trim() === '' ? null : parseNaira(countedText)
   const difference = counted === null ? null : counted - shift.expectedCashKobo
-  const error = countedText.trim() === '' ? 'Count the cash in the drawer and type the amount.' : counted === null ? 'Type an amount like 45,500.'
+  const error = countedText.trim() === '' ? 'Count the cash in the drawer and type the amount.' : counted === null ? amountWords(countedText, 'Type an amount like 45,500.')
     : counted > CASH_MAX_KOBO ? CASH_TOO_MUCH : null
   // A count that differs from what was expected is closed with a note saying why (BILL-1 §6).
   const noteError = difference !== null && difference !== 0 && note.trim() === '' ? 'Say why the cash is over or short.'

@@ -12,6 +12,7 @@ import {
 } from './api'
 import { isHidApiError } from '@hid/http'
 import { Card } from '../kasuwa/ui'
+import { typedText } from '../typedNumber'
 import {
   ActionForm, ConfirmAction, Subject, LoadMore, Page, Pager, Refresh, ResourceView, Status, Table, date, has, label, pageNumber, useCursorPages,
   useGovernedSubmit, useResource, useUrlFilters,
@@ -96,6 +97,13 @@ function PriceEdit({ price, reload }: { price: CommercialPrice; reload: () => vo
   </>
 }
 
+/** An amount typed in minor units: plain digits only, so "2,5" is never 25 and "1,250" is never guessed. Null for anything else. */
+function minorAmount(typed: string): number | null {
+  const text = typedText(typed)
+  return /^(0|[1-9]\d*)$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : null
+}
+const amountHelp = (currency: string) => `Enter the amount as a whole number of minor ${currency} units, with no comma, point or space, like 1250000.`
+
 function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdit: () => void; onSaved: () => void }) {
   const [visibility, setVisibility] = useState<CommercialPrice['visibility']>(price.visibility)
   const [amount, setAmount] = useState(price.amount_minor === null ? '' : String(price.amount_minor))
@@ -108,10 +116,8 @@ function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdi
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || reason.trim().length < 8) return
-    const amountMinor = needsAmount ? Number(amount) : null
-    if (needsAmount && (!/^(0|[1-9]\d*)$/.test(amount) || !Number.isSafeInteger(amountMinor))) {
-      governed.setError('Enter a valid whole number of minor currency units.'); return
-    }
+    const amountMinor = needsAmount ? minorAmount(amount) : null
+    if (needsAmount && amountMinor === null) { governed.setError(amountHelp(price.currency)); return }
     onEdit()
     const done = await governed.submit(idempotencyKey => adminApi.command(
       `/api/v1/admin/pricing/products/${encodeURIComponent(price.product_slug)}/prices/${encodeURIComponent(price.context)}`,
@@ -125,7 +131,7 @@ function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdi
     <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as CommercialPrice['visibility'])}>
       {['fixed', 'starting_from', 'contact_sales', 'custom_quote', 'hidden'].map(value => <option key={value} value={value}>{label(value)}</option>)}
     </select></label>
-    {needsAmount && <label>Amount in minor {price.currency} units<input type="number" min="0" step="1" required
+    {needsAmount && <label>Amount in minor {price.currency} units<input inputMode="numeric" autoComplete="off" required
       value={amount} onChange={event => setAmount(event.target.value)} /></label>}
     <label className="admin-checkbox"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active</label>
     <label>Reason for this change<textarea minLength={8} maxLength={500} required rows={3}
@@ -166,10 +172,8 @@ function ProposeEditor({ price, onSent }: { price: CommercialPrice; onSent: () =
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || reason.trim().length < 8) return
-    const amountMinor = needsAmount ? Number(amount) : null
-    if (needsAmount && (!/^(0|[1-9]\d*)$/.test(amount) || !Number.isSafeInteger(amountMinor))) {
-      governed.setError('Enter a valid whole number of minor currency units.'); return
-    }
+    const amountMinor = needsAmount ? minorAmount(amount) : null
+    if (needsAmount && amountMinor === null) { governed.setError(amountHelp(price.currency)); return }
     const done = await governed.submit(idempotencyKey => adminApi.command('/api/v1/admin/pricing/proposals',
       { productSlug: price.product_slug, context: price.context, priceVersion: price.version, visibility, amountMinor,
         active, reason: reason.trim() }, { idempotencyKey }), 'The proposal could not be sent.')
@@ -180,7 +184,7 @@ function ProposeEditor({ price, onSent }: { price: CommercialPrice; onSent: () =
     <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as CommercialPrice['visibility'])}>
       {['fixed', 'starting_from', 'contact_sales', 'custom_quote', 'hidden'].map(value => <option key={value} value={value}>{label(value)}</option>)}
     </select></label>
-    {needsAmount && <label>Amount in minor {price.currency} units<input type="number" min="0" step="1" required
+    {needsAmount && <label>Amount in minor {price.currency} units<input inputMode="numeric" autoComplete="off" required
       value={amount} onChange={event => setAmount(event.target.value)} /></label>}
     <label className="admin-checkbox"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active</label>
     <label>Why this change<textarea minLength={8} maxLength={500} required rows={3}

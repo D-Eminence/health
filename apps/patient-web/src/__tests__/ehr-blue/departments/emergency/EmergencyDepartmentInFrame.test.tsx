@@ -226,11 +226,21 @@ describe('Emergency department board in the frame', () => {
     await openStaffApp('/provider/emergency-department/new')
     fireEvent.change(await screen.findByRole('textbox', { name: 'Last name' }), { target: { value: 'Boardone' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'First name' }), { target: { value: 'Tunde' } })
+    fireEvent.change(screen.getByLabelText('Date of birth'), { target: { value: '0090-01-02' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Find patient' }))
+    expect(screen.getByText('Type the year of birth in full, like 1990.')).toBeDefined()
+    fireEvent.change(screen.getByLabelText('Date of birth'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Find patient' }))
     const found = await screen.findByRole('listitem', { name: 'Tunde Boardone' })
     expect(within(found).getByText('NIN Not Verified')).toBeDefined()
     fireEvent.click(within(found).getByRole('button', { name: 'Choose Tunde Boardone' }))
     fireEvent.change(screen.getByRole('combobox', { name: 'How they came' }), { target: { value: 'walk_in' } })
+    // A time typed by half is not "just now".
+    const time = screen.getByLabelText(/^Arrival time/)
+    Object.defineProperty(time, 'validity', { configurable: true, value: { badInput: true } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the board' }))
+    expect(await screen.findByText('Enter the arrival time as hours and minutes, for example 09:05.')).toBeDefined()
+    Object.defineProperty(time, 'validity', { configurable: true, value: { badInput: false } })
     fireEvent.click(screen.getByRole('button', { name: 'Add to the board' }))
     expect(await screen.findByText('Search for the patient first, then add them to the board. A search result can be used for 10 minutes.')).toBeDefined()
     expect(screen.queryByLabelText('Chosen: Tunde Boardone')).toBeNull()
@@ -263,8 +273,18 @@ describe('Emergency department board in the frame', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add to the board' }))
     expect(await screen.findByText('Choose the sex and why the patient cannot say who they are.')).toBeDefined()
     fireEvent.change(screen.getByRole('combobox', { name: 'Sex' }), { target: { value: 'male' } })
-    fireEvent.change(screen.getByRole('textbox', { name: /Estimated age/ }), { target: { value: '35' } })
     fireEvent.change(screen.getByRole('combobox', { name: 'Why they cannot say who they are' }), { target: { value: 'unconscious' } })
+    // Pasted whole, never cut to another number: "12 months" is not 12 years, and "2,5" is not 25.
+    const age = screen.getByRole('textbox', { name: /Estimated age/ }) as HTMLInputElement
+    expect(age.maxLength).toBeGreaterThan(10)
+    for (const typed of ['12 months', '2,5', '1250']) {
+      fireEvent.change(age, { target: { value: typed } })
+      fireEvent.click(screen.getByRole('button', { name: 'Add to the board' }))
+      expect(await screen.findByText('Enter the estimated age in years, from 0 to 120.')).toBeDefined()
+      expect(age.value).toBe(typed)
+    }
+    expect(sentTo(sent, UNKNOWN)).toHaveLength(0)
+    fireEvent.change(age, { target: { value: '35' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add to the board' }))
     // The record is made once, after the board answered; the arrival refused (the board is off) is sent again with the same
     // patient and key.

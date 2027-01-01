@@ -58,6 +58,15 @@ beforeEach(() => {
   commerceApi.stock = async () => ok({ items: [], nextPage: null })
 })
 
+/** A payment window that an earlier test closed keeps presses by hand off the page behind it for half a second: until that is over. */
+const pressesHeard = () => waitFor(() => {
+  const heard = vi.fn()
+  document.body.addEventListener('click', heard, { once: true })
+  fireEvent.click(document.body, { detail: 1 })
+  document.body.removeEventListener('click', heard)
+  expect(heard).toHaveBeenCalled()
+})
+
 describe('a counter sale paid by a transfer nobody has confirmed yet', () => {
   it('does not open the hand-over: it waits, says who confirms and not to give the items, and goes on once confirmed', async () => {
     commerceApi.pharmacyWalkIn = async () => ok({ workItemIds: [], bill: sale() })
@@ -368,6 +377,54 @@ describe('what each box takes', () => {
     fireEvent.change(within(sheet).getByLabelText(/^Date written/), { target: { value: '2099-01-01' } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Add to basket' }))
     expect(await within(sheet).findByText('The date can’t be after today.')).toBeTruthy()
+    // Typed by half, it is not taken for a paper without a date.
+    const written = within(sheet).getByLabelText(/^Date written/)
+    fireEvent.change(written, { target: { value: '' } })
+    Object.defineProperty(written, 'validity', { configurable: true, value: { badInput: true } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add to basket' }))
+    expect(await within(sheet).findByText('Type the date as written, with a four-digit year.')).toBeTruthy()
+    expect(screen.getByText('Tap a drug to add it.')).toBeTruthy()
+  })
+
+  it.each([['a tap', 1], ['a screen reader or a voice command', 0]])(
+    'sends a press by %s back to a quantity typed as "2,5", which says it is still 1, and the next sells that', async (_how, detail) => {
+      await pressesHeard()
+      const walkIn = vi.fn(async (..._args: unknown[]) => ok({ workItemIds: [], bill: sale() }))
+      commerceApi.pharmacyWalkIn = walkIn
+      commerceApi.bill = async () => ok(sale())
+      const now = performance.now.bind(performance)
+      let later = 0
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + later)
+      document.elementFromPoint = () => null
+      try {
+        renderDept(<Sell />)
+        const add = await screen.findByRole('button', { name: /^Add: Paracetamol 500 mg/ })
+        fireEvent.click(add)
+        const box = await screen.findByLabelText('Quantity: Paracetamol 500 mg')
+        for (const key of '2,5') fireEvent.change(box, { target: { value: (box as HTMLInputElement).value.replace(/^1$/, '') + key } })
+        expect(box).toHaveProperty('value', '2,5')
+        for (const pay of screen.getAllByRole('button', { name: /Take payment/ })) {
+          fireEvent.click(pay, { detail })
+          expect(walkIn).not.toHaveBeenCalled()
+          expect(document.activeElement).toBe(box)
+        }
+        expect(screen.getByText('“2,5” is not a whole number, so this is still 1.')).toBeTruthy()
+        later += 1000
+        fireEvent.click(screen.getAllByRole('button', { name: /Take payment/ })[0]!, { detail })
+        await waitFor(() => expect(walkIn).toHaveBeenCalled())
+        expect((walkIn.mock.calls[0]![1] as { items: unknown }).items).toEqual([{ catalogueItemId: 'cat-para', quantity: 1 }])
+      } finally { clock.mockRestore(); Reflect.deleteProperty(document, 'elementFromPoint') }
+    })
+
+  it('takes an item out, or goes to the search, with the first tap while a quantity is not a number', async () => {
+    renderDept(<Sell />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Add: Paracetamol 500 mg/ }))
+    const box = await screen.findByLabelText('Quantity: Paracetamol 500 mg')
+    fireEvent.change(box, { target: { value: '2,5' } })
+    const remove = screen.getByRole('button', { name: 'Remove Paracetamol 500 mg' })
+    expect(fireEvent.mouseDown(screen.getByRole('searchbox'), { detail: 1 })).toBe(true)
+    fireEvent.mouseDown(remove, { detail: 1 }); fireEvent.mouseUp(remove, { detail: 1 }); fireEvent.click(remove, { detail: 1 })
+    expect(screen.queryByLabelText('Quantity: Paracetamol 500 mg')).toBeNull()
     expect(screen.getByText('Tap a drug to add it.')).toBeTruthy()
   })
 
@@ -396,12 +453,15 @@ describe('what each box takes', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Ciprofloxacin/ }))
     fireEvent.change(screen.getByLabelText('Batch number'), { target: { value: 'CIP-0042' } })
     fireEvent.change(screen.getByLabelText('Expiry date'), { target: { value: '2030-01-31' } })
-    // As typed: "2,5" was read as 25.
+    // As typed.
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2,5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save stock received' }))
     expect(await screen.findByText('Type how many, as a whole number up to 1,000,000.')).toBeTruthy()
     expect(screen.getByLabelText('Quantity')).toHaveProperty('value', '2,5')
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '\u200e100\u200e' } })
+    fireEvent.change(screen.getByLabelText(/^Cost each/), { target: { value: '2,5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save stock received' }))
+    expect(await screen.findByText('Write thousands like 1,250 and kobo after a point, like 1,250.50.')).toBeTruthy()
     fireEvent.change(screen.getByLabelText(/^Cost each/), { target: { value: '1000000.01' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save stock received' }))
     expect(await screen.findByText('The most an item can cost is ₦1,000,000.00.')).toBeTruthy()

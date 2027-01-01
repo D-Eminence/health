@@ -298,12 +298,19 @@ export function printPaper(root: Element | null, paper: PaperPrint): void {
   startPrint(paper).run(root, () => {})
 }
 
-/** Which slip a point-of-care Print button prints: a bill's receipt, or the slip for a Health ID just made. */
-export type ReceiptKind = 'receipt' | 'health-id'
+/** Which slip a point-of-care Print button prints: a bill's receipt, the slip for a Health ID just made, or a sale's Medicine list. */
+export type ReceiptKind = 'receipt' | 'health-id' | 'medicine-list'
 
 const RECEIPT_SELECTOR: Readonly<Record<ReceiptKind, string>> = {
-  receipt: "[data-receipt-print]:not([data-receipt-print='health-id'])",
+  receipt: "[data-receipt-print]:not([data-receipt-print='health-id']):not([data-receipt-print='medicine-list'])",
   'health-id': "[data-receipt-print='health-id']",
+  'medicine-list': "[data-receipt-print='medicine-list']",
+}
+/** Each slip as a paper: as long as it runs, and what it is, for its title. */
+export const SLIP_PAPER: Readonly<Record<ReceiptKind, PaperPrint>> = {
+  receipt: { size: 'slip', kind: 'Receipt' },
+  'health-id': { size: 'slip', kind: 'Health ID slip' },
+  'medicine-list': { size: 'slip', kind: 'Medicine list' },
 }
 
 /** The slip a Print button prints: the last one of its kind in the nearest part of the page that holds one. */
@@ -315,7 +322,7 @@ export function receiptFor(from: Element | null, kind: ReceiptKind = 'receipt'):
   return null
 }
 
-/** Prints the receipt (or a new Health ID's slip) nearest the Print button pressed, and only that. */
+/** Prints the receipt (or a new Health ID's slip, or the Medicine list) nearest the Print button pressed, and only that. */
 export function printReceipt(button: Element | null, kind: ReceiptKind = 'receipt'): void {
-  printPaper(receiptFor(button, kind), { size: 'slip', kind: kind === 'health-id' ? 'Health ID slip' : 'Receipt' })
+  printPaper(receiptFor(button, kind), SLIP_PAPER[kind])
 }
