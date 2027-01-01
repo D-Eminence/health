@@ -79,6 +79,13 @@ describe.each(['modal', 'drawer'] as const)('a %s of a page in the shell', kind 
     expect(screen.getByRole('dialog', { name: 'Payment' }).compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('breaks a long word, as an email address, inside its box: it takes this from no rule of the page around it', () => {
+    render(<Shell><Counter kind={kind} /></Shell>)
+    openPayment()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel this bill' }))
+    for (const name of ['Payment', 'Cancel this bill?']) expect(screen.getByRole('dialog', { name }).classList.contains('break-words')).toBe(true)
+  })
+
   it('takes focus as it opens, keeps Tab inside, and gives focus back as it closes', () => {
     render(<Shell><Counter kind={kind} /></Shell>)
     const opener = openPayment()
