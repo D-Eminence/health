@@ -6,7 +6,7 @@ import { Pager, RecordTable, SearchField, type RecordRow } from '../parts/Record
 import { CHANGE_SEARCH, FIRST_RECORD, NEWEST_ONLY, NO_ENCOUNTERS, type PatientRecords } from './records'
 
 /** The design's list card: search, today's paging notices and pager, the table and its empty states. */
-export function ListCard({ list, rows, search, onSearch, hrefFor, title, pending = false, contextHeader, noRecords = FIRST_RECORD }: {
+export function ListCard({ list, rows, search, onSearch, hrefFor, title, pending = false, contextHeader, noRecords = FIRST_RECORD, note }: {
   list: PatientRecords
   rows: readonly RecordRow[]
   /** The rows are not ready to show yet (a corrected vital's current values are still being read). */
@@ -19,6 +19,8 @@ export function ListCard({ list, rows, search, onSearch, hrefFor, title, pending
   contextHeader?: string
   /** Said when the encounters hold none of these records. */
   noRecords?: string
+  /** Said once above the table about the rows in it, never searched; none where there are no rows. */
+  note?: string | null
 }) {
   const filtered = useMemo(() => {
     const words = search.trim().toLowerCase()
@@ -34,6 +36,7 @@ export function ListCard({ list, rows, search, onSearch, hrefFor, title, pending
       {list.error ? <ErrorBox>{list.error}</ErrorBox> : null}
       {list.recordError ? <ErrorBox>{list.recordError}</ErrorBox> : null}
       {list.truncated ? <p className="hid-ehr-clinical-note">{NEWEST_ONLY}</p> : null}
+      {note && !pending ? <p className="hid-ehr-clinical-note">{note}</p> : null}
       {list.records === null || pending ? (list.loading || pending ? <Loading label="Loading records…" /> : null) : (
         <RecordTable
           caption={title}

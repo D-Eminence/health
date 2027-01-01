@@ -1,3 +1,4 @@
+import type { PatientSummary } from '../../../staff/api'
 import type { ActivePatient } from '../../../staff/App'
 import { ageInYears, formatDate } from './format'
 import { StatusBadge } from './StatusBadge'
@@ -6,17 +7,26 @@ export interface PatientFacts {
   readonly name: string
   readonly hid: string
   readonly dateOfBirth?: string
+  /** The date of birth stands for an age someone guessed: an unknown patient's (see patientFacts). */
+  readonly dateOfBirthEstimated?: boolean
   readonly sex?: string
 }
 
-/** The facts an allowed lookup carries. The name falls back to the Health ID, as today's chart does. */
+/**
+ * The facts an allowed lookup carries. The name falls back to the Health ID, as today's chart does.
+ *
+ * The lookup also says what kind of record it is (`recordKind`, hid-system 0145, which the shared type doesn't name). A
+ * patient registered as unknown has an estimated age, if any: their date of birth is then 1 July of the year it gives, or
+ * the day they were registered for an age of 0 before July, as it is never after that day.
+ */
 export function patientFacts(patient: ActivePatient): PatientFacts {
-  const summary = patient.lookup.patient
+  const summary: PatientSummary & { readonly recordKind?: unknown } = patient.lookup.patient
   const joined = [summary.firstName, summary.lastName].filter(Boolean).join(' ')
   return {
     name: summary.fullName?.trim() || joined || patient.hid,
     hid: summary.hid || patient.hid || maskedHealthId(patient.healthIdLast4),
     dateOfBirth: summary.dateOfBirth,
+    dateOfBirthEstimated: summary.recordKind === 'unknown' && !!summary.dateOfBirth,
     sex: summary.gender,
   }
 }
