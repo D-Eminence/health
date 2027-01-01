@@ -1,0 +1,118 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD, marksNote, vitalFlag, vitalsAge, type VitalsAge,
+} from '../../../ehr-blue/clinical/triage/ranges'
+import { bodyMassIndex, readingAge } from '../../../ehr-blue/clinical/triage/vitals'
+import type { VitalMeasurement } from '../../../staff/api'
+
+/**
+ * Vital signs, High and Low go by age: one rule (ranges.ts), by the patient's age when the reading was taken, for every
+ * page of the hospital's chart. Everything is fictional.
+ */
+
+vi.mock('../../../staff/api', () => ({ staffApi: {} }))
+
+const TODAY = '2027-01-01T12:00:00.000Z'
+const ADULT = vitalsAge({ dateOfBirth: '1990-04-12' }, TODAY, TODAY)
+const CHILD = vitalsAge({ dateOfBirth: '2020-04-12' }, TODAY, TODAY)
+const NO_AGE = vitalsAge({}, TODAY, TODAY)
+const AS_A_CHILD = vitalsAge({ dateOfBirth: '2007-06-01' }, '2024-06-01T12:00:00.000Z', TODAY)
+
+describe('the age a reading goes by', () => {
+  it('is an adult’s from midnight in Lagos on the 18th birthday, and a child’s the minute before', () => {
+    const facts = { dateOfBirth: '2008-11-18' }
+    expect(vitalsAge(facts, '2026-11-17T22:59:00.000Z', TODAY).group).toBe('child')
+    expect(vitalsAge(facts, '2026-11-17T23:00:00.000Z', TODAY).group).toBe('adult')
+  })
+
+  it('is the age when it was taken, not today’s: at 17, looked at at 19', () => {
+    expect(AS_A_CHILD).toMatchObject({ group: 'child', adultToday: true })
+    expect(CHILD).toMatchObject({ group: 'child', adultToday: false })
+  })
+
+  it.each([['no date of birth', undefined], ['an empty one', ''], ['one that is no date', 'about 1990'], ['one that has not come yet', '2031-01-01']])(
+    'is not known with %s', (_what, dateOfBirth) => {
+      expect(vitalsAge({ dateOfBirth }, TODAY, TODAY)).toMatchObject({ group: 'unknown', adultToday: false })
+    })
+
+  it('is today’s where the reading has no time, or one before the date of birth', () => {
+    for (const takenAt of [null, undefined, '', 'not a time', '1970-01-01T00:00:00.000Z']) {
+      expect(vitalsAge({ dateOfBirth: '2026-12-30' }, takenAt, TODAY).group).toBe('child')
+      expect(vitalsAge({ dateOfBirth: '1990-04-12' }, takenAt, TODAY).group).toBe('adult')
+    }
+  })
+
+  it('reads a saved reading’s time as its form sent it, and when it was saved without one', () => {
+    const vital = { id: 'v', patientId: 'p', encounterId: 'e', createdAt: '2026-11-19T08:00:00.000Z' }
+    const facts = { name: 'Patient One', hid: '', dateOfBirth: '2008-11-18' }
+    expect(readingAge(facts, { ...vital, recordedAt: '2026-11-16T08:00:00.000Z' }).group).toBe('child')
+    for (const recordedAt of [undefined, null, '', 'yesterday']) expect(readingAge(facts, { ...vital, recordedAt }).group).toBe('adult')
+  })
+})
+
+/** Each limit of an adult's table, both sides of it, as it is marked. */
+const ADULT_MARKS: readonly (readonly [VitalMeasurement, number, 'high' | 'low' | 'critical' | null])[] = [
+  ['systolicMmhg', 140, 'high'], ['systolicMmhg', 139, null], ['systolicMmhg', 90, null], ['systolicMmhg', 89, 'low'],
+  ['diastolicMmhg', 90, 'high'], ['diastolicMmhg', 89, null], ['diastolicMmhg', 60, null], ['diastolicMmhg', 59, 'low'],
+  ['pulseBpm', 101, 'high'], ['pulseBpm', 100, null], ['pulseBpm', 50, null], ['pulseBpm', 49, 'low'],
+  ['temperatureC', 38, 'high'], ['temperatureC', 37.9, null], ['temperatureC', 35.5, null], ['temperatureC', 35.4, 'low'],
+  ['respiratoryRate', 21, 'high'], ['respiratoryRate', 20, null], ['respiratoryRate', 12, null], ['respiratoryRate', 11, 'low'],
+  ['oxygenSaturationPercent', 94, null], ['oxygenSaturationPercent', 93.9, 'low'], ['oxygenSaturationPercent', 90, 'low'], ['oxygenSaturationPercent', 89.9, 'critical'],
+  ['weightKg', 400, null], ['heightCm', 40, null],
+]
+
+describe('High, Low and Critical', () => {
+  const marks = (age: VitalsAge) => ADULT_MARKS.map(([name, value]) => [name, value, vitalFlag(name, value, age)])
+
+  it('mark an adult’s values at the same limits as before', () => {
+    expect(marks(ADULT)).toEqual(ADULT_MARKS)
+    expect(vitalFlag('pulseBpm', '130.00', ADULT)).toBe('high')
+    for (const nothing of [null, undefined, '', 'fast']) expect(vitalFlag('pulseBpm', nothing, ADULT)).toBeNull()
+  })
+
+  it('mark the same where the age isn’t known', () => {
+    expect(marks(NO_AGE)).toEqual(ADULT_MARKS)
+  })
+
+  it('mark nothing for a child, nor on a reading taken before 18', () => {
+    for (const age of [CHILD, AS_A_CHILD]) expect(marks(age).filter(([, , flag]) => flag !== null)).toEqual([])
+  })
+})
+
+it('works the BMI out as before for an adult or an age not known, and not for a child', () => {
+  expect([ADULT, NO_AGE, CHILD, AS_A_CHILD].map(age => bodyMassIndex('70.000', '165.00', age))).toEqual(['25.7', '25.7', null, null])
+})
+
+describe('what a page says about the marks', () => {
+  it('is nothing for an adult, or without a reading', () => {
+    expect(marksNote([])).toBeNull()
+    expect(marksNote([ADULT, ADULT])).toBeNull()
+  })
+
+  it('is one sentence for a child, for readings from before 18 among an adult’s, and for an age not known', () => {
+    expect(marksNote([CHILD, CHILD])).toBe(NO_MARKS_FOR_A_CHILD)
+    expect(marksNote([ADULT, AS_A_CHILD])).toBe(NO_MARKS_BEFORE_18)
+    expect(marksNote([NO_AGE, NO_AGE])).toBe(MARKS_WITHOUT_AN_AGE)
+  })
+})
+
+describe('one rule', () => {
+  const src = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
+  const files = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap(entry =>
+    entry.name === '__tests__' ? [] : entry.isDirectory() ? files(join(folder, entry.name)) : /\.tsx?$/.test(entry.name) ? [join(folder, entry.name)] : [])
+  const naming = (word: RegExp) => files(src).filter(file => word.test(readFileSync(file, 'utf8'))).map(file => relative(src, file).split(sep).join('/')).sort()
+  const chart = (...names: string[]) => names.map(name => `ehr-blue/clinical/${name}`)
+
+  it('is the only way to a mark or a BMI: a new page goes through vitalParts or measurementItems, which ask for the age', () => {
+    expect(naming(/\bvitalFlag\b/)).toEqual(chart('patients/ChartSummary.tsx', 'triage/VitalsForm.tsx', 'triage/ranges.ts', 'triage/vitals.ts'))
+    expect(naming(/\bbodyMassIndex\b/)).toEqual(chart('patients/ChartSummary.tsx', 'triage/VitalsForm.tsx', 'triage/vitals.ts'))
+    expect(naming(/\bADULT_VITAL_RANGES\b/)).toEqual(chart('triage/ranges.ts'))
+  })
+
+  it('makes the age itself: no page writes one by hand', () => {
+    expect(naming(/\badultToday\b/)).toEqual(chart('triage/ranges.ts'))
+  })
+})

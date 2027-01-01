@@ -11,12 +11,13 @@ import type { Chart } from '../parts/chart'
 import { formatWhen } from '../parts/format'
 import { ErrorBox, Loading } from '../parts/Notices'
 import { useWorkspaceHref } from '../parts/Workspace'
+import { marksNote, type VitalsAge } from '../triage/ranges'
 import { RELOAD_FAILED, recordKey, refusedFieldErrors } from '../triage/records'
 import {
   CHANGED_SINCE, CLOSE_CORRECTION, CORRECTION_FAILED, CORRECTION_HINT, CORRECTION_SAVED, CORRECTION_UNREAD,
   CORRECT_LABEL, EIE_ALREADY, EIE_CHANGED, EIE_CLOSE, EIE_DONE, EIE_LABEL, LOADING_CORRECTION, RELOAD_FIRST,
   RETRACTED_SINCE, RETRACTED_TEXT, SAVE_CORRECTION, VITAL_FIELDS, WITHDRAWN_CODES, correctionNumber, currentValues,
-  isRetracted, reloadSentence, useCorrections, vitalParts, type Corrections, type VitalValues,
+  isRetracted, readingAge, reloadSentence, useCorrections, vitalParts, type Corrections, type VitalValues,
 } from '../triage/vitals'
 import { EnteredInErrorForm, canWithdraw, type Withdrawal } from '../triage/EnteredInError'
 import { ActionList } from '../parts/Detail'
@@ -46,7 +47,8 @@ export const VITALS_RECORDED = 'Vitals recorded'
  * on a vital whose current values are known and that was not entered in error, and, on Novu, EHR-C8b's "Mark as
  * entered in error" for the whole reading. Nothing is read here but a vital's corrections: the list is the encounter
  * page's own (with the readings entered in error, each with classic's "Entered in error" badge and RETRACTED_TEXT,
- * never struck through), read again after either change.
+ * never struck through), read again after either change. Each reading is marked by the patient's age when it was taken;
+ * where the marks aren't an adult's as usual, one sentence above the readings says so for the whole card.
  */
 export function VitalsCard({ chart, encounterId, list, canRecord }: {
   chart: Chart
@@ -58,6 +60,7 @@ export function VitalsCard({ chart, encounterId, list, canRecord }: {
   const href = useWorkspaceHref()
   const corrections = useCorrections(chart, list.items?.map(vital => ({ encounterId, vital })) ?? null)
   const vitals = list.items ?? []
+  const note = marksNote(vitals.map(vital => readingAge(chart.facts, vital)))
   const canCorrect = chart.canWrite && chart.can('ehr.vital.write')
   const [said, setSaid] = useState<{ readonly text: string; readonly error: boolean } | null>(null)
 
@@ -72,10 +75,12 @@ export function VitalsCard({ chart, encounterId, list, canRecord }: {
       {said?.error ? <ErrorBox>{said.text}</ErrorBox> : null}
       <div className="hid-ehr-clinical-status" role="status">{said && !said.error ? said.text : ''}</div>
       <ListPaging list={list} />
+      {note ? <p className="hid-ehr-clinical-note">{note}</p> : null}
       {list.items === null ? (list.loading ? <Loading label="Loading records…" /> : null) : vitals.length === 0 ? <p>{NO_VITALS}</p> : (
         <ul className="hid-ehr-clinical-history-list">
           {vitals.map(vital => {
             const read = corrections(vital)
+            const age = readingAge(chart.facts, vital)
             const latest = read.state === 'shown' ? read.latest : null
             const retracted = isRetracted(vital)
             const recorded = formatWhen(vital.createdAt)
@@ -85,17 +90,17 @@ export function VitalsCard({ chart, encounterId, list, canRecord }: {
                   <span>
                     <strong><Link className="hid-ehr-clinical-link" to={href.to('triage', recordKey(encounterId, vital.id))}>{VITALS_RECORDED}</Link></strong>
                     {retracted ? <span className="hid-ehr-clinical-cell-sub">{RETRACTED_TEXT}</span> : null}
-                    {correctionNumber(vital) === 0 ? <SummaryLine values={vital} /> : null}
+                    {correctionNumber(vital) === 0 ? <SummaryLine values={vital} age={age} /> : null}
                     {read.state === 'loading' ? <span className="hid-ehr-clinical-cell-sub" role="status">{LOADING_CORRECTION}</span> : null}
                     {latest ? (
                       <>
-                        <SummaryLine lead={`Corrected (correction ${latest.correctionNo}): `} values={latest.replacementValues} />
+                        <SummaryLine lead={`Corrected (correction ${latest.correctionNo}): `} values={latest.replacementValues} age={age} />
                         <span className="hid-ehr-clinical-cell-sub">Reason: {latest.reason}</span>
                         {formatWhen(latest.createdAt) ? <span className="hid-ehr-clinical-cell-sub">Corrected at: {formatWhen(latest.createdAt)}</span> : null}
                       </>
                     ) : null}
                     {read.state === 'failed' ? <span className="hid-ehr-clinical-cell-sub" role="alert">{`${CORRECTION_UNREAD} ${read.message}`}</span> : null}
-                    {correctionNumber(vital) > 0 ? <SummaryLine lead="Originally recorded: " values={vital} /> : null}
+                    {correctionNumber(vital) > 0 ? <SummaryLine lead="Originally recorded: " values={vital} age={age} /> : null}
                     {recorded ? <span className="hid-ehr-clinical-cell-sub">Recorded: {recorded}</span> : null}
                   </span>
                   {/* Today's warning badge for vitals entered in error, the only badge classic's row has (Clinical.tsx:779). */}
@@ -104,7 +109,7 @@ export function VitalsCard({ chart, encounterId, list, canRecord }: {
                 {(canCorrect && !retracted) || canWithdraw(chart, vital) ? (
                   <VitalActions
                     key={`${vital.id}-${String(vital.rowVersion)}`}
-                    chart={chart} encounterId={encounterId} vital={vital} corrections={read} list={list} canCorrect={canCorrect && !retracted}
+                    chart={chart} encounterId={encounterId} vital={vital} age={age} corrections={read} list={list} canCorrect={canCorrect && !retracted}
                     onSaid={(text, error) => setSaid(text ? { text, error } : null)}
                   />
                 ) : null}
@@ -121,13 +126,13 @@ export function VitalsCard({ chart, encounterId, list, canRecord }: {
 /**
  * A reading's one-line summary ("BP 150/95 mmHg High · 36.6 °C · SpO₂ 97% · 70 kg · 165 cm · BMI 25.7 kg/m²"): values
  * without padded decimals, each flagged as the vitals entry flags it (High, Low, Critical), and the BMI from its weight
- * and height (vitalParts, QA 1 Dec 2026).
+ * and height (vitalParts, QA 1 Dec 2026). Both go by `age`, the patient's when the reading was taken.
  */
-function SummaryLine({ lead, values }: { lead?: string; values: VitalValues }) {
+function SummaryLine({ lead, values, age }: { lead?: string; values: VitalValues; age: VitalsAge }) {
   return (
     <span className="hid-ehr-clinical-cell-sub">
       {lead}
-      {vitalParts(values).map((part, index) => (
+      {vitalParts(values, age).map((part, index) => (
         <Fragment key={part.key}>
           {index > 0 ? ' · ' : ''}{part.text}{part.flag ? <>{' '}<Flag level={part.flag} /></> : null}
         </Fragment>
@@ -146,10 +151,11 @@ function SummaryLine({ lead, values }: { lead?: string; values: VitalValues }) {
  * values are known: nothing is corrected from values not seen. Beside it, on Novu, "Mark as entered in error"
  * (EHR-C8b, EnteredInErrorForm), after which the visit's vitals are read again too.
  */
-function VitalActions({ chart, encounterId, vital, corrections, list, canCorrect, onSaid }: {
+function VitalActions({ chart, encounterId, vital, age, corrections, list, canCorrect, onSaid }: {
   chart: Chart
   encounterId: string
   vital: ClinicalRecord
+  age: VitalsAge
   corrections: Corrections
   list: RecordList<ClinicalRecord>
   canCorrect: boolean
@@ -227,6 +233,7 @@ function VitalActions({ chart, encounterId, vital, corrections, list, canCorrect
           mode="correct"
           current={current}
           hint={CORRECTION_HINT}
+          age={age}
           groupLabel="Corrected vital measurements"
           submitLabel={SAVE_CORRECTION}
           onSubmit={amend}

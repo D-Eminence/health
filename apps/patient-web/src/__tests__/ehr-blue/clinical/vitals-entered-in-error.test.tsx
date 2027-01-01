@@ -5,6 +5,7 @@ import { ConsultWorkspace } from '../../../ehr-blue/clinical/consult/ConsultWork
 import { NO_CONSENT, OPEN_PATIENT_AGAIN } from '../../../ehr-blue/clinical/consult/encounters'
 import { VITALS_RECORDED } from '../../../ehr-blue/clinical/consult/Vitals'
 import { TriageWorkspace } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
+import { vitalsAge } from '../../../ehr-blue/clinical/triage/ranges'
 import {
   EIE_ALREADY, EIE_CHANGED, EIE_DONE, EIE_FAILED, EIE_NOT_FOUND, EIE_NO_ROLE, EIE_UNAVAILABLE, EIE_WARNING, RETRACTED_SINCE, RETRACTED_TEXT, vitalName,
   vitalSummary,
@@ -54,6 +55,7 @@ const VITAL = {
   status: 'recorded', statusChangedAt: null,
 }
 const WITHDRAWN = { ...VITAL, status: 'entered_in_error', statusChangedAt: '2026-10-30T09:00:00.000Z', rowVersion: '4' }
+const AGE = vitalsAge(allowedLookup.patient, VITAL.createdAt)
 const RECORD = `/${ENCOUNTER_ID}~${VITAL_ID}`
 const REASON = 'Recorded on the wrong patient'
 /** The service's own words, which never reach the page. */
@@ -355,7 +357,7 @@ describe('Consultation Vitals card: Mark as entered in error on each row', () =>
     const card = await vitalsCard()
     const row = () => within((card.getByRole('link', { name: VITALS_RECORDED })).closest('li') as HTMLElement)
     // Before: classic's summary and no badge.
-    expect(row().getByText(vitalSummary(VITAL))).toBeTruthy()
+    expect(row().getByText(vitalSummary(VITAL, AGE))).toBeTruthy()
     expect(row().queryByText('Entered in error')).toBeNull()
     expect(row().queryByText(RETRACTED_TEXT)).toBeNull()
     expect(vitalsReads()[0]).toEqual([FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'vitals', { includeEnteredInError: true }])
@@ -369,7 +371,7 @@ describe('Consultation Vitals card: Mark as entered in error on each row', () =>
     expect(await row().findByText(RETRACTED_TEXT)).toBeTruthy()
     // Classic's warning badge and words for a reading entered in error; its values still shown, never struck through.
     expect(row().getByText('Entered in error')).toBeTruthy()
-    const values = row().getByText(vitalSummary(WITHDRAWN))
+    const values = row().getByText(vitalSummary(WITHDRAWN, AGE))
     for (let node: HTMLElement | null = values; node; node = node.parentElement) {
       expect(getComputedStyle(node).textDecoration).not.toContain('line-through')
       expect(node.className).not.toMatch(/withdrawn/)

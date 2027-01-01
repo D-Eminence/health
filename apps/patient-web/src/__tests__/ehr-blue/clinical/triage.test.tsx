@@ -5,6 +5,7 @@ import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { TriageWorkspace, triageStatus } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
 import { DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient, allowedLookup, labelled, patientBanner, renderPage } from './harness'
 import { consultationLabel } from '../../../plainLabels'
+import { MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
 import { VITAL_FIELDS, fieldLabel, vitalName } from '../../../ehr-blue/clinical/triage/vitals'
 import { ALLERGIES_NOT_SHOWN, ALLERGIES_UNREAD, NOTHING_REPORTED } from '../../../ehr-blue/clinical/patients/AllergiesCard'
 import { parseAllergyList } from '../../../staff/allergies'
@@ -1276,5 +1277,154 @@ describe('Triage & Vitals record', () => {
     expect(screen.queryByRole('button', { name: 'Save correction' })).toBeNull()
     fireEvent.click(back)
     expect(await screen.findByRole('heading', { level: 1, name: 'Triage & Vitals' })).toBeTruthy()
+  })
+})
+
+describe('High and Low go by the age when the reading was taken', () => {
+  /** Every value outside the adult range, with a weight and a height: for an adult, six marks and a BMI of 16.5. */
+  const MARKED = {
+    ...VITAL, systolicMmhg: 150, diastolicMmhg: 95, pulseBpm: 130, temperatureC: '39.5', respiratoryRate: 30, oxygenSaturationPercent: '88.00',
+    weightKg: '20.000', heightCm: '110.00',
+  }
+  const FIRST = { ...CORRECTIONS[0]!, replacementValues: { systolicMmhg: 85, diastolicMmhg: 50, pulseBpm: 140, weightKg: 20, heightCm: 111 } }
+  const SAID = [NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE]
+
+  function bornOn(dateOfBirth: string | undefined) {
+    const patient = activePatient()
+    staff.activePatient = { ...patient, lookup: { ...patient.lookup, patient: { ...patient.lookup.patient, dateOfBirth } } }
+  }
+  /** The marks in `scope`, in the order shown, then whether it holds a BMI. */
+  const shown = (scope: HTMLElement) => [
+    ...within(scope).queryAllByText(/^(?:High|Low|Critical)$/).map(mark => mark.textContent), /BMI \d|BMI\d/.test(scope.textContent ?? '') ? 'BMI' : 'no BMI',
+  ]
+  /** The sentences about the marks in `scope`, each as often as it is there. */
+  const said = (scope: HTMLElement = document.body) => SAID.flatMap(sentence => within(scope).queryAllByText(sentence).map(() => sentence))
+
+  const typeAll = (form: HTMLElement) => {
+    for (const [label, value] of [['Systolic BP (mmHg)', '150'], ['Diastolic BP (mmHg)', '95'], ['Pulse (bpm)', '130'], ['Temperature (°C)', '39.5'],
+      ['Respirations / min', '30'], ['SpO₂ (%)', '88'], ['Weight (kg)', '20'], ['Height (cm)', '110']] as const) type(form, label, value)
+  }
+  /** As typed, in the form's own order; blood pressure has a mark for each of its two numbers there. */
+  const IN_THE_FORM = ['High', 'High', 'High', 'High', 'High', 'Critical', 'BMI']
+  /** In a saved reading, in its order: blood pressure, pulse, temperature, SpO₂, breathing. */
+  const SAVED = ['High', 'High', 'High', 'Critical', 'High', 'BMI']
+
+  it.each([
+    ['a child', '2020-04-12', ['no BMI'], ['no BMI'], [NO_MARKS_FOR_A_CHILD]],
+    ['an adult', '1990-04-12', IN_THE_FORM, SAVED, []],
+    ['someone whose age isn’t known', undefined, IN_THE_FORM, SAVED, [MARKS_WITHOUT_AN_AGE]],
+  ])('on Record vitals, in the form and in the earlier vitals, for %s', async (_who, dateOfBirth, typed, earlier, sentence) => {
+    bornOn(dateOfBirth)
+    vitals = [MARKED]
+    open('/new')
+    const form = (await screen.findByRole('button', { name: 'Save record' })).closest('form')!
+    typeAll(form)
+    expect(shown(within(form).getByRole('group', { name: 'Vital measurements' }))).toEqual(typed)
+    expect(shown(screen.getByRole('region', { name: 'Allergies and earlier vitals' }))).toEqual(earlier)
+    // Once on the page, above the measurements.
+    expect(said()).toEqual(sentence)
+    expect(said(form)).toEqual(sentence)
+  })
+
+  it('on Record vitals, above the earlier vitals where there is no form to say it', async () => {
+    staff.permissions = ALL.filter(permission => permission !== 'ehr.vital.write')
+    bornOn('2020-04-12')
+    vitals = [MARKED]
+    open('/new')
+    const context = screen.getByRole('region', { name: 'Allergies and earlier vitals' })
+    await within(context).findByText(/^Vitals · Final · /)
+    expect(shown(context)).toEqual(['no BMI'])
+    expect(said()).toEqual([NO_MARKS_FOR_A_CHILD])
+  })
+
+  it('on Record vitals, for an adult whose earlier vitals are from before 18: the form marks, the old reading doesn’t', async () => {
+    bornOn('2006-04-12')
+    vitals = [{ ...MARKED, recordedAt: '2023-10-30T08:05:00.000Z' }]
+    open('/new')
+    const form = (await screen.findByRole('button', { name: 'Save record' })).closest('form')!
+    typeAll(form)
+    expect(shown(within(form).getByRole('group', { name: 'Vital measurements' }))).toEqual(IN_THE_FORM)
+    const context = screen.getByRole('region', { name: 'Allergies and earlier vitals' })
+    expect(shown(context)).toEqual(['no BMI'])
+    expect(said()).toEqual([NO_MARKS_BEFORE_18])
+    expect(said(context)).toEqual([NO_MARKS_BEFORE_18])
+  })
+
+  it.each([
+    ['a child', '2020-04-12', ['no BMI'], [NO_MARKS_FOR_A_CHILD]],
+    ['an adult', '1990-04-12', SAVED, []],
+    ['someone whose age isn’t known', undefined, SAVED, [MARKS_WITHOUT_AN_AGE]],
+  ])('in the list and its quick view, for %s', async (_who, dateOfBirth, marks, sentence) => {
+    bornOn(dateOfBirth)
+    vitals = [MARKED, { ...MARKED, id: NEW_ID, createdAt: '2026-10-29T08:05:00.000Z', recordedAt: '2026-10-29T08:05:00.000Z' }]
+    open()
+    const table = await screen.findByRole('table', { name: 'Triage & Vitals' })
+    expect(shown(within(table).getByRole('link', { name: vitalName(VITAL) }).closest('tr')!)).toEqual(marks)
+    // Two readings, one sentence, above the table.
+    expect(said()).toEqual(sentence)
+    expect(said(table)).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: `Quick view ${vitalName(VITAL)}` }))
+    const drawer = await screen.findByRole('dialog', { name: 'Record quick view' })
+    expect(shown(drawer)).toEqual(marks)
+    expect(said(drawer)).toEqual(sentence)
+  })
+
+  it('finds no child’s reading by "BMI 16", "high" or the sentence, as none of them is in its row', async () => {
+    bornOn('2020-04-12')
+    vitals = [MARKED]
+    open()
+    await screen.findByRole('table', { name: 'Triage & Vitals' })
+    const search = screen.getByLabelText('Search Triage & Vitals')
+    for (const words of ['BMI 16', 'BMI', 'high', 'for a child']) {
+      fireEvent.change(search, { target: { value: words } })
+      expect(screen.getByText('Change your search.'), words).toBeTruthy()
+    }
+    fireEvent.change(search, { target: { value: '20 kg · 110 cm' } })
+    expect(screen.getByRole('link', { name: vitalName(VITAL) })).toBeTruthy()
+  })
+
+  it('in the list of an adult with a reading from before 18: only the later one is marked, and the sentence is about the other', async () => {
+    bornOn('2006-04-12')
+    vitals = [MARKED, { ...MARKED, id: NEW_ID, createdAt: '2023-10-30T08:05:00.000Z', recordedAt: '2023-10-30T08:05:00.000Z' }]
+    open()
+    const table = await screen.findByRole('table', { name: 'Triage & Vitals' })
+    const row = (createdAt: string) => within(table).getByRole('link', { name: vitalName({ createdAt }) }).closest('tr')!
+    expect(shown(row(VITAL.createdAt))).toEqual(SAVED)
+    expect(shown(row('2023-10-30T08:05:00.000Z'))).toEqual(['no BMI'])
+    expect(said()).toEqual([NO_MARKS_BEFORE_18])
+    // Its quick view says it; the later reading's has nothing to say.
+    fireEvent.click(screen.getByRole('button', { name: `Quick view ${vitalName({ createdAt: '2023-10-30T08:05:00.000Z' })}` }))
+    const drawer = await screen.findByRole('dialog', { name: 'Record quick view' })
+    expect(said(drawer)).toEqual([NO_MARKS_BEFORE_18])
+    fireEvent.keyDown(drawer, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record quick view' })).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: `Quick view ${vitalName(VITAL)}` }))
+    expect(said(await screen.findByRole('dialog', { name: 'Record quick view' }))).toEqual([])
+  })
+
+  it.each([
+    ['a child', '2020-04-12', { current: ['no BMI'], first: ['no BMI'], typed: ['no BMI'] }, [NO_MARKS_FOR_A_CHILD]],
+    ['an adult now, for a reading from before 18', '2008-06-01', { current: ['no BMI'], first: ['no BMI'], typed: ['no BMI'] }, [NO_MARKS_BEFORE_18]],
+    ['an adult', '1990-04-12', { current: ['Low', 'High', 'BMI'], first: SAVED, typed: IN_THE_FORM }, []],
+    ['someone whose age isn’t known', undefined, { current: ['Low', 'High', 'BMI'], first: SAVED, typed: IN_THE_FORM }, [MARKS_WITHOUT_AN_AGE]],
+  ])('on a corrected record’s page, in the saved record, the earlier versions and the correction, for %s', async (_who, dateOfBirth, marks, sentence) => {
+    // Taken in March, corrected in October: whoever turned 18 in June goes by March.
+    bornOn(dateOfBirth)
+    const taken = { createdAt: '2026-03-02T08:05:00.000Z', recordedAt: '2026-03-02T08:05:00.000Z' }
+    vitals = [{ ...MARKED, ...taken, currentCorrectionNo: 1, rowVersion: '2' }]
+    api.vitalCorrections.mockResolvedValue([FIRST])
+    open(RECORD)
+    await screen.findByRole('heading', { level: 1, name: vitalName(taken) })
+    const card = (name: string) => screen.getByRole('heading', { level: 2, name }).closest('section')!
+    await within(card('Saved record')).findByText('Cuff too small')
+    expect(shown(card('Saved record'))).toEqual(marks.current)
+    expect(shown(card('Earlier versions'))).toEqual(marks.first)
+    expect(said()).toEqual(sentence)
+    fireEvent.click(screen.getByRole('button', { name: 'Correct these vitals' }))
+    const form = screen.getByRole('button', { name: 'Save correction' }).closest('form')!
+    typeAll(form)
+    expect(shown(within(form).getByRole('group', { name: 'Corrected vital measurements' }))).toEqual(marks.typed)
+    // Still once: the page above says it for the form too.
+    expect(said()).toEqual(sentence)
   })
 })

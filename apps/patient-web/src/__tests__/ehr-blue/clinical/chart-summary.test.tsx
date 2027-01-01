@@ -5,6 +5,7 @@ import { PatientsWorkspace } from '../../../ehr-blue/clinical/patients/PatientsW
 import {
   LAB_PROGRESS_UNAVAILABLE, LEFT_OUT_PERMISSION, LEFT_OUT_UNAVAILABLE, PHARMACY_PROGRESS_UNAVAILABLE, PROGRESS_UNKNOWN, parseChartSummary,
 } from '../../../ehr-blue/clinical/patients/chartSummary'
+import { MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
 import { progressTime } from '../../../ehr-blue/clinical/consult/orders/progress'
 import { consultationLabel } from '../../../plainLabels'
 import { ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_ID, activePatient, allowedLookup, renderPage } from './harness'
@@ -388,7 +389,27 @@ describe('The chart summary on the patient page', () => {
       expect(vitals).toContain(child ? 'Pulse: 120 bpm18 Nov' : 'Pulse: 120 bpm High')
       expect(vitals?.includes('BMI: ')).toBe(!child)
       expect(vitals?.includes('High and Low aren’t marked for a child, and the BMI isn’t worked out: the ranges here are for adults.')).toBe(child)
+      // Without a date of birth the marks stay, and the summary says so.
+      expect(vitals?.includes('This patient’s age isn’t known, so High, Low and the BMI are worked out as for an adult. They don’t apply to a child.')).toBe(!dateOfBirth)
     })
+
+  it('marks each latest value by the age when it was taken: for someone now 18, not the ones from before', async () => {
+    const answer = fullAnswer()
+    const old = { recordedAt: '2023-11-18T08:05:00.000Z', vitalId: 'c0000000-0000-4000-8000-000000000002', encounterId: ENCOUNTER_ID, corrected: false }
+    answer.sections.latestVitals.measures = { ...answer.sections.latestVitals.measures,
+      pulseBpm: { ...answer.sections.latestVitals.measures.pulseBpm, value: 120 }, temperatureC: { ...old, value: 39.5 },
+      weightKg: { ...old, value: 50 }, heightCm: { ...old, value: 160 } } as typeof answer.sections.latestVitals.measures
+    api.chartSummary.mockResolvedValue(answer)
+    const patient = activePatient()
+    staff.activePatient = { ...patient, lookup: { ...patient.lookup, patient: { ...patient.lookup.patient, dateOfBirth: '2006-04-12' } } }
+    openPatient()
+    await summaryShown()
+    const vitals = within(section('Latest vitals'))
+    expect(vitals.getByText('Pulse: 120 bpm').textContent).toBe('Pulse: 120 bpm High')
+    expect(vitals.getByText('Temperature: 39.5 °C').textContent).toBe('Temperature: 39.5 °C')
+    expect(vitals.queryByText(/^BMI/)).toBeNull()
+    expect([NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE].map(text => vitals.queryAllByText(text).length)).toEqual([0, 1, 0])
+  })
 
   it('says Corrected on the BMI when the weight or height it comes from was corrected, as their rows say', async () => {
     const answer = fullAnswer()

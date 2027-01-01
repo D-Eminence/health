@@ -13,11 +13,12 @@ import { TRIAGE_LEVELS, triageText } from '../../departments/parts/triageLevels'
 import { canRead as canReadEdBoard, useEdBoardServed } from '../../departments/emergency/edRules'
 import { AllergyLines, useAllergies } from '../patients/AllergiesCard'
 import { VisitPages } from './ListCard'
+import { marksNote, vitalsAge } from './ranges'
 import {
   NO_COMPLAINT, NO_CREATE, NO_ENCOUNTERS, NO_RECORD_ACCESS, NO_WRITE, RECORD_NOT_SAVED, isoNow, onAnotherPage, recordKey, recordedAt,
   refusedFieldErrors, usePatientRecords, type VisitRecord,
 } from './records'
-import { CORRECTION_UNREAD, LOADING_CORRECTION, NEW_TITLE, VITAL_FIELDS, currentValues, isRetracted, measurementItems, orderedMeasurements, useCorrections, vitalStatus } from './vitals'
+import { CORRECTION_UNREAD, LOADING_CORRECTION, NEW_TITLE, VITAL_FIELDS, currentValues, isRetracted, measurementItems, orderedMeasurements, readingAge, useCorrections, vitalStatus } from './vitals'
 import { VitalsForm, type VitalsInput } from './VitalsForm'
 
 /** "New triage & vitals": the design's create page for the open patient, or the chart's own state. */
@@ -88,19 +89,25 @@ function NewTriageForm({ chart }: { chart: Chart }) {
     return <><span className="block">{complaint}</span> <span className="block">{onAnotherPage(chosen)}</span></>
   }
 
+  // The form marks by today's age, each earlier reading by the age when it was taken. What is said about the marks is said
+  // once: above the measurements, or, for the earlier readings alone, above those.
+  const age = vitalsAge(chart.facts, Date.now())
+  const note = canCreate && list.encounters !== null ? marksNote([age]) : null
+
   return (
     <>
       <RecordHeading title={NEW_TITLE} backHref={href()} />
       {!reads ? <ErrorBox>{NO_RECORD_ACCESS}</ErrorBox> : chart.canWrite && !writes ? <ErrorBox>{NO_CREATE}</ErrorBox> : null}
       <EhrCard>
-        <PatientContext chart={chart} prior={reads ? list.records : []} />
+        <PatientContext chart={chart} prior={reads ? list.records : []} noteBelow={note !== null} />
         {list.error ? <ErrorBox>{list.error}</ErrorBox> : null}
         {/* Today's "Encounter pages" (Clinical.tsx:1794): vitals may be added to any of the patient's encounters here,
             not only the newest 50. The page shown also gives the earlier vitals above. */}
         {reads ? <VisitPages list={list} label="Encounter pages" /> : null}
         {canCreate ? (
           list.encounters === null ? (list.loading ? <Loading label="Loading encounters…" /> : null) : (
-            <VitalsForm mode="record" visits={visits} initialVisit={preset} visitHint={visitHint} groupLabel="Vital measurements" submitLabel="Save record" onSubmit={submit}>
+            <VitalsForm mode="record" visits={visits} initialVisit={preset} visitHint={visitHint} groupLabel="Vital measurements" age={age} note={note}
+              submitLabel="Save record" onSubmit={submit}>
               <TriageLevelNote />
             </VitalsForm>
           )
@@ -143,23 +150,28 @@ function TriageLevelNote() {
  * (useAllergies, read for direct care with ehr.note.read): those clinicians recorded, most serious first, and what the
  * patient entered in their Health ID portal, each labelled; on a backend before 0117, the patient's text alone. A read
  * that failed, was refused or is not served says so: "none" is said only after a read that found none.
+ *
+ * `noteBelow`: the form under it says what is, or isn't, marked for this patient, so it isn't said here too.
  */
-function PatientContext({ chart, prior: read }: { chart: Chart; prior: readonly VisitRecord[] | null }) {
+function PatientContext({ chart, prior: read, noteBelow }: { chart: Chart; prior: readonly VisitRecord[] | null; noteBelow: boolean }) {
   const { state: allergies } = useAllergies(chart)
   // Novu's vitals are read with those entered in error (listRead) for the lists that show them withdrawn. They are not
   // earlier vitals of this patient (one may be another patient's), so they are left out here, as EHR's latest vitals do.
   const prior = read?.filter(item => !isRetracted(item.record)) ?? null
   const corrections = useCorrections(chart, prior?.map(item => ({ encounterId: item.encounter.id, vital: item.record })) ?? null)
+  const note = noteBelow ? null : marksNote((prior ?? []).map(({ record }) => readingAge(chart.facts, record)))
 
   return (
     <section className="hid-ehr-clinical-context-block" aria-labelledby="triage-patient-context">
       <h2 id="triage-patient-context">Allergies and earlier vitals</h2>
       <AllergyLines allergies={allergies} />
+      {note ? <p className="hid-ehr-clinical-note">{note}</p> : null}
       {(prior ?? []).map(({ encounter, record }) => {
         const read = corrections(record)
         const values = currentValues(record, read)
-        const items = values ? measurementItems(values) : read.state === 'failed'
-          ? [{ label: 'Correction', value: `${CORRECTION_UNREAD} ${read.message}` }, ...measurementItems(record)]
+        const age = readingAge(chart.facts, record)
+        const items = values ? measurementItems(values, age) : read.state === 'failed'
+          ? [{ label: 'Correction', value: `${CORRECTION_UNREAD} ${read.message}` }, ...measurementItems(record, age)]
           : [{ label: 'Correction', value: LOADING_CORRECTION }]
         return (
           <details key={`${encounter.id}-${record.id}`} className="hid-ehr-clinical-version">

@@ -13,13 +13,14 @@ import { Banner, ErrorBox, Loading, NoActions, RecordHeading, RecordNotFound } f
 import type { SubmitOutcome } from '../parts/RecordForm'
 import { useWorkspaceHref } from '../parts/Workspace'
 import { ConnectedHistory } from './ConnectedHistory'
+import { marksNote, type VitalsAge } from './ranges'
 import {
   NO_COMPLAINT, NO_RECORD_ACCESS, RECORD_SAVED, RELOAD_FAILED, recordedAt, refusedFieldErrors, rowVersion, useFocusAfterChange, useLatest, useVisitRecord,
 } from './records'
 import {
   CHANGED_SINCE, CLOSE_CORRECTION, CORRECT_LABEL, CORRECTION_FAILED, CORRECTION_HINT, CORRECTION_SAVED, CORRECTION_UNREAD, EIE_ALREADY, EIE_CHANGED,
   EIE_CLOSE, EIE_DONE, EIE_LABEL, LOADING_CORRECTION, RELOAD_FIRST, RETRACTED_SINCE, RETRACTED_TEXT, SAVE_CORRECTION, TITLE, VITAL_FIELDS, WITHDRAWN_CODES,
-  correctionNumber, currentValues, isRetracted, vitalName, measurementItems, readCorrections, reloadSentence, vitalStatus, type Corrections,
+  correctionNumber, currentValues, isRetracted, vitalName, measurementItems, readCorrections, readingAge, reloadSentence, vitalStatus, type Corrections,
 } from './vitals'
 import { EnteredInErrorForm, canWithdraw, type Withdrawal } from './EnteredInError'
 import { VitalsForm, type VitalsInput } from './VitalsForm'
@@ -98,7 +99,8 @@ type Reload = () => Promise<{ readonly items: readonly ClinicalRecord[] } | { re
  * "Mark as entered in error", which withdraws the whole reading; two actions, side by side, so there is no "More
  * actions" menu), "Connected hospital history" (the visit, then the
  * encounter's records in the other workspaces: ConnectedHistory) and "Preserved versions & amendments" (what each
- * correction replaced).
+ * correction replaced). Every value on it, the form's too, is marked by the patient's age when the reading was taken;
+ * where the marks aren't an adult's as usual, one sentence above the cards says so for all of them.
  */
 function VitalRecord({ chart, encounter, vital, reload }: {
   chart: Chart
@@ -135,6 +137,8 @@ function VitalRecord({ chart, encounter, vital, reload }: {
 
   const retracted = isRetracted(vital)
   const number = correctionNumber(vital)
+  const age = readingAge(chart.facts, vital)
+  const note = marksNote([age])
   const current = currentValues(vital, corrections)
   const latest = corrections.state === 'shown' ? corrections.latest : null
   // A correction that cannot be read offers no correction (today's rule): nothing is changed from values not seen.
@@ -207,7 +211,7 @@ function VitalRecord({ chart, encounter, vital, reload }: {
   const saved: KeyValue[] = [
     { label: 'Visit', value: encounterTitle(encounter) },
     { label: 'Complaint', value: encounter.chiefComplaint || NO_COMPLAINT },
-    ...(current ? measurementItems(current) : corrections.state === 'failed' ? measurementItems(vital) : []),
+    ...(current ? measurementItems(current, age) : corrections.state === 'failed' ? measurementItems(vital, age) : []),
     ...(latest ? [{ label: 'Reason', value: latest.reason }, { label: 'Corrected at', value: formatWhen(latest.createdAt) }] : []),
   ]
 
@@ -224,6 +228,7 @@ function VitalRecord({ chart, encounter, vital, reload }: {
         saved={latest?.createdAt ?? recordedAt(vital)}
       />
       {retracted ? <Banner tone="warning" title="Entered in error">{RETRACTED_TEXT}</Banner> : null}
+      {note ? <p className="hid-ehr-clinical-note">{note}</p> : null}
       <DetailGrid>
         <SavedRecord items={saved}>
           {corrections.state === 'loading' ? <p role="status">{LOADING_CORRECTION}</p> : null}
@@ -249,6 +254,7 @@ function VitalRecord({ chart, encounter, vital, reload }: {
               mode="correct"
               current={current}
               hint={CORRECTION_HINT}
+              age={age}
               groupLabel="Corrected vital measurements"
               submitLabel={SAVE_CORRECTION}
               onSubmit={amend}
@@ -260,7 +266,7 @@ function VitalRecord({ chart, encounter, vital, reload }: {
         </EhrCard>
       </DetailGrid>
       <ConnectedHistory chart={chart} encounter={encounter} owner="triage" />
-      <VersionsCard versions={versionItems(vital, corrections)} />
+      <VersionsCard versions={versionItems(vital, corrections, age)} />
     </>
   )
 }
@@ -269,7 +275,7 @@ function VitalRecord({ chart, encounter, vital, reload }: {
  * "Preserved versions & amendments": for each correction, what it replaced (the values first recorded, or the
  * correction before it), under "{when} · {status} · {reason}".
  */
-function versionItems(vital: ClinicalRecord, corrections: Corrections): VersionItem[] {
+function versionItems(vital: ClinicalRecord, corrections: Corrections, age: VitalsAge): VersionItem[] {
   if (corrections.state !== 'shown') return []
   const status = statusLabel(vitalStatus(vital))
   return corrections.items.map((correction, index) => {
@@ -279,7 +285,7 @@ function versionItems(vital: ClinicalRecord, corrections: Corrections): VersionI
       summary: `${formatWhen(correction.createdAt)} · ${status} · ${correction.reason}`,
       items: [
         { label: 'Version', value: before ? `Corrected (correction ${before.correctionNo})` : 'Originally recorded' },
-        ...measurementItems(before ? before.replacementValues : vital),
+        ...measurementItems(before ? before.replacementValues : vital, age),
       ],
     }
   })

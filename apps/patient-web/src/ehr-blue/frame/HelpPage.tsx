@@ -59,7 +59,7 @@ export const GUIDES: readonly Guide[] = [
   ], note: 'Use Emergency access only when the patient can’t consent and care can’t wait.', notePage: 'emergency' },
   { id: 'vitals', title: 'Record vitals', permission: 'ehr.vital.write', pages: ['patients', 'triage', 'clinical'], steps: [
     'Open the patient, then select Record vitals.',
-    'Choose the visit, then enter the readings. Values outside the normal adult range are flagged as you type.',
+    'Choose the visit, then enter the readings. For patients of 18 and over, values outside the normal adult range are flagged as you type. A child’s readings aren’t marked.',
     'Select Save record. Back to consultation takes you to the visit.',
   ] },
   { id: 'consult', title: 'Run a consultation', permission: 'ehr.encounter.write', pages: ['patients', 'clinical'], steps: [

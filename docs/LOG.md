@@ -4207,3 +4207,23 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   72 rules, compared file by file (`build.cssTarget` in `vite.config.ts`).
 - `npm run audit:launch-build` refuses a build that has one in the newer form.
 - **Tests:** `launchBuildShell.test.ts`.
+
+## 2027-01-01: Vital signs, High and Low go by age
+
+- **High, Low, Critical and the BMI go by the patient's age when the reading was taken.** From 18 on they are as before, at
+  the same limits. A reading taken before the 18th birthday has no mark and no BMI, and stays so once the patient is an
+  adult. The age is counted to the day in Lagos, from the reading's own time (`recordedAt`; the time it was saved where there
+  is none). A correction goes by the reading it corrects.
+- **The page says it once.** For a child: "High and Low aren't marked for a child, and the BMI isn't worked out: the ranges
+  here are for adults." For an adult's older readings: "Readings taken before the age of 18 aren't marked High or Low, and
+  their BMI isn't worked out: the ranges here are for adults." An adult's pages have no new words.
+- **No date of birth:** the marks stay as they are for an adult, and the page says "This patient's age isn't known, so High,
+  Low and the BMI are worked out as for an adult. They don't apply to a child."
+- **Where:** Record vitals with its earlier vitals, the Triage & Vitals list with its quick view and its search, a reading's
+  page with its correction and its earlier versions, the Vitals card of a consultation, and the chart summary. All of them
+  ask the one rule in `triage/ranges.ts` (`vitalsAge`, `vitalFlag`, `marksNote`). The age has to be handed over, so a page
+  that leaves it out doesn't build, and a test lists the files that may mark a value at all. Help and the page's guide say
+  whom the marks are for.
+- Outreach's health checks, prints, the patient's own pages and the earlier staff pages are as before.
+- **Tests:** `vital-ranges.test.ts`, `triage.test.tsx`, `consult-vitals.test.tsx`, `chart-summary.test.tsx`,
+  `HelpPage.test.tsx`. Made-up people only.

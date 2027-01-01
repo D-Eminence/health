@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as ProductHostname from '../../../productHostname'
-import { HelpPage } from '../../../ehr-blue/frame/HelpPage'
+import { GUIDES, HelpPage } from '../../../ehr-blue/frame/HelpPage'
+import { PAGE_GUIDES } from '../../../ehr-blue/frame/pageGuides'
 
 /**
  * Help opens on every staff site (lab., pharmacy., outreach. and migrate. too), so it teaches only what opens on the
@@ -84,4 +85,11 @@ describe('Help, on the site it is open on', () => {
     const lines = whatsNew()
     for (const line of EHR_ONLY_LINES) expect(lines.some(text => line.test(text)), String(line)).toBe(false)
   })
+})
+
+it('says for whom vital signs are marked, and that a child’s aren’t, in Help and in the page’s own guide', () => {
+  const help = GUIDES.find(guide => guide.id === 'vitals')!.steps.join(' ')
+  const page = PAGE_GUIDES.triage!.steps.join(' ')
+  expect(help).toContain('For patients of 18 and over, values outside the normal adult range are flagged as you type. A child’s readings aren’t marked.')
+  expect(page).toContain('For patients of 18 and over, values outside the normal adult range are flagged High or Low as you type, and BMI is worked out from weight and height. A child’s readings aren’t marked.')
 })

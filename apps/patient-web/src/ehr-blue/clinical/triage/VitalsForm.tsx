@@ -6,7 +6,7 @@ import { typedVital, vitalProblem } from '../../../vitalNumber'
 import { ErrorBox } from '../parts/Notices'
 import type { FieldErrors, SubmitOutcome } from '../parts/RecordForm'
 import { COMPLETE_FIELD, REASON_SHORT, visitLabel } from './records'
-import { vitalFlag } from './ranges'
+import { vitalFlag, type VitalsAge } from './ranges'
 import { BOTH_BP, CHANGE_ONE, ENTER_ONE, VITAL_FIELDS, bodyMassIndex, fieldLabel, measured, type VitalValues } from './vitals'
 
 /** The group of measurements, as a problem's key: a rule about the values together is told at the group. */
@@ -34,7 +34,7 @@ function startValues(current: VitalValues | undefined) {
  * The first problem takes focus; a field's problem clears as it changes. The visit chosen stays chosen, and offered,
  * while another page of visits is shown, as today's encounter being documented does (Clinical.tsx:1288-1292, :1795).
  */
-export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, current, groupLabel, hint, submitLabel, onSubmit, children }: {
+export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, current, groupLabel, hint, age, note, submitLabel, onSubmit, children }: {
   mode: 'record' | 'correct'
   /** The visits on the page of visits shown. */
   visits?: readonly Encounter[]
@@ -46,6 +46,10 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
   current?: VitalValues
   groupLabel: string
   hint?: string
+  /** The patient's age when this reading is, or was, taken: what is marked as typed, and whether a BMI is worked out. */
+  age: VitalsAge
+  /** What is said once about the marks (marksNote), where the page around the form doesn't say it already. */
+  note?: string | null
   submitLabel: string
   onSubmit: (input: VitalsInput) => Promise<SubmitOutcome>
   /** Between the fields and the footer. */
@@ -63,7 +67,7 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
   const controls = useRef(new Map<string, HTMLElement>())
   const order = ['visit', ...VITAL_FIELDS.map(field => field.name), 'reason']
   // BMI from the weight and height typed (QA P1-11): shown to the clinician, never sent.
-  const bmi = bodyMassIndex(typedVital(values.weightKg ?? ''), typedVital(values.heightCm ?? ''))
+  const bmi = bodyMassIndex(typedVital(values.weightKg ?? ''), typedVital(values.heightCm ?? ''), age)
   // The visit chosen, as the page shown has it when it is there (today's selection, Clinical.tsx:1288-1292); one on
   // another page is still offered, first.
   const chosen = visit ? visits.find(encounter => encounter.id === visit.id) ?? visit : null
@@ -154,6 +158,7 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
             </EhrSelect>
           </EhrField>
         ) : null}
+        {note ? <p className="hid-ehr-clinical-note hid-ehr-clinical-form-full">{note}</p> : null}
         <div
           role="group"
           aria-label={groupLabel}
@@ -161,8 +166,8 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
           className="hid-ehr-clinical-form-full hid-ehr-clinical-triage-group"
         >
           {VITAL_FIELDS.map(field => {
-            // Flagged as typed against the adult range (ranges.ts): a prompt to look again, not a diagnosis.
-            const flag = vitalFlag(field.name, typedVital(values[field.name] ?? ''))
+            // Flagged as typed against the range for the age (ranges.ts): a prompt to look again, not a diagnosis.
+            const flag = vitalFlag(field.name, typedVital(values[field.name] ?? ''), age)
             return (
             <EhrField key={field.name} label={fieldLabel(field)} error={errors[field.name]}>
               <span className="hid-ehr-clinical-triage-input">

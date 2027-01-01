@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConsultWorkspace } from '../../../ehr-blue/clinical/consult/ConsultWorkspace'
 import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { TriageWorkspace } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
+import { MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
 import { CORRECTION_UNREAD, LOADING_CORRECTION, RETRACTED_TEXT } from '../../../ehr-blue/clinical/triage/vitals'
 import { TONE_OUTLINE } from '../../../kasuwa/ui'
 import { consultationLabel } from '../../../plainLabels'
@@ -213,6 +214,40 @@ describe('Consultation record: Vitals card', () => {
     const original = card.getByText(/^Originally recorded:/)
     expect(original.textContent).toBe('Originally recorded: BP 120/80 mmHg · 36.6 °C · 45 bpm Low · SpO₂ 97.5% · 70 kg · 165 cm · BMI 25.7 kg/m²')
     expect(within(original).getByText('Low')).toBeTruthy()
+  })
+
+  describe('High and Low go by the age when the reading was taken', () => {
+    const FIRST = { ...VITAL, systolicMmhg: 150, diastolicMmhg: 95, pulseBpm: '45.00', weightKg: '20.000', heightCm: '110.00' }
+    const SECOND = { systolicMmhg: '85.00', diastolicMmhg: '50.00', pulseBpm: '130.00', oxygenSaturationPercent: '88.00', weightKg: '20.500', heightCm: '110.00' }
+
+    it.each([
+      ['a child', '2020-04-12', FIRST.createdAt, false, [NO_MARKS_FOR_A_CHILD]],
+      ['an adult, on a reading from before 18', '2008-06-01', '2026-03-02T08:05:00.000Z', false, [NO_MARKS_BEFORE_18]],
+      ['an adult', '1990-04-12', FIRST.createdAt, true, []],
+      ['someone whose age isn’t known', undefined, FIRST.createdAt, true, [MARKS_WITHOUT_AN_AGE]],
+    ])('in the recorded, the corrected and the first values, and in the correction, for %s', async (_who, dateOfBirth, createdAt, marked, sentence) => {
+      staff.permissions = [...READS, 'ehr.vital.write']
+      const patient = activePatient()
+      staff.activePatient = { ...patient, lookup: { ...patient.lookup, patient: { ...patient.lookup.patient, dateOfBirth } } }
+      vitals = [{ ...FIRST, createdAt }, { ...FIRST, createdAt, id: 'vital-2', currentCorrectionNo: 1, rowVersion: '2' }]
+      api.vitalCorrections.mockResolvedValue([{ ...CORRECTION, vitalId: 'vital-2', replacementValues: SECOND }])
+      const card = await openEncounter()
+      const corrected = await card.findByText(/^Corrected \(correction 1\):/)
+      const [high, low, critical, first, second] = marked ? [' High', ' Low', ' Critical', ' · BMI 16.5 kg/m²', ' · BMI 16.9 kg/m²'] : ['', '', '', '', '']
+      const recorded = `BP 150/95 mmHg${high} · 36.6 °C · 45 bpm${low} · SpO₂ 97.5% · 20 kg · 110 cm${first}`
+      expect(card.getByText(/^BP 150\/95 mmHg/).textContent).toBe(recorded)
+      expect(card.getByText(/^Originally recorded:/).textContent).toBe(`Originally recorded: ${recorded}`)
+      expect(corrected.textContent).toBe(`Corrected (correction 1): BP 85/50 mmHg${low} · 130 bpm${high} · SpO₂ 88%${critical} · 20.5 kg · 110 cm${second}`)
+
+      fireEvent.click((await card.findAllByRole('button', { name: 'Correct these vitals' }))[0]!)
+      const group = within(card.getByRole('group', { name: 'Corrected vital measurements' }))
+      fireEvent.change(group.getByLabelText(labelled('Pulse (bpm)')), { target: { value: '130' } })
+      // 150/95 and the pulse just typed.
+      expect(group.queryAllByText('High')).toHaveLength(marked ? 3 : 0)
+      expect(group.queryAllByText(/^BMI /)).toHaveLength(marked ? 1 : 0)
+      // Two readings and a form, one sentence for the card.
+      expect([NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE].flatMap(text => screen.queryAllByText(text).map(() => text))).toEqual(sentence)
+    })
   })
 
   it('says it is loading the correction, and never shows the first values as current meanwhile', async () => {
