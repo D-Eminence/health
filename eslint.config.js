@@ -75,6 +75,19 @@ const NO_DEFERRED_FOCUS = {
     'Do not move focus from a useEffect, a setTimeout or a requestAnimationFrame callback. Each runs a task after the commit that shows the element, so anything that looks at focus as soon as the element is shown (a test, a key pressed at once) finds it still where it was, as in health#16. Move the focus into a useLayoutEffect, or make it a focus request handled in one. A timer kept on purpose says why in an eslint-disable comment.',
 }
 
+// Every string and template piece is looked at, not only those written inside RegExp(…): a pattern is often put together
+// from constants or by a helper. One split inside the mark itself ('(?<' + '!') is not caught here: the launch build
+// check (scripts/check-launch-build.mjs) reads what is built.
+const NO_LOOKBEHIND = {
+  selector: [
+    'Literal[regex.pattern=/\\(\\?<[=!]/]',
+    'Literal[value=/\\(\\?<[=!]/]',
+    'TemplateElement[value.raw=/\\(\\?<[=!]/]',
+  ].join(', '),
+  message:
+    'No lookbehind, (?<= or (?<!, in a regular expression, so that older Safari can read it. Look at what stands before the match instead: replaceWhere in apps/patient-web/src/replaceWhere.ts.',
+}
+
 export default tseslint.config(
   {
     ignores: [
@@ -105,7 +118,7 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
       eqeqeq: ['error', 'always', { null: 'ignore' }],
-      'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS],
+      'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND],
 
       'no-restricted-imports': [
         'error',
@@ -140,30 +153,30 @@ export default tseslint.config(
     // The transport layer is where fetch is allowed to exist. That is the point
     // of having a transport layer.
     files: ['packages/http/src/client.ts'],
-    rules: { 'no-restricted-syntax': ['error', NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND] },
   },
   {
     // The logger is the sanctioned console call.
     files: ['packages/observability/src/logger.ts'],
-    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND] },
   },
   {
     // The session module owns the portal hint, the single permitted persisted value.
     files: ['packages/auth/src/session.ts'],
-    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND] },
   },
   {
     // The script that retires an earlier HID service worker (no Health ID page
     // registers it): a classic worker script that deletes that app's caches.
     files: ['apps/*/public/service-worker.js'],
     languageOptions: { sourceType: 'script', globals: { self: 'readonly', caches: 'readonly' } },
-    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CONSOLE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND] },
   },
   {
     // "Notifications on this device" (B6): the one module allowed the service worker, push and notification APIs.
     // Every other restriction stays, the Cache API and browser storage among them.
     files: ['apps/patient-web/src/pushDevice.ts'],
-    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND] },
   },
   {
     // Outreach with no signal (owner, 13 November 2026): on Health ID Outreach's own site (as the app starts) and on the
@@ -171,7 +184,7 @@ export default tseslint.config(
     // the same /sw.js as pushDevice.ts, for the offline app shell, and names the build files the page has loaded.
     // Every other restriction stays, the Cache API and browser storage among them.
     files: ['apps/patient-web/src/outreachShell.ts'],
-    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND] },
   },
   {
     // Outreach with no signal: the one module allowed sessionStorage and localStorage beyond the portal hint, for the last
@@ -180,14 +193,14 @@ export default tseslint.config(
     // token or anything about a person), 24 hours at most, and the account id of a sign-out made in "No signal" mode
     // until Health ID can be told (docs/ARCHITECTURE.md). Every other restriction stays.
     files: ['apps/patient-web/src/ehr-blue/departments/outreach/offlineStart.ts'],
-    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND] },
   },
   {
     // Open sign-up on outreach. (plan PR-5, the field critique): the one module allowed IndexedDB, for an outreach group's
     // registrations that could not be sent yet, keyed by their command and kept for the account and facility that saved
     // them, at most 14 days, until Health ID takes them (docs/ARCHITECTURE.md). Every other restriction stays.
     files: ['apps/patient-web/src/ehr-blue/departments/outreach/offlineQueue.ts'],
-    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND] },
   },
   {
     // Sensitive test results on Health ID Outreach's own site (owner, 17 Dec 2026: "the save on the device should be auto";
@@ -196,7 +209,7 @@ export default tseslint.config(
     // at most 14 days, deleted once sent and on sign-out; never on the hospital EHR's site (docs/ARCHITECTURE.md). Every
     // other restriction stays, web storage among them.
     files: ['apps/patient-web/src/ehr-blue/departments/outreach/sensitiveQueue.ts'],
-    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND] },
   },
   {
     // Outreach's reload safety (the owner's "no hassle" rule, 14 November 2026): the one module allowed browser storage
@@ -206,14 +219,14 @@ export default tseslint.config(
     // past their 14 days, by account, until their owner has read it: counts, nothing of a person (docs/ARCHITECTURE.md).
     // Every other restriction stays, IndexedDB among them.
     files: ['apps/patient-web/src/ehr-blue/departments/outreach/tabMemory.ts'],
-    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND] },
   },
   {
     // The portal's push-only worker (B6), a classic worker script: it shows a fixed notification and opens
     // Notifications. No fetch, Cache API, storage or IndexedDB (scripts/check-launch-build.mjs checks the build too).
     files: ['apps/patient-web/public/sw.js'],
     languageOptions: { sourceType: 'script', globals: { self: 'readonly', URL: 'readonly', importScripts: 'readonly' } },
-    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND] },
   },
   {
     // Outreach's offline app shell, added by sw.js on Outreach's own sites and the hospital EHR's only: a classic worker script that keeps the
@@ -222,7 +235,7 @@ export default tseslint.config(
     files: ['apps/patient-web/public/sw-outreach.js'],
     languageOptions: { sourceType: 'script', globals: { self: 'readonly', URL: 'readonly', caches: 'readonly', fetch: 'readonly',
       Response: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly' } },
-    rules: { 'no-restricted-syntax': ['error', NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CONSOLE, NO_DEFERRED_FOCUS, NO_LOOKBEHIND] },
   },
   {
     // Tests construct fake transports and assert on storage behaviour.
