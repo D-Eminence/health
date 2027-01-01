@@ -4801,3 +4801,11 @@ coordinator's points on health#460.
 - **Without a day or a name** the sentence still reads well. "Taken back" is "reversed" in the lines beside it too, as in the order's details.
 - **Only words,** for a prescription sent to another facility's pharmacy. No server change.
 - **Code:** `staff/orderRoutes.ts`. **Tests:** `orderRoutes.test.ts`, `PrescriptionRoute.test.tsx`, `consult-orders.test.tsx`. Made-up people only.
+
+## 2027-01-01: The focus comes into view when the page gets shorter just after
+
+- **Safari scrolls a moment after the focus has moved,** and gave that up when the page got shorter in that moment. On a small phone, after a result was
+  withdrawn, the screen stayed at the end of the page, and "What to do now" was above it. What is still off the screen once the focus has moved is
+  brought to its middle at once. Nothing moves where it can be seen already, where a page asks for no scrolling, or for what has the focus already:
+  the person may have scrolled on since.
+- **Code:** `focusInView.ts`. **Tests:** `focusInView.test.ts`.
