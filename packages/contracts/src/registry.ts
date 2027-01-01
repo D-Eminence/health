@@ -1290,6 +1290,12 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${POINT_OF_CARE} ?q= a test's name. What the laboratory takes at its counter, each with its price and its rules.`)),
   proposed(r('lab.walkInRequests','lab','/api/v1/lab/walk-in-requests',P,false,one('POST','lab.walk-in.create'),
     `${POINT_OF_CARE} One request with its tests, what the patient agreed to and its bill, all saved or nothing.`)),
+  proposed(r('lab.walkInRequest','lab','/api/v1/lab/walk-in-requests/:requestId',G,false,one('GET','lab.work-item.read'),
+    `${POINT_OF_CARE} One request with how to reach the patient, and each of its tests with its sample.`)),
+  proposed(r('lab.walkInCollect','lab','/api/v1/lab/walk-in-requests/:requestId/collect',P,false,one('POST','lab.specimen.collect'),
+    `${POINT_OF_CARE} The samples of the tests named, taken in one press, also a new one where the last can't be used. All saved or none.`)),
+  proposed(r('lab.walkInSampleNoGood','lab','/api/v1/lab/walk-in-requests/:requestId/sample-no-good',P,false,one('POST','lab.specimen.reject'),
+    `${POINT_OF_CARE} A sample that was taken can't be used: its tests wait for a new one.`)),
   r('lab.imports','lab','/api/v1/lab/imports',P,false,one('POST','lab.import.write')),
   r('lab.import','lab','/api/v1/lab/imports/:importId',G,false,one('GET','lab.import.read')),
   // A patient's imported Lab evidence (hid-system Session B, branch claude/ecstatic-ramanujan-q4i1eo-lab-patient-imports;

@@ -242,6 +242,7 @@ describe('served, for a member who reads and attaches lab documents', () => {
   it('isn’t there for a walk-in, who has no patient record to add a document to', async () => {
     const counter = { patientId: null, walkIn: walkInRow(), accessionId: 'accession-1', accessionNumber: 'ACC-2026-000123', specimenStatuses: ['received'],
       patient: { fullName: 'Ada Example (fictional)', sex: 'female', dateOfBirth: null, healthIdLast4: null } }
+    api.labWalkInRequest.mockResolvedValue(walkInRequest())
     api.labWorkItems.mockResolvedValue(served([workItem(counter), workItem({ ...counter, id: 'work-item-2', testName: 'Serum ferritin' })]))
     renderPage()
     // One card for the request, named by both tests; it opens the first.

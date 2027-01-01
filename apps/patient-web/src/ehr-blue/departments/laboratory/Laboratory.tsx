@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from '
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Clock, FlaskConical, Plus, RotateCcw, Search, Wallet } from 'lucide-react'
 import { PageState } from '../../../kasuwa/parts'
-import { Badge, Button, Card, EmptyState, FilterTabs, Input, PageHeader } from '../../../kasuwa/ui'
+import { Badge, Button, Card, EmptyState, FilterTabs, Input, PageHeader, cx } from '../../../kasuwa/ui'
 import { staffApi, type LabWorkItem } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { WITHDRAWN } from '../../../staff/labWithdrawal'
@@ -294,7 +294,7 @@ export function Laboratory() {
           description: search.trim() ? 'Check the spelling, or try another stage.' : stage === 'collect' ? 'New requests show here.'
             : stage === 'done' && !listsStage ? 'For now a finished request still shows under Testing. Open it there to see its result.' : undefined } : null}>
         <ul aria-label={STAGE_LABEL[stage]} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
-          {shown.map(group => <RequestCard key={group.key} group={group} settings={settings} onOpen={open} taken={taken}
+          {shown.map(group => <RequestCard key={group.key} group={group} settings={settings} onOpen={open} taken={taken} counter={labCounterOpen(facilityId)}
             onTakePayment={takes ? takePayment : undefined}
             below={group.items.map(item => {
               const rowSaid = chosen ? null : said.rowSaid(item.orderRoute?.id)
@@ -347,10 +347,12 @@ function FindBySampleNumber({ facilityId, number, onFound }: {
 }
 
 /** One request at one stage: who, their age and sex, the tests, urgency, how long they have waited, the bill, and the one next action. */
-function RequestCard({ group, settings, onOpen, below, taken, onTakePayment }: {
+function RequestCard({ group, settings, onOpen, below, taken, counter, onTakePayment }: {
   readonly group: Group; readonly settings: PaymentSettings | null; readonly onOpen: (item: LabWorkItem) => void; readonly below: ReactNode
   /** Bills paid here at the counter, by bill. */
   readonly taken: ReadonlyMap<string, TakenBill>
+  /** People who walk in are served here: a request of theirs has one step for its samples, and its bill holds nothing up. */
+  readonly counter: boolean
   /** Given where this session takes payment at the counter: opens Take payment on the bill, focus coming back to `returnTo`. */
   readonly onTakePayment?: (bill: NonNullable<WorkItemBill>, returnTo: string) => void
 }) {
@@ -359,15 +361,18 @@ function RequestCard({ group, settings, onOpen, below, taken, onTakePayment }: {
   const urgent = group.items.some(item => isUrgent(item.priority))
   const listed = billOf(first)
   const bill = billNow(listed, taken)
-  const owing = group.stage === 'collect' && paysFirst(settings, 'lab') && billHoldsWork(bill)
+  const walkIns = counter ? group.items.flatMap(item => walkInOf(item) ?? []) : []
+  const owing = group.stage === 'collect' && walkIns.length === 0 && paysFirst(settings, 'lab') && billHoldsWork(bill)
   // An ended order from another facility is read only: its card names no step. Neither it nor finished work is waiting.
-  const ended = group.items.every(item => routeClosedForWork(item.orderRoute))
-  const action = ended ? 'See what was recorded' : group.withdrawn ? 'See what to do' : nextAction(group.stage, factsOfItem(first), owing)
+  const ended = group.items.every(item => routeClosedForWork(item.orderRoute) || walkInOf(item)?.ended)
+  const action = ended ? 'See what was recorded' : group.withdrawn ? 'See what to do'
+    : walkIns.length > 0 && group.stage === 'collect' ? walkIns.some(row => row.takeAgain) ? 'Take a new sample' : 'Take the sample' : nextAction(group.stage, factsOfItem(first), owing)
   // Beside an owing bill, unless the card's own step already leads to the payment, and never on an order from another
   // facility that has ended. A rejected sample comes before payment first, so the button stays beside it then.
   const take = onTakePayment && listed && action !== 'Take payment' && billOwing(bill) && !routeClosedForWork(first.orderRoute)
   const billRow = `lab-${first.id}-bill`
   const waited = ended || group.stage === 'done' ? null : waitedText(first.acceptedAt)
+  const says = new Map(group.items.flatMap(item => counter ? walkInSays(walkInOf(item)) : []).map(words => [words.text, words]))
   const details = [ageSex(person), person.hidText === 'No Health ID' ? null : person.hidText].filter(Boolean).join(' · ')
   return <Card as="li" className="@container flex min-w-0 flex-col gap-3 p-4">
     <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
@@ -385,6 +390,8 @@ function RequestCard({ group, settings, onOpen, below, taken, onTakePayment }: {
       </div>
     </div>
     <p className="m-0 text-[15px] font-medium text-ink break-words">{group.items.map(item => item.testName ?? 'Lab test').join(' · ')}</p>
+    {says.size > 0 ? <ul className="m-0 flex list-none flex-col gap-1 p-0">{[...says.values()].map(({ text, tone }) => <li key={text}
+      className={cx('text-[14px]', tone === 'danger' ? 'font-semibold text-danger-ink' : tone === 'warn' ? 'font-medium text-warn-ink' : 'text-ink-2')}>{text}</li>)}</ul> : null}
     <div className="flex flex-wrap items-center justify-between gap-3">
       <span className="inline-flex items-center gap-1.5 text-caption text-ink-3 tabular">
         <Clock className="size-3.5" aria-hidden />{waited ? `Waiting ${waited}` : group.withdrawn ? WITHDRAWN : ended ? 'Ended' : group.stage === 'done' ? 'Finished' : 'Just in'}{requestOf(first) ? ` · ${requestOf(first)!.number}` : ''}

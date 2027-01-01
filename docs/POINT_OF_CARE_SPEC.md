@@ -110,6 +110,14 @@ is refused. The types are in `apps/patient-web/src/staff/labWalkIns.ts`.
   is a number with its unit (days, months or years). The same key again answers the first request, with `replayed: true`.
 - Refused with the tests named in `errors`: `TEST_NOT_AT_COUNTER`, `TEST_NEEDS_REQUEST`, `TEST_NOT_FOR_AGE`. Refused as a whole:
   `CONSENT_NEEDED`, `TESTED_ELSEWHERE`, `GUARDIAN_NEEDED`. The words for each are in `laboratory/walkInAnswer.ts`.
+- `GET /api/v1/lab/work-items` marks a walk-in's row with `walkIn`: the request and its number, the tube, and what the row asks for
+  (a call, a new sample, to be checked again). The page shows it and works nothing out of its own.
+- `GET /api/v1/lab/walk-in-requests/:id` → the request, how to reach the patient, and each test with its tube and its sample.
+- `POST /api/v1/lab/walk-in-requests/:id/collect` with an `Idempotency-Key` → `{ tests, lateSample }`: the samples of the tests
+  named, all saved or none. Each check of the person is its own field. A question nobody answered is `null` and holds nothing up.
+  Refused with the tests named: `SAMPLE_ALREADY_TAKEN`, `SPECIMEN_TYPE_NEEDED`, `TEST_NOT_FOR_AGE`; and `SAMPLE_TIME_NOT_ALLOWED` with the `rule`.
+- `POST /api/v1/lab/walk-in-requests/:id/sample-no-good` with an `Idempotency-Key` → `{ takeAgain, sameTube, swapQuestion }`: a
+  sample that was taken can't be used. Refused once a result is saved (`RESULT_ENTERED`).
 - **An unpaid bill never holds the sample or a result** here: the page offers "Pay later" beside the payment.
 
 **Counter hand-over (pharmacy):** `POST /api/v1/pharmacy/sales/:billId/hand-over` (`pharmacy.dispensing.create`) →
