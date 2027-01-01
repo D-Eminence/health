@@ -4260,3 +4260,11 @@ coordinator's points of 29 December.
   5,000 made-up forms of old allergies, of which no text may be lost or become
   a none), `OldTextsThatSayNone.test.ts` (every text spelled out),
   `ShareRecords.test.tsx`. Fictional data only.
+
+## 2027-01-01: the Health ID card's sizes on older iPhones
+
+- Every size on the card is a number of `--cq`, a hundredth of the card's width (`index.css`, `hid-card-sizes`). Where the
+  browser has no unit for that (Safari 15), it is what the card comes to on Home and Profile at that width of the screen.
+- In newer browsers nothing changes: the card's 139 elements have the same place, size and style, compared at 320, 390, 820,
+  1024 and 1280 px.
+- **Tests:** `CardSizes.test.ts`.
