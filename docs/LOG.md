@@ -4883,3 +4883,12 @@ coordinator's points on health#460.
 - **Code:** `triage/childRanges.ts` (`CHILD_RANGES_SIGNED`; null switches it off again). **Tests:** `vital-ranges.test.ts`, `vital-ranges-by-age.test.tsx`,
   `triage.test.tsx`, `consult-vitals.test.tsx`, `chart-summary.test.tsx`, `HelpPage.test.tsx`.
 - **Order:** any.
+
+## 2027-01-02: Privacy page, records made at an outreach
+
+- Two sentences of the privacy notice (`/privacy`), by the owner's decision of 30 Dec 2026: outreach teams are named among those who make
+  health records, and a Health ID from an outreach, given to a hospital or clinic at check-in by someone with no sign-in yet, is their yes: a
+  doctor or nurse there can open the records in the 7 days after that, for 24 hours at a time.
+- The page shows no version or date of its own; the change is dated here and in `apps/public-web/content/legal.ts`.
+- Goes live before the backend release it describes.
+- **Tests:** `apps/public-web/__tests__/legal.test.tsx`.
