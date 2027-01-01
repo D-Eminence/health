@@ -232,11 +232,11 @@ describe('Correct the details', () => {
   it('has it looked at again where a child turns 18 before it is saved', async () => {
     vi.setSystemTime(Date.parse('2027-01-01T22:59:00.000Z'))
     await open({ dateOfBirth: '2009-01-02', guardian: { name: 'Bola Example', relation: 'mother' } })
-    await spelling()
+    type('Phone of the adult or the child', '0803 765 4321'); await spelling(); sign()
     vi.setSystemTime(Date.parse('2027-01-01T23:01:00.000Z'))
     await press('Save')
     expect([focused(), kept]).toEqual([expect.stringContaining('It is a new day, and their age with it. Look at what changes now, then save again.'), []])
-    expect(changes()).toEqual([`NameNow${ADA}NewAda Exemple (fictional)`, 'AdultNowBola Example (mother)NewNone'])
+    expect(changes()).toEqual([`NameNow${ADA}NewAda Exemple (fictional)`, 'PhoneNow0803 123 4567New0803 765 4321', 'AdultNowBola Example (mother)NewNone'])
     await press('Save')
     expect(described()).toBe('Ask for a new signed slip first.')
   })
@@ -315,6 +315,8 @@ describe('Correct the details', () => {
     why('It was typed wrongly'); sign(); await press('Save')
     await waitFor(() => expect(focused()).toBe(DONE))
     const text = document.body.textContent!
+    expect(text).toContain('born 2 Jun 2012')
+    expect(text).not.toContain('once more')
     for (const words of ['Not for this age: Malaria parasite testDon’t tell anybody the result. Ask the clinical lead.', 'Not for this age: Full blood countCancel it on the request.', 'Print it again']) expect(text).toContain(words)
   })
 
@@ -332,6 +334,7 @@ describe('Correct the details', () => {
     await open(); await spelling()
     says = { version: 3 }
     await press('Save')
+    await waitFor(() => expect(focused()).toBe(DONE))
     expect(document.body.textContent).toContain('They were corrected once more since then. The request shows what they say now.')
     expect(document.body.textContent).not.toContain('Ada Exemple')
   })
@@ -387,6 +390,17 @@ describe('where it isn’t saved', () => {
       'If that was before the phone number was changed, and it went to a wrong number, write that down']) expect(document.body.textContent).toContain(words)
   })
 
+  it('asks after no file where only a paper was handed over, or its wrong address is written down already', async () => {
+    const one = { id: 'h-1', at: '2027-01-01T08:50:00.000Z', recordedAt: '2027-01-01T08:50:00.000Z', typedLater: false, by: 'Lab Staff', form: 'paper' as const, to: 'patient' as const,
+      way: null, sentTo: null, testNames: ['Malaria parasite test'], wrongAddress: null }
+    await open({}, {}, { handOvers: [one, { ...one, id: 'h-2', form: 'file', way: 'whatsapp', sentTo: 'other_address', wrongAddress: { at: one.at, by: 'Lab Staff' } }] })
+    type('Phone', '0803 765 4321'); await press('Continue'); why('They gave a new phone number')
+    atServer = { ...atServer, detailsVersion: 2, details: { ...atServer.details, phone: '+2348037654321' } }
+    await press('Save')
+    await waitFor(() => expect(focused()).toBe(DONE))
+    expect(document.body.textContent).not.toContain('wrong number')
+  })
+
   it('doesn’t call it corrected where somebody else saved another date of birth meanwhile', async () => {
     await open()
     type('Date of birth', '1984-06-12'); await press('Continue'); why('It was typed wrongly')
@@ -419,7 +433,12 @@ describe('where it isn’t saved', () => {
     await press('Continue')
     await waitFor(() => expect(document.body.textContent).toContain('The request couldn’t be loaded again.'))
     expect(document.body.textContent).toContain('We don’t know yet if this was saved')
-    await press('Continue')
+    const reads = api.labWalkInRequest.mock.calls.length
+    let answer: (came: WalkInRequest) => void = () => {}
+    api.labWalkInRequest.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
+    await press('Continue'); await press('Continue')
+    expect(api.labWalkInRequest.mock.calls.length).toBe(reads + 1)
+    await act(async () => { answer(atServer) })
     await waitFor(() => expect(document.body.textContent).toContain('Nothing is changed yet.'))
     expect(document.body.textContent).not.toContain('We don’t know yet')
     // Somebody else's correction meanwhile is shown, and isn't called theirs.
