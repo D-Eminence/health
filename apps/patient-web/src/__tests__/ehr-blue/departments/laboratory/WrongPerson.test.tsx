@@ -106,6 +106,7 @@ describe('a request made for the wrong person', () => {
     expect(screen.getByRole('link', { name: 'Correct the details' }).getAttribute('href')).toBe(`${ONE}/details`)
     expect(lines()).toEqual(['Full blood countNo sample yet: the test ends, and comes off the bill.', 'Malaria parasite testThe sample was taken: the test ends, and stays on the bill.',
       'PotassiumIt has a result: that is taken back, and the test ends.'])
+    expect(api.labWorkItem.mock.calls.map(call => call[1] as string)).toEqual(['w-3'])
     await follow('Back to the request')
     expect([where(), focused()]).toEqual([ONE, 'Request L-000121'])
   })
@@ -120,7 +121,7 @@ describe('a request made for the wrong person', () => {
     session.facility = fakeFacility(ENDS.filter(name => name !== lacking))
     has([FBC]); const view = site(ONE)
     await screen.findByRole('heading', { level: 1, name: 'Request L-000121' })
-    expect(screen.queryByRole('link', { name: 'Wrong person' })).toBeNull()
+    expect([screen.queryByRole('link', { name: 'Wrong person' }), screen.queryByText('Ask a colleague in the laboratory who can.')]).toEqual([null, null])
     view.unmount(); api.labWalkInRequest.mockClear(); site()
     expect(await screen.findByText('Your role can’t end this request')).toBeTruthy()
     expect(text()).toContain('Ask a colleague in the laboratory who can.')
@@ -217,6 +218,32 @@ describe('the results of a request made for the wrong person', () => {
     expect(kept[0]!.body.criticalAnswers).toEqual([{ workItemId: 'w-3', critical: true }, { workItemId: 'w-4', critical: false }])
   })
 
+  it('aren’t asked about where they can’t be read and were given out, and nothing changed by reading them later', async () => {
+    results['w-3'] = refusal(503, 'UNAVAILABLE')
+    await open([{ ...POTASSIUM, giveOut: { paper: null, file: null } }])
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    why(); results['w-3'] = released('result-3'); await press()
+    expect(kept.map(({ body }) => body.criticalAnswers)).toEqual([[]])
+  })
+
+  it('have each thing to do said once', async () => {
+    await open([POTASSIUM, SODIUM]); say('Potassium', 'No'); say('Sodium', 'No'); why(); await press()
+    expect([steps().length > 1, new Set(steps()).size]).toEqual([true, steps().length])
+  })
+
+  it('are shown as they are where the server asks about one that changed just then', async () => {
+    results['w-3'] = checked('result-3')
+    await open([POTASSIUM]); why()
+    api.endLabWalkInForWrongPerson.mockImplementationOnce(async (): Promise<never> => {
+      results['w-3'] = entered('result-3', { currentVersion: 2, revisions: [revision(), revision({ version: 2, numericValue: 8.4 })] })
+      throw refusal(422, 'CRITICAL_ANSWER_NEEDED', { details: [{ field: 'tests', messages: ['w-3'] }] })
+    })
+    await press()
+    expect(screen.getByRole('region', { name: 'Potassium' }).textContent).toContain('8.4')
+    say('Potassium', 'No'); await press()
+    expect(kept.map(({ body }) => body.criticalAnswers)).toEqual([[{ workItemId: 'w-3', critical: false }]])
+  })
+
   it('are asked about where the server asks, and sent then', async () => {
     results['w-3'] = checked('result-3')
     api.endLabWalkInForWrongPerson.mockRejectedValueOnce(refusal(422, 'CRITICAL_ANSWER_NEEDED', { details: [{ field: 'tests', messages: ['w-3'] }] }))
@@ -235,6 +262,7 @@ describe('a request that changed while the page was open', () => {
     ['its details', () => { atServer = { ...atServer, detailsVersion: 2, details: { ...atServer.details, name: 'Ada Exampel' } } }, 'Ada Exampel'],
     ['a sample', () => { atServer = { ...atServer, tests: [{ ...FBC, sample }, POTASSIUM] } }, 'The sample was taken: the test ends, and stays on the bill.'],
     ['a test that ended', () => { atServer = { ...atServer, tests: [{ ...FBC, ended: {} }, POTASSIUM] } }, 'What happens to its test'],
+    ['a result that was entered', () => { atServer = { ...atServer, tests: [{ ...FBC, resultId: 'result-1' }, POTASSIUM] } }, 'Full blood countIt has a result'],
     ['a result', () => { results['w-3'] = entered('result-3', { currentVersion: 2, revisions: [revision(), revision({ version: 2, numericValue: 8.4 })] }) }, '8.4'],
     ['a result that was checked', () => { results['w-3'] = checked('result-3') }, 'It has a result'],
   ]
@@ -243,6 +271,8 @@ describe('a request that changed while the page was open', () => {
     expect([api.endLabWalkInForWrongPerson.mock.calls.length, focused()]).toEqual([0, expect.stringContaining(LOOK)])
     expect(text()).toContain(shown)
     expect(screen.getByLabelText<HTMLTextAreaElement>(WHAT).value).toBe(WHY)
+    why(`${WHY}, twice`)
+    expect(text()).not.toContain(LOOK)
   })
 
   it('has the question asked again of another value', async () => {
@@ -305,7 +335,7 @@ describe('where it isn’t known if it was ended', () => {
 
   it('stays so where the next answer doesn’t settle it', async () => {
     await open([FBC]); why()
-    api.endLabWalkInForWrongPerson.mockRejectedValueOnce(lost()).mockRejectedValueOnce(refusal(503, 'UNAVAILABLE'))
+    api.endLabWalkInForWrongPerson.mockRejectedValueOnce(lost()).mockRejectedValueOnce(refusal(429, 'RATE_LIMITED'))
     await press(); await press()
     expect(text()).toContain(UNKNOWN)
     await press()
@@ -337,6 +367,7 @@ describe('where it isn’t known if it was ended', () => {
   it('says why after a refusal, and the next press is a new one', async () => {
     await open([FBC]); why(); api.endLabWalkInForWrongPerson.mockRejectedValueOnce(refusal(403, 'FORBIDDEN')); await press()
     expect(text()).not.toContain(UNKNOWN)
+    expect([document.activeElement?.querySelector('[data-intent]')?.getAttribute('data-intent'), focused()!.length > 20]).toEqual(['error', true])
     await press()
     const keys = api.endLabWalkInForWrongPerson.mock.calls.map(call => call[3] as string)
     expect([kept.length, keys[0] === keys[1]]).toEqual([1, false])
