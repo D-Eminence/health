@@ -71,7 +71,7 @@ async function fileOf(paper: Element, number: string): Promise<File | null> {
 
 /**
  * "Give the result", for a walk-in's result that may be given out on paper. `results`: the versions the page shows, `lines` the
- * same as they read. `tries`: what was pressed here before, also if this card was gone since. `onRefused`: it can't be given out after all, so the page reads it again and says why; null once they begin again.
+ * same as they read. `tries`: what was pressed for it before, also if this card was gone since. `onRefused`: it can't be given out after all, so the page reads it again and says why; null once they begin again.
  */
 export function GiveResult({ facilityId, laboratory, row, request, test, permissions, results, lines, tries, onReread, onRefused }: {
   readonly facilityId: string; readonly laboratory: string
@@ -138,8 +138,9 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
     return { body, sent: JSON.stringify([identity, body]) }
   }
   /** As the page is when an answer comes. */
+  const reread = useRef(onReread)
   const latest = useRef({ open, sheet: tries.sheet, notAsFile, details, sentAs })
-  useLayoutEffect(() => { latest.current = { open, sheet: tries.sheet, notAsFile, details, sentAs } })
+  useLayoutEffect(() => { latest.current = { open, sheet: tries.sheet, notAsFile, details, sentAs }; reread.current = onReread })
   const asOf = useRef(identity), moved = draft.to !== '' && asked.to !== draft.to
   useEffect(() => {
     const same = asOf.current === identity && !moved
@@ -154,10 +155,18 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
     setAsking(null); setDoubt(null); setRefused(''); focus([`${id}-paper-only`, 'lab-record-title'], true)
   }, [asking, notAsFile, focus, id])
 
+  // Its answer came after all, while the sheet asks about it again: the sheet is as it was ticked, and goes on with the same press.
+  const settled = doubt !== null && !doubt.unsure
+  useEffect(() => {
+    if (!settled) return
+    setDoubt(null); setRefused(''); setOpening(false)
+    reread.current()
+  }, [settled])
+
   function ask(form: HandOverForm) {
     if (busy) return
     // One whose answer was lost is asked about again as it was sent, and as nothing else.
-    const again = tries.begin().filter(press => press.unsure && sentAs(form, press.draft).sent === press.sent).at(-1) ?? null
+    const again = tries.begin(press => sentAs(form, press.draft).sent === press.sent)
     made.current = null
     setSaid(''); setPrinted(null); quiet(); setAsking(form); onRefused(null)
     setDoubt(again); setDraft(again?.draft ?? EMPTY); setProblem(null); setRefused(again ? stillUnknown(form) : '')
@@ -190,7 +199,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
       return
     }
     const { body, sent } = sentAs(open, draft)
-    give(tries.again(sent) ?? { sent, body, draft, key: crypto.randomUUID(), sheet: tries.sheet, unsure: false, written: false, out: 0, sharing: 0 })
+    give(tries.again(sent) ?? tries.press({ sent, body, draft }))
   }
   function give(now: Press) {
     now.sheet = tries.sheet
@@ -200,6 +209,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   async function send(now: Press) {
     setBusy(true); setOpening(false); setRefused(''); setSaid('')
     awaited.current = now
+    now.awaiting += 1
     const came = await walkInAnswer(staffApi.handOverLabResult(facilityId, request.request.id, now.body, now.key), HAND_OVER_WORDS)
     awaited.current = null
     tries.answered(now, came)

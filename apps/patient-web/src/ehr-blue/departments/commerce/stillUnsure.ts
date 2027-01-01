@@ -13,7 +13,7 @@ type Refused = Exclude<CommerceResult<unknown>, { ok: true }>
  * has saved as saved, so its own refusal (its version, its stock, its fields) means that nothing was saved with that key.
  * Any other refusal (too many tries, signed out, not switched on, a gateway's) was given before that, and says nothing.
  */
-const settles = (result: CommerceResult<unknown>, words: Words, beforeTheKey: ReadonlySet<string>) => result.ok
+export const settles = (result: CommerceResult<unknown>, words: Words, beforeTheKey: ReadonlySet<string>) => result.ok
   || (!result.notAvailable && !isLostAnswer(result) && result.code !== undefined && Object.hasOwn(words, result.code) && !beforeTheKey.has(result.code))
 
 /**

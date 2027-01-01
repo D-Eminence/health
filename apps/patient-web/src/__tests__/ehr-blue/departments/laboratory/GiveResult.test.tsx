@@ -5,6 +5,7 @@ import type { LabExecution, LabResultRevision, LabWorkItem } from '../../../../s
 import type { HandedOver, HandOver, HandOverContent, HandOverInput, WalkInRequest, WalkInRequestTest } from '../../../../staff/labWalkIns'
 import type * as CommerceApi from '../../../../ehr-blue/departments/commerce/api'
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
+import { startStaffSessionGeneration } from '../../../../staff/session'
 import { onPaperOnly } from '../../../../ehr-blue/departments/laboratory/asFile'
 import type { SlipLine } from '../../../../ehr-blue/departments/laboratory/labPrint'
 import { billOf, settingsOf } from '../commerce/billingFixtures'
@@ -154,6 +155,7 @@ const TRY_BEFORE = 'We don’t know yet if an earlier try was written down. Look
 const CHANGED = 'This was changed a moment ago. Check it all again.'
 /** Everything the page says by itself, where no sheet is open. */
 const said = () => screen.getAllByRole('status').map(one => one.textContent).filter(Boolean).join(' | ')
+const alertsOnPage = () => screen.queryAllByRole('alert').length
 /** Whether it shows: the list stays on the page, hidden, behind an open result. */
 const shownText = (text: string | RegExp) => screen.queryAllByText(text).some(one => one.closest('[hidden]') === null)
 /** Back to the list of results, and in again. */
@@ -165,6 +167,8 @@ async function backAndOpen(testName = 'Full blood count') {
 const back = async () => { await act(async () => { fireEvent(document, new Event('visibilitychange')); await Promise.resolve() }) }
 
 beforeEach(() => {
+  // Somebody signs in anew: nothing of the test before is theirs to see.
+  startStaffSessionGeneration()
   vi.clearAllMocks(); saves.length = 0; kept = []; papers = []
   for (const mock of Object.values(api)) mock.mockReset()
   for (const name of Object.keys(commerceApi)) delete commerceApi[name]
@@ -887,7 +891,7 @@ describe('what whoever collects isn’t offered', () => {
 })
 
 describe('a press whose answer was lost', () => {
-  async function lostOne() { await open(); await forPaper(); loseTheAnswer(); await confirm() }
+  async function lostOne() { const view = await open(); await forPaper(); loseTheAnswer(); await confirm(); return view }
 
   it('leaves the sheet as it was sent until it is known, also when it is closed and opened again', async () => {
     await lostOne()
@@ -1041,6 +1045,89 @@ describe('a press whose answer was lost', () => {
     expect(said()).not.toContain('We don’t know yet')
   })
 
+  it('is still known when the results were left altogether, for a call or for the work list', async () => {
+    const view = await lostOne()
+    await press('Cancel', sheet())
+    view.unmount()
+    await open()
+    expect(said()).toContain(TRY_BEFORE)
+    await press(PAPER)
+    expect([alertWords(), ticked()]).toEqual([expect.stringContaining('We don’t know yet if this was written down.'), ['Name: Ada Example (fictional)', 'Age: 34 years']])
+    // What is refused before the server looks for the key says nothing of the press before it.
+    refuseOnce(403, 'WALK_IN_ACCESS_DENIED'); await confirm()
+    expect(alertWords()).toContain('We don’t know yet if this was written down.')
+    await confirm()
+    expect([papers.length, kept.length, new Set(keys()).size]).toEqual([1, 1, 1])
+  })
+
+  it('is over once the server, which looks for the key first, refuses it for what was ticked', async () => {
+    await open(); await forPaper()
+    api.handOverLabResult.mockRejectedValueOnce(lost()); await confirm()
+    refuseOnce(422, 'TWO_CHECKS_NEEDED'); await confirm()
+    expect([alertWords(), within(sheet()).getAllByRole('checkbox').some(box => box.matches(':disabled'))]).toEqual(['Check two things first.', false])
+    await press('Cancel', sheet())
+    expect(said()).toBe('')
+  })
+
+  it('is not for whoever signs in after them to see', async () => {
+    const view = await lostOne()
+    const go = hold()
+    await confirm()
+    view.unmount()
+    startStaffSessionGeneration()
+    await go()
+    await open()
+    expect(said()).toBe('')
+    await forPaper(); await confirm()
+    expect([alertsOnPage(), new Set(keys()).size]).toEqual([0, 2])
+  })
+
+  it('is known after all where its answer comes while the sheet asks about it again: it goes on with the same one', async () => {
+    await open(); await forPaper()
+    const go = hold()
+    await confirm(); await backAndOpen()
+    await press(PAPER)
+    expect([alertWords(), within(sheet()).getAllByRole('checkbox').every(box => box.matches(':disabled'))]).toEqual([expect.stringContaining('We don’t know yet if this was written down.'), true])
+    await go()
+    expect(within(sheet()).queryByRole('alert')).toBeNull()
+    expect([ticked(), within(sheet()).getAllByRole('checkbox').some(box => box.matches(':disabled'))]).toEqual([['Name: Ada Example (fictional)', 'Age: 34 years'], false])
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Handed over', hidden: true })).getAllByRole('listitem', { hidden: true })).toHaveLength(1))
+    await confirm()
+    expect([papers.length, kept.length, new Set(keys()).size, said()]).toEqual([1, 1, 1, expect.not.stringContaining(NEVER_PRINTED)])
+  })
+
+  it('is said to stand on the list where they then don’t print it, or change what they ticked', async () => {
+    await open(); await forPaper()
+    const go = hold()
+    await confirm(); await backAndOpen(); await press(PAPER); await go()
+    tick('Name: Ada Example (fictional)')
+    expect(alertWords()).toBe(NEVER_PRINTED)
+    await press('Cancel', sheet())
+    expect(said()).toBe(NEVER_PRINTED)
+  })
+
+  it('has no doubt of one that turns out refused while the sheet asks about it again', async () => {
+    await open(); await forPaper()
+    let refuse = () => {}
+    api.handOverLabResult.mockImplementationOnce(() => new Promise((_, no) => { refuse = () => no(refusal(422, 'TWO_CHECKS_NEEDED')) }))
+    await confirm(); await backAndOpen(); await press(PAPER)
+    await act(async () => { refuse() })
+    expect(within(sheet()).queryByRole('alert')).toBeNull()
+    await press('Cancel', sheet())
+    expect(said()).toBe('')
+  })
+
+  it('stays in doubt while its first answer is still to come, though pressing again was refused', async () => {
+    await open(); await forPaper()
+    const go = hold()
+    await confirm(); await backAndOpen(); await press(PAPER)
+    refuseOnce(403, 'WALK_IN_ACCESS_DENIED'); await confirm()
+    expect(alertWords()).toContain('We don’t know yet if this was written down.')
+    await go()
+    await confirm()
+    expect([papers.length, kept.length, new Set(keys()).size]).toEqual([1, 1, 1])
+  })
+
   it('has the focus on what may stand on the list, once they start again', async () => {
     await lostOne()
     await press('Start again', sheet())
@@ -1094,6 +1181,18 @@ describe('a press whose answer was lost', () => {
     await waitFor(() => expect(closed()).toBe(true))
     expect([share.mock.calls.length, kept.length, new Set(keys()).size]).toEqual([1, 1, 1])
     expect(said()).toMatch(/^The share list was opened/)
+  })
+
+  it('of a file closes its sheet once it is shared, also where another was lost after it', async () => {
+    const share = device(async () => {})
+    const byEmail = () => { pick('Yes', 'Email'); two(); tick('I read the email address back to them') }
+    await open(); await forFile(); loseTheAnswer(); await confirm(FILE)
+    await press('Start again', sheet()); byEmail(); loseTheAnswer(); await confirm(FILE)
+    await press('Cancel', sheet()); await press(FILE)
+    await press('Start again', sheet())
+    pick('Yes', /^WhatsApp to 0803 123 4567/); two(); tick('I read the number back to them'); await confirm(FILE)
+    await waitFor(() => expect(closed()).toBe(true))
+    expect([share.mock.calls.length, kept.map(({ body }) => body.way), new Set(keys()).size, keys().at(-1) === keys()[0]]).toEqual([1, ['whatsapp', 'email'], 2, true])
   })
 
   it('of a file is sent once', async () => {
