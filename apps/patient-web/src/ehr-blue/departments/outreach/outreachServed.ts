@@ -18,6 +18,10 @@ import type { OutreachCampaign, OutreachCase } from '../../../staff/api'
  * - Correcting a saved age (0180): taken as served until its route answers 404 (not served), which then holds for the
  *   session.
  *
+ * - "Follow-up needed" (hid-system#447): offered until its route answers 404 (not served), then not for some minutes. Then
+ *   it is offered again, as it may be served by now, and one press says. Nothing asks for it by itself: the list is read
+ *   only when a person opens it. Only that is remembered here, never who is on it.
+ *
  * Also which campaigns have ended, as far as Health ID has said (campaignHasEnded).
  *
  * Each is true once seen (served), false while only answers without it have been seen, and undefined while nothing
@@ -31,6 +35,10 @@ let emailHealthId: Known
 let unverifiedHealthId: Known
 let unverifiedRefused = false
 let ageCorrectionRefused = false
+/** When Outreach last answered that it doesn't serve "Follow-up needed" (this page's running clock), or null. */
+let followUpsRefusedAt: number | null = null
+/** How long "Follow-up needed" isn't offered after that. */
+export const FOLLOW_UPS_AGAIN_MS = 10 * 60_000
 let screeningFields: readonly string[] | undefined
 /** The latest time Health ID wrote on anything read this session, with this page's own running clock when it was read. */
 let serverTime: { readonly at: number; readonly read: number } | null = null
@@ -99,6 +107,15 @@ export function ageCorrectionServed(): boolean {
   return !ageCorrectionRefused
 }
 
+/** Outreach answered 404 to "Follow-up needed" (an Outreach before it): not offered for some minutes. */
+export function noteFollowUpsNotServed(): void {
+  followUpsRefusedAt = performance.now()
+}
+/** It answered with the list: it is served. */
+export function noteFollowUpsServed(): void {
+  followUpsRefusedAt = null
+}
+
 /** Which ways of making a Health ID at outreach are served, as far as is known this session. */
 export type HealthIdRoutes = 'both' | 'email' | 'none'
 
@@ -111,6 +128,8 @@ export interface OutreachServed {
   readonly healthIdRoutes: HealthIdRoutes
   /** The health check fields added since 0118 that Outreach offers: undefined until a screening read named them. */
   readonly screeningFields: readonly string[] | undefined
+  /** "Follow-up needed" may be offered: not for some minutes after its route answered 404. */
+  readonly followUps: boolean
 }
 
 /** What is known this session. */
@@ -120,6 +139,7 @@ export function outreachServed(): OutreachServed {
     emailHealthId,
     healthIdRoutes: emailHealthId ? (unverifiedHealthId ? 'both' : 'email') : 'none',
     screeningFields,
+    followUps: followUpsRefusedAt === null || performance.now() - followUpsRefusedAt > FOLLOW_UPS_AGAIN_MS,
   }
 }
 
@@ -130,6 +150,7 @@ export function forgetOutreachServed(): void {
   unverifiedHealthId = undefined
   unverifiedRefused = false
   ageCorrectionRefused = false
+  followUpsRefusedAt = null
   screeningFields = undefined
   serverTime = null
   endedCampaigns.clear()
