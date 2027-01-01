@@ -118,7 +118,7 @@ export function Receipt({ bill, receipt, facilityName, hmos = [], footer, onDone
           {over && moneyGivenBack(shown) ? <p className="m-0 text-[13px] text-ink-2">The money was given back.</p> : null}
           {takenBy ? <p className="m-0 text-caption text-ink-3">{unconfirmed ? 'Recorded' : 'Received'} by {takenBy}</p> : null}
           {closing ? <p className="m-0 text-caption text-ink-3">{closing}</p> : null}
-          <p className="m-0 text-[11px] text-ink-3">Recorded on Health ID</p>
+          <p className="m-0 text-[11px] text-ink-3">Made with Health ID</p>
         </div>
       </section>
 

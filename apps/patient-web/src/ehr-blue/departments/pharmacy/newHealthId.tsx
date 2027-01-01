@@ -223,21 +223,31 @@ const LEAVE = 'Leave this page'
 /**
  * Before the next sale or request takes this one's form away, or staff leave the page (a link, the menu, the browser's Back):
  * asked first while something in it is unfinished, with the Registration IDs. `ask` goes on at once where nothing is.
+ * `onlyHere`: what else is on this page alone and would be lost with it (a sale's directions), in words; '' for nothing.
  */
-export function useAskBeforeNext(next = LEAVE) {
+export function useAskBeforeNext(next = LEAVE, onlyHere = '') {
   const [unfinished, setUnfinished] = useState<Unfinished>(FINISHED)
   const onUnfinished = useCallback((left: Partial<Unfinished>) => setUnfinished(all => ({ ...all, ...left })), [])
   const [going, setGoing] = useState<{ readonly to: string; readonly go: () => void } | null>(null)
   const { question, registrations } = unfinished
-  const left = Boolean(question || registrations.length)
+  const left = Boolean(question || onlyHere || registrations.length)
   useAskBeforeLeaving(left, go => setGoing({ to: LEAVE, go }))
+  // Closing the tab or loading the page again can't be asked about here: the browser asks, in its own words.
+  const keeps = onlyHere !== ''
+  useEffect(() => {
+    if (!keeps) return undefined
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [keeps])
   const sheet = <ConfirmSheet open={going !== null} onClose={() => setGoing(null)} title={`${going?.to ?? next}?`} confirmLabel={going?.to ?? next}
-    effect={<span role="status" className="[overflow-wrap:anywhere]">{question || (registrations.length ? 'Not everything here is finished.' : 'Everything here is finished.')}</span>}
+    effect={<span role="status" className="[overflow-wrap:anywhere]">{question || onlyHere || (registrations.length ? 'Not everything here is finished.' : 'Everything here is finished.')}</span>}
     // The next one starts with nothing of this one; a page that is left takes this with it.
     onConfirm={() => { setGoing(null); if (going?.to !== LEAVE) setUnfinished(FINISHED); going?.go() }}>
     {/* Health ID can answer while this is open: what is left then is said here. */}
     <p role="status" className="m-0 text-[14px] text-ink-2">{!registrations.length ? null : registrations.length > 1 ? 'These registrations aren’t finished. Copy their Registration IDs or write them down, to open them again.'
       : 'This registration isn’t finished. Copy its Registration ID or write it down, to open it again.'}</p>
+    {question && onlyHere ? <p className="m-0 text-body text-ink">{onlyHere}</p> : null}
     {registrations.map(one => <div key={one.caseId} className="text-[14px] text-ink-2">
       <span className="block [overflow-wrap:anywhere]">{one.whose}</span>
       <RegistrationId caseId={one.caseId} of={one.whose} />
@@ -248,8 +258,19 @@ export function useAskBeforeNext(next = LEAVE) {
     ask: (go: () => void, to = next) => { if (left) setGoing({ to, go }); else go() } }
 }
 
-/** What is asked before the next one while a Health ID that was made isn't on this sale or request yet. */
-export const notOnItYet = (work: 'sale' | 'request') => `This ${work} isn’t on their Health ID yet. If you go on now, it may stay without one.`
+const NO_ANSWER_YET = 'Health ID hasn’t answered yet. Wait for the answer first.'
+/** Said where the answer to putting a sale under their name, or a request on their Health ID, was lost. */
+export const MAYBE_ON_IT = { sale: 'We don’t know yet if this sale is under their name', request: 'We don’t know yet if this request is on their Health ID' } as const
+/**
+ * What is asked before the next one while a Health ID that was made isn't on this sale or request as far as this page knows:
+ * `waiting` for an answer, `unknown` as the answer was lost (it may be on it, so it is never said that it isn't), or `refused`.
+ */
+export function notOnItYet(work: 'sale' | 'request', how: 'waiting' | 'unknown' | 'refused'): string {
+  if (how === 'waiting') return NO_ANSWER_YET
+  if (how === 'unknown') return `${MAYBE_ON_IT[work]}. Press Try again first.`
+  return work === 'sale' ? 'This sale isn’t under their name yet. If you go on now, it may stay that way.'
+    : 'This request isn’t on their Health ID yet. If you go on now, it may stay without one.'
+}
 /** Moves the focus as Health ID answers, but not out of a question that is open over the form meanwhile. */
 export function useFocusAsAnswered() {
   const focus = useFocusById()
@@ -435,7 +456,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     question: phase.kind === 'made' ? phase.made.registered
       ? `You haven’t said whether ${phase.made.hid} is this ${customer}’s Health ID. If you go on, this ${work} stays without one.`
       : `You haven’t said whether this ${work} is for ${whose(phase.made.name, phase.born)}. If you go on, it stays without a Health ID.`
-      : busy ? 'Health ID hasn’t answered yet. Wait for the answer first.' : '',
+      : busy ? NO_ANSWER_YET : '',
     registrations: listed([...waiting, ...opened.filter(one => !waiting.some(other => other.registration.caseId === one.registration.caseId))]),
   }
   const heard = JSON.stringify(unfinished)
@@ -640,14 +661,17 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     if (!here.current || (!noAnswer(caught) && statusOf(caught) !== 409)) return
     const others = waiting.filter(({ who }) => who.person && alike(who, onForm) && !sameNin(who, onForm)).map(one => one.registration.caseId)
     setOffer({ others })
+    // Not AbortSignal.timeout: Safari has it only since 16.
+    const stop = new AbortController()
+    const limit = setTimeout(() => stop.abort(), 8_000)
     try {
-      const { cases } = await answerOf(readOwnUnfinished(facilityId, AbortSignal.timeout(8_000)))
+      const { cases } = await answerOf(readOwnUnfinished(facilityId, stop.signal))
       const named = cases.filter(one => one.identityEvidence !== 'none' && alike({ name: one.fullName, born: one.dateOfBirth ?? '' }, onForm))
       const theirs = named.find(one => sameNin(typedFor(one.caseId) ?? NOBODY, onForm))
       const [one, another] = theirs ? [theirs] : named.filter(item => !typedFor(item.caseId))
       if (another) setOffer({ several: true, others })
       else if (one) { recall(one); setOffer({ one, theirs: one === theirs, others }) }
-    } catch { /* What went wrong with the Create is said, and nothing of this. */ }
+    } catch { /* What went wrong with the Create is said, and nothing of this. */ } finally { clearTimeout(limit) }
   }
 
   /** An email put right where their Health ID is sent is theirs from then on: on the form too, while that still holds them. */
@@ -1041,11 +1065,11 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
         ? `Is ${made.hid} this ${customer}’s Health ID?` : `Is this ${work} for ${whose(made.name, born)}?`}</h4>
       <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">This {work}: <span className="font-medium text-ink">{subject}</span></p>
       {phase.started ? <p className="m-0 text-[15px] text-ink-2">Their registration was started {phase.started}.</p> : null}
-      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{asked} Adding this {work} to their Health ID can’t be undone.</p>
+      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{asked} {work === 'sale' ? 'Putting this sale under their name' : 'Adding this request to their Health ID'} can’t be undone.</p>
       {/* Neither is the lesser choice: most often the approver's own customer or patient is someone else. */}
       <FormActions sticky={false}>
         <Button onClick={() => { if (stillOnForm(phase.who)) emptyForm(); toForm() }}>No, leave this {work} as it is</Button>
-        <Button onClick={() => use(made, phase.caseId, phase.who)}>Yes, add this {work} to {made.hid}</Button>
+        <Button onClick={() => use(made, phase.caseId, phase.who)}>{work === 'sale' ? 'Yes, put this sale under their name' : `Yes, add this request to ${made.hid}`}</Button>
       </FormActions>
       <MadeHealthIdPanel idBase={idBase} made={made} />
     </div>
