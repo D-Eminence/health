@@ -9,6 +9,7 @@ import { createTestSessionValue, SessionContext } from '../session'
 import { Overview } from '../routes/Overview'
 import { HealthInformationCard } from '../routes/HealthInformation'
 import { ProfilePage } from '../routes/Portal'
+import { ScreenLayers } from '../kasuwa/screenLayer'
 import { CardPreview } from '../routes/SharedCard'
 import { json, openSection, patientApi, press, problem, profile, renderPortal, type Handler, type Sent } from './portalHarness'
 
@@ -46,10 +47,10 @@ const gateway = (answers: Answers, more?: Handler): Handler => async (path, meth
   return more?.(path, method, body) ?? problem(404, 'NOT_FOUND', `${method} ${path}`)
 }
 
-/** The card on each page, once it is there. */
+/** The card on each page, once it is there: in the shell of its page, which has the place for what opens over it. */
 const PAGES = {
-  Home: async (answers: Answers) => renderPortal(<Overview />, gateway(answers), {}, { parityB3: true, parityB4: true }),
-  Profile: async (answers: Answers) => renderPortal(<ProfilePage />, gateway(answers), {}, { parityB3: true }),
+  Home: async (answers: Answers) => renderPortal(<ScreenLayers><Overview /></ScreenLayers>, gateway(answers), {}, { parityB3: true, parityB4: true }),
+  Profile: async (answers: Answers) => renderPortal(<ScreenLayers><ProfilePage /></ScreenLayers>, gateway(answers), {}, { parityB3: true }),
   'the preview of the provider’s page': async (answers: Answers) => renderPortal(<CardPreview />, gateway(answers), {}, { parityB3: true }),
 }
 const card = () => screen.getByRole('region', { name: 'Ada Example’s Health ID card', hidden: true })
@@ -149,15 +150,17 @@ describe.each(Object.entries(PAGES))('the health details on the card: %s', (page
 
   it('open the patient’s text whole and as they wrote it: its lines, its own letters, and nothing left out or counted', async () => {
     const text = 'penicillin, penicillin and sulfa drugs\nNo known food allergies\n\n1. latex.'
-    await open({ health: { ...own, allergies: text }, old: null })
+    const { view } = await open({ health: { ...own, allergies: text }, old: null })
     await waitFor(() => expect(facts()[2]).toEqual(['Allergies', 'See list']))
     const button = within(card()).getByRole('button', { name: /, all allergies: / })
     expect(button.getAttribute('title')).toBe(text)
     expect(button.textContent).toContain(`, all allergies: ${text}. Open the list.`)
     const { list, text: shown } = await opened()
     expect(shown).toBe(text)
-    // Beside the page, not in the card's column: that stays in view on a computer, and the page's top bar lay over the list's title.
-    expect(screen.getByRole('dialog').parentElement!.parentElement).toBe(document.body)
+    // At the end of the page's shell, not in the card's column: that stays in view on a computer, and the page's top bar lay
+    // over the list's title. Still in the shell, so that the list hides with the page when the session is checked.
+    expect(screen.getByRole('dialog').parentElement!.parentElement).toBe(document.querySelector('[data-hid-screen-layers]'))
+    expect([...document.body.children]).toEqual([view.container])
     // Long words break, so that none runs off the edge.
     expect(list.getByText((_text, element) => element!.textContent === text && element!.tagName === 'P').className).toMatch(/overflow-wrap:anywhere/)
     // On the preview the page is a provider's: nothing there is for them to edit, and nothing is said to the patient.

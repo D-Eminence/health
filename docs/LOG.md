@@ -4267,6 +4267,22 @@ coordinator's points of 29 December.
   row counts as a long number (`STAMPS` in `supportPrivacy.ts`). It answers at once for both.
 - **Tests:** `EhrBlueSupportChat.test.tsx`.
 
+## 2027-01-01: dialogs stand on the screen in every browser
+
+- A page's dialogs, drawers and the record chat's source panel are drawn in a place of their own at the end of the
+  page's shell (`kasuwa/screenLayer.tsx`), beside the page and not inside it. The page is a style container
+  (`@container`), and until 2024 browsers laid what is fixed in such a box over the box, not over the screen.
+- The place is inside the shell, not at the end of the document: a dialog still hides, and can't be used, with the
+  workspace it belongs to (session check, a question about signing out), and keeps the shell's look and print rules. A
+  part of a page that hides takes its open dialog with it, as before. Outreach's "No signal" page has the same place.
+- A question opened from a drawer is drawn over it, outside the drawer's own scrolling box.
+- The allergy list of the Health ID card stands there too, and no longer beside the whole page, where it didn't hide with it.
+- A receipt printed from an open dialog prints once, whole, at the top of its first page, and no empty page follows it, on
+  80 mm paper and on A4: what holds the receipt doesn't place it on the paper, and nothing beside it takes room there
+  (`commerce.css`).
+- A long email address or other long word breaks inside a dialog by the dialog's own rule, not by one of the page around it.
+- Measured in Safari 18.0 and Chrome 120 at 390 and 1280 px: each dialog and its last button are on the screen.
+
 ## 2027-01-01: The card's "See list" knows more words, and an invitation whose email isn't known to have gone out is "saved"
 
 - **The front of the Health ID card** says "See list" in more places where the first words could read as no allergy (Lane D's
