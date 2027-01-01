@@ -115,7 +115,7 @@ function DefaultLength({ settings, onSave }: { readonly settings: AppointmentSet
     <form className="hid-ehr-dept-form" noValidate onSubmit={event => void submit(event)} aria-label="Default appointment length">
       <EhrField label="Default length (minutes)" controlId="appointment-default-length" error={problem || undefined}
         hint="Used when a booking and its clinic give no length.">
-        <EhrInput inputMode="numeric" value={text} onChange={event => setText(event.target.value)} maxLength={3} />
+        <EhrInput inputMode="numeric" value={text} onChange={event => setText(event.target.value)} maxLength={20} />
       </EhrField>
       <div className="hid-ehr-dept-form-actions"><EhrButton type="submit" variant="secondary" busy={busy}>Save length</EhrButton></div>
     </form>
@@ -190,7 +190,7 @@ function ClinicRow({ clinic, onSave }: {
               <EhrInput value={name} onChange={event => setName(event.target.value)} maxLength={80} />
             </EhrField>
             <EhrField label="Usual length (minutes)" controlId={`${headingId}-length`} hint="Leave empty for the facility’s default.">
-              <EhrInput inputMode="numeric" value={length} onChange={event => setLength(event.target.value)} maxLength={3} />
+              <EhrInput inputMode="numeric" value={length} onChange={event => setLength(event.target.value)} maxLength={20} />
             </EhrField>
           </div>
           {problem ? <DeptNotice role="alert" tone="critical">{problem}</DeptNotice> : null}
@@ -234,7 +234,7 @@ function NewClinic({ onSave }: { readonly onSave: (clinic: { name: string; depar
           </EhrSelect>
         </EhrField>
         <EhrField label="Usual length (minutes)" controlId="appointment-clinic-new-length" hint="Optional.">
-          <EhrInput inputMode="numeric" value={length} onChange={event => setLength(event.target.value)} maxLength={3} />
+          <EhrInput inputMode="numeric" value={length} onChange={event => setLength(event.target.value)} maxLength={20} />
         </EhrField>
       </div>
       {problem ? <DeptNotice role="alert" tone="critical">{problem}</DeptNotice> : null}

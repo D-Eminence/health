@@ -8,6 +8,7 @@ import { refusedWorkText } from '../../../staff/refusedWork'
 import { afterRefusedDecision, isNinTaken, REGISTRATION_UNDECIDED } from '../../../staff/registrationFlow'
 import { closedText } from '../../../staff/CloseRegistration'
 import { focusLost } from '../../../pageFocus'
+import { birthDateProblem } from '../../../typedDate'
 import { useDeptAccess } from '../parts/access'
 import { DeptUnavailable } from '../parts/DeptPage'
 import { listRowId, RegistrationList, visitRowId } from './RegistrationList'
@@ -320,7 +321,8 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
     // Last name), so focus goes to the first refused field the user meets, not one after another refused field.
     const refused: Array<readonly [string, string]> = []
     if (!/^\d{11}$/.test(nin)) refused.push([FIELD.nin, NIN_REFUSED])
-    if (!dateOfBirth) refused.push([FIELD.dob, NAME_DATE_REFUSED])
+    const birthProblem = birthDateProblem(FIELD.dob, dateOfBirth) || (dateOfBirth ? '' : NAME_DATE_REFUSED)
+    if (birthProblem) refused.push([FIELD.dob, birthProblem])
     if (!firstName) refused.push([FIELD.first, NAME_DATE_REFUSED])
     if (!lastName) refused.push([FIELD.last, NAME_DATE_REFUSED])
     // hid-system 0114: the desk's contact and the stated Health ID, each refused at its field, after today's.

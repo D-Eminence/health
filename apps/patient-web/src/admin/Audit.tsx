@@ -6,6 +6,7 @@ import { failure } from './problems'
 import { Page, Refresh, ResourceView, Status, Table, date, useResource, useUrlFilters } from './ui'
 import { ACTION_GROUPS, OUTCOME_CHOICES, adminAuditRow, hasActionOption, purposeText } from './auditWords'
 import { Alert, Button, Field, Input, Select } from '../kasuwa/ui'
+import { halfTypedDate } from '../typedDate'
 
 const FILTER_KEYS = ['actor', 'action', 'outcome', 'facilityId', 'resourceType', 'resourceId', 'correlationId', 'from', 'to'] as const
 const OUTCOMES = ['success', 'denied', 'failure'] as const
@@ -53,6 +54,8 @@ function Scope({ event }: { event: AuditEvent }) {
   return <Link to={`/admin/facilities/${encodeURIComponent(event.facilityId)}`}>A facility</Link>
 }
 
+const DATES = ['from', 'to'] as const
+
 /** A filter that came from a link (a person, a facility, an item), said in words with a button that removes it. */
 function LinkedFilter({ text, clear, clearText }: { text: string; clear: () => void; clearText: string }) {
   return <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-ink-2">{text}
@@ -63,6 +66,7 @@ function LinkedFilter({ text, clear, clearText }: { text: string; clear: () => v
 export function AuditPage() {
   const [values, setValues] = useUrlFilters(FILTER_KEYS)
   const [draft, setDraft] = useState(values)
+  const [dateProblems, setDateProblems] = useState<{ from?: string; to?: string }>({})
   const filters = toFilters(values)
   // The serialized filters keep the loader stable until a filter actually changes.
   const key = JSON.stringify(filters)
@@ -87,6 +91,10 @@ export function AuditPage() {
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    // A date typed by half reads as empty: the list would be searched as if none had been typed.
+    const wrong = DATES.find(name => halfTypedDate(`audit-${name}`)) ?? (draft.from && draft.to && draft.to < draft.from ? 'to' : null)
+    setDateProblems(wrong ? { [wrong]: halfTypedDate(`audit-${wrong}`) ? 'Enter the date and the time, or clear both.' : 'To can’t be before From.' } : {})
+    if (wrong) { document.getElementById(`audit-${wrong}`)?.focus(); return }
     // A person, facility or item comes only from a link: kept while it is sent, dropped when it is not.
     setValues(Object.fromEntries(FILTER_KEYS.map(name => [name, (LINK_ONLY as readonly string[]).includes(name)
       ? (filters[name as (typeof LINK_ONLY)[number]] ? values[name] : '') : draft[name].trim()])))
@@ -94,7 +102,9 @@ export function AuditPage() {
 
   function clear() {
     const empty = Object.fromEntries(FILTER_KEYS.map(name => [name, ''])) as typeof values
-    setDraft(empty); setValues(empty)
+    setDraft(empty); setValues(empty); setDateProblems({})
+    // A date typed by half is not in the draft: only the box itself can let go of it.
+    for (const name of DATES) { const box = document.getElementById(`audit-${name}`); if (box instanceof HTMLInputElement) box.value = '' }
   }
 
   const field = (name: (typeof FILTER_KEYS)[number]) => ({
@@ -131,8 +141,10 @@ export function AuditPage() {
       <details className="group" open={extra > 0}>
         <summary className="cursor-pointer text-sm font-medium text-brand-ink">More filters{extra ? ` (${extra} on)` : ''}</summary>
         <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
-          <Field label="From" htmlFor="audit-from"><Input id="audit-from" type="datetime-local" {...field('from')} /></Field>
-          <Field label="To" htmlFor="audit-to"><Input id="audit-to" type="datetime-local" {...field('to')} /></Field>
+          <Field label="From" htmlFor="audit-from" errorId="audit-from-error" error={dateProblems.from}><Input id="audit-from" type="datetime-local" {...field('from')}
+            aria-invalid={Boolean(dateProblems.from) || undefined} aria-describedby={dateProblems.from ? 'audit-from-error' : undefined} /></Field>
+          <Field label="To" htmlFor="audit-to" errorId="audit-to-error" error={dateProblems.to}><Input id="audit-to" type="datetime-local" {...field('to')}
+            aria-invalid={Boolean(dateProblems.to) || undefined} aria-describedby={dateProblems.to ? 'audit-to-error' : undefined} /></Field>
           <Field label="Error reference" htmlFor="audit-correlation" hint="The reference from an error message, to find what happened then.">
             <Input id="audit-correlation" {...field('correlationId')} /></Field>
         </div>

@@ -419,6 +419,13 @@ describe('Appointments in the frame', () => {
     await openStaffApp('/provider/appointments/new')
     fireEvent.change(await screen.findByRole('textbox', { name: 'Last name' }), { target: { value: 'Bookperson' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'First name' }), { target: { value: 'Testa' } })
+    // A date of birth typed by half is not taken for none: nobody is searched without it.
+    const born = screen.getByLabelText('Date of birth')
+    Object.defineProperty(born, 'validity', { configurable: true, value: { badInput: true } })
+    fireEvent.click(screen.getByRole('button', { name: 'Find patient' }))
+    expect(screen.getByText('Type the whole date of birth: day, month and year.')).toBeDefined()
+    await waitFor(() => expect(document.activeElement).toBe(born))
+    Object.defineProperty(born, 'validity', { configurable: true, value: { badInput: false } })
     fireEvent.click(screen.getByRole('button', { name: 'Find patient' }))
     fireEvent.click(within(await screen.findByRole('listitem', { name: 'Testa Bookperson' })).getByRole('button', { name: 'Choose Testa Bookperson' }))
     fireEvent.change(screen.getByRole('combobox', { name: 'Department' }), { target: { value: 'general_outpatient' } })

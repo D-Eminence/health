@@ -8,6 +8,7 @@ import { Alert, Badge, Button, Card, EmptyState, Field, Input, Textarea, cx } fr
 import { isAllowedPatientLookup, staffApi, type LabAccession } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { LAB_WORK, refusedWorkText, type RefusedWork } from '../../../staff/refusedWork'
+import { wholeNumber } from '../../../typedNumber'
 import {
   commerce, type BillPatient, type CatalogueItem, type LabWalkInPatient, type ListPage, type OutsideOrder, type WalkInAnswer, type WalkInLabRequest, type WorkItemBill,
 } from '../commerce/api'
@@ -20,7 +21,7 @@ import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
 import { useAnswers } from '../parts/answers'
 import { errorText } from '../parts/errors'
-import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, Refusal, useAskBeforeNext, useFocusAsAnswered, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
+import { MadeHealthIdPanel, MAYBE_ON_IT, NewHealthIdForm, notOnItYet, Refusal, useAskBeforeNext, useFocusAsAnswered, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
 import { PaidLine, PaymentStep, usePaymentSettings } from '../pharmacy/pointOfCare'
 import { billHoldsWork, paysFirst, summaryOf } from '../pharmacy/pocFields'
 import { onOneAlready, OnOneAlready } from '../pharmacy/saleAfter'
@@ -49,8 +50,7 @@ const EMPTY_DOCTOR: Doctor = { name: '', facility: '', email: '', phone: '', not
 function checkBasics(basics: Basics): BasicsErrors {
   const errors: BasicsErrors = {}
   if (basics.name.trim().length < 2) errors.name = 'Type their name, as for the label.'
-  const age = Number(basics.age)
-  if (basics.age.trim() === '' || !Number.isInteger(age) || age < 0 || age > 130) errors.age = 'Type their age in years, like 34. Under one: 0.'
+  if (!(wholeNumber(basics.age) <= 130)) errors.age = 'Type their age in years, like 34. Under one: 0.'
   if (!basics.sex) errors.sex = 'Choose female or male: results are read against the right ranges.'
   if (!PHONE.test(normalizePhone(basics.phone))) errors.phone = 'Type a phone number, like 0803 123 4567, to send the result.'
   return errors
@@ -153,7 +153,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
   }
 
   const patient: LabWalkInPatient = {
-    name: basics.name.trim(), ageYears: Number(basics.age), sex: basics.sex === 'male' ? 'male' : 'female', phone: normalizePhone(basics.phone),
+    name: basics.name.trim(), ageYears: wholeNumber(basics.age), sex: basics.sex === 'male' ? 'male' : 'female', phone: normalizePhone(basics.phone),
     healthId: basics.healthId,
   }
   const request: WalkInLabRequest = {
@@ -355,7 +355,7 @@ function BasicsFields({ basics, errors, onChange }: { readonly basics: Basics; r
     </Field>
     <div className="grid gap-4 @md:grid-cols-[8rem_minmax(0,1fr)]">
       <Field label="Age (years)" htmlFor="lab-new-age" error={errors.age} errorId="lab-new-age-error">
-        <Input {...fieldProps('lab-new-age', errors.age)} type="number" inputMode="numeric" min={0} max={130} value={basics.age} className="h-12 text-base tabular"
+        <Input {...fieldProps('lab-new-age', errors.age)} inputMode="numeric" autoComplete="off" value={basics.age} className="h-12 text-base tabular"
           onChange={event => set({ age: event.target.value })} />
       </Field>
       <div className="flex flex-col gap-1.5">
@@ -614,20 +614,28 @@ function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinishe
   const [open, setOpen] = useState(false)
   const [made, setMade] = useState<MadeHealthId | null>(null)
   const [joined, setJoined] = useState<'yes' | 'off' | string | null>(null)
+  /** Its answer is waited for; or was lost, so the request may be on their Health ID. */
+  const [waiting, setWaiting] = useState(false)
+  const [lost, setLost] = useState(false)
   /** Whose Health ID the request is on already, in place of theirs. */
   const [taken, setTaken] = useState<BillPatient | null>(null)
   const [closed, setClosed] = useState(false)
   const focus = useFocusAsAnswered()
   const key = useRef(crypto.randomUUID())
+  const stillUnsure = useStillUnsure()
   const answerOf = useAnswers()
   // Their Health ID is made: until this request is on it, or can't be, leaving it asks first. Told before the screen shows it, so a press finds it.
-  const joining = made !== null && joined !== 'yes' && joined !== 'off' && taken === null
-  useLayoutEffect(() => { if (made) onUnfinished({ question: joining ? notOnItYet('request') : '' }) }, [made, joining, onUnfinished])
+  const joining = waiting ? 'waiting' : joined === 'yes' || joined === 'off' || taken ? null : lost ? 'unknown' : 'refused'
+  useLayoutEffect(() => { if (made) onUnfinished({ question: joining ? notOnItYet('request', joining) : '' }) }, [made, joining, onUnfinished])
   async function join(hid: string) {
+    if (waiting) return
+    setWaiting(true)
     const result = await answerOf(commerce.attachPatient(facilityId, billId, hid, key.current))
+    const unsure = stillUnsure(key.current, result)
     const already = await answerOf(onOneAlready(facilityId, billId, result))
+    setWaiting(false); setLost(unsure)
     if (already) setTaken(already.patient)
-    else setJoined(result.ok ? 'yes' : result.notAvailable ? 'off' : result.error)
+    else setJoined(result.ok ? 'yes' : result.notAvailable && !unsure ? 'off' : reasonOf(result))
   }
   if (closed) return null
   return <Card>
@@ -644,7 +652,7 @@ function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinishe
         {taken ? <OnOneAlready work="request" patient={taken} onClose={() => { setClosed(true); focus('lab-new-done') }} />
           : joined === 'yes' ? <p role="status" className="m-0 text-[14px] font-medium text-success-ink">This request is on their Health ID.</p>
           : joined === 'off' ? <NotSwitchedOn compact message="This request couldn’t be put on their Health ID here. Contact support." />
-            : joined ? <Refusal size="sm" action={<Button size="sm" onClick={() => { focus('lab-offer-made'); void join(made.hid) }}>Try again</Button>}>{joined}</Refusal> : null}
+            : joined ? <Refusal size="sm" title={lost ? MAYBE_ON_IT.request : undefined} action={<Button size="sm" onClick={() => { focus('lab-offer-made'); void join(made.hid) }}>Try again</Button>}>{joined}</Refusal> : null}
       </> : open ? <NewHealthIdForm idBase="lab-offer" facilityId={facilityId} place="lab" billId={billId} subject={subject} subjectPerson={subjectPerson} otcFallback={false} onUnfinished={onUnfinished}
         onMade={value => { setMade(value); focus('lab-offer-made'); void join(value.hid) }} />
         : <Button className="self-start" icon={UserPlus} onClick={() => { setOpen(true); focus('lab-offer-title') }}>Make a Health ID</Button>}

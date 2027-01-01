@@ -152,7 +152,7 @@ describe('the sample pages', () => {
       for (const control of form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea')) {
         if (control.value) continue
         const value = control instanceof HTMLSelectElement ? control.options[1]?.value ?? ''
-          : control.type === 'number' ? '3'
+          : control.getAttribute('inputmode') === 'decimal' ? '3'
             : control.type === 'date' ? '2030-01-01'
               : control.type === 'datetime-local' ? `2026-11-05T${String(hour++).padStart(2, '0')}:00`
                 : 'Sample text (fictional)'

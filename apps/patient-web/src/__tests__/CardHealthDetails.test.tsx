@@ -9,6 +9,7 @@ import { createTestSessionValue, SessionContext } from '../session'
 import { Overview } from '../routes/Overview'
 import { HealthInformationCard } from '../routes/HealthInformation'
 import { ProfilePage } from '../routes/Portal'
+import { ScreenLayers } from '../kasuwa/screenLayer'
 import { CardPreview } from '../routes/SharedCard'
 import { json, openSection, patientApi, press, problem, profile, renderPortal, type Handler, type Sent } from './portalHarness'
 
@@ -46,10 +47,10 @@ const gateway = (answers: Answers, more?: Handler): Handler => async (path, meth
   return more?.(path, method, body) ?? problem(404, 'NOT_FOUND', `${method} ${path}`)
 }
 
-/** The card on each page, once it is there. */
+/** The card on each page, once it is there: in the shell of its page, which has the place for what opens over it. */
 const PAGES = {
-  Home: async (answers: Answers) => renderPortal(<Overview />, gateway(answers), {}, { parityB3: true, parityB4: true }),
-  Profile: async (answers: Answers) => renderPortal(<ProfilePage />, gateway(answers), {}, { parityB3: true }),
+  Home: async (answers: Answers) => renderPortal(<ScreenLayers><Overview /></ScreenLayers>, gateway(answers), {}, { parityB3: true, parityB4: true }),
+  Profile: async (answers: Answers) => renderPortal(<ScreenLayers><ProfilePage /></ScreenLayers>, gateway(answers), {}, { parityB3: true }),
   'the preview of the provider’s page': async (answers: Answers) => renderPortal(<CardPreview />, gateway(answers), {}, { parityB3: true }),
 }
 const card = () => screen.getByRole('region', { name: 'Ada Example’s Health ID card', hidden: true })
@@ -149,15 +150,17 @@ describe.each(Object.entries(PAGES))('the health details on the card: %s', (page
 
   it('open the patient’s text whole and as they wrote it: its lines, its own letters, and nothing left out or counted', async () => {
     const text = 'penicillin, penicillin and sulfa drugs\nNo known food allergies\n\n1. latex.'
-    await open({ health: { ...own, allergies: text }, old: null })
-    await waitFor(() => expect(facts()[2]).toEqual(['Allergies', 'Penicillin, penicillin and sulfa drugs+2']))
+    const { view } = await open({ health: { ...own, allergies: text }, old: null })
+    await waitFor(() => expect(facts()[2]).toEqual(['Allergies', 'See list']))
     const button = within(card()).getByRole('button', { name: /, all allergies: / })
     expect(button.getAttribute('title')).toBe(text)
     expect(button.textContent).toContain(`, all allergies: ${text}. Open the list.`)
     const { list, text: shown } = await opened()
     expect(shown).toBe(text)
-    // Beside the page, not in the card's column: that stays in view on a computer, and the page's top bar lay over the list's title.
-    expect(screen.getByRole('dialog').parentElement!.parentElement).toBe(document.body)
+    // At the end of the page's shell, not in the card's column: that stays in view on a computer, and the page's top bar lay
+    // over the list's title. Still in the shell, so that the list hides with the page when the session is checked.
+    expect(screen.getByRole('dialog').parentElement!.parentElement).toBe(document.querySelector('[data-hid-screen-layers]'))
+    expect([...document.body.children]).toEqual([view.container])
     // Long words break, so that none runs off the edge.
     expect(list.getByText((_text, element) => element!.textContent === text && element!.tagName === 'P').className).toMatch(/overflow-wrap:anywhere/)
     // On the preview the page is a provider's: nothing there is for them to edit, and nothing is said to the patient.
@@ -303,6 +306,25 @@ describe('the first allergy on the front of the card', () => {
       for (const slip of slips(word)) expect([slip, allergiesOnFront(`${slip}${rest}, latex`)]).toEqual([slip, null])
   })
 
+  it.each([
+    // That all is well, and thanks, before an allergy (Lane D's list).
+    'I eat everything. Only snails', 'Anything is fine. Prawns only', 'I tolerate most food. Snails', 'Everything agrees with me. Snails', 'By the grace of God. Only latex', 'Thanks be to God. Latex', 'Thank you Jesus. Only latex', 'Alhamdulillah. Only latex', 'Alhamdulilahi, latex',
+    'Insha Allah I am OK. Latex', 'Inshallah. Latex', 'Masha\u2019Allah. Latex', 'Mashallah. Latex', 'Praise the Lord. Latex', 'Glory. Latex', 'Hallelujah. Latex', 'Alleluia. Latex', 'Amen. Latex', 'Blessed. Latex', 'Jehovah did it. Latex', 'Ol\u00faw\u00e0 \u1e63\u00e9. Latex', 'Olorun. Latex',
+    'Chukwu daalu. Latex', 'Chineke. Latex', 'Nagode. Latex', 'Imela. Latex', 'Dieu merci. Latex', 'I am fit. Latex only', 'Sound health. Latex', 'Perfect health, only latex', 'Immune to all. Latex', 'Body dey kampe. Latex', 'Gidigba. Latex', 'Hale and hearty, latex', 'Stable, latex', 'Excellent. Latex',
+    'Lafiya lau. Latex', 'Alaafia ni. Latex', 'I am strong', 'I am strong, only latex', 'I am very strong. Only latex', 'Strong body, latex',
+    // "None", "not", "except" and "I don't know" in Hausa, Yoruba, Igbo and French.
+    'Babu, sai kifi', 'Ba ni da shi. Kifi', 'Ba wani. Kifi', 'Ba komai. Kifi', 'A\u2019a. Kifi', 'Ban sani ba. Kifi', 'Sai kifi', 'K\u00f2 s\u00ed. \u1eb8ja', 'R\u00e1r\u00e1. \u1eb8ja', 'B\u1eb9\u0301\u1eb9\u0300 k\u1ecd\u0301. \u1eb8ja', 'K\u00ec\u00ed \u1e63e \u1eb9ja', 'K\u00ec \u00ed \u1e63e \u1eb9ja', 'L\u00e1\u00ecs\u00ed. \u1eb8ja', 'Lai si. Eja', '\u00c0fi \u1eb9ja', 'Ay\u00e0fi \u1eb9ja',
+    'Mba, az\u1ee5', 'Enwegh\u1ecb m. Az\u1ee5', 'Onwegh\u1ecb. Az\u1ee5', '\u1ecc d\u1ecbgh\u1ecb. Az\u1ee5', 'Amagh\u1ecb m. Az\u1ee5', 'Ewezuga az\u1ee5', 'Aucune allergie. Latex', 'Aucun. Latex', 'Pas d\u2019allergie. Latex', 'Pas de souci. Latex', 'Pas une. Latex', 'Rien. Latex', 'Jamais. Latex', 'N\u00e9ant. Latex', 'Sans allergie. Latex',
+    'Sauf le latex', 'Inconnue. Latex', 'Inconnu. Latex', 'Je ne sais pas. Latex',
+    // A zero, or an o for one, in front of the word.
+    '0 allergies. Only latex', 'O allergy only latex', '00 allergies. Latex', '0 reactions, latex', '0 problem. Latex', '0 drug allergies. Latex', 'O known food allergies. Latex',
+    // That it isn't known.
+    'Unsure. Maybe latex', 'Uncertain, latex', 'Untested. Latex', 'Undiagnosed. Latex', 'Unknown antibiotic', 'Unknown. Latex',
+  ])('is \u201cSee list\u201d where they say that all is well, give thanks, or say none in their own language: %s', text => { expect(allergiesOnFront(text)).toBeNull() })
+
+  it.each(['Strong perfume', 'Strong soap', 'Fits after chloroquine', 'Kosai', 'Banda', 'Baby oil', 'PAS', 'I dey react to Septrin', 'Saisai leaf', 'Sansevieria', 'Gracilaria', 'Gloriosa lily', 'Lordship cream', 'Hales milk', 'Afang soup', 'Mbanga soup', 'Babul gum', 'Group O plasma', 'Penicillin unknown',
+    'Vitamin B 100 reaction', 'Agrimony', 'Stables dust', 'Perfume'])('is still printed where those words are only part of another: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
+
   // Each begins like one of those words, or has one of them inside another.
   it.each(['Nut allergy', 'Nutmeg', 'Nutella', 'Noodles', 'Noni juice', 'Nono (fresh milk)', 'Neem leaves', 'Nan milk', 'Naan bread', 'Nettle', 'Nectarine', 'Neomycin', 'Nystatin', 'Nitrofurantoin', 'Nifedipine', 'Nadolol', 'Nalidixic acid', 'Negram', 'NSAIDs',
     'N-acetylcysteine', 'N95 mask', 'X-ray dye', 'X ray dye', 'Nkwobi', 'Nivea cream', 'Nail polish', 'Nasal spray', 'Nonsteroidal drugs', 'Zerodol', 'Okra soup', 'Okpa', 'Okazi', 'Dundun', 'Wheat flour w/ oil', 'Denim', 'Dental paste', 'Alligator pepper',
@@ -332,10 +354,13 @@ describe('the first allergy on the front of the card', () => {
 
   it.each([['Penicillin', 'Penicillin', 0], ['peanuts', 'Peanuts', 0], ['Penicillin, not amoxicillin', 'Penicillin', 1], ['Penicillin, no others', 'Penicillin', 1], ['Penicillin, sulfa drugs and peanuts.', 'Penicillin', 2],
     ['Latex; latex, eggs', 'Latex', 1], ['Drug: fish\nfood allergies: none', 'Drug: fish', 1], ['Food colour', 'Food colour', 0], ['Drug allergy: penicillin', 'Drug allergy: penicillin', 0],
-    // With line breaks each line is one, and nothing is split inside it (the coordinator's point).
-    ['Penicillin, rash and swelling\nLatex, itching', 'Penicillin, rash and swelling', 1], ['- eggs\r\n- nuts, all\r- milk', '- eggs', 2], ['Eggs\u2028Milk\u0085Fish\u000bNuts', 'Eggs', 3], ['Eggs, milk\n\n', 'Eggs', 1], ['eggs,\nmilk;\nfish.', 'Eggs', 2],
-    [Array.from({ length: 24 }, (_, at) => `Medicine ${at + 1}, a rash and a fever`).join('\n'), 'Medicine 1, a rash and a fever', 23],
+    // With line breaks each line is one.
+    ['Eggs\u2028Milk\u0085Fish\u000bNuts', 'Eggs', 3], ['Eggs, milk\n\n', 'Eggs', 1], ['- eggs\r\n- nuts\r- milk', '- eggs', 2], [Array.from({ length: 24 }, (_, at) => `Herb ${at + 1}`).join('\n'), 'Herb 1', 23],
   ] as const)('is the first one with how many more there are: %j', (text, first, more) => { expect(allergiesOnFront(text)).toEqual({ first, more }) })
+
+  // One line may then hold two of them, or one and what it does: how many there are isn't known (Lane D).
+  it.each(['Penicillin, Septrin\nLatex', 'Latex\nPenicillin and Septrin', 'Latex\nEggs; milk', 'Penicillin, rash and swelling\nLatex, itching', '- eggs\r\n- nuts, all\r- milk', 'eggs,\nmilk;\nfish.',
+    Array.from({ length: 24 }, (_, at) => `Medicine ${at + 1}, a rash and a fever`).join('\n')])('is \u201cSee list\u201d, never a number too low, where a line may hold more than one: %j', text => { expect(allergiesOnFront(text)).toBeNull() })
 })
 
 describe('an old blood group and genotype', () => {

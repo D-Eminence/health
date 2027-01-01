@@ -196,6 +196,7 @@ lab.result.share.
   the bill line it waives), only methods the settings allow; then the receipt. An HMO cover or a waiver is for one live
   line (`billLineId`, owner 26 Nov 2026 item 8): at most what is left on that line (its total less its cover and
   waivers), capped by the bill's due; a waiver waives what is left on its line.
-- `Receipt.tsx`: printable receipt (Print uses window.print with a print stylesheet).
+- `Receipt.tsx`: printable receipt (Print uses window.print with a print stylesheet). After a counter sale the page offers it, or a
+  Medicine list with the directions and no prices, to print or to share as a PDF (`pharmacy/printOrShare.tsx`).
 - `NotSwitchedOn.tsx`: the one honest notice for a 404.
 - Pages: Payments (cashier queue of bills), Price list, End of day, Payment setup.

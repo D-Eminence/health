@@ -7,7 +7,7 @@ import { useFocusById } from '../../../staff/focus'
 import { wholeNumber } from '../../../typedNumber'
 import { commerce, type CatalogueItem, type StockReceipt } from '../commerce/api'
 import { LIMITS, namesField, NOT_ACCEPTED } from '../commerce/limits'
-import { naira, parseNaira } from '../commerce/money'
+import { amountWords, naira, parseNaira } from '../commerce/money'
 import { NotSaved } from '../commerce/NotSaved'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
@@ -35,7 +35,7 @@ function checkLine(line: LineDraft, today: string): LineErrors {
   else if (line.expires <= today) errors.expires = 'This batch has expired. Don’t put it on the shelf.'
   const quantity = wholeNumber(line.quantity)
   if (!(quantity > 0 && quantity <= LIMITS.stockQuantity)) errors.quantity = 'Type how many, as a whole number up to 1,000,000.'
-  if (line.cost.trim() && parseNaira(line.cost) === null) errors.cost = 'Type an amount like 1,250 or 1250.00.'
+  if (line.cost.trim() && parseNaira(line.cost) === null) errors.cost = amountWords(line.cost, 'Type an amount like 1,250 or 1250.00.')
   else if ((parseNaira(line.cost) ?? 0) > LIMITS.priceKobo) errors.cost = `The most an item can cost is ${naira(LIMITS.priceKobo)}.`
   return errors
 }

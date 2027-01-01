@@ -1488,7 +1488,15 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'VERSION_CONFLICT, 409 OUTREACH_SENSITIVE_TESTS_EXIST, IDEMPOTENCY_CONFLICT or OUTREACH_SENSITIVE_TEST_OFF (a test the '
     + 'owner switched off at the facility), 422 OUTREACH_SENSITIVE_TEST_INCOMPLETE (details name the missing field), '
     + 'OUTREACH_SENSITIVE_TEST_RESULT_INVALID, '
-    + 'OUTREACH_SENSITIVE_TESTS_DUPLICATE or OUTREACH_PREGNANCY_TEST_NOT_APPLICABLE.')),
+    + 'OUTREACH_SENSITIVE_TESTS_DUPLICATE or OUTREACH_PREGNANCY_TEST_NOT_APPLICABLE. From hid-system#447 each entry answered '
+    + 'also says followUpNeeded and followUpMissing (answered only: a PUT carrying them is refused).')),
+  // "Follow-up needed" (hid-system#447): online only, read when opened or asked for again, kept in the page's memory only.
+  proposed(r('outreach.sensitiveFollowUps','outreach','/api/v1/outreach/sensitive-follow-ups',G,false,one('GET','outreach.sensitive-test.read'),
+    'People whose reactive or positive result is saved with its follow-up not recorded (hid-system#447); not served by hid-system '
+    + 'main (404, and the list is not shown). Optional campaignId, limit (1 to 100, 50 when not given) and before (the last page\'s nextCursor). '
+    + 'Answers { items: [{ caseId, fullName, ageYears, phone, campaignId, waitingSince, missing }], total, nextCursor? }, longest '
+    + 'waiting first, one item a person, never naming the test or its result. Cache-Control: no-store. 400 '
+    + 'OUTREACH_LIST_CURSOR_INVALID, 503 OUTREACH_FOLLOW_UPS_BUSY (the gateway answers it as 503 UPSTREAM_UNAVAILABLE).')),
   // Assisted Health ID at an outreach event (outreach-api 0119): proposed until served; each way hides on a 404
   // NOT_FOUND or API_ROUTE_NOT_FOUND of its own route.
   proposed(r('outreach.healthIdStart','outreach','/api/v1/outreach/registration-cases/:caseId/health-id/start',P,false,one('POST','outreach.registration.write'),
