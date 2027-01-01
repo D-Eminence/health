@@ -412,12 +412,39 @@ describe('where it isn’t saved', () => {
     expect(kept.map(({ body }) => [body.patient.dateOfBirth, body.patient.age])).toEqual([['1984-06-12', null]])
   })
 
+  it('doesn’t call the adult corrected where the patient is of age by now, and offers nobody back who wasn’t changed here', async () => {
+    const BOLA = { name: 'Bola Example', relation: 'mother' }
+    await open({ dateOfBirth: '2015-06-02', guardian: BOLA })
+    type('Adult’s name', 'Bola Exemple'); await press('Continue'); why('It was typed wrongly'); sign()
+    atServer = { ...atServer, detailsVersion: 2, details: { ...atServer.details, dateOfBirth: '1995-06-02', guardian: null } }
+    await press('Save')
+    await waitFor(() => expect(focused()).toContain('These details were changed a moment ago. Look at them again.'))
+    expect([document.body.textContent?.includes('are corrected'), kept, document.activeElement?.closest('form') === box('Full name').closest('form')]).toEqual([false, [], true])
+  })
+
+  it('keeps an adult who is saved by now, where the patient was of age when this was opened', () => {
+    has({ dateOfBirth: '2008-12-30', guardian: { name: 'Bola Example', relation: 'mother' } })
+    const was = draftOf(atServer)
+    has({ dateOfBirth: '2012-12-30', guardian: { name: 'Chidi Example', relation: 'uncle' } })
+    const now = draftOf(atServer)
+    expect(changesOf(now, onto(now, was, { ...was, name: 'Ada Exemple' })).map(({ what }) => what)).toEqual(['Name'])
+  })
+
+  it('keeps Save on the screen where the words above it push it down', async () => {
+    await open(); await spelling()
+    api.correctLabWalkIn.mockRejectedValueOnce(lost())
+    const into = vi.fn(); const button = screen.getByRole('button', { name: 'Save' })
+    Object.assign(button, { scrollIntoView: into }); button.focus()
+    await press('Save')
+    expect([document.activeElement === button, into.mock.calls]).toEqual([true, [[{ block: 'nearest' }]]])
+  })
+
   it('puts back what a try saved whose answer never came', async () => {
     await open(); await spelling()
     api.correctLabWalkIn.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => { await serve(...asked); throw lost() })
     await press('Save')
     await press('Back'); type('Full name', ADA)
-    expect(document.body.textContent).toContain('Press Continue: it can’t be saved twice.')
+    expect(document.body.textContent).toContain('Press Continue to look at the request again.')
     await press('Continue')
     await waitFor(() => expect(focused()).toContain('Look at what changes now, then save again.'))
     expect(changes()).toEqual([`NameNowAda Exemple (fictional)New${ADA}`])
@@ -439,8 +466,11 @@ describe('where it isn’t saved', () => {
     await press('Continue'); await press('Continue')
     expect(api.labWalkInRequest.mock.calls.length).toBe(reads + 1)
     await act(async () => { answer(atServer) })
-    await waitFor(() => expect(document.body.textContent).toContain('Nothing is changed yet.'))
-    expect(document.body.textContent).not.toContain('We don’t know yet')
+    // The try may still be on its way: it isn't called unsaved, and leaving asks first.
+    await waitFor(() => expect(document.body.textContent).toContain('We don’t know yet if this was savedThe request still says what it said before. Press Continue to look at the request again.'))
+    expect(document.body.textContent).not.toContain('Nothing is changed yet.')
+    await act(async () => { fireEvent.click(screen.getAllByRole('link', { name: 'Back to the request' })[0]!) })
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Leave this page?' })).getByRole('button', { name: 'Cancel' }))
     // Somebody else's correction meanwhile is shown, and isn't called theirs.
     await spelling()
     api.correctLabWalkIn.mockRejectedValueOnce(lost())
@@ -475,6 +505,7 @@ describe('where it isn’t saved', () => {
     atServer = { ...atServer, detailsVersion: 2, details: { ...atServer.details, phone: '+2348037654321' } }
     await press('Save')
     await waitFor(() => expect(focused()).toContain('These details were changed a moment ago. Look at what changes now, then save again.'))
+    expect(document.activeElement!.compareDocumentPosition(screen.getByRole('heading', { name: 'What changes' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect([changes(), kept]).toEqual([[`NameNow${ADA}NewAda Exemple (fictional)`], []])
     await press('Save')
     expect(kept.map(({ body }) => [body.expectedVersion, body.patient.name, body.patient.phone])).toEqual([[2, 'Ada Exemple (fictional)', '+2348037654321']])
