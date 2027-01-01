@@ -175,7 +175,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
       <div className="flex flex-col gap-4 p-5">
         <div role="status" className="empty:hidden">{checking ? <p className="m-0 text-[14px] text-ink-3">Reading the result again before printing…</p> : null}</div>
         {notPrinted ? <Alert intent="warning" title="Not printed">{notPrinted}</Alert> : null}
-        {lost}
+        {givable ? lost : null}
         {correcting.length > 0 ? <Alert intent="warning" title="A correction is waiting to be checked">
           {correcting.map(execution => execution.test.name).join(', ')}: the result below is being corrected. Don’t print or give it out until the
           correction is checked and released.</Alert> : null}

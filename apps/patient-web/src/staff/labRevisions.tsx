@@ -28,14 +28,14 @@ export function sameScientistCheck(revision: LabResultRevision): { readonly text
 }
 
 /**
- * For a printout of a corrected result: which one it replaces, as an earlier paper of it may still be about. Null where no
- * earlier version was released.
+ * For a printout of a corrected result: which one it replaces, and that it replaces any before that too, as an earlier paper
+ * of it may still be about. Null where no earlier version was released.
  */
 export function replacesReleased(revisions: readonly LabResultRevision[], shown: LabResultRevision): string | null {
-  const before = revisions.filter(revision => revision.version < shown.version && (revision.releaseStatus === 'released' || revision.releasedAt))
-    .sort((one, other) => other.version - one.version)[0]
+  const [before, ...earlier] = revisions.filter(revision => revision.version < shown.version && (revision.releaseStatus === 'released' || revision.releasedAt))
+    .sort((one, other) => other.version - one.version)
   if (!before) return null
-  return before.releasedAt ? `Corrected result: replaces the one released on ${formatDateTime(before.releasedAt)}.` : 'Corrected result: replaces an earlier one.'
+  return before.releasedAt ? `Corrected result: replaces the one released on ${formatDateTime(before.releasedAt)}${earlier.length > 0 ? ', and any before it' : ''}.` : 'Corrected result: replaces an earlier one.'
 }
 
 /**

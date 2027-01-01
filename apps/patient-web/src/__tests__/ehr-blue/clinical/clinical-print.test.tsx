@@ -154,7 +154,8 @@ describe('clinical paper words', () => {
     const second = revision({ version: 2, releasedAt: '2026-10-10T08:30:00.000Z' })
     expect(of(first)).toBeNull()
     expect(of(first, second)).toBe('Corrected result: replaces the one released on 9 Oct 2026, 13:00.')
-    expect(of(first, second, revision({ version: 3 }))).toBe('Corrected result: replaces the one released on 10 Oct 2026, 09:30.')
+    // A paper of the first one may still be about, too.
+    expect(of(first, second, revision({ version: 3 }))).toBe('Corrected result: replaces the one released on 10 Oct 2026, 09:30, and any before it.')
     // A version that was never released isn't on any paper; one released at a time that isn't sent still is.
     expect(of(revision({ version: 1, releaseStatus: 'verified_not_released', releasedAt: null }), second)).toBeNull()
     expect(of(revision({ version: 1, releasedAt: null }), second)).toBe('Corrected result: replaces an earlier one.')

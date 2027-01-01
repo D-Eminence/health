@@ -84,6 +84,16 @@ describe('Print result', () => {
     expect(screen.queryByText('Not printed. Print it again.')).toBeNull()
   })
 
+  it('doesn’t ask to print it again once it can’t be printed', async () => {
+    const { answer: answered, rerender } = await press(answer(result('r1')))
+    await answered(answer(result('r1')))
+    act(() => { paper.print.mock.calls[0]![2]('refused') })
+    api.labReleasedResultsForOrder.mockResolvedValueOnce(answer(result('r1', { correctionPending: true })))
+    await act(async () => { rerender(page(1)) })
+    expect(screen.queryByRole('button', { name: 'Print result' })).toBeNull()
+    expect(screen.queryByText('Not printed. Print it again.')).toBeNull()
+  })
+
   it.each([
     ['a corrected value', corrected, /9\.8 g\/dL/],
     ['another result', answer(result('r1'), result('r2', {}, 9.8)), /9\.8 g\/dL/],

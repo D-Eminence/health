@@ -191,7 +191,7 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
         ) : null}
       </p>
       <div role="status">{loading ? <p>Loading released results…</p> : checking ? <p>Reading the results again before printing…</p> : null}</div>
-      {notPrinted}
+      {released && canPrint(released) ? notPrinted : null}
       {error ? <ErrorBox>{error}</ErrorBox> : null}
       {released && withdrew && neverReleased(released.results) ? (
         <Banner title={NEVER_RELEASED}>
