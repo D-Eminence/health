@@ -128,7 +128,9 @@ export interface WalkInRequest {
   readonly tests: readonly WalkInRequestTest[]
   /** What was given out already, as it was written down. */
   readonly handOvers?: readonly HandOver[]
-  readonly bill?: { readonly id: string; readonly number?: string; readonly status: WalkInMade['bill']['status']; readonly dueKobo: number; readonly refundDueKobo?: number } | null
+  readonly bill?: { readonly id: string; readonly number?: string; readonly status: WalkInMade['bill']['status']; readonly dueKobo: number; readonly refundDueKobo?: number
+    /** A transfer that nobody has confirmed yet. */
+    readonly pendingCheckKobo?: number } | null
   readonly laboratory?: { readonly name: string; readonly phone: string | null } | null
   /** The sample may be someone else's. */
   readonly swap?: string | null

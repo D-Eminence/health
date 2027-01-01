@@ -24,7 +24,7 @@ import { NOT_NOW, whyNot } from './handOver'
 import { HandOvers } from './HandOvers'
 import { leftText, useTries } from './handOverTries'
 import { OlderItem, useOlderItem } from './olderItem'
-import { FindRequest, RequestLink } from './RequestLinks'
+import { findAll, FindRequest, RequestLink } from './RequestLinks'
 import { useWalkInRequest } from './walkInRequest'
 import { GiveResult, Said } from './GiveResult'
 import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem } from './stage'
@@ -95,7 +95,7 @@ export function Results() {
         empty={shown.length === 0 ? { icon: FileText, title: search.trim() ? 'Nothing matches' : listsResults ? 'No results released yet' : 'Results aren’t listed here yet',
           description: search.trim() ? 'Check the spelling.' : listsResults ? 'Results show here once they are checked and released.'
             : 'Open a request from the Work list to see its result and give it to the patient.',
-          action: search.trim() ? <FindRequest facilityId={facilityId} typed={search}>Search all requests</FindRequest> : undefined } : null}>
+          action: findAll(facilityId, search) } : null}>
         <ul aria-label="Released results" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
           {shown.map(item => {
             const person = personOf(item)

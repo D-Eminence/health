@@ -7,30 +7,33 @@ import { useFocusById } from '../../../staff/focus'
 import type { WalkInRequest, WalkInRequestTest } from '../../../staff/labWalkIns'
 import { naira } from '../commerce/money'
 import { useTabReturn } from '../commerce/useTabReturn'
+import { CRITICAL_ON_PAPER } from './asFile'
 import { useEveryMinute, useLasting } from './calls'
 import { CancelTests } from './CancelTests'
 import { Said } from './GiveResult'
-import { whyNot } from './handOver'
+import { needsDoctor, whyNot } from './handOver'
 import { HandOvers } from './HandOvers'
 import { requestBanner } from './LabRequest'
 import { Owing } from './Owing'
 import { Refused } from './Refused'
 import { detailsHref, REQUESTS_HREF } from './requestSearch'
 import { ENDED } from './stage'
-import { owed, useWalkInRequest, waitsForSample } from './walkInRequest'
+import { billOf, owed, useWalkInRequest, waitsForSample } from './walkInRequest'
 
 const person = ({ name, relation }: NonNullable<WalkInRequest['details']['guardian']>) => `${name} (${relation})`
 
 const workHref = (workItemId: string) => `/provider/laboratory/work/${encodeURIComponent(workItemId)}`
 
 /** Where a test stands, in the words the other pages have for it, and the page that goes on with it: the samples have one page for all, below. */
-function standing(test: WalkInRequestTest): { readonly text: string; readonly to: string | null; readonly go: string } {
+function standing(test: WalkInRequestTest, handOvers: WalkInRequest['handOvers'] = []): { readonly text: string; readonly to: string | null; readonly go: string } {
   const work = workHref(test.workItemId)
   if (test.ended) return { text: `${ENDED}.`, to: null, go: '' }
   if (waitsForSample(test)) return { text: test.notForAge ? 'Not for this age.' : test.takeAgain ? 'A new sample is needed.' : 'Waiting for the sample.', to: null, go: '' }
   if (!test.resultId) return { text: 'Being tested.', to: work, go: 'Open the test' }
   const why = whyNot(test, 'paper')
-  return why ? { text: why, to: work, go: 'Open the test' } : { text: 'Ready to give out.', to: `/provider/laboratory/results/${encodeURIComponent(test.workItemId)}`, go: 'Give the result' }
+  if (why) return { text: why, to: work, go: 'Open the test' }
+  const gone = handOvers.some(of => of.workItemIds?.includes(test.workItemId) && !of.wrongAddress)
+  return { text: needsDoctor(test) ? CRITICAL_ON_PAPER : gone ? 'Given out before.' : 'Ready to give out.', to: `/provider/laboratory/results/${encodeURIComponent(test.workItemId)}`, go: 'Give the result' }
 }
 
 /**
@@ -49,28 +52,30 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
   useEffect(() => { if (request) onRead(request) }, [request, onRead])
   const focus = useFocusById()
   const [said, setSaid] = useState('')
-  const [moved, setMoved] = useState('')
+  const [moved, setMoved] = useState({ why: '', times: 0 })
+  /** The button goes with the words it stands beside. */
+  const again = () => { read.reload(); focus('lab-record-title') }
   const error = read.status === 'off' ? 'This request can’t be read here.' : read.error
   const title = <span id="lab-record-title" tabIndex={-1} className="outline-none">{request ? `Request ${request.request.number}` : 'Request'}</span>
 
   if (!request) return <FormPage wide title={title} back={back}>
-    <PageState loading={read.status === 'loading'} error={error} hasData={false} onRetry={read.reload} what="the request">{null}</PageState>
+    <PageState loading={read.status === 'loading'} error={error} hasData={false} onRetry={again} what="the request">{null}</PageState>
   </FormPage>
   const { details, bill, tests, request: { takenAt, takenBy, outside, clinicalNote, priority } } = request
   const waiting = permissions.includes('lab.specimen.collect') ? tests.find(test => waitsForSample(test) && !test.notForAge) : undefined
   /** Where there is nothing to pay and nothing to give back. */
-  const settled = !bill || bill.status === 'void' ? 'Nothing is on a bill.' : owed({ billId: bill.id, status: bill.status, dueKobo: bill.dueKobo }) || bill.refundDueKobo ? '' : 'Nothing is owed.'
+  const due = billOf(request), settled = bill?.refundDueKobo || (due && owed(due)) ? '' : due ? 'Nothing to pay now.' : 'Nothing is on a bill.'
   return <FormPage wide title={title} back={back} description={`Taken ${formatDateTime(takenAt)}${takenBy ? ` by ${takenBy}` : ''}`}
     actions={priority === 'urgent' ? <Badge tone="danger">Urgent</Badge> : undefined}>
     {requestBanner(details)}
-    {error ? <Alert intent="warning" title="Couldn’t load the request again" action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>{error}</Alert> : null}
+    {error ? <Alert intent="warning" title="Couldn’t load the request again" action={<Button size="sm" icon={RotateCcw} onClick={again}>Try again</Button>}>{error}</Alert> : null}
     {request.swap ? <Alert intent="warning" live={false}>The sample may be someone else’s.</Alert> : null}
     <div id="lab-request-said" tabIndex={-1} className="outline-none empty:hidden"><Said>{said}</Said></div>
-    {moved ? <Refused focused text={moved} /> : null}
+    {moved.why ? <Refused key={moved.times} focused text={moved.why} /> : null}
     <Card aria-labelledby="lab-request-tests">
       <CardHeader as="h2" titleId="lab-request-tests" title={tests.length === 1 ? 'Test' : 'Tests'} />
       <ul aria-labelledby="lab-request-tests" className="m-0 list-none divide-y divide-line p-0">
-        {tests.map(test => { const { text, to, go } = standing(test); return <li key={test.workItemId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
+        {tests.map(test => { const { text, to, go } = standing(test, request.handOvers); return <li key={test.workItemId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
           <div className="min-w-0 flex-[1_1_14rem]">
             <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{test.testName}</p>
             <p className="m-0 text-[14px] text-ink-2">{text}{test.sample && !test.ended ? ` Drawn ${formatDateTime(test.sample.collectedAt)}.` : ''}</p>
@@ -82,11 +87,13 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
         {waiting ? <Button variant="primary" to={workHref(waiting.workItemId)} iconRight={ArrowRight}>Take the sample</Button> : null}
         {permissions.includes('lab.walk-in.create') ? <CancelTests facilityId={facilityId} requestId={requestId} tests={tests} subject={requestBanner(details, true)}
           onDone={(cancelled, answer) => {
-            setMoved('')
-            setSaid([`Cancelled: ${cancelled.map(test => test.testName).join(', ')}.`, answer.refundDueKobo > 0 ? `Money to give back: ${naira(answer.refundDueKobo)}.` : ''].filter(Boolean).join(' '))
+            const names = (of: readonly WalkInRequestTest[]) => of.map(test => test.testName).join(', ')
+            const stay = cancelled.filter(test => answer.linesStay.includes(test.workItemId))
+            setMoved(({ times }) => ({ why: '', times }))
+            setSaid([`Cancelled: ${names(cancelled)}.`, stay.length > 0 ? `Still on the bill: ${names(stay)}.` : '', answer.refundDueKobo > 0 ? `Money to give back: ${naira(answer.refundDueKobo)}.` : ''].filter(Boolean).join(' '))
             read.reload(); focus('lab-request-said')
           }}
-          onMoved={why => { setSaid(''); setMoved(why); read.reload() }} /> : null}
+          onMoved={why => { setSaid(''); setMoved(({ times }) => ({ why, times: times + 1 })); read.reload() }} /> : null}
       </div>
     </Card>
     <Card>

@@ -37,7 +37,7 @@ import { CALLS_PERMISSION } from './calls'
 import { CallsCard } from './CallsCard'
 import { LabRequest } from './LabRequest'
 import { OlderItem, useOlderItem } from './olderItem'
-import { FindRequest } from './RequestLinks'
+import { findAll, FindRequest } from './RequestLinks'
 import { TakeSample } from './TakeSample'
 import { walkInRank, walkInSays } from './walkInRow'
 import {
@@ -160,8 +160,6 @@ export function Laboratory() {
       item.priority, item.orderRoute?.orderingFacilityName, item.orderRoute?.reference])
   })
   const sampleNumber = /^LAB-/i.test(search.trim()) ? search.trim().toUpperCase() : ''
-  /** What was typed, as it is looked for among the requests: a sample's number is none of theirs. */
-  const typedRequest = sampleNumber ? '' : search
   const groups = groupsOf(searched)
   const count = (stage: LabStage) => groups.filter(group => group.stage === stage).length
   // Today's work list sends nothing past the sample, so it can't tell what is finished (as on Results).
@@ -276,7 +274,7 @@ export function Laboratory() {
           {/* Busy while the list is read, but never disabled: a disabled button would lose the focus it has. */}
           <Button icon={RotateCcw} aria-busy={list.loading || undefined} aria-disabled={list.loading || undefined}
             onClick={() => { if (!list.loading) void list.refresh() }}>Refresh</Button>
-          <FindRequest facilityId={workFacility} typed={typedRequest}>Find a request</FindRequest>
+          <FindRequest facilityId={workFacility} typed={search}>Find a request</FindRequest>
           {/* A walk-in request is the lab counter, which no Health ID release serves yet (not part of billing release 1): offered
               only where its page is (labCounterOpen, commerce/served.ts), never at a facility only because billing answers there. */}
           {permissions.includes('lab.walk-in.create') && labCounterOpen(facilityId) ? <Button variant="primary" icon={Plus} to="/provider/laboratory/new">New request</Button> : null}
@@ -314,7 +312,7 @@ export function Laboratory() {
           title: search.trim() ? 'Nothing matches' : stage === 'done' && !listsStage ? 'Finished requests aren’t listed here yet' : EMPTY_TITLE[stage],
           description: search.trim() ? 'Check the spelling, or try another stage.' : stage === 'collect' ? 'New requests show here.'
             : stage === 'done' && !listsStage ? 'For now a finished request still shows under Testing. Open it there to see its result.' : undefined,
-          action: typedRequest.trim() ? <FindRequest facilityId={workFacility} typed={typedRequest}>Search all requests</FindRequest> : undefined } : null}>
+          action: findAll(workFacility, search) } : null}>
         <ul aria-label={STAGE_LABEL[stage]} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
           {shown.map(group => <RequestCard key={group.key} group={group} settings={settings} onOpen={open} taken={taken} counter={labCounterOpen(facilityId)}
             onTakePayment={takes ? takePayment : undefined}

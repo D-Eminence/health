@@ -3,7 +3,7 @@ import { Search } from 'lucide-react'
 import { Button } from '../../../kasuwa/ui'
 import { fromHere } from '../../clinical/parts/cameFrom'
 import { labCounterOpen } from '../commerce/served'
-import { keepSearch, requestHref, REQUESTS_HREF } from './requestSearch'
+import { asRequest, keepSearch, requestHref, REQUESTS_HREF } from './requestSearch'
 
 /** A request's number, which opens the whole request; from there, Back leads here again. */
 export function RequestLink({ requestId, number }: { readonly requestId: string; readonly number: string }) {
@@ -15,5 +15,8 @@ export function RequestLink({ requestId, number }: { readonly requestId: string;
 export function FindRequest({ facilityId, typed, children }: { readonly facilityId: string; readonly typed: string; readonly children: string }) {
   const navigate = useNavigate()
   return labCounterOpen(facilityId)
-    ? <Button icon={Search} onClick={() => { if (typed.trim()) keepSearch(facilityId, typed); navigate(REQUESTS_HREF) }}>{children}</Button> : null
+    ? <Button icon={Search} onClick={() => { if (asRequest(typed).trim()) keepSearch(facilityId, asRequest(typed)); navigate(REQUESTS_HREF) }}>{children}</Button> : null
 }
+/** The same where the list's own search finds nothing: nothing at all where there is no such page, or nothing to look for there. */
+export const findAll = (facilityId: string, typed: string) => labCounterOpen(facilityId) && asRequest(typed).trim()
+  ? <FindRequest facilityId={facilityId} typed={typed}>Search all requests</FindRequest> : undefined
