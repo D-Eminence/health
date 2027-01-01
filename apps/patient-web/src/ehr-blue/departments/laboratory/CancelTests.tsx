@@ -1,0 +1,103 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Ban } from 'lucide-react'
+import { ConfirmSheet } from '../../../kasuwa/parts'
+import { Button, Field, Textarea } from '../../../kasuwa/ui'
+import { staffApi } from '../../../staff/api'
+import type { CancelTestsInput, TestsCancelled, WalkInRequestTest } from '../../../staff/labWalkIns'
+import { isLostAnswer } from '../commerce/api'
+import { reasonOf } from '../commerce/stillUnsure'
+import { Refused } from './Refused'
+import { Choose, Tick } from './Tick'
+import { walkInAnswer } from './walkInAnswer'
+
+const REASONS = ['The patient doesn’t want it', 'No sample could be taken', 'Not for this age', 'Asked for by mistake'] as const
+const OTHER = 'other'
+const REASON_MIN = 8
+const REASON_MAX = 500
+
+/** Those that can be cancelled: a result that is there is corrected or withdrawn instead. */
+export const cancellable = (tests: readonly WalkInRequestTest[]) => tests.filter(test => !test.ended && !test.resultId)
+
+/**
+ * "Cancel tests", for what was asked for at the counter and has no result yet: which, and why. One whose sample was never taken comes
+ * off the bill, also when it was paid; one whose sample was taken stays on it.
+ */
+export function CancelTests({ facilityId, requestId, tests, subject, onDone, onMoved }: {
+  readonly facilityId: string; readonly requestId: string; readonly tests: readonly WalkInRequestTest[]; readonly subject: ReactNode
+  readonly onDone: (cancelled: readonly WalkInRequestTest[], answer: TestsCancelled) => void
+  /** The sheet is closed, and what is shown is to be read again: `why` where the request isn't as it was, or '' where an answer never came. */
+  readonly onMoved: (why: string) => void
+}) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
+  const [reason, setReason] = useState('')
+  const [other, setOther] = useState('')
+  const [problem, setProblem] = useState<{ readonly at: 'tests' | 'reason' | 'other'; readonly text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [refused, setRefused] = useState('')
+  /** The press whose answer never came: the same one again goes with the same key. */
+  const lost = useRef<{ readonly said: string; readonly key: string } | null>(null)
+  const gone = useRef(false)
+  useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
+
+  function start() {
+    setChosen(new Set(tests.length === 1 ? [tests[0]!.workItemId] : []))
+    setReason(''); setOther(''); setProblem(null); setRefused('')
+    setOpen(true)
+  }
+  function close() {
+    setOpen(false)
+    if (lost.current) onMoved('')
+  }
+  function lacks(at: 'tests' | 'reason' | 'other', text: string, box: string) { setProblem({ at, text }); setRefused(''); document.getElementById(box)?.focus() }
+
+  async function save() {
+    if (busy) return
+    // The request is read again while the sheet is open: one that was ended meanwhile isn't sent.
+    const these = tests.filter(test => chosen.has(test.workItemId)), typed = other.trim().replace(/\s+/g, ' ')
+    if (these.length === 0) return lacks('tests', 'Tick at least one test.', `${id}-${tests[0]?.workItemId}`)
+    if (!reason) return lacks('reason', 'Choose why.', `${id}-why-0`)
+    if (reason === OTHER && typed.length < REASON_MIN) return lacks('other', `Write at least ${REASON_MIN} characters.`, `${id}-other`)
+    const input: CancelTestsInput = { workItemIds: these.map(test => test.workItemId), reason: reason === OTHER ? typed : reason }
+    const said = JSON.stringify(input)
+    const key = lost.current?.said === said ? lost.current.key : crypto.randomUUID()
+    setBusy(true); setProblem(null); setRefused('')
+    const came = await walkInAnswer(staffApi.cancelLabWalkInTests(facilityId, requestId, input, key))
+    lost.current = isLostAnswer(came) ? { said, key } : null
+    if (gone.current) return
+    setBusy(false)
+    if (came.ok) { setOpen(false); onDone(these, came.data); return }
+    if (lost.current) { setRefused('We don’t know yet if this was saved. Press the same button again: it can’t be saved twice.'); return }
+    if (!came.notAvailable && (came.status === 404 || came.status === 409)) { setOpen(false); onMoved(reasonOf(came)); return }
+    setRefused(reasonOf(came))
+  }
+  const wrong = (at: 'tests' | 'reason' | 'other') => problem?.at === at ? `${id}-wrong` : undefined
+  const lacking = (at: 'tests' | 'reason') => problem?.at === at ? <p id={`${id}-wrong`} className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null
+
+  return <>
+    <Button id="lab-cancel-tests" variant="danger" icon={Ban} onClick={start}>{tests.length === 1 ? 'Cancel this test' : 'Cancel tests'}</Button>
+    <ConfirmSheet open={open} onClose={close} busy={busy} destructive subject={subject} title={tests.length === 1 ? 'Cancel this test' : 'Cancel tests'} closeLabel="Go back"
+      confirmLabel={busy ? 'Saving…' : chosen.size > 1 ? 'Cancel these tests' : 'Cancel the test'} onConfirm={() => void save()}
+      effect="Nothing more is done for a test that is cancelled, and no result comes." undo="It can’t be brought back. To do it after all, take a new request.">
+      <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+        <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+          <legend className="mb-2 p-0 text-[15px] font-semibold text-ink">Which tests?</legend>{lacking('tests')}
+          {tests.map(test => <Tick key={test.workItemId} id={`${id}-${test.workItemId}`} on={chosen.has(test.workItemId)} describedBy={wrong('tests')}
+            onTick={on => { setProblem(null); setChosen(current => { const next = new Set(current); if (on) next.add(test.workItemId); else next.delete(test.workItemId); return next }) }}>
+            {test.testName}<span className="block text-[14px] text-ink-2">{test.sample ? 'The sample was taken: it stays on the bill.' : 'No sample yet: it comes off the bill.'}</span></Tick>)}
+        </fieldset>
+        <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+          <legend className="mb-2 p-0 text-[15px] font-semibold text-ink">Why?</legend>{lacking('reason')}
+          {[...REASONS, OTHER].map((why, at) => <Choose key={why} id={`${id}-why-${at}`} name={`${id}-why`} on={reason === why} describedBy={wrong('reason')}
+            onChoose={() => { setProblem(null); setReason(why) }}>{why === OTHER ? 'Another reason' : why}</Choose>)}
+        </fieldset>
+        {reason === OTHER ? <Field label="What is the reason?" htmlFor={`${id}-other`} error={problem?.at === 'other' ? problem.text : undefined} errorId={`${id}-wrong`}>
+          <Textarea id={`${id}-other`} rows={3} value={other} maxLength={REASON_MAX} aria-invalid={problem?.at === 'other' || undefined} aria-describedby={wrong('other')}
+            onChange={event => { setProblem(null); setOther(event.target.value) }} />
+        </Field> : null}
+      </fieldset>
+      {refused ? <Refused focused text={refused} /> : null}
+    </ConfirmSheet>
+  </>
+}

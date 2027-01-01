@@ -192,9 +192,10 @@ export const yearsOf = (item: LabWorkItem) => wholeYears(item.walkIn?.age, item.
 /** Whom pregnancy and the last period are asked of. */
 export const mayBePregnant = (sex: string | null, years: number | null) => sex?.toLowerCase() === 'female' && (years === null || (years >= 10 && years <= 55))
 
-function ageOf(item: LabWorkItem): string | null {
-  const said = item.walkIn?.age, years = yearsOf(item)
-  return said && said.unit !== 'years' ? ageText(said) : babysAge(item.patient?.dateOfBirth ?? null) ?? (years === null ? null : `${years} y`)
+/** "34 y", or a baby's in months or days: from the date of birth, or the age a walk-in gave. */
+export function ageWords(said: WalkInAge | null | undefined, dateOfBirth: string | null | undefined): string | null {
+  const years = wholeYears(said, dateOfBirth)
+  return said && said.unit !== 'years' ? ageText(said) : babysAge(dateOfBirth ?? null) ?? (years === null ? null : `${years} y`)
 }
 
 export const sexWord = (sex: string | null | undefined) => sex ? sex.replace(/^./, letter => letter.toUpperCase()) : null
@@ -202,7 +203,7 @@ export const sexWord = (sex: string | null | undefined) => sex ? sex.replace(/^.
 export function personOf(item: LabWorkItem): LabPerson {
   const patient = item.patient
   return {
-    name: patient?.fullName ?? patientLabel(item), age: ageOf(item), sex: sexWord(patient?.sex),
+    name: patient?.fullName ?? patientLabel(item), age: ageWords(item.walkIn?.age, patient?.dateOfBirth), sex: sexWord(patient?.sex),
     dateOfBirth: patient?.dateOfBirth ?? null,
     // Routed work's Health ID comes from the sending facility; own work carries no patient details until the backend sends them.
     hidText: item.walkIn ? 'No Health ID' : patient?.healthIdLast4 ? `Health ID ending ${patient.healthIdLast4}`

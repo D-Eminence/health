@@ -1,6 +1,6 @@
 import { counterPageListed, counterPriceListListed } from '../commerce/page'
 import { Navigate, useLocation } from 'react-router-dom'
-import { CalendarCheck, ClipboardList, FileText, FlaskConical, Phone, Plus, SlidersHorizontal, Tags } from 'lucide-react'
+import { CalendarCheck, ClipboardList, FileText, FlaskConical, Phone, Plus, Search, SlidersHorizontal, Tags } from 'lucide-react'
 import type { StaffSession } from '../../../staff/api'
 import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
 import type { EhrBluePage } from '../types'
@@ -18,6 +18,7 @@ import { Calls } from './CallPage'
 import { CALLS_PERMISSION } from './calls'
 import { Laboratory } from './Laboratory'
 import { NewRequest } from './NewRequest'
+import { Requests } from './Requests'
 import { Results } from './Results'
 
 /**
@@ -84,6 +85,9 @@ export const labPages: EhrBluePage[] = [
   // One call to make, opened from the work list: never listed and no tab.
   { path: 'laboratory/calls/*', group: GROUP, label: 'Calls', permission: CALLS_PERMISSION, status: 'partial', listed: () => false,
     icon: icon(Phone), element: <Calls />, visible: labCounterShown },
+  // A request found again, however old, opened from the work list or Results: never listed and no tab.
+  { path: 'laboratory/requests/*', group: GROUP, label: 'Find a request', permission: 'lab.work-item.read', status: 'partial', keepsState: true, listed: () => false,
+    icon: icon(Search), element: <Requests />, visible: labCounterShown, refusal: <LabUnavailable /> },
   { path: 'laboratory/results/*', group: GROUP, label: 'Results', tabOf: 'laboratory', permission: 'lab.work-item.read', status: 'partial', keepsState: true,
     icon: icon(FileText), element: <Results />, refusal: <LabUnavailable /> },
   { path: 'laboratory/tests', group: GROUP, label: 'Tests & prices', tabOf: 'laboratory', permission: 'billing.catalogue.read', status: 'partial',
