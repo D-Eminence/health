@@ -4603,3 +4603,24 @@ coordinator's points on health#460.
   `Laboratory.tsx`, `LabRequest.tsx`, `GiveResult.tsx`, `Results.tsx`, `WithdrawResult.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of
   routes (`packages/contracts`), a refusal's `rule` (`packages/http`), the stand-in server.
 - **Tests:** `TakeSample.test.tsx` (new), and the neighbours that used the old form of a walk-in. Made-up people only.
+
+## 2027-01-01: The laboratory's calls to make (demo facilities only)
+
+- **"Calls to make" stands above the work list,** and before End of day: a critical result, a critical one that isn't checked
+  yet, a result that changed or was taken back, and a new sample that is needed. The most urgent first, each with the time it
+  is due and never later than. A list that can't be read says so, and never that there is nobody to call.
+- **One page for a call:** whom (the patient, who came with them, a second contact, the doctor on the paper, a hospital's doctor
+  who rings), how, who is speaking, what to say, and what happened. Nothing is chosen or ticked beforehand. The result is said
+  only after they gave their name and date of birth, and only where the test may be told by phone.
+- **Nobody reached:** it stays on the list, with how often and when it was tried. Only a call in which the right person was told
+  takes it off, and the server decides that.
+- **Before the check** the patient may be warned. It says so, and the full call is made after the check.
+- **"Hand on for the night"** writes down who goes on with the calls. They stay on the list until somebody is reached.
+- **A "Call" button** also on the test's own page and where a new sample is needed.
+- **A save whose answer is lost** says so, and the same press sends the same call again. A call that a colleague closed meanwhile counts as done.
+- **Order:** after "Take the sample". The laboratory's server doesn't have these routes yet; until then no list shows. Real
+  facilities don't see any of it.
+- **Code:** `laboratory/calls.ts`, `CallsCard.tsx`, `CallPage.tsx` (new), `LabRequest.tsx`, `TakeSample.tsx`, `Laboratory.tsx`,
+  `page.tsx`, `commerce/EndOfDay.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes
+  (`packages/contracts`), a refusal's `allowedAt` (`packages/http`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `LabCalls.test.tsx` (new). Made-up people only.
