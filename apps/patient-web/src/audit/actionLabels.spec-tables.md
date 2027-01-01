@@ -3,7 +3,8 @@
 The first two columns of the spec's two tables (D-Eminence/health#75), copied as written. actionLabels.test.ts
 checks that actionLabels.ts holds exactly these labels. Change both together when the spec changes. 63 rows were added
 on #265 for actions the backend (hid-system afec3f75) writes that the spec did not list yet, and one on 30 December
-2026 (`identity.outreach-invitation.accept-with-login`); the spec needs them too.
+2026 (`identity.outreach-invitation.accept-with-login`); the words of `ehr.record.read` for an `outreach-record` came on 1 January
+2027. The spec needs them too.
 
 ## Labels
 
@@ -161,7 +162,7 @@ on #265 for actions the backend (hid-system afec3f75) writes that the spec did n
 | `ehr.prescription.pharmacy-handoff.eligibility-checked` | Checked a prescription could go to this facility's pharmacy |
 | `ehr.prescription.read` | Opened a prescription |
 | `ehr.prescription.update` | Updated a prescription |
-| `ehr.record.read` | Viewed the health information a patient entered themself // if resource offline-chart-section: Viewed part of a patient's record on a device while offline |
+| `ehr.record.read` | Viewed the health information a patient entered themself // if resource offline-chart-section: Viewed part of a patient's record on a device while offline // if resource outreach-record: Opened what was recorded at an outreach |
 | `ehr.staff.chat.context.read` | Record assistant read the earlier conversation about a patient |
 | `ehr.staff.chat.evidence.read` | Record assistant read the parts of a patient's record this staff member may see |
 | `ehr.staff.chat.history.bindings.read` | Record assistant rechecked its sources |

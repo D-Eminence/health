@@ -1,9 +1,10 @@
 import { formatPhone, formatTime } from '@hid/ui/display'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   EhrBadge, EhrButton, EhrCard, EhrField, EhrInput, EhrPageHeading, EhrSampleBanner, EhrSelect, EhrTextarea, type EhrBadgeTone,
 } from '@hid/ui/ehr'
+import { wholeNumber } from '../../../typedNumber'
 import { SAMPLE_DEPARTMENTS } from '../sample/store'
 
 /**
@@ -98,6 +99,14 @@ export function PlatformReviewSample() {
 function PresencePolicy() {
   const [policy, setPolicy] = useState({ enabled: true, offline: true, away: '5', critical: true })
   const [saved, setSaved] = useState(false)
+  const [awayProblem, setAwayProblem] = useState('')
+  const awayRef = useRef<HTMLInputElement>(null)
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+    const problem = wholeNumber(policy.away) >= 1 ? '' : 'Enter whole minutes, 1 or more, like 5.'
+    setAwayProblem(problem); setSaved(!problem)
+    if (problem) awayRef.current?.focus()
+  }
   const check = (key: 'enabled' | 'offline' | 'critical', label: string) => (
     <label className="hid-ehr-blue-check">
       {label}
@@ -107,12 +116,12 @@ function PresencePolicy() {
   )
   return (
     <EhrCard title="Facility presence policy" titleLevel={3}>
-      <form noValidate className="hid-ehr-blue-form-grid" aria-label="Facility presence policy"
-        onSubmit={event => { event.preventDefault(); setSaved(true) }}>
+      <form noValidate className="hid-ehr-blue-form-grid" aria-label="Facility presence policy" onSubmit={save}>
         <div className="hid-ehr-blue-stack">
           {check('enabled', 'Enable facility presence')}
-          <EhrField label="Away after inactivity (minutes)">
-            <EhrInput type="number" min={1} value={policy.away} onChange={event => { setSaved(false); setPolicy({ ...policy, away: event.target.value }) }} />
+          <EhrField label="Away after inactivity (minutes)" error={awayProblem || undefined}>
+            <EhrInput ref={awayRef} inputMode="numeric" autoComplete="off" value={policy.away}
+              onChange={event => { setSaved(false); setAwayProblem(''); setPolicy({ ...policy, away: event.target.value }) }} />
           </EhrField>
         </div>
         <div className="hid-ehr-blue-stack">
@@ -136,6 +145,8 @@ export function FacilityProfileSample() {
   const [hospital, setHospital] = useState({ name: 'Fictional Cedar Hospital', phone: '08000000000', email: 'hospital@example.test', address: '1 Example Road' })
   const [problems, setProblems] = useState<Partial<Record<keyof typeof HOSPITAL_FIELDS, string>>>({})
   const [operations, setOperations] = useState({ hours: '', beds: '0', services: '', licence: '', cac: '', registryId: '', director: '' })
+  const [bedsProblem, setBedsProblem] = useState('')
+  const bedsRef = useRef<HTMLInputElement>(null)
   const [departments, setDepartments] = useState<readonly string[]>(['General Outpatient', 'Emergency', 'Inpatient', 'Laboratory', 'Pharmacy'])
   const [history, setHistory] = useState<readonly { readonly at: string; readonly fields: string }[]>([])
   const record = (fields: readonly string[]) => setHistory(current => [
@@ -148,10 +159,16 @@ export function FacilityProfileSample() {
     setProblems(found)
     if (Object.keys(found).length === 0) record(Object.values(HOSPITAL_FIELDS))
   }
-  const operation = (key: keyof typeof OPERATIONS_FIELDS, type = 'text') => (
+  const saveOperations = (event: FormEvent) => {
+    event.preventDefault()
+    const problem = !operations.beds.trim() || wholeNumber(operations.beds) >= 0 ? '' : 'Enter a whole number of beds, with no comma, point or space, like 1250.'
+    setBedsProblem(problem)
+    if (problem) bedsRef.current?.focus()
+    else record(['Operations & regulatory details'])
+  }
+  const operation = (key: keyof typeof OPERATIONS_FIELDS) => (
     <EhrField label={OPERATIONS_FIELDS[key]}>
-      <EhrInput type={type} min={type === 'number' ? 0 : undefined} value={operations[key]}
-        onChange={event => setOperations({ ...operations, [key]: event.target.value })} />
+      <EhrInput value={operations[key]} onChange={event => setOperations({ ...operations, [key]: event.target.value })} />
     </EhrField>
   )
   // As the design does: the first letters of the name's first two words ("FC").
@@ -179,13 +196,16 @@ export function FacilityProfileSample() {
           <div className="hid-ehr-blue-full"><EhrButton type="submit">Save hospital details</EhrButton></div>
         </form>
         <form noValidate aria-labelledby="hid-ehr-blue-operations" className="hid-ehr-blue-form-grid"
-          onSubmit={event => { event.preventDefault(); record(['Operations & regulatory details']) }}>
+          onSubmit={saveOperations}>
           <div className="hid-ehr-blue-full">
             <h3 id="hid-ehr-blue-operations" className="hid-ehr-blue-subheading">Operations & regulatory details</h3>
             <p className="hid-ehr-blue-flush">Verification: Not submitted. Changes to licence, CAC, registry ID or Medical Director require re-verification.</p>
           </div>
           {operation('hours')}
-          {operation('beds', 'number')}
+          <EhrField label={OPERATIONS_FIELDS.beds} error={bedsProblem || undefined}>
+            <EhrInput ref={bedsRef} inputMode="numeric" autoComplete="off" value={operations.beds}
+              onChange={event => { setBedsProblem(''); setOperations({ ...operations, beds: event.target.value }) }} />
+          </EhrField>
           <EhrField label="Departments" hint="Hold Ctrl (Cmd on a Mac) to choose more than one.">
             <EhrSelect multiple className="hid-ehr-blue-multi" value={[...departments]}
               onChange={event => setDepartments(Array.from(event.target.selectedOptions, option => option.value))}>

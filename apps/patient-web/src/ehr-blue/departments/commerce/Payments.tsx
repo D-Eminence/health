@@ -253,7 +253,7 @@ function BillCard({ facilityId, bill, onPay, onView }: {
   readonly facilityId: string; readonly bill: Bill; readonly onPay: (() => void) | null; readonly onView: () => void
 }) {
   const lines = bill.lines.filter(line => !line.cancelled)
-  const what = lines.map(line => line.quantity > 1 ? `${line.name} × ${line.quantity}` : line.name).join(', ')
+  const what = lines.map(line => line.quantity > 1 ? `${line.quantity} × ${line.name}` : line.name).join(', ')
   const waiting = waitingForCheckKobo(bill)
   const refunded = refundedSale(bill)
   const ending = healthIdEnding(bill.patient)

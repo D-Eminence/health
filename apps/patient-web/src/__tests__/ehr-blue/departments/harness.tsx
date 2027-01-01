@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { act, render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import type { WalkInRequest, WalkInRequestTest, WalkInRow } from '../../../staff/labWalkIns'
 
 /**
  * Shared helpers for the blue department pages' tests. All data is fictional:
@@ -47,6 +48,24 @@ export function fakeFacility(permissions: string[], overrides: Partial<FakeFacil
     ...overrides,
   }
 }
+
+/** What the laboratory's server says of a walk-in on a row of the work list: nothing asked for, unless `overrides` says so. */
+export const walkInRow = (overrides: Partial<WalkInRow> = {}): WalkInRow => ({
+  requestId: 'lr-1', number: 'L-000121', age: null, tube: 'Purple top (EDTA), 1 tube', private: false, takeAgain: false, checkAgain: false, notForAge: false,
+  swap: null, flagNotSet: false, waitingCheckSince: null, ended: null, call: null, ...overrides,
+})
+
+/** One test of a walk-in's request, its sample still to be taken. */
+export const walkInTest = (workItemId = 'work-item-1', overrides: Partial<WalkInRequestTest> = {}): WalkInRequestTest => ({
+  workItemId, testName: 'Full blood count', private: false, tube: 'Purple top (EDTA), 1 tube', sample: null, takeAgain: false, checkAgain: false, notForAge: false,
+  ended: null, resultId: null, ...overrides,
+})
+
+/** The whole request, as its own page reads it. */
+export const walkInRequest = (details: Partial<WalkInRequest['details']> = {}, tests: readonly WalkInRequestTest[] = [walkInTest()], request: Partial<WalkInRequest['request']> = {}): WalkInRequest => ({
+  request: { id: 'lr-1', number: 'L-000121', takenAt: '2026-10-09T08:00:00.000Z', priority: 'routine', outside: null, clinicalNote: null, ...request },
+  detailsVersion: 1, details: { name: 'Ada Example (fictional)', phone: '+2348031234567', secondContact: null, guardian: null, ...details }, tests,
+})
 
 /** What useStaff() answers for a signed-in member working at `facility`. */
 export function staffContext(facility: FakeFacility | undefined) {

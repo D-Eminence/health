@@ -400,6 +400,8 @@ describe('a paper prescription', () => {
     expect(screen.getByRole('link', { name: 'Sell at the counter' }).getAttribute('href')).toBe('/provider/pharmacy/sell')
     const add = screen.getByRole('button', { name: 'Add and pick' })
     expect(add).toHaveProperty('disabled', true)
+    // Once it is on, a quantity that was not taken holds it back, as it does Take payment (Stepper.test.tsx).
+    expect(add.matches('[data-main]')).toBe(true)
     fireEvent.click(add)
     expect(walkIn).not.toHaveBeenCalled()
     expect(screen.queryByText(/Take or choose a photo/)).toBeNull()
@@ -532,8 +534,12 @@ describe('Sales & receipts', () => {
       status: 'recorded' as const, receiptNumber: 'R-2026-000612' }
     commerceApi.bill = async () => ok(madeSale({ id: 'sale-9', status: 'paid', paidKobo: 0, dueKobo: 0, payments: [waiver] }))
     renderDept(<Sales />)
-    expect(await screen.findByRole('button', { name: 'Print receipt' })).toBeTruthy()
+    const printReceipt = await screen.findByRole('button', { name: 'Print receipt' })
     expect(screen.queryByRole('button', { name: 'Refund' })).toBeNull()
+    // The browser refuses to print it: said among the buttons, which stay in view on a phone.
+    vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('refused') })
+    fireEvent.click(printReceipt)
+    expect(screen.getByText('Not printed. Print it again.').closest('[data-form-actions]')).toBe(printReceipt.closest('[data-form-actions]'))
   })
 
   it('dates an earlier sale, in All and on its own page, by the shared Lagos date helper: its date and time, never “ago”', async () => {

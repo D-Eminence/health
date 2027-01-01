@@ -4180,6 +4180,28 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   words, and that the Health ID alone still finds a patient who has been there.
 - The pin of identity-api moves to its live commit, 2c7bf2ae.
 
+## 2027-01-01: number and date boxes left over, and the comma
+
+- **A comma is read only as what it is.** In a money box a comma or a space is for thousands, with three digits after it
+  ("1,250", "1,250.00", "1 250"). Anything else stays as it was typed and is refused, with how to write it: "Write
+  thousands like 1,250 and kobo after a point, like 1,250.50." (`parseNaira` and `amountWords` in `commerce/money.ts`).
+  In the price list's form, Save goes back to the price that is wrong.
+- **More number boxes are text boxes with the number keyboard:** the quantity between minus and plus at a counter sale,
+  the age at the laboratory's New request and on the older Outreach page, the amounts on the admin's Pricing page, and the
+  sample pages. In the counter's box only a whole number becomes the quantity; with anything else the one from before
+  stays, and the page says so. Every other press works at once, but Take payment waits until those words have been on the
+  screen for a moment: before that, a press on it goes back to the box, by hand, by keyboard or with a screen reader.
+- **A box keeps what is typed or pasted,** and says what to write where it is no number it can take: "The reading missed…"
+  (0 to 200), a campaign's version on the admin pages, a clinic's minutes, the estimated age at the emergency department.
+- **Dates** (`typedDate.ts`). A date typed by half, and a year of two digits, are said at the box, and nothing is sent: the date of birth in the patient searches, with a NIN check and at an
+  incoming order, the arrival time at the emergency department, the date on a paper prescription, the day of a record a
+  patient adds, and From and To on the admin's Audit page. A date of birth can't be after today in Lagos.
+  Where a browser doesn't tell the page that a date is half typed, it still reads as empty.
+- The limits are the same as before.
+- **Tests:** `money.test.ts`, `Stepper.test.tsx`, `typedDate.test.ts`, and the tests of each page. The changed pages were
+  looked at in Chromium and WebKit at 320, 390 and 1280 px, but for incoming orders and the pages no longer shown.
+  Made-up people only.
+
 ## 2026-12-31: the first allergy on the front of the Health ID card, or "See list"
 
 - The front has room for about ten letters of the first allergy. Where that
@@ -4267,7 +4289,491 @@ coordinator's points of 29 December.
   row counts as a long number (`STAMPS` in `supportPrivacy.ts`). It answers at once for both.
 - **Tests:** `EhrBlueSupportChat.test.tsx`.
 
-## 2027-01-01: the card by email, opened with a code, is built and stays off
+## 2027-01-01: dialogs stand on the screen in every browser
+
+- A page's dialogs, drawers and the record chat's source panel are drawn in a place of their own at the end of the
+  page's shell (`kasuwa/screenLayer.tsx`), beside the page and not inside it. The page is a style container
+  (`@container`), and until 2024 browsers laid what is fixed in such a box over the box, not over the screen.
+- The place is inside the shell, not at the end of the document: a dialog still hides, and can't be used, with the
+  workspace it belongs to (session check, a question about signing out), and keeps the shell's look and print rules. A
+  part of a page that hides takes its open dialog with it, as before. Outreach's "No signal" page has the same place.
+- A question opened from a drawer is drawn over it, outside the drawer's own scrolling box.
+- The allergy list of the Health ID card stands there too, and no longer beside the whole page, where it didn't hide with it.
+- A receipt printed from an open dialog prints once, whole, at the top of its first page, and no empty page follows it, on
+  80 mm paper and on A4: what holds the receipt doesn't place it on the paper, and nothing beside it takes room there
+  (`commerce.css`).
+- A long email address or other long word breaks inside a dialog by the dialog's own rule, not by one of the page around it.
+- Measured in Safari 18.0 and Chrome 120 at 390 and 1280 px: each dialog and its last button are on the screen.
+
+## 2027-01-01: "Follow-up needed", the people with something still to be recorded after a test
+
+- **Why.** Nothing left empty stops a sensitive result being saved (the owner, 17 December), so its follow-up can be
+  forgotten. Outreach lists those people (hid-system#447), and the page shows them, longest first.
+- **The list** never says which test, the result or how many. It is read only when it is opened or refreshed, and is let
+  go when it is left. While this phone holds results not sent yet it says so, never that no one is waiting.
+- **The person's own page** shows the result and takes the follow-up. It works online only, saves straight to Health ID
+  and writes nothing to the phone. It sends only what was typed there: what a colleague took off or corrected meanwhile
+  stays, and where both changed the same thing the page shows what is there and asks once. It names someone else only
+  where it can't be this person's own save that got no answer.
+  Emptying the box after that lets the colleague's referral stay: it comes back in the box, and only emptying it again
+  removes it.
+- **The end of the list** is named only when this phone holds no results that aren't sent.
+- Most of its words are the clinical lead's (28 December).
+- **Not in it yet:** the note "Follow-up not recorded" in a registration's own sensitive tests.
+- **Code:** `OutreachFollowUps.tsx`, `FollowUpTests.tsx`, `followUpSave.ts`, `followUpWords.tsx`, `outreachServed.ts`.
+- **Tests:** `OutreachFollowUps.test.tsx`, `followUpSave.test.ts`, `outreachFollowUpsWire.test.ts`. Made-up people only.
+
+## 2027-01-01: The card's "See list" knows more words, and an invitation whose email isn't known to have gone out is "saved"
+
+- **The front of the Health ID card** says "See list" in more places where the first words could read as no allergy (Lane D's
+  list): more ways to say that all is well or to give thanks; "none", "except" and "I don't know" in Hausa, Yoruba, Igbo and
+  French; a zero in front of "allergies"; "unsure" and its like. "Strong perfume", "Fits after chloroquine" and "Kosai" are
+  still printed, as are the medicines of the prescribing form.
+- **The number beside the first allergy** is left out where there are several lines and one of them holds a comma, a semicolon
+  or an "and": it may be two allergies or one and what it does, and a number too low would hide one. "See list" stands there.
+- **An invitation to share** whose email isn't known to have gone out is headed "Invitation saved" and says to tell them
+  oneself; in the list it is "Invited", not "Sent".
+- **Tests:** `CardHealthDetails.test.tsx`, `ShareRecords.test.tsx`.
+
+## 2027-01-01: the pharmacy's counter: true words, directions, and a Medicine list to print or share
+
+- A counter sale put under someone's name is the pharmacy's own record: the page, the questions and the receipt say so, and
+  that it doesn't show in their Health ID yet. A laboratory request that is on the record keeps its words. After a lost
+  answer both pages say that they don't know yet, also in the question before the next one.
+- Every medicine in the basket can have directions: how much each time, how often, anything else. All are optional and none
+  stops a sale. Health ID doesn't save them yet, and the page says so.
+- After the sale, "Print or share" has the receipt and a Medicine list (no prices, no customer's name), with the buttons over
+  the paper: a phone shows Print without a scroll. The list counts as the price list does ("1 × Strip of 10"), with the
+  number alone where stock is counted in something else, and says which medicine a prescription was for. Share makes the PDF
+  on the device and opens the device's own share list; where there is none for files, the PDF is saved on the device. What
+  went wrong is said in words: closed, press again, the PDF could not be made, not printed.
+- Before "New sale", and before the page is left, it asks while the Medicine list with directions was neither printed, shared
+  nor saved.
+- Sell says "Save Payment setup first" until it is saved, with a button for those who may save it, and "Ask your
+  administrator to save Payment setup" for the rest. While that isn't known, nothing is said. Sales go on as before.
+  At the payment it says where the sale stays, before the button leads away from it.
+- A registration that was started, though Create got no answer, is offered in Safari before 16 too.
+- **Code:** `printOrShare.tsx`, `Sell.tsx`, `saleAfter.tsx`, `newHealthId.tsx`, `NewRequest.tsx`, `sharePaper.ts`, `printPaper.ts`.
+
+## 2027-01-01: the Health ID card's sizes on older iPhones
+
+- Every size on the card is a number of `--cq`, a hundredth of the card's width (`index.css`, `hid-card-sizes`). Where the
+  browser has no unit for that (Safari 15.4 to 15.8), it is worked out from the width of the screen. Such a browser has no
+  container rules either, so Home and Profile stand in one column there, and the card is 460 px wide at most.
+- In newer browsers nothing changes: the card's 139 elements have the same place, size and style, compared at 320, 390, 820,
+  1024 and 1280 px.
+- **Tests:** `CardSizes.test.ts`.
+
+## 2027-01-01: the health form shows what was saved in another place before it is replaced
+
+Branch `feature/health-form-two-places`. Website only. Lane D's and the
+coordinator's points on health#460.
+
+- **Changed in two places.** Where the same answer was changed here and
+  somewhere else, the other text stands under the box, whole, with what a save
+  now does to it: "Saved somewhere else: “…”. If you save now, your text
+  replaces it." The line is read with its box and goes once it isn't true any
+  more. A second quick press on Save, by mouse, finger or Enter, and Enter held
+  down replace nothing.
+- **A newer reading that no save asked for** is also said at Save first: where
+  the patient's text would replace what was saved somewhere else, the first
+  press sends nothing and says so, and the next one saves.
+- **"I have none" and an allergy saved somewhere else.** The box shows that
+  allergy, and "An allergy was saved from another place. It is shown now."
+  stands at the heading, where the focus goes. The page is scrolled there too.
+  The common ways to write that there is none ("I have no allergies") count as
+  none. Where the other text may say none in other words, the page says "An
+  answer about allergies was saved from another place. It is shown now."
+- **While a save is on its way** nothing in the form can be changed. After any
+  answer, and after none, it can be again. Where no answer came, the page says
+  that it can't tell if this was saved, and Save stays on until it is known.
+  "Your earlier changes were saved." is said only where what is saved is the
+  whole of such an earlier save.
+- **The same text, once from a save here with no answer and perhaps once from
+  another place,** is named under its box before it goes, for as long as it is
+  saved: "Saved now: “…”. If you save now, it is removed.", or "your text
+  replaces it." It costs no extra press.
+- **The latest is read after a refusal.** The boxes can be written in meanwhile,
+  and what is typed stays. If it can't be read, the page says so. Until
+  it is read, another place is named only where every save of this page had an
+  answer.
+- **The old details** that arrive after the patient has saved change nothing in
+  the form.
+- **The question before a save that replaces an old text by nothing** says what
+  happens to the old list, and **Go back** is the blue button.
+- **The tick "I have written every allergy I have."** has two messages: one for
+  an empty box, one for a box with something in it.
+- An old blood group or genotype that isn't one of the choices ("0+") is said
+  under the choice, and an old text keeps every kind of line break.
+- **Tests:** `HealthFormTwoPlaces.test.tsx` (new), `CardHealthDetails.test.tsx`,
+  `HealthEmergencyLaunch.test.tsx`, `ParityB3Api.test.ts`. Looked at in Chromium
+  and WebKit at 320, 390 and 1280 px. Fictional data only.
+
+## 2027-01-01: "Follow-up needed", the clinical lead's later points
+
+- **A save without an answer.** Where a colleague's referral was shown, this person saved theirs over it, no answer came and
+  it never arrived, emptying the box now leaves the colleague's referral, and the page says so. Where it did arrive, it is
+  this person's own to clear. While such a save may still arrive and change what is recorded, the page says "An earlier save
+  had no answer and may still arrive. …", and asks before it is left.
+- **An emptied referral box** never clears a newer referral at once, also where it isn't known whose that is: "This referral
+  stays: …". Emptied again, it is cleared.
+- **Whose it is.** "Someone else recorded: …" is said only where the page can know it. Opened again before a save was answered,
+  opened only minutes ago, saved in another tab (here or at the registration) or from the phone itself: "Health ID now has: …".
+- **Pregnant.** A reactive HIV or hepatitis B test says so in its own block, first, also once the pregnancy's own follow-up
+  is recorded. Syphilis did already.
+- **What needs care today** comes first on a person's page, and the list says to look at the newest ones too.
+- **Words** for someone who doesn't want to hear the result, for a child's result, for how partners are told, and after a
+  refusal ("Keep it on paper. They stay on the “Follow-up needed” list.").
+- **The phone.** Where its storage can't be read, or hasn't answered yet, the list says that it couldn't be checked, and never
+  that no one is waiting.
+- **Code:** `followUpSave.ts`, `followUpOwn.ts`, `followUpWords.tsx`, `FollowUpTests.tsx`, `OutreachFollowUps.tsx`, `sensitiveQueue.ts`.
+- **Tests:** `OutreachFollowUps.test.tsx`, `followUpSave.test.ts` (any order of saves, now with some that arrive late, and
+  with and without knowing whose a referral is), `sensitiveQueue.test.ts`.
+
+## 2027-01-01: small points of the dialogs
+
+- On the lock screen, Escape no longer closes the dialog hidden behind it: what was typed in it is there after unlocking.
+- The question before signing out stands over every open dialog, in every browser.
+  Escape on it means "Stay signed in", and the dialog under it stays open.
+- A dialog whose first box is switched off takes focus in the next one.
+- Escape pressed as soon as a dialog shows something new closes what is on the screen.
+- A dialog that opens in a hidden part of a page is hidden from its first moment, so it takes no focus.
+- A long action in a new registration ("Register reviewed duplicate as distinct person") goes on two lines on a phone, so that
+  the button isn't wider than the page.
+- **Tests:** `ScreenLayer.test.tsx`, `OpenDialogLocked.test.tsx`, `OutreachNoSignal.test.tsx`,
+  `CloseAtOnce.test.tsx`.
+
+## 2027-01-01: Vital signs, High and Low go by age
+
+- **High, Low, Critical and the BMI go by the patient's age when the reading was taken.** From 18 on they are as before, at
+  the same limits. Of a reading taken before the 18th birthday only the temperature and low oxygen are marked, and it has no
+  BMI; it stays so once the patient is an adult. Both keep the marks they had at every age. Temperature: High from 38.0 °C,
+  Low below 35.5 °C, as Outreach goes by at every age; a healthy child isn't at 38.0 °C. Oxygen: Low below 94%, Critical
+  below 90%; WHO has the same two numbers for a child. The age is counted to the day in Lagos, from the reading's own time
+  (`recordedAt`; the time it was saved where there is none). A correction goes by the reading it corrects. A date of birth
+  that hasn't come yet counts as a newborn's.
+- **The page says it.** For a child: "Only temperature and SpO₂ are marked for a child. High and Low aren't marked for the
+  other values, and the BMI isn't worked out: the ranges here are for adults. A value without a mark may still be too high or
+  too low." For an adult's older readings it begins "In readings taken before the age of 18 only temperature and SpO₂ are
+  marked." and goes on in the same way. The pages of an adult with a date of birth have no new words.
+- **No date of birth:** the marks stay as they are for an adult, and the page says "This patient's age isn't known, so High,
+  Low, Critical and the BMI are worked out as for an adult. For a child the temperature and SpO₂ marks still apply;
+  others may be wrong or missing."
+- **An estimated age** (a patient registered as unknown; the lookup's `recordKind` says so) counts by the calendar year, as
+  its date of birth is 1 July of a year: someone put down as 18 is an adult from January on. The sentence about a child ends
+  with "This patient's age is an estimate." For an adult the page says "This patient's age is an estimate. High, Low,
+  Critical and the BMI are worked out as for an adult."
+- **Where the sentence is:** once above the readings of a list, a page or a card, in a quick view, and right above the boxes
+  of the vitals form (Record vitals and a correction), whose group of measurements is described by it for a screen reader.
+  Record vitals has it above the earlier vitals as well, for those.
+- **Limits for children by age are written and off.** `triage/childRanges.ts` has them by completed months (breathing,
+  pulse, blood pressure, temperature, SpO₂). Each block names its source and the ages that source is for, and where a number
+  is used at other ages. They are suggested, not signed: while `CHILD_RANGES_SIGNED` is null no page reads them. Once the
+  clinical lead has signed them and the constant says so, every page marks a child's reading by them through the same rule,
+  and its sentence, Help and the page's guide say so. Then too no child has a BMI, low diastolic pressure and high blood
+  pressure under 1 year have no mark, and under 2 years an estimated age gives none but for temperature (38.0 and 35.5 °C)
+  and oxygen. An adult's marks never come from that table. `ageInMonths` in `packages/ui` counts the months, by the rule `ageInYears` has. A test has the whole
+  table written out, and checks both sides of every limit.
+- **Where:** Record vitals with its earlier vitals, the Triage & Vitals list with its quick view and its search, a reading's
+  page with its correction and its earlier versions, the Vitals card of a consultation, and the chart summary. All of them
+  ask the one rule in `triage/ranges.ts` (`vitalsAge`, `vitalFlag`, `marksNote`). The age has to be handed over, so a page
+  that leaves it out doesn't build, and a test lists the files that may mark a value at all. Help and the page's guide say
+  whom the marks are for, a patient whose age isn't known included.
+- **Tests:** `vital-ranges.test.ts`, `vital-ranges-by-age.test.tsx` (the limits for children, with a made-up signature),
+  `triage.test.tsx`, `consult-vitals.test.tsx`, `chart-summary.test.tsx`, `HelpPage.test.tsx`, `display.test.ts`. Made-up
+  people only.
+
+## 2027-01-01: a sample's times go by the laboratory server's clock
+
+- The page sends when a sample was taken only where somebody typed it, and no longer sends when one was received. Where
+  nothing is typed, the server writes its own time, so a computer whose clock is wrong writes no wrong times.
+- Where the server finds that a time typed can't be right, the page says what to check: the date typed, and the date and
+  time of this computer. A new request names the test, as others may be saved. What is saved there is shown as it is
+  recorded, and no longer typed, asked about or sent again.
+- **Order:** needs lab-api at `dc59d774` (live, and in the release pins). Before an undo of that lab-api, this page goes
+  back first: the earlier one needs both times.
+- **Tests:** `labApi.test.ts`, `Laboratory.test.tsx`, `LabLaunch.test.tsx`.
+
+## 2027-01-01: what is paid for, and prices in kobo
+
+- **Take payment** lists how many of each thing are paid for, also where it is one ("1 × Consultation"). A long name goes on to
+  the next line, so "check quantity" beside it is never cut off on a phone.
+- **The admin's Pricing** shows naira ("₦12,500.00"), not "minor NGN units". The box asks for the amount in kobo and says under it
+  what that is in naira, so a slip of a hundredfold is seen before it is saved. What is sent is the same as before.
+  The refusal of an amount goes once it is typed again, and an amount that didn't come as a number reads "No amount".
+- **A bill's card in Payments** puts how many before the name, as everywhere else: "2 × Strip of 10".
+- **Tests:** `BillingPayments.test.tsx`, `Pricing.test.tsx`.
+
+## 2027-01-01: printed papers
+
+- **A paper that wasn't printed says so on the page:** receipts (the bill, a sale, Take payment), Health ID slips, laboratory
+  labels and results, a result in a consultation, the Outreach slip, the call list and the wristband. The words are those
+  that prescriptions have: "Not printed. Print it again.", or that its tab was closed before the paper was ready.
+- **Outreach:** where a slip with a claim code wasn't printed, the page asks again to write the code down, and holds Back
+  again. Until now it took every slip as printed.
+- **A corrected result** says so on its paper, and on the laboratory's page: "Corrected result: replaces the one released on …".
+- **The Health ID card on paper** has the person's allergies whole under it, where its front has room for one or says "See
+  list", and says there if they come from the old account. It prints in its own colours in either theme, also where the
+  browser leaves out backgrounds, so that its letters and its QR code can be read.
+- **Code:** `print/notPrinted.tsx` (new), `print/printPaper.ts`, `print.css`, `laboratory/labPrint.tsx`, `clinicalPrint.tsx`,
+  `labRevisions.tsx`, `HealthIdCard.tsx`.
+- **Tests:** `notPrinted.test.tsx` (new), `printPaper.test.ts`, `print-css.test.ts`, `CardHealthDetails.test.tsx`, and those
+  of each page that prints. Fictional data only.
+
+## 2027-01-01: the admin types prices in naira
+
+- **Pricing's box takes naira,** "12,500.00", read as every other amount on the site (`parseNaira`, `amountWords` in
+  `commerce/money.ts`); kobo is sent, as before. It opens with the price as it is, for Edit price and Propose a change.
+- **Under the box** it says how it reads what is typed and, where that is another price, the one of now: "That is
+  ₦1,250,000.00. The price is ₦12,500.00 now." Another currency keeps its minor units.
+- **Code:** `AmountField` in `admin/Pages.tsx`. **Tests:** `admin/__tests__/Pricing.test.tsx`.
+
+## 2027-01-01: a walk-in's result as a file, at the demo laboratory
+
+- **Owner decision 2026-12-31:** a result goes out as a file, with no link and no code. "Give the result" on a walk-in's
+  released result makes a PDF of it on the laboratory's device and opens that device's own share list, or saves it there
+  ("Save as PDF"). Health ID sends nothing, asks the server nothing for it and keeps no record of it, and the page says so.
+- **Before the file leaves:** two checks of the person (name, age, phone, request number) and the name and number read back,
+  none of them ticked beforehand. The result is read again first, as for Print: one that changed since, or can't be read,
+  isn't shared, and the sheet closes where the page shows another result by then. Afterwards the page says when the share list was opened, never "sent".
+- **On paper only:** a result that may be critical ("Needs a doctor now: on paper, and call the patient."), a patient under
+  18, every test that isn't on the page's list of everyday ones, and a typed result with a private word (the clinical reader's
+  list) with any word that isn't an everyday one, or with a yes or a no that names no test ("HB: positive"). The laboratory's server will say this itself once its walk-in routes are
+  there; then its answer takes the lists' place.
+- **"Tell the patient it's ready"** shares words alone: no name, test, value or link. Without a share list it opens WhatsApp.
+- The file has no Health ID on it. A paper of several tests names the last release. A result's PDF, in Safari's Print too, says
+  so where a letter of it couldn't be printed.
+- **Gone:** the sheet that was to send a link by SMS or email, with its address, which no server ever had. New request says
+  "The laboratory calls this number about the result."
+- **Where:** the demo facilities, as the rest of the laboratory's counter (`labCounterOpen`). At every other facility only the
+  paper changes: the time where it has several tests, and the line about a missing letter.
+- **Code:** `laboratory/GiveResult.tsx` and `asFile.ts` (new, for `ShareResult.tsx`), `laboratory/Results.tsx`, `print/sharePaper.ts`.
+- **Tests:** `GiveResult.test.tsx` (new), `PointOfCareServed.test.tsx`, `LabLaunch.test.tsx`. Made-up people only.
+
+## 2027-01-01: New request at the laboratory, in two steps (demo facilities only)
+
+- **The tests, then the patient,** and one save. The tests are the laboratory's own list for its counter: what it doesn't take
+  there can't be added, what needs a doctor's paper goes no further without one, and one tick says that the tests are done here.
+- **An age is a number with its unit,** so a baby is "5 days" and never 0 years. Under 18, the adult is named, or, with a doctor's
+  paper, why none came. Without a phone: why, and whom to call instead.
+- **Three questions, asked aloud:** do they agree to these tests, may the doctor on the paper be told, may somebody else collect
+  the result on paper. None is answered beforehand, and they are asked again when the tests, the patient's or the adult's name, or
+  who answers, change. A test that isn't taken at the counter at this age is said before they are asked.
+- **What is shown and printed is what was sent,** whatever is typed while it is saved. A lost answer is said until it is known what
+  became of it, in both steps: "Nothing was saved" never stands beside it, and a changed request, or leaving the page, asks first.
+  A refusal goes to its box. After "Pay later" the page says what is left to pay, or that a transfer isn't confirmed.
+- **Then the slip:** the laboratory's part is signed and stays; the patient's part has the number and no test's name. The words on
+  it wait for the clinical lead's signature. The payment is taken now or later, and never holds the sample or a result.
+- **Every laboratory paper** (labels, results and this slip) prints without an empty page after it: the page behind it kept its
+  height on the paper.
+- **Gone from this page:** the search for a Health ID, "Give them a Health ID" afterwards (the pharmacy keeps it), the photo of the
+  paper, the doctor's email, and taking the samples in the same form: that is done from the work list.
+- **Order:** nothing to go before it. The laboratory's server doesn't have these routes yet, so the page says "New requests aren't
+  open here yet" before anything is typed. Real facilities don't see the page at all.
+- **Code:** `laboratory/NewRequest.tsx`, `walkInForm.ts`, `walkInSlip.tsx`, `walkInAnswer.ts` (new), `staff/labWalkIns.ts` (new),
+  `pharmacy/pointOfCare.tsx` (`onLater`), `kasuwa/interactive.tsx` (a choice that a form can go to), one reading of phone numbers
+  for the laboratory and the pharmacy (`pharmacy/walkIn.tsx`), `pharmacy/newHealthId.tsx`, `lab.css`, the stand-in server's walk-in routes.
+- **Tests:** `NewRequest.test.tsx` (new), `LabLaunch.test.tsx`, `LostSaves.test.tsx`, `HealthIdForSale.test.tsx`,
+  `print-css.test.ts`. Made-up people only.
+
+## 2027-01-01: Take the sample of somebody who walked in (demo facilities only)
+
+- **On the work list** a walk-in's request has one step for all its samples, "Take the sample", or "Take a new sample". A bill
+  that isn't paid is shown and never comes first. The card says what the server asks for (a call, a new sample, a check again)
+  and those cards stand first; then the urgent, then who has waited longest. A phone number is no longer searched for: the
+  list doesn't carry it.
+- **One page for the request:** who they are, two ticks (they said their name and date of birth; the slip is signed), a third
+  only with a doctor's paper. Nothing is ticked beforehand. The tests stand by the tube they share; one that isn't taken now is
+  unticked and stays in the list. Another tube than the listed one, somebody else who drew it, an earlier time, and the
+  questions (fasting, medicines, pregnant, last period) are there, and none of them holds the sample up.
+- **Then the labels,** one for each tube, before the page goes on to the test. They can be printed again from the same page.
+- **"Sample no good"** says why and for which tests; the other tests of the same tube are asked about next. The test then waits
+  for a new sample, which costs nothing extra, with the number to call. It takes the place of Reject for somebody who walked in.
+- **A test that isn't for this age** is named and not asked for. A test that was cancelled or ended says so, and still shows a
+  call that is open for it.
+- **A result that may not be given out now** (the sample may be someone else's, the sex or age was corrected after it, not for
+  this age, ended) says why, and has no "Print" and no file.
+- **Withdrawing a result** no longer says that no doctor asked for it while the request can't be read.
+- **A save whose answer is lost** is looked up by the page itself. Until it knows, the same press sends the same request again.
+- **The number on a result** ("Give the result") comes from the request, as the list doesn't carry it: nothing is shared before
+  it is read.
+- **Order:** nothing to go before it. The laboratory's server doesn't have these routes yet; the page says so. Real facilities
+  don't see any of it.
+- **Code:** `laboratory/TakeSample.tsx`, `SampleNoGood.tsx`, `Refused.tsx`, `walkInRow.ts`, `walkInRequest.ts`, `Tick.tsx` (new),
+  `Laboratory.tsx`, `LabRequest.tsx`, `GiveResult.tsx`, `Results.tsx`, `WithdrawResult.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of
+  routes (`packages/contracts`), a refusal's `rule` (`packages/http`), the stand-in server.
+- **Tests:** `TakeSample.test.tsx` (new), and the neighbours that used the old form of a walk-in. Made-up people only.
+
+## 2027-01-01: the card prints the first allergy only where it knows the name
+
+- **The front of the Health ID card** prints the first allergy only where it starts with a name from a list: medicines, foods,
+  latex, stings, and what touches the skin or is breathed in. "Severe reaction to penicillin", "Ground nuts" and "Penicilin" are
+  found too. Anything else is "See list", with the whole text behind it, as before. A list of the words that say "none" can't
+  have them all, in every language, so until now a word it lacked could stand on the card beside an allergy (Lane D's advice).
+- A name that isn't on the list yet costs a tap and hides nothing. To add one: `knownAllergies.ts`, in one word.
+  "PAS" and "Nono" (cow's milk) stay off it: they read like a "no".
+- **The number** of further allergies isn't guessed where "&", "+", "/", "or", "plus", or "and" in French, Hausa, Yoruba or Igbo may
+  join two: "See list" there too. "Artemether/lumefantrine" on one line is still printed.
+- An answer that only says none ("No known allergies") is printed as before.
+- **Code:** `knownAllergies.ts` (new), `firstAllergy.ts` (new: moved out of `profileParity.ts`, unchanged but for `allergiesOnFront`).
+  **Tests:** `CardHealthDetails.test.tsx`, `ImportedHealthProfile.test.tsx`.
+
+## 2027-01-01: The focus comes into view in Safari too
+
+- **What was wrong:** when a page gets longer or shorter in the same moment as the focus moves, Safari moves the focus and leaves
+  the screen where it was. After a save at the end of a long form, or a refusal at its top, the person looked at the wrong part
+  of the page. A screen reader was always right; the eye wasn't.
+- **Now** the site settles the new layout before each `focus()`, in one place, so the title or the box comes into view. A call
+  that asks for no scrolling is left alone. Chromium did this by itself already. A focus moved before the page is drawn again is as it was.
+- **Measured** with a plain page in Chromium, WebKit 26, 16 and 15.4, with two long forms of the laboratory, and with about 75 pages of the
+  site: 35 places on the pharmacy's prescription pages were off the screen before, none after.
+- **Code:** `apps/patient-web/src/focusInView.ts` (new), started in `main.tsx`. **Tests:** `focusInView.test.ts` (new).
+
+## 2027-01-01: The laboratory's calls to make (demo facilities only)
+
+- **"Calls to make" stands above the work list,** and before End of day: a critical result, a critical one that isn't checked
+  yet, a result that changed or was taken back, and a new sample that is needed. The most urgent first, each with the time it
+  is due and never later than. It reads itself again every minute, as nobody gets an alarm. A list that can't be read says so,
+  keeps what it showed, and never says that there is nobody to call.
+- **One page for a call:** whom (the patient, who came with them, a second contact, the doctor on the paper, a hospital's doctor
+  who rings), how, who is speaking, what to say, and what happened. Nothing is chosen or ticked beforehand. The result is said
+  only after they gave their name and date of birth, and only where the test may be told by phone. Until the request is loaded,
+  nothing to say is shown, and nobody can tick that they said a result that isn't on the page.
+- **What there is to tell can change while the page is open** (a newer result, another test, another name). The ticks go, the
+  page says so, and the note stays. Of two tests in one call, it names the one that changed or needs no call any more.
+- **If it may be someone else's sample** (the server says so of each call, `swapOpen`), a critical result becomes a warning,
+  without the value: at once where the result is released, else after the half hour and once the test was repeated. Of a
+  changed result nothing is said before it is settled whose sample it is: the call stays on the list. What was ticked before
+  that question came up doesn't count after it.
+- **Nobody reached:** it stays on the list, with how often and when it was tried. Only a call in which the right person was told
+  takes it off, and the server decides that.
+- **Before the check** the patient may be warned, once the test was repeated. The full call is made after the check.
+- **"Hand on for the night"** writes down who goes on with the calls. They stay on the list until somebody is reached. The page
+  says that a call is handed on only as long as the server's list has that name on it, and names a call that came in meanwhile.
+- **A "Call" button** also on the test's own page and where a new sample is needed.
+- **A save whose answer is lost** says so. The page stays as it was sent and the same press sends the same call again; whatever
+  is changed after it is another call, about what is true by then. A call that a colleague closed meanwhile counts as done.
+- **One of two tests closed, or a new call about the same one:** the page goes on with what is still to be told, and says so.
+- **What the page says stands only for what it was said about:** a refusal goes when the result moves on. A save's answer takes
+  away only the calls it was asked about, so one that came in meanwhile stays on the list.
+- **A sample taken "now" is sent without a time:** the server's clock counts, not this device's. After a lost answer, where the
+  request has a sample, the same press goes once more by itself: the server says whether it is this one or a colleague's. An
+  answer that says nothing of it (too many tries, signed out) leaves that open, and the same press stays the same. Pressed again
+  more than 5 minutes later, and not saved, "now" would be wrong: the page asks for the time it was taken, or received, until it
+  is typed. If a sample was saved meanwhile, it never says that it wasn't.
+- **A result that was taken back, of a child or of somebody whose age isn't known:** the page says to phone the patient, or the
+  adult named for a child.
+- **Order:** nothing before it. The laboratory's server doesn't have these routes yet; until then no list shows. Real
+  facilities don't see any of it.
+- **Code:** `laboratory/calls.ts`, `CallsCard.tsx`, `CallPage.tsx` (new), `LabRequest.tsx`, `TakeSample.tsx`, `WithdrawResult.tsx`,
+  `walkInRow.ts`, `Laboratory.tsx`, `page.tsx`, `commerce/EndOfDay.tsx`, `staff/labWalkIns.ts`, `staff/labWithdrawal.ts`,
+  `staff/routes/Operations.tsx`, `staff/api.ts`, the browser's list of routes
+  (`packages/contracts`), a refusal's `allowedAt` (`packages/http`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `LabCalls.test.tsx` (new). Made-up people only.
+
+## 2027-01-01: Giving out a walk-in's result (demo facilities only)
+
+- **"Give the result"** on a released result: "Print and hand over", or "Share the file" ("Save as PDF" where the device has no
+  share list). A sheet asks who takes it and for two checks of the person. Nothing is ticked beforehand. Health ID writes down who took it and
+  when, and only then does the paper print or the file leave.
+- **Who takes it:** the patient, or the adult named with a child. Somebody who was named to collect it may take an ordinary result
+  on paper, never a private one. They may take an adult's that needs a doctor now, and the patient is called all the same; never a child's.
+  A private one asks for a talk first. What was asked of one person counts for nobody else: with another receiver, or a request that was
+  corrected, the checks begin again.
+- **A file:** are they here, where does it go, and was that read back to them. Where they aren't here it goes only to the number on the
+  request. Results that stay on paper still do, by the server's word and by this page's own list.
+- **The paper is what the server answers** and nothing else: the laboratory and its phone number; for each result its sample, who checked
+  and who released it, and its own sentences, such as "Copy". It never says that a result is normal. A file has no medicines, pregnancy or doctor.
+- **Several results of one request** fit on one paper for the patient. Somebody who collects gets one result at a time.
+- **A lost answer** says that we don't know yet. The sheet stays as it was sent, and the same press again is the same hand-over; "Start
+  again" says that an earlier try may be written down already. "Print it again", after a jam, is the same hand-over too. Another sheet,
+  later or for somebody else, is a new one. All of this is remembered until they sign out or load the page anew; a paper the browser
+  didn't print counts as not given.
+- **If it can't be given out after all** (a newer result, a correction, maybe someone else's sample), the sheet closes, the page
+  reads the result again and says why.
+- **"Handed over"** lists what was given out: to whom, when, how and by whom; and a file that went to a wrong number can be written down there.
+- **What is still to pay** stands beside it, with "Take payment". It never holds the result.
+- **"Tell the patient it's ready"** asks first whether they said that WhatsApp is all right. If not, they are rung.
+- **Not offered yet:** typing in later what was handed over while the internet was down.
+- **Order:** after the calls to make. The laboratory's server doesn't have these routes yet. Real facilities don't see any of it: there a
+  result prints as before, and so does a hospital's own order everywhere.
+- **Code:** `laboratory/GiveResult.tsx`, `HandOvers.tsx`, `handOver.ts`, `handOverTries.ts`, `handOverPaper.tsx` (new), `Results.tsx`, `TakeSample.tsx`, `Tick.tsx`, `stage.ts`,
+  `walkInAnswer.ts`, `walkInRequest.ts`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`),
+  `docs/POINT_OF_CARE_SPEC.md`, `docs/ARCHITECTURE.md`, the stand-in server.
+- **Tests:** `GiveResult.test.tsx` (written anew), `PointOfCareServed.test.tsx`. Made-up people only.
+
+## 2027-01-01: Find a request again, and cancel tests (demo facilities only)
+
+- **"Find a request"** on the Work list and in Results: any request made at the counter, however old, by its number, a phone number or at
+  least 3 letters of a name. The two lists hold the last ones only. What was typed in a list's own search is taken along; where that search
+  finds nothing, "Search all requests" stands there too. The newest come first, with "Show older ones".
+- **A request has a page of its own:** who it is for, where each of its tests stands with the way to go on, what is still to pay or to give
+  back, what was handed over, and the details. Its number leads there from each of its tests, and Back leads to the test again.
+- **"Cancel tests"** there, for tests without a result: which ones, and why. Nothing is ticked beforehand unless there is only one. A test
+  whose sample was never taken comes off the bill, also when it was paid, and the page then says what is to be given back; one whose sample
+  was taken stays on it. After a lost answer the same press again can't cancel twice. If the request moved on meanwhile, nothing is
+  cancelled, and the page says why.
+- **A test that has left the lists** opens from its request all the same: it is read by itself.
+- **What was searched for** can be a name or a phone number. It is never in the address and never stored: in memory only, until they sign out.
+- **"Not taken at the counter at this age"** now says where to cancel it.
+- **The keyboard's place** goes along when a test is opened from another page, and back to its card in the list afterwards. This holds at every
+  facility: before, it was lost on the page, or went to the list's heading. If that card is gone once the list is read, it goes on to the heading;
+  and where an order was just ended, to what is said of it.
+- **Order:** after giving out a result. The laboratory's server doesn't have these routes yet. Real facilities see nothing else of it.
+- **Code:** `laboratory/Requests.tsx`, `OneRequest.tsx`, `CancelTests.tsx`, `Owing.tsx`, `RequestLinks.tsx`, `olderItem.tsx`,
+  `listFocus.ts`, `requestSearch.ts` (new), `GiveResult.tsx`, `LabRequest.tsx`, `Laboratory.tsx`, `Results.tsx`, `TakeSample.tsx`, `stage.ts`, `page.tsx`, `returnPaths.ts`,
+  `kasuwa/parts.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`,
+  the stand-in server.
+- **Tests:** `Requests.test.tsx` (new), `Laboratory.test.tsx`. Made-up people only.
+
+## 2027-01-01: Correct the details of a request (demo facilities only)
+
+- **"Correct the details"** on a request's own page: the name, sex, date of birth or age, the phone numbers, the adult who came with a child,
+  and what the patient agreed to. Only for the same person: a request made for somebody else can't be turned into another person's here.
+- **Two steps.** First what is right, then what changes: what was typed first, what it says now and what it will say, and why.
+- **A new slip** is printed and signed where somebody else answers for the patient, where the doctor may be told now, or where somebody new may
+  collect the paper. For a new phone number it is offered, not asked for.
+- **After it is saved** the page says which results have to be checked again, which tests aren't done at the new age, and what to print again.
+- **If somebody else corrected it meanwhile,** nothing is saved: the page shows what it says now beside what they typed, each detail as a whole,
+  and asks them to look again. A signature is asked for again too. It says "corrected" only where all of theirs is what the request says now.
+- **After a lost answer** the same press can't save twice, and what an earlier try saved can be put back.
+- **The doctor's number** stands on the request's page too.
+- **Order:** after finding a request again. The laboratory's server doesn't have this route yet. Real facilities don't see any of it.
+- **Code:** `laboratory/CorrectDetails.tsx`, `correctDetails.ts`, `personFields.tsx` (new; the last was part of `NewRequest.tsx`), `Requests.tsx`,
+  `OneRequest.tsx`, `NewRequest.tsx`, `requestSearch.ts`, `walkInForm.ts`, `walkInSlip.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list
+  of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `CorrectDetails.test.tsx` (new). Made-up people only.
+
+## 2027-01-01: The Audit trail names what was opened from an outreach
+
+- **"Opened what was recorded at an outreach"** for a record of that kind, or "Tried to open…" where it was refused. Without words of its own it
+  would have read as the health information that a patient entered. The server doesn't write this kind of entry yet.
+- **Code:** `audit/actionLabels.ts`, `actionLabels.spec-tables.md`. **Tests:** `auditRow.test.ts`.
+
+## 2027-01-01: Whose sample is it? (demo facilities only)
+
+- **"Whose sample is it?"** where a sample of a request may be someone else's. It opens by itself when a sample is marked as no good for that
+  reason, and from the request, each of its tests, its results and the list of calls. Until it is answered nothing of the request is given out,
+  and it can be left open.
+- **No, it is theirs:** with how they know. **Yes, it could be:** the other requests it could belong to are found by number, phone number or name, and
+  ticked. Nothing of those is given out either until it is settled there too, and the page leads to each of them.
+- **On a request that another one named,** "yes" isn't saved: the page says to mark its samples as no good, or to take new ones, and leads to the tests.
+- **Which sample it is about:** the one in doubt, never one that was taken since. With "yes", other tests from the same tube are to be marked first, and
+  the page names what is no longer held before it saves, and again after.
+- **After it is saved** the page says which new samples are still to be taken, and which samples of the same request to look at too.
+- **After a lost answer** the same press can't save twice, and the answer can't be changed until it is known. If a colleague answered first, or the
+  samples changed while the page was open, nothing is saved and the page says so, also which ticked requests are not held.
+- **The age of today** is shown where only an age was typed, and who may take a result goes by it. The box where details are corrected keeps what was
+  said, with the day it was said.
+- **From the calls** Back leads to the calls again. Who can't settle it is sent to a colleague.
+- **Ticked requests stay** while another is searched for; one unticked by mistake stays until the next search.
+- **Order:** after correcting the details. The laboratory's server doesn't have this route yet. Real facilities see none of it.
+- **Code:** `laboratory/WhoseSample.tsx`, `PickRequests.tsx`, `MaySwapped.tsx`, `requestFinder.ts` (new; the last was part of `Requests.tsx`), `Requests.tsx`,
+  `OneRequest.tsx`, `LabRequest.tsx`, `TakeSample.tsx`, `SampleNoGood.tsx`, `Results.tsx`, `CallPage.tsx`, `CallsCard.tsx`, `calls.ts`, `handOver.ts`, `walkInRow.ts`,
+  `requestSearch.ts`, `CorrectDetails.tsx`, `correctDetails.ts`, `personFields.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `WhoseSample.test.tsx` (new), `TakeSample.test.tsx`, `GiveResult.test.tsx`, `LabCalls.test.tsx`, `CorrectDetails.test.tsx`, `Requests.test.tsx`. Made-up people only.
+
+## 2027-01-01: The card by email, opened with a code, is built and stays off
 
 Branch `feature/card-by-email-link`. Website only. From the drafts health#364
 and health#442, this piece alone.
@@ -4300,6 +4806,9 @@ and health#442, this piece alone.
   list with the whole text.
 - **The patient's side:** send the card by email, the list of links with **End
   now**, a preview, and lines in Notifications and Activity.
+- **Stop and privacy** (`/card/stop`, `/card/privacy`) ask nothing first: the
+  emails of a share of records lead there too, and card links may be off then.
+  The notice says what such a share keeps of the person who gets it.
 - `BACKEND-NEEDS.md` section 2 has what the pages ask of the backend, and what
   has to be there before it is switched on.
 - **Tests:** `CardSharesOff.test.tsx` (the value as both configs have it, on

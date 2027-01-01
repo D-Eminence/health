@@ -27,6 +27,7 @@ import {
   DOCUMENT_TYPES_NOT_SERVED, DOCUMENT_TYPES_NOT_SERVED_MESSAGE, documentTypesServed, isDocumentType, type DocumentType,
 } from '../documentTypes'
 import type { LabWithdrawal, WithdrawReason } from './labWithdrawal'
+import type { CancelTestsInput, CorrectDetailsInput, DetailsCorrected, FoundRequests, HandedOver, HandOver, HandOverInput, LabCallInput, LabCalls, LabCallSaved, SampleNoGoodAnswer, SampleNoGoodInput, SwapAnswered, SwapAnswerInput, SamplesTaken, TakeSamplesInput, TestsCancelled, WalkInMade, WalkInRequest, WalkInRequestInput, WalkInRow, WalkInTests } from './labWalkIns'
 import { SOURCE_DELETED, isSourceDeletedRefusal, type DocumentDownload, type DocumentLink } from '../documentSource'
 import {
   emergencySearchBody, parsePatientSearchAnswer, patientSearchBody,
@@ -879,7 +880,8 @@ async function sendDocument(facilityId: string, patientId: string, place: Docume
 
 export interface LabWorkItem {
   id: string
-  patientId: string
+  /** Null for somebody who walked in: they have no Health ID here, and no page. */
+  patientId: string | null
   version: number
   status: string
   testName?: string
@@ -898,6 +900,8 @@ export interface LabWorkItem {
   patient?: OrderRoutePatient
   /** Sent only where nothing is left to do because the laboratory withdrew the result. An earlier backend sends none. */
   withdrawn?: true
+  /** Only on a request taken at the laboratory's counter. */
+  walkIn?: WalkInRow | null
 }
 
 /**
@@ -1995,12 +1999,42 @@ export interface OutreachSensitiveTestInput {
   consentNoticeVersion: string | null
 }
 
-/** A saved sensitive test: what was sent, with its own version and when it was recorded and last changed. */
+/** What a reactive or positive result's follow-up can still miss, in Outreach's own order (hid-system#447). */
+export type OutreachFollowUpField = 'resultGivenInPerson' | 'posttestCounselled' | 'referredTo'
+
+/**
+ * A saved sensitive test: what was sent, with its own version and when it was recorded and last changed. An Outreach that
+ * serves "Follow-up needed" (hid-system#447) also says whether its follow-up is still to be recorded, and what of it.
+ * Answered only: a save carrying either is refused (400), so a save is always built from the fields of the input.
+ */
 export interface OutreachSensitiveTest extends OutreachSensitiveTestInput {
   version?: number
   recordedAt?: string
   recordedByMembershipId?: string
   updatedAt?: string
+  followUpNeeded?: boolean
+  followUpMissing?: readonly OutreachFollowUpField[]
+}
+
+/**
+ * One person on "Follow-up needed" (hid-system#447): someone whose reactive or positive result is saved with its follow-up
+ * not recorded yet. It never says which test, the result, or how many. Kept in the page's memory only, never on the device.
+ */
+export interface OutreachFollowUp {
+  readonly caseId: string
+  readonly fullName: string
+  readonly ageYears: number | null
+  readonly phone: string | null
+  readonly campaignId: string | null
+  /** When the earliest of their unfinished results reached Health ID. */
+  readonly waitingSince: string
+  readonly missing: readonly OutreachFollowUpField[]
+}
+/** A page of "Follow-up needed", longest waiting first: `total` counts everyone waiting, `nextCursor` only when more are left. */
+export interface OutreachFollowUpPage {
+  readonly items: readonly OutreachFollowUp[]
+  readonly total: number
+  readonly nextCursor?: string
 }
 
 /**
@@ -2593,6 +2627,8 @@ export const PROVIDER_ENROLLMENT_START_TIMEOUT_MS = 35_000
 const OUTREACH_HEALTH_ID_TIMEOUT_MS = 40_000
 const OUTREACH_UNVERIFIED_HEALTH_ID_TIMEOUT_MS = 45_000
 const OUTREACH_SCREENING_READ_TIMEOUT_MS = 10_000
+/** Outreach may hold a read of "Follow-up needed" for 8 seconds before it says it is busy: its answer is waited for. */
+const OUTREACH_FOLLOW_UPS_TIMEOUT_MS = 15_000
 
 export const providerEnrollmentApi = {
   /**
@@ -3332,6 +3368,47 @@ export const staffApi = {
     const { items } = await client.get<WorkList<LabWorkItem>>('/api/v1/lab/work-items', { query: { accessionNumber }, headers: facilityHeaders(facilityId) })
     return { item: items.find(item => item.accessionNumber === accessionNumber) ?? null, searched: items.every(item => item.accessionNumber === accessionNumber) }
   },
+  /** One test, also where the work list doesn't go back so far. */
+  labWorkItem: (facilityId: string, id: string, signal?: AbortSignal) =>
+    client.get<LabWorkItem>(`/api/v1/lab/work-items/${encodeURIComponent(id)}`, { headers: facilityHeaders(facilityId), signal, dedupe: false }),
+  /** The tests this laboratory takes from people who walk in. 404: walk-ins aren't open here. Searched by a test's name only. */
+  labWalkInTests: (facilityId: string, q: string, signal?: AbortSignal) =>
+    client.get<WalkInTests>('/api/v1/lab/walk-in-tests', { headers: facilityHeaders(facilityId), signal, dedupe: false, ...(q ? { query: { q } } : {}) }),
+  /** One request of somebody who walked in: its tests and its bill, all saved or nothing. The same key again answers the first. */
+  takeLabWalkIn: (facilityId: string, request: WalkInRequestInput, key: string) =>
+    client.post<WalkInMade>('/api/v1/lab/walk-in-requests', request, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
+  labWalkInRequest: (facilityId: string, requestId: string, signal?: AbortSignal) =>
+    client.get<WalkInRequest>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}`, { headers: facilityHeaders(facilityId), signal, dedupe: false }),
+  /** Requests by their number, a phone number or at least three letters of a name, however old: what is looked for is never in the address. */
+  findLabWalkIns: (facilityId: string, q: string, page: number, signal?: AbortSignal) =>
+    client.post<FoundRequests>('/api/v1/lab/walk-in-requests/search', { q, page }, { headers: { ...facilityHeaders(facilityId), ...keyHeaders() }, signal }),
+  /** What was written down wrongly about a walk-in, or what they agreed to now. The same key again answers how things stand now. */
+  correctLabWalkIn: (facilityId: string, requestId: string, input: CorrectDetailsInput, key: string) =>
+    client.post<DetailsCorrected>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/details`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
+  /** Tests of a walk-in's request that won't be done, all cancelled or none. The same key again answers how things stand now. */
+  cancelLabWalkInTests: (facilityId: string, requestId: string, input: CancelTestsInput, key: string) =>
+    client.post<TestsCancelled>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/cancel`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
+  /** The samples of a walk-in's ticked tests, all saved or none. The same key again answers how things stand now. */
+  takeLabWalkInSamples: (facilityId: string, requestId: string, samples: TakeSamplesInput, key: string) =>
+    client.post<SamplesTaken>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/collect`, samples, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
+  /** A walk-in's sample can't be used: from now on nothing can be entered on it, and a new one is needed. */
+  labWalkInSampleNoGood: (facilityId: string, requestId: string, input: SampleNoGoodInput, key: string) =>
+    client.post<SampleNoGoodAnswer>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/sample-no-good`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
+  /** Whether a walk-in's sample could be someone else's. The same key again answers how things stand now. */
+  answerLabSwap: (facilityId: string, requestId: string, input: SwapAnswerInput, key: string) =>
+    client.post<SwapAnswered>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/swap-answers`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
+  /** Who must be called about a test: a critical result, one that changed or was taken back, a new sample. */
+  labCalls: (facilityId: string, signal?: AbortSignal) =>
+    client.get<LabCalls>('/api/v1/lab/critical-calls', { headers: facilityHeaders(facilityId), signal, dedupe: false }),
+  /** One call, try or message about a request, or a call handed on. The same key again answers how things stand now. */
+  saveLabCall: (facilityId: string, requestId: string, input: LabCallInput, key: string) =>
+    client.post<LabCallSaved>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/contacts`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
+  /** One result given out on paper or as a file, or several on one paper: written down first, and answered with what to print. */
+  handOverLabResult: (facilityId: string, requestId: string, input: HandOverInput, key: string) =>
+    client.post<HandedOver>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/hand-overs`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
+  /** A file went to a wrong number or address. */
+  labHandOverWentWrong: (facilityId: string, requestId: string, handOverId: string, reason: string, key: string) =>
+    client.post<HandOver>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/hand-overs/${encodeURIComponent(handOverId)}/wrong-address`, { reason }, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
   createLabAccession: (facilityId: string, workItemId: string, specimenType: string, reason: string) =>
     client.post<LabAccession>(`/api/v1/lab/work-items/${encodeURIComponent(workItemId)}/accession`,
       { requirements: [{ specimenType }], reason },
@@ -3340,10 +3417,11 @@ export const staffApi = {
   labAccession: (facilityId: string, accessionId: string) =>
     client.get<LabAccession>(`/api/v1/lab/accessions/${encodeURIComponent(accessionId)}`,
       { headers: facilityHeaders(facilityId), dedupe: false }),
+  /** One step of a sample. The time goes by Lab's clock, never this device's, which may be wrong: only one somebody typed is sent (`takenAt`). */
   transitionSpecimen: (facilityId: string, accessionId: string, specimen: LabSpecimen, action: 'collect' | 'receive' | 'reject', detail: string, takenAt?: string) =>
     client.post<LabSpecimen>(`/api/v1/lab/accessions/${encodeURIComponent(accessionId)}/specimens/${encodeURIComponent(specimen.id)}/${action}`,
-      action === 'collect' ? { expectedVersion: specimen.version, collectedAt: takenAt ?? new Date().toISOString(), notes: detail } :
-        action === 'receive' ? { expectedVersion: specimen.version, receivedAt: new Date().toISOString(), condition: detail } :
+      action === 'collect' ? { expectedVersion: specimen.version, ...(takenAt ? { collectedAt: takenAt } : {}), notes: detail } :
+        action === 'receive' ? { expectedVersion: specimen.version, condition: detail } :
           { expectedVersion: specimen.version, reason: detail },
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders() } }),
   // Lab result reads are never merged with an identical read already in flight: the
@@ -3585,6 +3663,20 @@ export const staffApi = {
       path: `/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/sensitive-tests`, body: { tests },
       headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': write.idempotencyKey,
         ...(write.version !== undefined && write.version !== null ? { 'If-Match': `"${write.version}"` } : {}) } }),
+  /**
+   * "Follow-up needed" (hid-system#447): the people whose sensitive result still has its follow-up to be recorded, longest
+   * waiting first, a page at a time, or one campaign's. Read with outreach.sensitive-test.read, only when a person opens the
+   * list or asks for it again, and tried once: trying again after a 503 is left to them. An Outreach before it answers 404.
+   */
+  outreachFollowUps: async (facilityId: string, query: { campaignId?: string; limit?: number; before?: string } = {}, signal?: AbortSignal): Promise<OutreachFollowUpPage> => {
+    const page = await client.get<OutreachFollowUpPage>('/api/v1/outreach/sensitive-follow-ups', {
+      headers: facilityHeaders(facilityId), query: { campaignId: query.campaignId, limit: query.limit, before: query.before }, signal, dedupe: false,
+      retry: NO_RETRY, timeoutMs: OUTREACH_FOLLOW_UPS_TIMEOUT_MS })
+    if (!Array.isArray(page?.items) || page.items.some(item => !item || typeof item.caseId !== 'string')) {
+      throw new Error('The follow-up list answered in a shape this page does not read.')
+    }
+    return page
+  },
 
   /**
    * Assisted Health ID (outreach-api 0119, proposed; each way ships on its own): a code sent to the email the person gives

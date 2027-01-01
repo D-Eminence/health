@@ -1316,6 +1316,28 @@ queues above, and are sent once the session is read again for that same
 account. This is a reviewed exception for field work with patchy
 networks; it needs the owner's sign-off before release.
 
+"Follow-up needed" (hid-system#447, `OutreachFollowUps.tsx`; the contract's 48.8.1): nothing left empty stops a
+save, so this list is what keeps a reactive or positive result from being forgotten. It shows the people whose
+result is saved with its follow-up not recorded yet (the result given in person, post-test counselling, where they
+were referred), longest first, to a membership holding `outreach.sensitive-test.read`. It never says which test,
+the result or how many, and it says whom it can show (the campaigns this membership is in, and people in no
+campaign). It is read only when a person opens it or presses Refresh, stays in the page's memory while it is on
+screen, and is let go when it is left. While the phone holds sensitive results that were not sent, or its storage
+can't be read (`keepsSensitiveHere`), it never says that no one is waiting. Its button goes for ten minutes once Outreach has answered 404 (`outreachServed.ts`).
+
+A person opened from it has a page of their own (`FollowUpTests.tsx`), online only: it reads
+`/outreach/registration-cases/{id}/sensitive-tests`, shows the result and takes the follow-up, and saves straight to
+Health ID. Nothing of it is written to the phone, and none of it goes through the queue above; a save that fails or
+gets no answer leaves what was typed on the page, says so, and is asked about before the page is left. A save
+replaces a whole result, so `followUpSave.ts` lays only what this person typed over what Health ID holds by then:
+what a colleague cleared or corrected since stays as they left it, a change to the very thing typed here is shown and
+asked about once, a result changed or withdrawn meanwhile is never put back, and after a save with no answer what
+Health ID holds is read before anything is said or sent again. Where that is what such a save sent, a colleague may
+have recorded the same, and nothing Health ID answers tells which: the page asks then too, without saying whose it is.
+Nor does it say so where this person may have saved from elsewhere: before the site was opened, in another tab, or from
+the phone's own queue (`followUpOwn.ts`). While a save with no answer may still get there and change what is recorded
+now, the page says that, and asks before it is left.
+
 On the hospital EHR's site, where workstations are often shared, the facts (an
 account id and display name, the hospital's and its campaigns' names) stay in
 that browser profile for up to 24 hours after the session was last confirmed
@@ -1437,6 +1459,27 @@ browser unsubscribes), and the server pushes only to a live sign-in. While
 Identity's push is not configured, or on a backend before 0097, its routes
 answer 404 and the Notifications page shows no device section. The browser vendors' push services learn
 only that an empty message was sent to a browser, and when.
+
+Papers from the pharmacy's counter: after a sale, Sell shows the receipt and a Medicine list (each medicine with its
+strength, how many, the directions typed for it, the sale's date, the pharmacy and, for what needed a prescription, the
+prescriber; no price, no customer's name and no Health ID), to print or to share (`pharmacy/printOrShare.tsx`). Both are
+slips, printed through `print/printPaper.ts` as every paper is, one at a time. Share (`print/sharePaper.ts`) makes a PDF of the same paper on the
+device (`print/paperPdf.ts`) and hands it to the device's own share list; where a browser can't share a file, the PDF is
+saved on the device. The PDF is never uploaded, its file name holds the bill's or the receipt's number and nothing of a
+person, and Health ID doesn't learn to whom, or whether, it was sent. The directions are in the page's memory only, never
+in browser storage: the page says that the Medicine list is their only copy, and asks before the next sale and before it is
+left while the list was neither printed, shared nor saved (Sign out doesn't ask).
+A walk-in's laboratory result is given out through the server (`laboratory/GiveResult.tsx`), on paper or as a file shared the same
+way, after two checks of the person. The server writes down who takes it, and the paper (`laboratory/handOverPaper.tsx`) is drawn from
+its answer alone. A file is made only where both the server's `giveOut` and this page's own list (`onPaperOnly`, `laboratory/asFile.ts`) allow it.
+
+Every button that prints a paper says so when it wasn't printed, on the page, in the same words (`print/notPrinted.tsx`:
+`useNotPrinted`; prescriptions and letters take the words from there, and the counter keeps its own, as it also shares). The
+line is a live region that is always there, and the next press takes it away. A paper left behind, its page closed while the
+PDF was being made, never prints the page that is open now.
+
+The Health ID card has no Print of its own: the browser prints the page it is on. It prints in its own colours in either
+theme (`print.css`), and the person's allergies stand whole under it, as paper opens no list.
 
 ## Production requirements
 

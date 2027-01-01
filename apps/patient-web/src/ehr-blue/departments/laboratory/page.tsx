@@ -1,6 +1,6 @@
 import { counterPageListed, counterPriceListListed } from '../commerce/page'
 import { Navigate, useLocation } from 'react-router-dom'
-import { CalendarCheck, ClipboardList, FileText, FlaskConical, Plus, SlidersHorizontal, Tags } from 'lucide-react'
+import { CalendarCheck, ClipboardList, FileText, FlaskConical, Phone, Plus, Search, SlidersHorizontal, Tags } from 'lucide-react'
 import type { StaffSession } from '../../../staff/api'
 import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
 import type { EhrBluePage } from '../types'
@@ -12,9 +12,13 @@ import { EndOfDay } from '../commerce/EndOfDay'
 import { PaymentSetup } from '../commerce/PaymentSetup'
 import { PriceList } from '../commerce/PriceList'
 import { BillingHidden } from '../commerce/BillingHidden'
-import { labCounterShown, pointOfCareShown } from '../commerce/served'
+import { labCounterOpen, labCounterShown, pointOfCareShown } from '../commerce/served'
+import { CallsCard } from './CallsCard'
+import { Calls } from './CallPage'
+import { CALLS_PERMISSION } from './calls'
 import { Laboratory } from './Laboratory'
 import { NewRequest } from './NewRequest'
+import { Requests } from './Requests'
 import { Results } from './Results'
 
 /**
@@ -48,6 +52,12 @@ function LabHome() {
   return <Navigate replace to={work ? `/provider/laboratory/work/${encodeURIComponent(work)}` : '/provider/laboratory/work'} />
 }
 
+/** Before the day is closed: the calls still to make, for those who make them. */
+function CallsBeforeClosing() {
+  const { facilityId, permissions } = useDeptAccess()
+  return facilityId && labCounterOpen(facilityId) && permissions.includes(CALLS_PERMISSION) ? <CallsCard facilityId={facilityId} /> : null
+}
+
 export const laboratoryPage: EhrBluePage = {
   path: 'laboratory',
   group: 'Diagnostics',
@@ -72,6 +82,12 @@ export const labPages: EhrBluePage[] = [
     icon: icon(Plus), element: <NewRequest />, visible: labCounterShown },
   { path: 'laboratory/work/*', group: GROUP, label: 'Work list', tabOf: 'laboratory', permission: 'lab.work-item.read', status: 'partial', keepsState: true,
     icon: icon(ClipboardList), element: <Laboratory />, refusal: <LabUnavailable /> },
+  // One call to make, opened from the work list: never listed and no tab.
+  { path: 'laboratory/calls/*', group: GROUP, label: 'Calls', permission: CALLS_PERMISSION, status: 'partial', listed: () => false,
+    icon: icon(Phone), element: <Calls />, visible: labCounterShown },
+  // A request found again, however old, opened from the work list or Results: never listed and no tab.
+  { path: 'laboratory/requests/*', group: GROUP, label: 'Find a request', permission: 'lab.work-item.read', status: 'partial', keepsState: true, listed: () => false,
+    icon: icon(Search), element: <Requests />, visible: labCounterShown, refusal: <LabUnavailable /> },
   { path: 'laboratory/results/*', group: GROUP, label: 'Results', tabOf: 'laboratory', permission: 'lab.work-item.read', status: 'partial', keepsState: true,
     icon: icon(FileText), element: <Results />, refusal: <LabUnavailable /> },
   { path: 'laboratory/tests', group: GROUP, label: 'Tests & prices', tabOf: 'laboratory', permission: 'billing.catalogue.read', status: 'partial',
@@ -80,7 +96,7 @@ export const labPages: EhrBluePage[] = [
   // Till and payment setup are the facility's, as Finance lists them: where Finance is in the menu they are not repeated
   // here (commerce/page.tsx). On the Lab site that is a cashier's menu only: the lab's own staff keep these.
   { path: 'laboratory/till', group: GROUP, label: 'Till / End of day', tabOf: 'laboratory', permission: 'billing.shift.own', status: 'partial', listed: counterPageListed,
-    icon: icon(CalendarCheck), element: <EndOfDay />, visible: pointOfCareShown, whyHidden: <BillingHidden label="Till / End of day" /> },
+    icon: icon(CalendarCheck), element: <EndOfDay before={<CallsBeforeClosing />} />, visible: pointOfCareShown, whyHidden: <BillingHidden label="Till / End of day" /> },
   { path: 'laboratory/settings', group: GROUP, label: 'Payment setup', tabOf: 'laboratory', permission: 'billing.settings.manage', status: 'partial', listed: counterPageListed,
     icon: icon(SlidersHorizontal), element: <PaymentSetup />, visible: pointOfCareShown, whyHidden: <BillingHidden label="Payment setup" /> },
   // The old New walk-in address: never listed and no tab, it opens New request (where New request shows).

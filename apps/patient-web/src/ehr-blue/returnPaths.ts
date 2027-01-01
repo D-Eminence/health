@@ -19,7 +19,7 @@ export const BLUE_RETURN_PATHS: readonly string[] = [
   '/provider/telemedicine', '/provider/shifts', '/provider/hr', '/provider/quality', '/provider/services',
   '/provider/ward-config', '/provider/vehicles', '/provider/facility', '/provider/onboarding',
   '/provider/supply', '/provider/procurement', '/provider/institutions', '/provider/help',
-  '/provider/laboratory/new', '/provider/laboratory/work', '/provider/laboratory/results',
+  '/provider/laboratory/new', '/provider/laboratory/work', '/provider/laboratory/calls', '/provider/laboratory/requests', '/provider/laboratory/results',
   '/provider/laboratory/tests', '/provider/laboratory/till', '/provider/laboratory/settings',
   '/provider/laboratory/new-walk-in', '/provider/reading-quality',
   // The waiting list (hid-system 0135) under Front desk.

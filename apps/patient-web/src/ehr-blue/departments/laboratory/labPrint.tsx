@@ -1,7 +1,8 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { LabAbnormalFlag } from '../../../staff/api'
 import { PrintHeader } from '../../frame/PrintHeader'
-import { startPrint, type PaperPrint, type PrintJob } from '../../../print/printPaper'
+import { useNotPrinted } from '../../../print/notPrinted'
+import { startPrint, type PaperPrint, type PdfLost, type PrintJob } from '../../../print/printPaper'
 import { FLAG_WORDS } from './labText'
 import './lab.css'
 
@@ -12,30 +13,43 @@ import './lab.css'
  * label, a sticker about 60 mm wide for a sample tube, keeps to who, what and the request number.
  */
 
-type PaperKind = 'label' | 'slip'
+type PaperKind = 'label' | 'slip' | 'request'
 
 /** A label prints as a strip as long as its labels; a result slip on A4. Titles name the facility, never the patient. */
+export const LAB_RESULT_PAPER: PaperPrint = { size: 'A4', kind: 'Lab result' }
 const PAPERS: Readonly<Record<PaperKind, PaperPrint>> = {
   label: { size: 'slip', kind: 'Sample label' },
-  slip: { size: 'A4', kind: 'Lab result' },
+  slip: LAB_RESULT_PAPER,
+  request: { size: 'A4', kind: 'Request slip' },
 }
 
-/** A print started in the press that asks for it, for a paper that is ready only after a read: then `print`, or `cancel` it. */
-const start = (kind: PaperKind): PrintJob => startPrint(PAPERS[kind])
+/** A print begun in the press that asks for it, and where it is said if the paper wasn't printed after all. */
+interface Started extends PrintJob { readonly tell: (what: PdfLost) => void }
 
 export function usePrint() {
-  const [paper, setPaper] = useState<{ kind: PaperKind; node: ReactNode; round: number; job: PrintJob } | null>(null)
+  const [paper, setPaper] = useState<{ kind: PaperKind; node: ReactNode; round: number; job: Started } | null>(null)
+  const { tell, notPrinted } = useNotPrinted()
   const area = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (!paper) return
-    return paper.job.run(area.current, () => setPaper(current => current?.round === paper.round ? null : current))
+    return paper.job.run(area.current, () => setPaper(current => current?.round === paper.round ? null : current), paper.job.tell)
   }, [paper])
+  /**
+   * For a paper that is ready only after a read: then `print` it, or `cancel` the job. `onLost`: it wasn't printed after all, also
+   * where that is known only after something newer was said or `quiet` was called.
+   */
+  const start = useCallback((kind: PaperKind, onLost?: () => void): Started => {
+    const say = tell()
+    return { ...startPrint(PAPERS[kind]), tell: what => { say(what); if (what !== 'page') onLost?.() } }
+  }, [tell])
+  /** Says no more of the last paper: the button that prints it again has gone. */
+  const quiet = useCallback(() => { tell() }, [tell])
   /** Prints a paper from the press that asks for it, or with the job `start` made in that press. */
-  const print = useCallback((kind: PaperKind, node: ReactNode, job: PrintJob = start(kind)) => {
+  const print = useCallback((kind: PaperKind, node: ReactNode, job: Started = start(kind)) => {
     setPaper(current => ({ kind, node, round: (current?.round ?? 0) + 1, job }))
-  }, [])
+  }, [start])
   const shown = paper ? <div ref={area} data-lab-print={paper.kind} aria-hidden="true" className="hidden print:block">{paper.node}</div> : null
-  return { print, start, area: shown }
+  return { print, start, quiet, notPrinted, area: shown }
 }
 
 /** What a sample label says: who, their age and sex, the test, the request number and the date. */
@@ -44,6 +58,8 @@ export interface SampleLabel {
   readonly name: string
   readonly ageSex: string | null
   readonly test: string
+  /** The tube, where the laboratory names one: a label is stuck on the right one by it. */
+  readonly tube?: string | null
   readonly requestNumber: string
   readonly date: string
 }
@@ -54,6 +70,7 @@ export function Labels({ labels }: { readonly labels: readonly SampleLabel[] }) 
       <p className="m-0 text-[14px] leading-tight font-semibold">{label.name}</p>
       {label.ageSex ? <p className="m-0 text-[12px] leading-tight">{label.ageSex}</p> : null}
       <p className="m-0 text-[13px] leading-tight font-medium">{label.test}</p>
+      {label.tube ? <p className="m-0 text-[12px] leading-tight">{label.tube}</p> : null}
       <p className="m-0 text-[12px] leading-tight tracking-[.04em]">{label.requestNumber} · {label.date}</p>
     </div>)}
   </div>
@@ -69,10 +86,13 @@ export interface SlipLine {
   readonly unit: string | null
   readonly range: string | null
   readonly flag: LabAbnormalFlag
+  /** That it replaces an earlier result (replacesReleased). */
+  readonly corrected?: string | null
 }
 
+/** `hid`: the Health ID line; null in a file, which anyone who has it can read. */
 export function ResultSlip({ facility, name, ageSex, hid, requestNumber, released, lines }: {
-  readonly facility: string; readonly name: string; readonly ageSex: string | null; readonly hid: string
+  readonly facility: string; readonly name: string; readonly ageSex: string | null; readonly hid: string | null
   readonly requestNumber: string; readonly released: string; readonly lines: readonly SlipLine[]
 }) {
   return <div className="flex flex-col gap-3 p-4 text-black">
@@ -87,12 +107,13 @@ export function ResultSlip({ facility, name, ageSex, hid, requestNumber, release
     </div>
     <table className="w-full border-collapse text-left text-[13px]">
       <thead><tr className="border-b border-black"><th className="py-1 pr-2">Test</th><th className="py-1 pr-2">Result</th><th className="py-1 pr-2">Range</th><th className="py-1">Flag</th></tr></thead>
-      <tbody>{lines.map(line => <tr key={line.key} className="border-b border-[#999]">
+      <tbody>{lines.map(line => <Fragment key={line.key}><tr className={line.corrected ? undefined : 'border-b border-[#999]'}>
         <td className="py-1 pr-2">{line.test}</td>
         <td className={line.text ? 'py-1 pr-2 font-semibold whitespace-pre-line' : 'py-1 pr-2 font-semibold'}>{line.value}{line.unit ? ` ${line.unit}` : ''}</td>
         <td className="py-1 pr-2">{line.range ?? ''}</td>
         <td className="py-1">{line.flag === 'normal' || line.flag === 'unknown' ? '' : FLAG_WORDS[line.flag]}</td>
-      </tr>)}</tbody>
+      </tr>{line.corrected ? <tr className="border-b border-[#999]"><td colSpan={4} className="pb-1 font-semibold">{line.corrected}</td></tr> : null}</Fragment>)}</tbody>
     </table>
+    <p data-pdf-lost="Letters or signs that couldn’t be printed show as “?”. Ask the laboratory." className="m-0 text-[13px] font-semibold" />
   </div>
 }

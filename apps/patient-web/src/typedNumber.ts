@@ -1,5 +1,7 @@
 /** Marks that can't be seen, as copied from a message. */
 const UNSEEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
+/** What was typed or pasted, without the marks nobody can see and the spaces round it. */
+export const typedText = (typed: string): string => typed.replace(UNSEEN, '').trim()
 
 /**
  * The number typed in a text box that shows a number keyboard, or null when it isn't one. A browser's own number box
@@ -9,7 +11,7 @@ const UNSEEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
  * `noThousands`: where no number of the form reaches 1000, "3,255" can only be 3.255.
  */
 export function typedNumber(typed: string, noThousands = false): number | null {
-  const text = typed.replace(UNSEEN, '').trim()
+  const text = typedText(typed)
   const plain = /^[+-]?\d+,\d+$/.test(text) && (noThousands || !/,\d{3}$/.test(text) || /^[+-]?0,/.test(text)) ? text.replace(',', '.') : text
   if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(plain)) return null
   const number = Number(plain)
@@ -18,11 +20,15 @@ export function typedNumber(typed: string, noThousands = false): number | null {
 
 /** A whole number typed in a text box, without a sign, a point or a comma; NaN when it isn't one. */
 export function wholeNumber(typed: string): number {
-  const text = typed.replace(UNSEEN, '').trim()
+  const text = typedText(typed)
   return /^\d+$/.test(text) ? Number(text) : NaN
 }
 
 export const hasComma = (typed: string): boolean => typed.includes(',')
+
+/** A box for any amount, where a comma can mean thousands or a part: null for a number without one, otherwise how to write it. */
+export const plainNumberProblem = (typed: string): string | null =>
+  hasComma(typed) || typedNumber(typed) === null ? 'Enter a number with no comma or space, like 1250 or 2.5.' : null
 
 /** Whether a number has more than `places` decimal places. */
 export const finerThan = (number: number, places: number): boolean => Number(number.toFixed(places)) !== number
@@ -32,7 +38,7 @@ export const finerThan = (number: number, places: number): boolean => Number(num
  * was typed. The services keep four decimal places.
  */
 export function amountProblem(typed: string): string | null {
-  const text = typed.replace(UNSEEN, '').trim()
+  const text = typedText(typed)
   if (!text) return null
   const number = typedNumber(text)
   if (number === null && /^\d{1,3}(?:[\s'’]\d{3})+(?:\.\d+)?$/.test(text)) return 'Enter the number without spaces, like 1000.'

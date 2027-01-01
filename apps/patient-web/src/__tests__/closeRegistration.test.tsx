@@ -59,14 +59,14 @@ beforeEach(() => {
   api.closeRegistration.mockResolvedValue(CLOSED)
 })
 
-type Surface = 'the hospital’s Patient registration' | 'classic registration' | 'the form in a pharmacy' | 'the form in a lab'
-const SURFACES: readonly Surface[] = ['the hospital’s Patient registration', 'classic registration', 'the form in a pharmacy', 'the form in a lab']
+type Surface = 'the hospital’s Patient registration' | 'classic registration' | 'the form in a pharmacy'
+const SURFACES: readonly Surface[] = ['the hospital’s Patient registration', 'classic registration', 'the form in a pharmacy']
 const isForm = (on: Surface) => on.startsWith('the form')
 
 function show(on: Surface) {
   if (on === 'classic registration') render(<MemoryRouter><Registration /></MemoryRouter>)
   else if (on === 'the hospital’s Patient registration') renderDept(<PatientRegistration />)
-  else renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" place={on === 'the form in a lab' ? 'lab' : 'pharmacy'} billId="bill-1"
+  else renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" billId="bill-1"
     subject="Counter sale · Bill B-000001" subjectPerson={{ name: 'Counter sale' }} otcFallback={false} onMade={vi.fn()} />)
 }
 /** Opens the registration by its Registration ID, as Identity answers it. */
@@ -548,6 +548,20 @@ describe('who isn’t shown the possible matches', () => {
   })
 })
 
+it.each(['the hospital’s Patient registration', 'classic registration'] as const)('a date of birth that can’t be is said at its box, and no NIN check is spent on it, on %s', async on => {
+  show(on)
+  if (on !== 'classic registration') fireEvent.click(await screen.findByRole('button', { name: 'Create record' }))
+  await fill(on)
+  const born = screen.getByLabelText(/^Date of birth/)
+  for (const [typed, said] of [['2999-01-02', 'The date of birth can’t be after today.'], ['0090-01-02', 'Type the year of birth in full, like 1990.']] as const) {
+    fireEvent.change(born, { target: { value: typed } })
+    fireEvent.submit(born.closest('form')!)
+    expect(await screen.findByText(said)).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(born))
+  }
+  expect(api.resolveNin).not.toHaveBeenCalled()
+})
+
 describe('classic registration, at another facility by the time Close is answered', () => {
   it.each([['closed', null], ['refused', refusal(403, 'PERMISSION_DENIED')]])('%s: says nothing of it there', async (_how, refused) => {
     api.registrationCase.mockResolvedValue(REVIEW)
@@ -622,8 +636,8 @@ describe('the New Health ID form, and one that was closed', () => {
   const makeOne = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create Health ID' })) }) }
   const SAYS = 'This registration was closed, and no Health ID was made. They can be registered again here.'
 
-  it.each(['the form in a pharmacy', 'the form in a lab'] as const)('opened by its ID, on %s: says that it was closed, and that they can be registered again here', async on => {
-    await open(on, CLOSED)
+  it('opened by its ID: says that it was closed, and that they can be registered again here', async () => {
+    await open('the form in a pharmacy', CLOSED)
     expect(await screen.findByText(SAYS)).toBeTruthy()
     expect(page()).not.toMatch(/registration desk|Cancelled/i)
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
@@ -637,7 +651,7 @@ describe('the New Health ID form, and one that was closed', () => {
 
   it('while NIN checks are off, it doesn’t say that they can be registered here now', async () => {
     api.registrationCapabilities.mockResolvedValue({ nin: { enabled: false, state: 'unavailable' }, newPatientRegistrationRequiresNin: true })
-    await open('the form in a lab', CLOSED)
+    await open('the form in a pharmacy', CLOSED)
     expect(await screen.findByText('This registration was closed, and no Health ID was made. They can be registered again here once NIN checks are back on.')).toBeTruthy()
   })
 
@@ -716,7 +730,7 @@ describe('the New Health ID form, and one that was closed', () => {
     says()
     if (!differs) expect(page()).not.toContain('Check with them')
     fireEvent.click(screen.getByRole('button', { name: 'Use HID-ZDEMAA without sending' }))
-    await screen.findByRole('button', { name: /^Yes, add this sale/ })
+    await screen.findByRole('button', { name: /^Yes, put this sale under their name$/ })
     says()
   })
 

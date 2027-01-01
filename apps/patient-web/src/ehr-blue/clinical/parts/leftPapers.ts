@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
+import { NOT_PRINTED_AGAIN, NOT_PRINTED_CLOSED } from '../../../print/notPrinted'
 import { onPrintsClosed, type PrintJob } from '../../../print/printPaper'
 import { nextStaffSessionChange, staffSessionActor, staffSessionGeneration, staffSessionReadyFor } from '../../../staff/session'
 import { paperName, type PaperKind } from './clinicalPrint'
@@ -19,9 +20,8 @@ export const GETTING_READY = 'Getting the paper ready to print…'
 export const NOT_PRINTED_LEFT = 'Not printed: the page was left before the paper was ready. Print it again.'
 export const NOT_PRINTED_CHANGED = 'Not printed: a medicine on it may have changed since. Print it again.'
 export const NOT_PRINTED_VISIT_CHANGED = 'Not printed: the visit may have changed since. Print it again.'
-export const NOT_PRINTED_CLOSED = 'Not printed: its tab was closed before the paper was ready. Print it again.'
-/** The page couldn't print it then, and can now ("Try again" has read it). */
-export const NOT_PRINTED_AGAIN = 'Not printed. Print it again.'
+/** `NOT_PRINTED_AGAIN`: the page couldn't print it then, and can now ("Try again" has read it). */
+export { NOT_PRINTED_AGAIN, NOT_PRINTED_CLOSED }
 /** The browser refused to print it. Another paper may have printed just before or after: it says which one didn't. */
 export const refusedText = (kind: PaperKind) => `${paperName(kind)} not printed. Print it again.`
 

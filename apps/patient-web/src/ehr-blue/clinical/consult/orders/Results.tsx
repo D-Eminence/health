@@ -2,6 +2,8 @@ import { formatDateTime } from '@hid/ui/display'
 import { isHidApiError } from '@hid/http'
 import { EhrBadge, EhrButton, EhrCard } from '@hid/ui/ehr'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useNotPrinted } from '../../../../print/notPrinted'
+import type { PdfLost } from '../../../../print/printPaper'
 import { staffApi, type LabOrderReleasedResults, type LabResultRevision } from '../../../../staff/api'
 import { BEING_CORRECTED, LAB_CORRECTING, NOT_PRINTED, correctionOf, revisionValue, sameScientistCheck, skipsVersions } from '../../../../staff/labRevisions'
 import { NEVER_RELEASED, VERSION_WITHDRAWN, WITHDRAWN, criticalWithdrawn, isWithdrawn, neverReleased, withdrawnByLab, withdrawnVersion } from '../../../../staff/labWithdrawal'
@@ -57,7 +59,7 @@ function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
 
 /** A result paper's print, started in the press that asked for it: printed once the paper is ready, or dropped. */
 export interface ResultPrint {
-  readonly print: (test: string, lines: readonly LabPaperLine[]) => void
+  readonly print: (test: string, lines: readonly LabPaperLine[], tell: (what: PdfLost) => void) => void
   readonly cancel: () => void
 }
 
@@ -104,6 +106,7 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [checking, setChecking] = useState(false)
+  const { tell, notPrinted } = useNotPrinted()
   // The print whose results are being read again. A newer read, or leaving the page, drops it.
   const printing = useRef<ResultPrint | null>(null)
   const refreshButton = useRef<HTMLButtonElement>(null)
@@ -144,6 +147,7 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
 
   const printAsRead = async (shown: LabOrderReleasedResults, job: ResultPrint) => {
     printing.current = job
+    const lost = tell()
     setError('')
     setChecking(true)
     let timer: number | undefined
@@ -171,7 +175,7 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
     }
     setReleased(read)
     onShown?.(read)
-    if (onPaper(read) === onPaper(shown)) return job.print(nameOf(read), labPaperLines(read.results))
+    if (onPaper(read) === onPaper(shown)) return job.print(nameOf(read), labPaperLines(read.results), lost)
     job.cancel()
     setError(`These results have changed since you opened them, so they were not printed. Check them${canPrint(read) ? ', then press Print result again' : ''}.`)
   }
@@ -187,6 +191,7 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
         ) : null}
       </p>
       <div role="status">{loading ? <p>Loading released results…</p> : checking ? <p>Reading the results again before printing…</p> : null}</div>
+      {released && canPrint(released) ? notPrinted : null}
       {error ? <ErrorBox>{error}</ErrorBox> : null}
       {released && withdrew && neverReleased(released.results) ? (
         <Banner title={NEVER_RELEASED}>

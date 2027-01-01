@@ -93,9 +93,16 @@
 /* A design action Health ID cannot do: disabled, its reason under it. */
 .hid-ehr .hid-ehr-dept-registration-off {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   gap: 6px;
   margin-top: 18px;
+}
+
+/* A long action's words go on a second line on a narrow screen, so that the button isn't wider than the page. */
+.hid-ehr .hid-ehr-dept-registration-off > .hid-ehr-button {
+  max-width: 100%;
+  white-space: normal;
 }
 
 .hid-ehr .hid-ehr-dept-registration-off-wide {

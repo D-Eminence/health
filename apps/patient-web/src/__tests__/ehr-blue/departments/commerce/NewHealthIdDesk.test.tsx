@@ -5,7 +5,7 @@ import { renderDept } from '../harness'
 import { formsUsedOn, NewHealthIdForm } from '../../../../ehr-blue/departments/pharmacy/newHealthId'
 
 /*
- * A pharmacy's or laboratory's new Health ID sends the NIN check (`nin/resolve`), which needs the desk's contact for the
+ * A pharmacy's new Health ID sends the NIN check (`nin/resolve`), which needs the desk's contact for the
  * patient and whether they already have a Health ID (hid-system 0114, hid-system docs/INTERFACE_CONTRACT.md section 43.3), as the
  * Registration page does. Every person and number here is fictional.
  */
@@ -42,7 +42,7 @@ beforeEach(() => {
 const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 
 async function openForm(onMade = vi.fn()) {
-  renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" place="pharmacy" billId="bill-600" subject="Counter sale · Bill B-000600" subjectPerson={{ name: 'Counter sale' }} otcFallback={false} onMade={onMade} />)
+  renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" billId="bill-600" subject="Counter sale · Bill B-000600" subjectPerson={{ name: 'Counter sale' }} otcFallback={false} onMade={onMade} />)
   await screen.findByLabelText(/^First name/)
   type(/^First name/, 'Ada')
   type(/^Last name/, 'Example')
@@ -103,7 +103,7 @@ describe('NIN checks off at the facility (QA inventory, class A)', () => {
   it('says NIN checks are off at this facility while registration-capabilities answers them off', async () => {
     api.registrationCapabilities.mockResolvedValue({ nin: { enabled: false, state: 'unavailable', available: false },
       newPatientRegistrationRequiresNin: true })
-    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" place="pharmacy" billId="bill-600" subject="Counter sale · Bill B-000600" subjectPerson={{ name: 'Counter sale' }} otcFallback={false} onMade={vi.fn()} />)
+    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" billId="bill-600" subject="Counter sale · Bill B-000600" subjectPerson={{ name: 'Counter sale' }} otcFallback={false} onMade={vi.fn()} />)
     expect(await screen.findByText('NIN checks are off at this facility, so new Health IDs can’t be made here.')).toBeTruthy()
     expect(screen.queryByLabelText(/^NIN/)).toBeNull()
   })
@@ -113,7 +113,7 @@ describe('NIN checks off at the facility (QA inventory, class A)', () => {
     api.registrationCapabilities.mockResolvedValueOnce(off)
     if (now === 'not known') api.registrationCapabilities.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'UNAVAILABLE' }))
     else api.registrationCapabilities.mockResolvedValueOnce(now === 'still off' ? off : { nin: { enabled: true, state: 'test-only' }, newPatientRegistrationRequiresNin: true })
-    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" place="pharmacy" billId="bill-600" subject="Counter sale · Bill B-000600" subjectPerson={{ name: 'Counter sale' }} otcFallback={false} onMade={vi.fn()} />)
+    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" billId="bill-600" subject="Counter sale · Bill B-000600" subjectPerson={{ name: 'Counter sale' }} otcFallback={false} onMade={vi.fn()} />)
     const check = await screen.findByRole('button', { name: 'Check again' })
     check.focus()
     fireEvent.click(check)
@@ -138,10 +138,10 @@ describe('NIN checks off at the facility (QA inventory, class A)', () => {
 
 /*
  * hid-system 0177: whoever fills in this form started the registration, so with a possible match only another approver may
- * say that this is someone new. A pharmacy or a lab of its own has no Registration page: they open it here, by its
+ * say that this is someone new. A pharmacy of its own has no Registration page: they open it here, by its
  * Registration ID. The case itself says who started it (`createdByMe`); an Identity before 0177 doesn't.
  */
-describe('a possible match at the pharmacy or the lab', () => {
+describe('a possible match at the pharmacy', () => {
   const MATCH = { patientId: PATIENT, fullName: 'Patient One', dateOfBirth: '1990-01-03' }
   const before = { caseId: CASE, status: 'review_required', version: 1, candidateCount: 1, candidates: [MATCH] }
   const mine = { ...before, createdByMe: true, fullName: 'Ada Example', dateOfBirth: '1990-01-02' }
@@ -235,9 +235,9 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(api.enrollRegistration).not.toHaveBeenCalled()
     fireEvent.click(button('Send their Health ID'))
     await screen.findByRole('heading', { name: 'Is this sale for Ada Example, born 2 Jan 1990?' })
-    expect(screen.getByText('Their registration had already been decided, so nothing has been added yet. Adding this sale to their Health ID can’t be undone.')).toBeTruthy()
+    expect(screen.getByText('Their registration had already been decided, so nothing has been added yet. Putting this sale under their name can’t be undone.')).toBeTruthy()
     expect(onMade).not.toHaveBeenCalled()
-    fireEvent.click(button('Yes, add this sale to HID-ZDEMAA'))
+    fireEvent.click(button('Yes, put this sale under their name'))
     expect(onMade).toHaveBeenCalledExactlyOnceWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email })
   }
 
@@ -275,7 +275,7 @@ describe('a possible match at the pharmacy or the lab', () => {
 
   async function openTheirs(item: object = theirs, onMade = vi.fn()) {
     api.registrationCase.mockResolvedValue(item)
-    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" place="lab" billId="bill-123" subject="Bola Example · Bill B-000123" subjectPerson={{ name: 'Bola Example', ageYears: 34 }} otcFallback={false} onMade={onMade} />)
+    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" billId="bill-123" subject="Bola Example · Bill B-000123" subjectPerson={{ name: 'Bola Example' }} otcFallback={false} onMade={onMade} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open a registration' }))
     type(/^Registration ID/, `  ${CASE} `)
     fireEvent.click(button('Open'))
@@ -298,15 +298,15 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(api.enrollRegistration).not.toHaveBeenCalled()
     type(/^Email/, 'ada@example.test')
     fireEvent.click(button('Send their Health ID'))
-    // Shown, with its slip; the request on screen, made for someone else, is not put on it until staff say it is theirs.
-    await screen.findByRole('heading', { name: 'Is this request for Ada Example, born 2 Jan 1990?' })
+    // Shown, with its slip; the sale on screen, made for someone else, is not put on it until staff say it is theirs.
+    await screen.findByRole('heading', { name: 'Is this sale for Ada Example, born 2 Jan 1990?' })
     expect(screen.getByText('Sent to ada@example.test. They can sign in and see their records.')).toBeTruthy()
     expect(button('Print slip')).toBeTruthy()
     expect(screen.getByText('Bola Example · Bill B-000123')).toBeTruthy()
     expect(onMade).not.toHaveBeenCalled()
     // The safe answer is not the lesser one: the two buttons look the same.
-    expect(button('No, leave this request as it is').className).toBe(button('Yes, add this request to HID-ZDEMAA').className)
-    fireEvent.click(button('Yes, add this request to HID-ZDEMAA'))
+    expect(button('No, leave this sale as it is').className).toBe(button('Yes, put this sale under their name').className)
+    fireEvent.click(button('Yes, put this sale under their name'))
     expect(onMade).toHaveBeenCalledTimes(1)
     expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' })
     expect(api.approveNewRegistration).toHaveBeenCalledTimes(1)
@@ -337,7 +337,7 @@ describe('a possible match at the pharmacy or the lab', () => {
   })
 
   it('refuses what isn’t a Registration ID before asking, and says when one can’t be opened', async () => {
-    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" place="lab" billId="bill-123" subject="Bola Example · Bill B-000123" subjectPerson={{ name: 'Bola Example', ageYears: 34 }} otcFallback={false} onMade={vi.fn()} />)
+    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" billId="bill-123" subject="Bola Example · Bill B-000123" subjectPerson={{ name: 'Bola Example' }} otcFallback={false} onMade={vi.fn()} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open a registration' }))
     type(/^Registration ID/, 'HID-ZDEMAA')
     fireEvent.click(button('Open'))
@@ -451,7 +451,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect((screen.getByLabelText(/^Email/) as HTMLInputElement).value).toBe('ada@example.test')
     expect(api.enrollRegistration).not.toHaveBeenCalled()
     fireEvent.click(button('Send their Health ID'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Yes, add this request to HID-ZDEMAA' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, put this sale under their name' }))
     expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' })
   })
 
@@ -532,7 +532,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(document.body.textContent).not.toMatch(/Refresh the page|not sent/i)
     fireEvent.click(button('Use HID-ZDEMAA without sending'))
-    fireEvent.click(button('Yes, add this sale to HID-ZDEMAA'))
+    fireEvent.click(button('Yes, put this sale under their name'))
     expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: null, sent: 'maybe-sent' })
   })
 
@@ -598,7 +598,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(document.activeElement).toBe(sending)
     expect(screen.queryByLabelText(/^First name/)).toBeNull()
     sent({ patientId: PATIENT, hid: 'HID-ZDEMAA', contactVerificationRequired: true, replayed: false })
-    expect(await screen.findByRole('heading', { name: /^Is this request for Ada Example/ })).toBe(document.activeElement)
+    expect(await screen.findByRole('heading', { name: /^Is this sale for Ada Example/ })).toBe(document.activeElement)
     expect(screen.getByText('Health ID for Ada Example')).toBeTruthy()
   })
 
@@ -647,7 +647,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
     type(/^Email/, 'ada@example.test')
     fireEvent.click(button('Send their Health ID'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Yes, add this request to HID-ZDEMAA' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, put this sale under their name' }))
     expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' })
   })
 
@@ -666,7 +666,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     const slip = document.querySelector('[data-receipt-print="health-id"]')?.textContent
     expect(slip).toContain('HID-ZDEMAA')
     expect(slip).not.toContain('sign in')
-    fireEvent.click(button('Yes, add this request to HID-ZDEMAA'))
+    fireEvent.click(button('Yes, put this sale under their name'))
     expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: null, sent: 'no-nin' })
     expect(api.enrollRegistration).not.toHaveBeenCalled()
   })
@@ -693,13 +693,13 @@ describe('a possible match at the pharmacy or the lab', () => {
     await screen.findByText('For Ada Example, born 2 Jan 1990')
     expect(screen.queryByLabelText(/^Name/)).toBeNull()
     fireEvent.click(button('Use HID-ZDEMAA'))
-    expect(await screen.findByRole('heading', { name: 'Is this request for Ada Example, born 2 Jan 1990?' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Is this sale for Ada Example, born 2 Jan 1990?' })).toBeTruthy()
     expect(onMade).not.toHaveBeenCalled()
     expect(api.enrollRegistration).not.toHaveBeenCalled()
   })
 
   it('says that no registration here has the ID typed', async () => {
-    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" place="lab" billId="bill-123" subject="Bola Example · Bill B-000123" subjectPerson={{ name: 'Bola Example', ageYears: 34 }} otcFallback={false} onMade={vi.fn()} />)
+    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" billId="bill-123" subject="Bola Example · Bill B-000123" subjectPerson={{ name: 'Bola Example' }} otcFallback={false} onMade={vi.fn()} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open a registration' }))
     api.registrationCase.mockRejectedValue(refusal(404, 'REGISTRATION_CASE_NOT_FOUND'))
     type(/^Registration ID/, CASE)
@@ -849,9 +849,9 @@ describe('a possible match at the pharmacy or the lab', () => {
     await screen.findByText('For Ada Example, born 2 Jan 1990')
     type(/^Email/, 'ada@example.test')
     fireEvent.click(button('Send their Health ID'))
-    await screen.findByRole('heading', { name: 'Is this request for Ada Example, born 2 Jan 1990?' })
+    await screen.findByRole('heading', { name: 'Is this sale for Ada Example, born 2 Jan 1990?' })
     expect([api.approveNewRegistration.mock.calls[0]?.[2], api.enrollRegistration.mock.calls[0]?.[3]]).toEqual([
-      'At the lab: opened by its Registration ID. It listed no possible match.', 'At the lab: opened by its Registration ID, to send them their Health ID.'])
+      'At the pharmacy: opened by its Registration ID. It listed no possible match.', 'At the pharmacy: opened by its Registration ID, to send them their Health ID.'])
   })
 
   // ---- An email Identity doesn't take ----

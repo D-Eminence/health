@@ -6,6 +6,7 @@ import { App } from './App'
 import { AppErrorBoundary } from './AppErrorBoundary'
 import { listenForBack } from './browserBack'
 import { rootErrorOptions, startPortalErrorReporting } from './errorReporting'
+import { keepFocusInView } from './focusInView'
 import { listenForInstallPrompt } from './installPrompt'
 import { keepTypedNumbers } from './numberBoxes'
 import '@fontsource-variable/figtree'
@@ -47,6 +48,9 @@ listenForBack(window)
 
 // Scrolling the page never changes a number already typed (numberBoxes.ts).
 keepTypedNumbers(window)
+
+// The title or box the focus moves to comes into view in Safari too (focusInView.ts).
+keepFocusInView(window)
 
 createRoot(container, rootErrorOptions(errorReporter)).render(
   <StrictMode>

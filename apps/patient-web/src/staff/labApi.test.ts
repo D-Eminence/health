@@ -69,3 +69,22 @@ describe('Lab result reads', () => {
     for (const [url] of fetch.mock.calls) expect(new URL(String(url)).pathname).toBe('/api/v1/lab/results/result-1/history')
   })
 })
+
+describe('the steps of a sample', () => {
+  it('send the time it was taken only where somebody typed it, and never the time of this device', async () => {
+    const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ id: 'specimen-1' }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetch)
+    const { staffApi } = await signedInStaffApi()
+    const specimen = { id: 'specimen-1', version: 2 } as Parameters<typeof staffApi.transitionSpecimen>[2]
+    await staffApi.transitionSpecimen('facility-1', 'accession-1', specimen, 'collect', 'Left arm')
+    await staffApi.transitionSpecimen('facility-1', 'accession-1', specimen, 'collect', '', '2026-09-01T08:10:00.000Z')
+    await staffApi.transitionSpecimen('facility-1', 'accession-1', specimen, 'receive', 'Intact')
+    await staffApi.transitionSpecimen('facility-1', 'accession-1', specimen, 'reject', 'Broken tube')
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { expectedVersion: 2, notes: 'Left arm' },
+      { expectedVersion: 2, collectedAt: '2026-09-01T08:10:00.000Z', notes: '' },
+      { expectedVersion: 2, condition: 'Intact' },
+      { expectedVersion: 2, reason: 'Broken tube' },
+    ])
+  })
+})

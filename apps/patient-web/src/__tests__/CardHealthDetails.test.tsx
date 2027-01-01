@@ -3,14 +3,17 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import type { PatientProfile } from '../api'
-import { allergiesOnFront, mayReadAsNone, type HealthProfile } from '../profileParity'
+import { MEDICINES } from '../ehr-blue/clinical/parts/vocabulary'
+import { allergiesOnFront, mayReadAsNone } from '../firstAllergy'
+import type { HealthProfile } from '../profileParity'
 import { createPatientResourceCache, PatientResourcesContext } from '../resourceCache'
 import { createTestSessionValue, SessionContext } from '../session'
 import { Overview } from '../routes/Overview'
 import { HealthInformationCard } from '../routes/HealthInformation'
 import { ProfilePage } from '../routes/Portal'
+import { ScreenLayers } from '../kasuwa/screenLayer'
 import { CardPreview } from '../routes/SharedCard'
-import { json, openSection, patientApi, press, problem, profile, renderPortal, type Handler, type Sent } from './portalHarness'
+import { json, openSection, patientApi, press, problem, profile, renderPortal, shownText, type Handler, type Sent } from './portalHarness'
 
 const novu = vi.hoisted(() => ({ on: true }))
 vi.mock('../backendContract', () => ({ usesNovuBackend: () => novu.on }))
@@ -46,10 +49,10 @@ const gateway = (answers: Answers, more?: Handler): Handler => async (path, meth
   return more?.(path, method, body) ?? problem(404, 'NOT_FOUND', `${method} ${path}`)
 }
 
-/** The card on each page, once it is there. */
+/** The card on each page, once it is there: in the shell of its page, which has the place for what opens over it. */
 const PAGES = {
-  Home: async (answers: Answers) => renderPortal(<Overview />, gateway(answers), {}, { parityB3: true, parityB4: true }),
-  Profile: async (answers: Answers) => renderPortal(<ProfilePage />, gateway(answers), {}, { parityB3: true }),
+  Home: async (answers: Answers) => renderPortal(<ScreenLayers><Overview /></ScreenLayers>, gateway(answers), {}, { parityB3: true, parityB4: true }),
+  Profile: async (answers: Answers) => renderPortal(<ScreenLayers><ProfilePage /></ScreenLayers>, gateway(answers), {}, { parityB3: true }),
   'the preview of the provider’s page': async (answers: Answers) => renderPortal(<CardPreview />, gateway(answers), {}, { parityB3: true }),
 }
 const card = () => screen.getByRole('region', { name: 'Ada Example’s Health ID card', hidden: true })
@@ -149,15 +152,21 @@ describe.each(Object.entries(PAGES))('the health details on the card: %s', (page
 
   it('open the patient’s text whole and as they wrote it: its lines, its own letters, and nothing left out or counted', async () => {
     const text = 'penicillin, penicillin and sulfa drugs\nNo known food allergies\n\n1. latex.'
-    await open({ health: { ...own, allergies: text }, old: null })
-    await waitFor(() => expect(facts()[2]).toEqual(['Allergies', 'Penicillin, penicillin and sulfa drugs+2']))
+    const { view } = await open({ health: { ...own, allergies: text }, old: null })
+    await waitFor(() => expect(facts()[2]).toEqual(['Allergies', 'See list']))
     const button = within(card()).getByRole('button', { name: /, all allergies: / })
     expect(button.getAttribute('title')).toBe(text)
     expect(button.textContent).toContain(`, all allergies: ${text}. Open the list.`)
+    // Paper opens nothing: there it stands whole under the card, and only there.
+    const printed = card().nextElementSibling as HTMLElement
+    expect([...printed.children].map(line => line.textContent)).toEqual(['Allergies', text])
+    expect([printed.className.split(' ').filter(name => ['hidden', 'print:block'].includes(name)), printed.getAttribute('aria-hidden')]).toEqual([['hidden', 'print:block'], 'true'])
     const { list, text: shown } = await opened()
     expect(shown).toBe(text)
-    // Beside the page, not in the card's column: that stays in view on a computer, and the page's top bar lay over the list's title.
-    expect(screen.getByRole('dialog').parentElement!.parentElement).toBe(document.body)
+    // At the end of the page's shell, not in the card's column: that stays in view on a computer, and the page's top bar lay
+    // over the list's title. Still in the shell, so that the list hides with the page when the session is checked.
+    expect(screen.getByRole('dialog').parentElement!.parentElement).toBe(document.querySelector('[data-hid-screen-layers]'))
+    expect([...document.body.children]).toEqual([view.container])
     // Long words break, so that none runs off the edge.
     expect(list.getByText((_text, element) => element!.textContent === text && element!.tagName === 'P').className).toMatch(/overflow-wrap:anywhere/)
     // On the preview the page is a provider's: nothing there is for them to edit, and nothing is said to the patient.
@@ -176,6 +185,24 @@ describe.each(Object.entries(PAGES))('the health details on the card: %s', (page
     if (page === 'Profile') expect(asked(sent, RECORDS)).toBe(0)
     await waitFor(() => expect(within(card()).queryByText(LOADING)).toBeNull())
     expect(within(card()).queryByText(UNAVAILABLE)).toBeNull()
+  })
+})
+
+describe('the card on paper', () => {
+  const under = () => [...(card().nextElementSibling?.children ?? [])].map(line => line.textContent)
+  it('says under old allergies that they are old', async () => {
+    await PAGES.Profile({ health: never, old: OLD })
+    await waitFor(() => expect(under()).toEqual(['Allergies', 'Penicillin', 'From your old Health ID account. Check it and save it in your profile.']))
+  })
+
+  it('has nothing under it where there are no allergies, or where they aren’t known', async () => {
+    const { view } = await PAGES.Profile({ health: { ...own, allergies: null }, old: null })
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'B+'], ['Genotype', 'AA']]))
+    expect(card().nextElementSibling).toBeNull()
+    view.unmount()
+    await PAGES.Profile({ health: 'fails', old: OLD })
+    await unavailable()
+    expect(card().nextElementSibling).toBeNull()
   })
 })
 
@@ -292,7 +319,7 @@ describe('the first allergy on the front of the card', () => {
     'Okey, beans', 'Kk, beans', 'Fyn, only beans', 'Cleared, beans', 'Fals, beans',
     // "Without", "don’t", "can’t".
     'W/o drug allergies. Fish gives rash', 'W/out allergies, beans', 'Witout allergy, beans', 'With out allergies, beans', 'Widout allergy, beans', 'Don have any, only latex', 'Dun have any, only latex', 'I didn react to any, latex', 'Cannt think of any, beans', 'Cnt think of any, beans',
-  ])('is “See list” also where they shorten it, misspell it or write it as they speak: %j', text => { expect(allergiesOnFront(text)).toBeNull() })
+  ])('is “See list” also where they shorten it, misspell it or write it as they speak: %j', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, true]) })
 
   it('is “See list” for every one-letter slip after the first letter of the longer words', () => {
     const slips = (word: string) => [...word].slice(1).flatMap((letter, index) => {
@@ -300,14 +327,51 @@ describe('the first allergy on the front of the card', () => {
       return [start + end, `${start}${letter}${letter}${end}`, `${start}e${end}`, `${start}i${end}`, ...(end ? [start + end.charAt(0) + letter + end.slice(1)] : [])]
     })
     for (const [word, rest] of [['nothing', ' to food'], ['never', ' had any'], ['negative', ''], ['without', ' allergies'], ['cannot', ' think of any'], ['nobody', ''], ['nkda', '']] as const)
-      for (const slip of slips(word)) expect([slip, allergiesOnFront(`${slip}${rest}, latex`)]).toEqual([slip, null])
+      for (const slip of slips(word)) expect([slip, allergiesOnFront(`${slip}${rest}, latex`), mayReadAsNone(`${slip}${rest}, latex`)]).toEqual([slip, null, true])
   })
 
+  it.each([
+    // That all is well, and thanks, before an allergy (Lane D's list).
+    'I eat everything. Only snails', 'Anything is fine. Prawns only', 'I tolerate most food. Snails', 'Everything agrees with me. Snails', 'By the grace of God. Only latex', 'Thanks be to God. Latex', 'Thank you Jesus. Only latex', 'Alhamdulillah. Only latex', 'Alhamdulilahi, latex',
+    'Insha Allah I am OK. Latex', 'Inshallah. Latex', 'Masha\u2019Allah. Latex', 'Mashallah. Latex', 'Praise the Lord. Latex', 'Glory. Latex', 'Hallelujah. Latex', 'Alleluia. Latex', 'Amen. Latex', 'Blessed. Latex', 'Jehovah did it. Latex', 'Ol\u00faw\u00e0 \u1e63\u00e9. Latex', 'Olorun. Latex',
+    'Chukwu daalu. Latex', 'Chineke. Latex', 'Nagode. Latex', 'Imela. Latex', 'Dieu merci. Latex', 'I am fit. Latex only', 'Sound health. Latex', 'Perfect health, only latex', 'Immune to all. Latex', 'Body dey kampe. Latex', 'Gidigba. Latex', 'Hale and hearty, latex', 'Stable, latex', 'Excellent. Latex',
+    'Lafiya lau. Latex', 'Alaafia ni. Latex', 'I am strong', 'I am very strong. Only latex', 'Strong body, latex',
+    // "None", "not", "except" and "I don't know" in Hausa, Yoruba, Igbo and French.
+    'Babu, sai kifi', 'Ba ni da shi. Kifi', 'Ba wani. Kifi', 'Ba komai. Kifi', 'A\u2019a. Kifi', 'Ban sani ba. Kifi', 'Sai kifi', 'K\u00f2 s\u00ed. \u1eb8ja', 'R\u00e1r\u00e1. \u1eb8ja', 'B\u1eb9\u0301\u1eb9\u0300 k\u1ecd\u0301. \u1eb8ja', 'K\u00ec\u00ed \u1e63e \u1eb9ja', 'K\u00ec \u00ed \u1e63e \u1eb9ja', 'L\u00e1\u00ecs\u00ed. \u1eb8ja', 'Lai si. Eja', '\u00c0fi \u1eb9ja', 'Ay\u00e0fi \u1eb9ja',
+    'Mba, az\u1ee5', 'Enwegh\u1ecb m. Az\u1ee5', 'Onwegh\u1ecb. Az\u1ee5', '\u1ecc d\u1ecbgh\u1ecb. Az\u1ee5', 'Amagh\u1ecb m. Az\u1ee5', 'Ewezuga az\u1ee5', 'Aucune allergie. Latex', 'Aucun. Latex', 'Pas d\u2019allergie. Latex', 'Pas de souci. Latex', 'Pas une. Latex', 'Rien. Latex', 'Jamais. Latex', 'N\u00e9ant. Latex', 'Sans allergie. Latex',
+    'Sauf le latex', 'Inconnue. Latex', 'Inconnu. Latex', 'Je ne sais pas. Latex',
+    // A zero, or an o for one, in front of the word.
+    '0 allergies. Only latex', 'O allergy only latex', '00 allergies. Latex', '0 reactions, latex', '0 problem. Latex', '0 drug allergies. Latex', 'O known food allergies. Latex',
+    // That it isn't known.
+    'Unsure. Maybe latex', 'Uncertain, latex', 'Untested. Latex', 'Undiagnosed. Latex', 'Unknown antibiotic', 'Unknown. Latex',
+  ])('is \u201cSee list\u201d where they say that all is well, give thanks, or say none in their own language: %s', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, true]) })
+
+  it.each(['Strong perfume', 'Strong soap', 'Fits after chloroquine', 'Kosai', 'Banda', 'Baby oil', 'I dey react to Septrin', 'Afang soup', 'Penicillin unknown', 'Vitamin B 100 reaction', 'Perfume'])(
+    'is still printed where those words are only part of another: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
+
   // Each begins like one of those words, or has one of them inside another.
-  it.each(['Nut allergy', 'Nutmeg', 'Nutella', 'Noodles', 'Noni juice', 'Nono (fresh milk)', 'Neem leaves', 'Nan milk', 'Naan bread', 'Nettle', 'Nectarine', 'Neomycin', 'Nystatin', 'Nitrofurantoin', 'Nifedipine', 'Nadolol', 'Nalidixic acid', 'Negram', 'NSAIDs',
-    'N-acetylcysteine', 'N95 mask', 'X-ray dye', 'X ray dye', 'Nkwobi', 'Nivea cream', 'Nail polish', 'Nasal spray', 'Nonsteroidal drugs', 'Zerodol', 'Okra soup', 'Okpa', 'Okazi', 'Dundun', 'Wheat flour w/ oil', 'Denim', 'Dental paste', 'Alligator pepper',
-    'Wonton', 'Cantu cream', 'Absinthe', 'Kiwi', 'Mosquito bites', 'Bone meal', 'Nose drops', 'Hepatitis B vaccine', 'Listerine', 'Vitamin D', 'Ibuprofen/diclofenac', 'Ẹ̀wà', 'Goodies biscuit', 'Wellness tea', 'Clearasil', 'Bathing soap', 'Clothing dye', 'Hay fever', 'Hot pepper', 'Cow dung smoke', 'Fish bone', 'Honey', 'Kola nut', 'Mothballs', 'Goat meat', 'Allegra', 'Foods with milk', 'Drugs like penicillin', 'Allergic to penicillin'])(
+  it.each(['Nut allergy', 'Nutmeg', 'Nutella', 'Noodles', 'Nettle', 'Nectarine', 'Neomycin', 'Nystatin', 'Nitrofurantoin', 'Nifedipine', 'Nadolol', 'Nalidixic acid', 'NSAIDs',
+    'N-acetylcysteine', 'X-ray dye', 'X ray dye', 'Nkwobi', 'Nivea cream', 'Nail polish', 'Nonsteroidal drugs', 'Okra soup', 'Okpa', 'Okazi', 'Dundun', 'Wheat flour w/ oil', 'Denim', 'Alligator pepper',
+    'Kiwi', 'Mosquito bites', 'Hepatitis B vaccine', 'Listerine', 'Vitamin D', 'Ibuprofen/diclofenac', 'Ẹ̀wà', 'Bathing soap', 'Clothing dye', 'Hay fever', 'Hot pepper', 'Cow dung smoke', 'Fish bone', 'Honey', 'Kola nut', 'Mothballs', 'Goat meat', 'Foods with milk', 'Drugs like penicillin', 'Allergic to penicillin'])(
     'is still printed where it only looks like one of those words: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
+
+  // The words above can't be all there are, so only a name from the list is printed (Lane D's advice): one that is missing costs a tap.
+  it.each(['PAS', 'Nono', 'Nono (fresh milk)', 'Saisai leaf', 'Sansevieria', 'Gracilaria', 'Gloriosa lily', 'Lordship cream', 'Hales milk', 'Mbanga soup', 'Babul gum', 'Group O plasma', 'Agrimony', 'Stables dust',
+    'Noni juice', 'Neem leaves', 'Nan milk', 'Naan bread', 'Negram', 'N95 mask', 'Absinthe', 'Wonton', 'Cantu cream', 'Bone meal', 'Nose drops', 'Goodies biscuit', 'Wellness tea', 'Clearasil', 'Allegra', 'Dental paste', 'Nasal spray', 'Zerodol'])(
+    'is \u201cSee list\u201d where the list doesn\u2019t have the name, though nothing in it says none: %s', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, false]) })
+
+  it.each(['Nenhuma, latex', 'Hakuna, latex', 'Keine bekannt. Latex', 'Ninguna. Solo latex', 'Wala po, latex', 'Yok. Latex', 'Zip. Latex', 'I eat what I like, latex', 'Same as last time, latex', 'Ask my doctor, latex', 'See my old card. Latex', 'Father: latex',
+    'Infection, latex', 'Pas penicilline', '0 penicillin', 'O penicillin', 'Blood group O, latex', 'Date: 2 May, latex', 'Yes, latex', 'Asdf'])(
+    'is \u201cSee list\u201d where it starts with a word the list doesn\u2019t have, also in front of a name: %s', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, false]) })
+
+  it.each(['Penicillin no reaction', 'Penicillin: not allergic', 'Eggs are fine', 'Milk never worries me', 'Latex-free gloves', 'Eggs: can eat them baked', 'Penicillin:\nrash'])(
+    'is \u201cSee list\u201d where what follows the name turns it round, or is on the next line: %j', text => { expect(allergiesOnFront(text)).toBeNull() })
+
+  it.each([...MEDICINES, 'Raw eggs', 'Severe reaction to penicillin', 'Ground nuts', 'Sea food', 'Sea-food', 'P-Alaxin', 'Moi moi', 'Cow\u2019s milk', 'Bee stings', 'Hair dye', 'Anti-malaria drugs', '1. Latex', 'ANTIBIOTICS', 'P\u00e9nicilline',
+    'Artemether/lumefantrine', 'Cefpirome', 'Sulfacetamide eye drops', 'Lumiracoxib'])('is printed where it starts with a name from the list: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
+
+  it.each(['Penicilin', 'Penecillin', 'Pencillin', 'Penicillln', 'Peniclilin', 'Paracetemol', 'Ampliclox', 'Cloroquine', 'Chloroquin', 'Ciprofloxacine', 'Septrine', 'Ibuprophen', 'Flagil', 'Augumentin'])(
+    'is printed with a slip in the name of a medicine: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
 
   it.each(['None', 'No known allergies', 'Unknown', 'NKDA.', 'no  known  allergy'])('stays as written where that is all they wrote: %s', text => { expect(mayReadAsNone(text)).toBe(false) })
 
@@ -324,7 +388,7 @@ describe('the first allergy on the front of the card', () => {
     // What says none comes first, or later, or is all there is.
     'No allergies, thank God', 'Thank God, no allergies', 'NKDA, peanuts', 'Unknown, latex', 'None\nlatex', 'No\nallergies', 'None, none', 'By His grace, I have no allergies', 'Penicillin\nNone', 'Penicillin, Drug allergy: none',
     // It says that all is well, before an allergy.
-    'I am fine, only latex', 'I’m OK, but latex', 'Healthy; reacts to eggs', 'Thank God, only peanuts', 'Good health, latex', 'I am well, only eggs', 'Normal\nlatex', 'All clear, latex', 'Safe with drugs, latex', 'False, latex',
+    'I am fine, only latex', 'I am strong, only latex', 'I’m OK, but latex', 'Healthy; reacts to eggs', 'Thank God, only peanuts', 'Good health, latex', 'I am well, only eggs', 'Normal\nlatex', 'All clear, latex', 'Safe with drugs, latex', 'False, latex',
     // Nothing to read in it, or what an old account kept in a form of its own.
     '102', '????', ';,', '\u200b', '🥜', '{}', '{"name":""}', '{"drug":["Penicillin"],"food":"None"}', 'Dust, {"drug":"Latex"}', 'Eggs, ["Latex","Dust"]',
     '[null,"Penicillin"]', '[true,"Penicillin"]', '[null]', '[7,"Latex"]', '[[],"Latex"]', 'true, Penicillin', 'False, Penicillin', 'null, Penicillin',
@@ -332,10 +396,19 @@ describe('the first allergy on the front of the card', () => {
 
   it.each([['Penicillin', 'Penicillin', 0], ['peanuts', 'Peanuts', 0], ['Penicillin, not amoxicillin', 'Penicillin', 1], ['Penicillin, no others', 'Penicillin', 1], ['Penicillin, sulfa drugs and peanuts.', 'Penicillin', 2],
     ['Latex; latex, eggs', 'Latex', 1], ['Drug: fish\nfood allergies: none', 'Drug: fish', 1], ['Food colour', 'Food colour', 0], ['Drug allergy: penicillin', 'Drug allergy: penicillin', 0],
-    // With line breaks each line is one, and nothing is split inside it (the coordinator's point).
-    ['Penicillin, rash and swelling\nLatex, itching', 'Penicillin, rash and swelling', 1], ['- eggs\r\n- nuts, all\r- milk', '- eggs', 2], ['Eggs\u2028Milk\u0085Fish\u000bNuts', 'Eggs', 3], ['Eggs, milk\n\n', 'Eggs', 1], ['eggs,\nmilk;\nfish.', 'Eggs', 2],
-    [Array.from({ length: 24 }, (_, at) => `Medicine ${at + 1}, a rash and a fever`).join('\n'), 'Medicine 1, a rash and a fever', 23],
+    // With line breaks each line is one.
+    ['Eggs\u2028Milk\u0085Fish\u000bNuts', 'Eggs', 3], ['Eggs, milk\n\n', 'Eggs', 1], ['- eggs\r\n- nuts\r- milk', '- eggs', 2], [Array.from({ length: 24 }, (_, at) => `Herb ${at + 1}`).join('\n'), 'Herb 1', 23],
   ] as const)('is the first one with how many more there are: %j', (text, first, more) => { expect(allergiesOnFront(text)).toEqual({ first, more }) })
+
+  // One line may then hold two of them, or one and what it does: how many there are isn't known (Lane D).
+  it.each(['Penicillin, Septrin\nLatex', 'Latex\nPenicillin and Septrin', 'Latex\nEggs; milk', 'Penicillin, rash and swelling\nLatex, itching', '- eggs\r\n- nuts, all\r- milk', 'eggs,\nmilk;\nfish.',
+    // Other ways to join two (Lane D's list), on a line among others.
+    'Penicillin & Septrin\nLatex', 'Latex\nPenicillin + Septrin', 'Latex\nPenicillin/Septrin', 'Latex\nPenicillin | Septrin', 'Latex\nPenicillin. Septrin', 'Latex\nPenicillin\u060c Septrin', 'Latex\nPenicillin or Septrin', 'Latex\nPenicillin plus Septrin',
+    'Latex\nPenicillin also Septrin', 'Latex\nPenicillin with Septrin', 'Latex\nPenicillin et Septrin', 'Latex\nPenicillin da Septrin', 'Latex\nPenicillin ati Septrin', 'Latex\nPenicillin \u00e0ti Septrin', 'Latex\nPenicillin na Septrin',
+    // The same where all of it is on one line, which isn't split there.
+    'Penicillin & Septrin', 'Penicillin + Septrin', 'Penicillin | Septrin', 'Penicillin or Septrin', 'Penicillin plus Septrin', 'Penicillin also Septrin', 'Penicillin et Septrin', 'Penicillin da Septrin', 'Penicillin ati Septrin', 'Penicillin \u00e0ti Septrin',
+    'Penicillin na Septrin', 'Penicillin & Septrin, latex',
+    Array.from({ length: 24 }, (_, at) => `Medicine ${at + 1}, a rash and a fever`).join('\n')])('is \u201cSee list\u201d, never a number too low, where a line may hold more than one: %j', text => { expect(allergiesOnFront(text)).toBeNull() })
 })
 
 describe('an old blood group and genotype', () => {
@@ -383,7 +456,7 @@ describe('the list of allergies the card opens', () => {
     const { view } = await PAGES.Profile({ health: never, old: OLD })
     await waitFor(() => expect(facts()).toHaveLength(3))
     await press(within(card()).getByRole('button', { name: /all allergies: Penicillin/ }))
-    expect(screen.getByText('From your old Health ID account. Check it and save it in your profile.')).toBeTruthy()
+    expect(within(screen.getByRole('dialog')).getByText('From your old Health ID account. Check it and save it in your profile.')).toBeTruthy()
     expect(screen.queryByText('On your card, and shown to clinicians you share your records with.')).toBeNull()
     view.unmount()
     await PAGES.Profile({ health: own, old: OLD })
@@ -432,7 +505,9 @@ describe('the health form, until the first save', () => {
   describe('where an old answer is longer than the 1,000 characters that fit', () => {
     const whole = `Penicillin, ${'x'.repeat(988)}peanuts, latex`
     const AGAIN = 'Write every allergy again in this box, in fewer words. Don’t leave one out.'
-    const FIRST = 'First write your allergies again and tick the box above.'
+    // Lane D's words for the missing tick, over what was written and over an empty box.
+    const TICK_IT = 'Tick “I have written every allergy I have.” under your allergies. Then save again.'
+    const WRITE_FIRST = 'Write every allergy in the Allergies box, then tick “I have written every allergy I have.” If you have no allergy, leave the box empty and tick it. Then save again.'
     const tick = (shown: ReturnType<typeof within>) => shown.getByRole('checkbox', { name: 'I have written every allergy I have.' }) as HTMLInputElement
     const write = (shown: ReturnType<typeof within>, label: string, value: string) => { fireEvent.change(shown.getByLabelText(label), { target: { value } }) }
     const opened = async (content: Record<string, string>) => {
@@ -471,18 +546,33 @@ describe('the health form, until the first save', () => {
     })
 
     it.each([
-      ['only a blood group is chosen', (shown: ReturnType<typeof within>) => { fireEvent.change(shown.getByLabelText('Blood group'), { target: { value: 'O+' } }) }],
-      ['the allergies are written and not ticked', (shown: ReturnType<typeof within>) => write(shown, 'Allergies', 'Penicillin')],
-    ])('saves nothing where %s, and says why at the button', async (_what, change) => {
+      ['only a blood group is chosen', (shown: ReturnType<typeof within>) => { fireEvent.change(shown.getByLabelText('Blood group'), { target: { value: 'O+' } }) }, WRITE_FIRST],
+      ['the allergies are written and not ticked', (shown: ReturnType<typeof within>) => write(shown, 'Allergies', 'Penicillin'), TICK_IT],
+    ])('saves nothing where %s, and says why at the button', async (_what, change, why) => {
       const { shown, saves, save } = await opened({ allergies: whole, blood_group: 'A+' })
       change(shown)
       await save()
       expect(saves).toEqual([])
       // The reason stands at the button, which keeps the focus: nothing moves away from under the patient.
       expect(document.activeElement).toBe(shown.getByRole('button', { name: 'Save health information' }))
-      for (const at of [tick(shown), shown.getByLabelText('Allergies')]) expect(at.getAttribute('aria-describedby')!.split(' ')).toContain(shown.getByText(FIRST).closest('[id]')!.id)
+      for (const at of [tick(shown), shown.getByLabelText('Allergies')]) expect(at.getAttribute('aria-describedby')!.split(' ')).toContain(shown.getByText(why).closest('[id]')!.id)
       fireEvent.click(tick(shown))
-      expect(shown.queryByText(FIRST)).toBeNull()
+      expect(shown.queryByText(why)).toBeNull()
+    })
+
+    it('says what is missing for the box as it stands now: written in or emptied while the message is there', async () => {
+      const { shown, saves, save } = await opened({ allergies: whole })
+      await save()
+      const said = () => shownText(document.getElementById('health-error')!)
+      expect(said()).toBe(WRITE_FIRST)
+      write(shown, 'Allergies', 'Penicillin')
+      expect(said()).toBe(TICK_IT)
+      write(shown, 'Allergies', ' \n\u200b')
+      expect(said()).toBe(WRITE_FIRST)
+      write(shown, 'Allergies', 'Latex')
+      await save()
+      expect(said()).toBe(TICK_IT)
+      expect(saves).toEqual([])
     })
 
     it('saves what was written once it is ticked, and says no more of the old text', async () => {
@@ -500,7 +590,12 @@ describe('the health form, until the first save', () => {
       fireEvent.click(tick(shown))
       await save()
       const asked = within(await screen.findByRole('dialog', { name: 'Your old Health ID lists allergies. Save that you have none?' }))
-      expect(asked.getByText('After you save, doctors and nurses see only what you wrote here.')).toBeTruthy()
+      expect(asked.getByText('After you save, your old list of allergies no longer counts.')).toBeTruthy()
+      expect(asked.queryByText(/see only what you wrote/)).toBeNull()
+      // The way back is the button that stands out, and focus is on neither answer but on Close, which goes back too.
+      expect(asked.getByRole('button', { name: 'Go back' }).className).toContain('bg-primary-gradient')
+      expect(asked.getByRole('button', { name: 'Yes, I have none' }).className).not.toContain('bg-primary-gradient')
+      expect(document.activeElement).toBe(asked.getByRole('button', { name: 'Close' }))
       expect(saves).toEqual([])
       await press(asked.getByRole('button', { name: 'Go back' }))
       expect(screen.queryByRole('dialog')).toBeNull()
@@ -615,7 +710,7 @@ describe('the health form, until the first save', () => {
       expect(tick(shown).checked).toBe(false)
       write(shown, 'Allergies', 'Penicillin')
       await press(shown.getByRole('button', { name: 'Save health information' }))
-      expect(shown.getByText(FIRST)).toBeTruthy()
+      expect(shown.getByText(TICK_IT)).toBeTruthy()
       expect(requests.filter(request => request.method === 'PUT')).toEqual([])
     })
 
@@ -635,7 +730,7 @@ describe('the health form, until the first save', () => {
       expect(tick(shown).checked).toBe(stays)
       await save()
       expect(saves).toHaveLength(stays ? 1 : 0)
-      expect(shown.queryByText(FIRST) !== null).toBe(!stays)
+      expect(shown.queryByText(after === '' ? WRITE_FIRST : TICK_IT) !== null).toBe(!stays)
       if (stays) return
       // Put back, it is still the patient who says so.
       write(shown, 'Allergies', 'Penicillin, peanuts, pea, latex')
@@ -660,7 +755,7 @@ describe('the health form, until the first save', () => {
       expect(tick(shown).checked).toBe(stays)
       await save()
       expect(saves).toHaveLength(stays ? 1 : 0)
-      expect(shown.queryByText(FIRST) !== null).toBe(!stays)
+      expect(shown.queryByText(TICK_IT) !== null).toBe(!stays)
     })
 
     it.each([['', 'P'], ['', 'Penicillin'], ['', 'None'], ['', '102'], ['-', 'Penicillin'], ['None', 'None, latex'], [' \n', 'no']])(
@@ -674,14 +769,14 @@ describe('the health form, until the first save', () => {
       await save()
       expect(saves).toEqual([])
       expect(screen.queryByRole('dialog')).toBeNull()
-      expect(shown.getByText(FIRST)).toBeTruthy()
+      expect(shown.getByText(TICK_IT)).toBeTruthy()
     })
 
     it('keeps a tick over an empty box while nothing is written, needs it before the question, and takes it away after “Go back”', async () => {
       const { shown, saves, save } = await opened({ allergies: whole })
       await save()
       expect(screen.queryByRole('dialog')).toBeNull()
-      expect(shown.getByText(FIRST)).toBeTruthy()
+      expect(shown.getByText(WRITE_FIRST)).toBeTruthy()
       fireEvent.click(tick(shown))
       write(shown, 'Allergies', ' \n')
       expect(tick(shown).checked).toBe(true)
@@ -697,12 +792,29 @@ describe('the health form, until the first save', () => {
       await waitFor(() => expect(saves).toEqual([sent({ allergies: 'Penicillin' })]))
     })
 
+    it.each([
+      ['current_medications', 'Your old Health ID lists medicines. Save that you take none?', 'Yes, I take none', 'After you save, your old list of medicines no longer counts.'],
+      ['chronic_conditions', 'Your old Health ID lists long-term conditions. Save that you have none?', 'Yes, I have none', 'After you save, your old list of conditions no longer counts.'],
+      ['medical_notes', 'Your old Health ID has notes for your healthcare providers. Save without any?', 'Yes, save without notes', 'After you save, your old notes no longer count.'],
+    ])('says under the question what the answer does to the old %s', async (field, ask, yes, after) => {
+      const { save } = await opened({ allergies: 'Latex', [field]: 'w'.repeat(1001) })
+      await save()
+      const asked = within(await screen.findByRole('dialog', { name: ask }))
+      expect(asked.getByText(after)).toBeTruthy()
+      expect(asked.getByRole('button', { name: 'Go back' }).className).toContain('bg-primary-gradient')
+      expect(asked.getByRole('button', { name: yes }).className).not.toContain('bg-primary-gradient')
+    })
+
     it('needs no tick for the other answers, and asks about each one left empty', async () => {
       const long = 'w'.repeat(1001)
       const { shown, saves, save } = await opened({ allergies: 'Latex', current_medications: long, chronic_conditions: long, medical_notes: long })
       expect(shown.queryByRole('checkbox')).toBeNull()
       expect(document.getElementById('health-currentMedications-old')!.textContent)
-        .toBe('Your old Health ID kept more about your medicines than fits here. All of it is shown below. Write everything again in this box, in fewer words.')
+        .toBe('Your old Health ID kept more about your medicines than fits here. All of it is shown below. Write every medicine you take now in this box, with the dose if you know it. Don’t leave one out.')
+      expect(document.getElementById('health-chronicConditions-old')!.textContent)
+        .toBe('Your old Health ID kept more about your long-term conditions than fits here. All of it is shown below. Write every condition again in this box, in fewer words. Don’t leave one out.')
+      expect(document.getElementById('health-medicalNotes-old')!.textContent)
+        .toBe('Your old Health ID kept more notes for your healthcare providers than fit here. All of it is shown below. Write everything again in this box, in fewer words.')
       expect(shown.queryByText(/still see the old text/)).toBeNull()
       write(shown, 'Current medications', 'Metformin')
       await save()
@@ -720,6 +832,22 @@ describe('the health form, until the first save', () => {
     expect(blood.value).toBe('')
     expect(blood.getAttribute('aria-describedby')).toBe(shown.getByText('Your old Health ID has “O, Rhesus not known”. Choose yours if you know it.').closest('[id]')!.id)
     expect(shown.getByLabelText('Genotype').hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it.each(['0+', '0 +', ' 0+\n'])('says one with only a digit and a plus too (%j), which the card prints as it is written', async text => {
+    await PAGES.Profile({ health: never, old: { content: { blood_group: text, genotype: text, allergies: 'Penicillin' }, updatedAt: null } })
+    const shown = await form()
+    const blood = await shown.findByLabelText<HTMLSelectElement>('Blood group')
+    for (const at of [blood, shown.getByLabelText<HTMLSelectElement>('Genotype')]) {
+      expect(at.value).toBe('')
+      expect(document.getElementById(at.getAttribute('aria-describedby')!)!.textContent).toBe(`Your old Health ID has “${text.trim()}”. Choose yours if you know it.`)
+    }
+  })
+
+  it.each(['-', '?', 'Unknown'])('says nothing of an old blood group that says nothing (%j)', async text => {
+    await PAGES.Profile({ health: never, old: { content: { blood_group: text, allergies: 'Penicillin' }, updatedAt: null } })
+    const shown = await form()
+    expect((await shown.findByLabelText('Blood group')).hasAttribute('aria-describedby')).toBe(false)
   })
 
   it('waits for the old details, and offers no save while they can’t be read', async () => {

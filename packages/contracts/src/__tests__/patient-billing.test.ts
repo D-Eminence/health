@@ -68,8 +68,8 @@ describe('BILL-1 in the contract registry', () => {
     expect(HID_ENDPOINTS.some(endpoint => endpoint.path.includes('paystack'))).toBe(false)
   })
 
-  it('leaves the lab’s walk-ins and result shares outside BILL-1, still served by no release', () => {
-    for (const name of ['lab.walkInRequests', 'lab.resultShares', 'files.orderPhotos']) {
+  it('leaves the lab’s walk-ins outside BILL-1, still served by no release', () => {
+    for (const name of ['lab.walkInTests', 'lab.walkInRequests', 'lab.walkInRequest', 'lab.walkInCollect', 'lab.walkInSampleNoGood', 'lab.criticalCalls', 'lab.walkInContacts', 'lab.walkInHandOvers', 'lab.walkInWrongAddress', 'lab.walkInSearch', 'lab.walkInDetails', 'lab.walkInCancel', 'lab.walkInSwapAnswers', 'files.orderPhotos']) {
       expect(findEndpoint(name)?.status).toBe('proposed')
       expect(findEndpoint(name)?.note).toMatch(/^Point of care/)
     }

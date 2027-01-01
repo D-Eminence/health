@@ -4,6 +4,7 @@ import { Link, Navigate, useLocation } from 'react-router-dom'
 import { ClipboardList, Clock, Eye, FileText, FlaskConical, HeartPulse, Lock, Mail, NotebookPen, Pill, Stethoscope } from 'lucide-react'
 import type { PatientRecords } from '../api'
 import { Card, CardHeader, EmptyState, buttonClass, type Icon } from '../kasuwa/ui'
+import { ScreenLayers } from '../kasuwa/screenLayer'
 import { shareLevelLabel } from '../shareRecords'
 import { useSession } from '../session'
 import { useDocumentTitle } from '../authSteps'
@@ -50,7 +51,7 @@ export interface CardData { name: string; hid: string; verified: boolean | null;
 export function Face({ card, still }: { card: CardData; still?: boolean }) {
   const [allergiesOpen, setAllergiesOpen] = useState(false)
   const face = card.photoUrl ? <img src={card.photoUrl} alt="" className="size-full object-cover" />
-    : <span className="text-[5.4cqw] font-light tracking-[.12em] text-white/85" aria-hidden="true">{initialsOf({ fullName: card.name })}</span>
+    : <span className="text-[calc(var(--cq)*5.4)] font-light tracking-[.12em] text-white/85" aria-hidden="true">{initialsOf({ fullName: card.name })}</span>
   return <>
     <CardFace name={card.name} hid={card.hid} verified={card.verified} facts={cardFacts(card.bloodGroup, card.genotype)} factsNote={card.healthNote}
       allergies={card.allergies ? { text: card.allergies, onOpen: () => setAllergiesOpen(true) } : null} face={face} label="Shared with you" still={still} />
@@ -114,7 +115,7 @@ export function SharedCardView({ card, sharedBy, recipient, share, records, reco
   const facts: Array<[string, string, Icon]> = [['Shared by', sharedBy, Mail],
     ...(share ? [['Access', shareLevelLabel(share.level) ?? words(share.level), Eye], ['Until', share.expiresAt ? until(share.expiresAt) : 'Until ended', Clock]] as Array<[string, string, Icon]> : []),
     ['Every view', 'Recorded', Lock]]
-  return <div className="min-h-svh bg-canvas">
+  return <div className="min-h-svh bg-canvas"><ScreenLayers>
     <header className="sticky top-0 z-20 border-b border-line bg-surface/90 backdrop-blur">
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4">
         <img src={logoSrc} alt="Health ID" className="h-6 w-auto" />
@@ -147,7 +148,7 @@ export function SharedCardView({ card, sharedBy, recipient, share, records, reco
         <p className="m-0 flex items-center gap-1.5 text-[12px] text-ink-3"><Lock className="size-3.5" aria-hidden />Read-only. Opened by {recipient}. {card.name.split(' ')[0]} can see each time this page is opened.</p>
       </div>
     </main>
-  </div>
+  </ScreenLayers></div>
 }
 
 /**

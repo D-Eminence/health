@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import { parseImportedHealthProfile } from '../importedRecords'
 import { saysNoAllergy } from '../oldTextsThatSayNone'
-import { allergiesOnFront, mayReadAsNone } from '../profileParity'
+import { allergiesOnFront, mayReadAsNone } from '../firstAllergy'
 import { ProfilePage } from '../routes/Portal'
 import { json, openSection, problem, profile, renderPortal, sectionToggle, type Handler } from './portalHarness'
 

@@ -13,6 +13,7 @@ import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewReque
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
 import { CHANGED_FIRST, MOVED_ON, TYPED_BEFORE } from '../../../../ehr-blue/departments/laboratory/labText'
 import { labPages, laboratoryPage } from '../../../../ehr-blue/departments/laboratory/page'
+import { asBrowsersFocus, Frame } from '../framed'
 import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { SAID_CHANGED, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_UNAVAILABLE } from '../../../said'
 
@@ -22,7 +23,9 @@ import { SAID_CHANGED, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_UNAVAILABLE } from
  * API. Every request, permission check and refusal path is today's Laboratory page's.
  */
 const api = vi.hoisted(() => ({
-  labWorkItems: vi.fn(), createLabAccession: vi.fn(), labAccession: vi.fn(), transitionSpecimen: vi.fn(), labExecutions: vi.fn(),
+  // The calls to make have their own tests (LabCalls.test.tsx): here they are never answered.
+  labCalls: vi.fn(() => new Promise(() => undefined)),
+  labWorkItems: vi.fn(), labWorkItem: vi.fn(), createLabAccession: vi.fn(), labAccession: vi.fn(), transitionSpecimen: vi.fn(), labExecutions: vi.fn(),
   startLabExecution: vi.fn(), completeLabExecution: vi.fn(), enterLabResult: vi.fn(), correctLabResult: vi.fn(),
   verifyLabResult: vi.fn(), releaseLabResult: vi.fn(), labResultHistory: vi.fn(),
 }))
@@ -190,6 +193,7 @@ beforeEach(() => {
   unprovided.clear()
   as(WORK)
   api.labWorkItems.mockResolvedValue({ items: [] })
+  api.labWorkItem.mockRejectedValue(new HidApiError(404, 'not shown', { code: 'LAB_WORK_ITEM_NOT_FOUND' }))
   api.labExecutions.mockResolvedValue({ items: [] })
   routes.incoming.mockResolvedValue({ items: [], crossFacilityOrders: true, crossFacilityWork: true })
   forgetReceiving(); forgetCannotCompleteServed(); forgetLateCorrectionServed(); forgetWrongPatientServed()
@@ -469,7 +473,7 @@ describe('the work list', () => {
     renderPage()
     await findCard('Haemoglobin')
     const search = screen.getByRole('searchbox', { name: 'Search the work list' })
-    expect(search.getAttribute('placeholder')).toBe('Name, phone, test or number')
+    expect(search.getAttribute('placeholder')).toBe('Name, test or number')
     fireEvent.change(search, { target: { value: 'ferr' } })
     expect(screen.queryByRole('button', { name: /, Haemoglobin$/ })).toBeNull()
     expect(cardButton('Serum ferritin')).toBeTruthy()
@@ -755,7 +759,7 @@ describe('sample custody', () => {
     const taken = screen.getByLabelText(/^When it was taken/)
     fireEvent.change(taken, { target: { value: '2999-01-01T09:00' } })
     fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
-    expect(screen.getByText('This time is still to come. Enter when the sample was taken.')).toBeTruthy()
+    expect(screen.getByText('This time is still to come. Enter when the sample was taken. If it is right, check the date and time of this computer.')).toBeTruthy()
     expect(document.activeElement).toBe(taken)
     expect(screen.queryByRole('dialog')).toBeNull()
     // A year of five digits is no time, and a half-filled field reads as empty: neither may go as the time of the press.
@@ -798,6 +802,20 @@ describe('sample custody', () => {
     await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', required, 'collect', '', '2026-11-30T09:00:00.000Z'))
   })
 
+  it('says what to check where Lab finds that the time typed can’t be right, and keeps it in its box', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:00:00.000Z') })
+    const required = specimen('required')
+    await openAccession(CUSTODY, accession([required]))
+    fireEvent.change(screen.getByLabelText(/^When it was taken/), { target: { value: '2026-12-29T09:10' } })
+    api.transitionSpecimen.mockRejectedValueOnce(problem(422, 'SAMPLE_TIME_NOT_ALLOWED', 'A sample cannot be collected in the future.'))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
+    const said = await screen.findByText('The time of this sample can’t be right, so nothing was saved. Check the date you typed, and the date and time of this computer.')
+    expect(said.closest('[role="alert"]')).toBeTruthy()
+    expect((screen.getByLabelText(/^When it was taken/) as HTMLInputElement).value).toBe('2026-12-29T09:10')
+    expect(within(stageCard()).getByRole('button', { name: 'Mark collected' })).toBeTruthy()
+  })
+
   it('refuses a year typed with two digits, or the wrong one', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:00:00.000Z') })
     await openAccession(CUSTODY, accession([specimen('required')]))
@@ -819,6 +837,14 @@ describe('sample custody', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Print labels' }))
     expect([...document.querySelectorAll('[data-lab-label]')].map(label => label.lastElementChild!.textContent))
       .toEqual(['ACC-2026-000123 · 1 Sep 2026, 09:10', 'ACC-2026-000123 · 30 Dec 2026, 10:00'])
+  })
+
+  it('says when the browser didn’t print a label', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('refused') })
+    await openAccession(CUSTODY, accession([specimen('required')]))
+    fireEvent.click(screen.getByRole('button', { name: 'Print label' }))
+    expect(within(stageCard()).getByText('Not printed. Print it again.')).toBeTruthy()
+    print.mockRestore()
   })
 
   it('sends nothing when the patient check is cancelled', async () => {
@@ -2892,6 +2918,36 @@ describe('ending an order from its request', () => {
     await waitFor(() => expect(document.activeElement).toBe(ended))
     expect(routes.reportWrongPatient).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'lab', { id: ROUTE_ID, version: 3 },
       { reason: 'wrong_order_chosen', note: 'Wrong order picked' }, expect.any(String))
+  })
+
+  it('leaves the focus on what is said of an order that was ended, while the list is read and after', async () => {
+    asBrowsersFocus()
+    as(RECEIVE)
+    let read: (came: unknown) => void = () => {}
+    api.labWorkItems.mockResolvedValueOnce(answer([routed(), local])).mockImplementation(() => new Promise(resolve => { read = resolve }))
+    routes.reportWrongPatient.mockResolvedValue({ route: { id: ROUTE_ID, version: 4, effectiveState: 'cancelled', endedKind: 'wrong_patient' },
+      resultsVoided: 0, resultReportsMarked: 0, dispensingReversed: false, replayed: false })
+    renderDept(<Frame><Laboratory /></Frame>, { route: WORK_LIST })
+    await openRecord()
+    fireEvent.click(await screen.findByRole('button', { name: WP }))
+    fireEvent.click(screen.getByRole('radio', { name: 'I picked another patient’s order from the list' }))
+    fireEvent.change(screen.getByLabelText('What happened, for Health ID support'), { target: { value: 'Wrong order picked' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'The person I accepted this order for is not Patient One.' }))
+    const end = screen.getByRole('button', { name: 'End this order' })
+    end.focus(); fireEvent.click(end)
+    const ended = await screen.findByText(/^Ended: Haemoglobin, reference 9C1B2D3E\. Patient One is told in the Health ID app\./)
+    await waitFor(() => expect(document.activeElement).toBe(ended))
+    expect(cardButton('Haemoglobin')).toBeTruthy()
+    await act(async () => { read(answer([local])) })
+    await waitFor(() => expect(screen.queryByRole('button', { name: /, Haemoglobin$/ })).toBeNull())
+    expect(document.activeElement).toBe(ended)
+    // It takes the card's place that once: from the next test, back leads to its card again.
+    const other = screen.getAllByRole('button').find(button => /^lab-.*-record$/.test(button.id))!
+    other.focus(); fireEvent.click(other)
+    await waitFor(() => expect(document.activeElement?.id).toBe('lab-record-title'))
+    const back = screen.getByRole('link', { name: 'Back to the work list' })
+    back.focus(); fireEvent.click(back)
+    await waitFor(() => expect(document.activeElement?.id).toBe(other.id))
   })
 
   it('keeps a refusal in the request, with focus, when the list read again no longer offers the form', async () => {

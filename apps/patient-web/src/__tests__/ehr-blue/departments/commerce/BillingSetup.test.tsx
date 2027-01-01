@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { PriceList } from '../../../../ehr-blue/departments/commerce/PriceList'
 import { PaymentSetup, WHERE_EXPLAINED } from '../../../../ehr-blue/departments/commerce/PaymentSetup'
 import { EndOfDay } from '../../../../ehr-blue/departments/commerce/EndOfDay'
@@ -86,6 +86,35 @@ describe('the price list', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(update).toHaveBeenCalled())
     expect(update.mock.calls[0]![2]).toEqual({ expectedVersion: 4, prices: { cashKobo: 175000, hmo: [{ hmoId: HMO_ID, amountKobo: 120000 }] } })
+  })
+
+  it('refuses a price of "12,50": the cash price and an HMO’s', async () => {
+    commerceApi.catalogueItems = async () => ok({ items: [amoxicillin], nextPage: null })
+    const update = vi.fn()
+    commerceApi.updateCatalogueItem = update
+    renderDept(<PriceList />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Amoxicillin' }))
+    const drawer = await screen.findByRole('dialog', { name: 'Edit Amoxicillin' })
+    const shown: (string | null)[] = []
+    HTMLElement.prototype.scrollIntoView = function () { shown.push(this.textContent) }
+    onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView') })
+    const HOW = 'Write thousands like 1,250 and kobo after a point, like 1,250.50.'
+    fireEvent.change(within(drawer).getByLabelText('Cash price'), { target: { value: '12,50' } })
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
+    expect(await within(drawer).findByText(HOW)).toBeTruthy()
+    // Save goes back to the wrong box: on a small screen its words would be out of sight.
+    await waitFor(() => expect(document.activeElement).toBe(within(drawer).getByLabelText('Cash price')))
+    expect(shown.at(-1)).toBe(HOW)
+    fireEvent.change(within(drawer).getByLabelText('Cash price'), { target: { value: '1,250.00' } })
+    expect(within(drawer).queryByText(HOW)).toBeNull()
+    const hmo = within(drawer).getByLabelText('Demo HMO')
+    fireEvent.change(hmo, { target: { value: '2,5' } })
+    expect(hmo.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(hmo.getAttribute('aria-describedby')!)?.textContent).toBe(HOW)
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(document.activeElement).toBe(hmo))
+    expect(shown).toEqual([HOW, HOW])
+    expect(update).not.toHaveBeenCalled()
   })
 
   it('checks a national medicine code’s shape before sending it', async () => {
@@ -427,6 +456,26 @@ describe('End of day', () => {
     expect(await screen.findByText('Type an amount up to ₦1,000,000,000.00.')).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: 'Close the day?' })).toBeNull()
     expect(closeShift).not.toHaveBeenCalled()
+  })
+
+  it('refuses cash of "2000,5", to open and to close a day', async () => {
+    const HOW = 'Write thousands like 1,250 and kobo after a point, like 1,250.50.'
+    commerceApi.currentShift = async () => ok(null)
+    const openShift = vi.fn()
+    commerceApi.openShift = openShift
+    const { unmount } = renderDept(<EndOfDay />)
+    fireEvent.change(await screen.findByLabelText('Cash in the drawer now'), { target: { value: '2000,5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Open day' }))
+    expect(await screen.findByText(HOW)).toBeTruthy()
+    expect(openShift).not.toHaveBeenCalled()
+    unmount()
+    commerceApi.currentShift = async () => ok(openDay)
+    renderDept(<EndOfDay />)
+    fireEvent.change(await screen.findByLabelText('Cash counted'), { target: { value: '2000,5' } })
+    expect(screen.queryByText('Difference')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Close day' }))
+    expect(await screen.findByText(HOW)).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'Close the day?' })).toBeNull()
   })
 
   it('says a day left open overnight shows the day’s figures since it opened, never "today"', async () => {

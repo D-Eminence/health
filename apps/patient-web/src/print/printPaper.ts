@@ -215,7 +215,7 @@ function showPdf(tab: Window, pdf: Blob) {
   setTimeout(() => URL.revokeObjectURL(address), PDF_ADDRESS_MS)
 }
 
-/** The paper as a PDF in `tab`; the page prints itself instead if the PDF cannot be made. */
+/** The paper as a PDF in `tab`; the page prints itself instead if the PDF cannot be made, where the paper is still on it. */
 function pdfPrint(paper: PaperPrint, tab: Window): PrintJob {
   let started = false
   // Ends the paper while its PDF is made, and not once it is shown or the page prints itself.
@@ -255,6 +255,11 @@ function pdfPrint(paper: PaperPrint, tab: Window): PrintJob {
           making = null
           logger.warn('A paper could not be made into a PDF; the page prints itself.', { reason: error instanceof Error ? error.name : 'unknown' })
           close()
+          // Its page was left meanwhile: the page that is open now isn't this paper.
+          if (!root.isConnected) {
+            tell?.('refused')
+            return done()
+          }
           tell?.('page')
           pagePrint(paper, true).run(root, done, tell)
         })
@@ -293,17 +298,24 @@ export function startPrint(paper: PaperPrint): PrintJob {
   return pdfPrint(paper, tab)
 }
 
-/** Prints a paper that is on the page already (a receipt), from the click that asks for it. */
-export function printPaper(root: Element | null, paper: PaperPrint): void {
-  startPrint(paper).run(root, () => {})
+/** Prints a paper that is on the page already (a receipt), from the click that asks for it. `tell`: as for a job's `run`. */
+export function printPaper(root: Element | null, paper: PaperPrint, tell?: (what: PdfLost) => void): void {
+  startPrint(paper).run(root, () => {}, tell)
 }
 
-/** Which slip a point-of-care Print button prints: a bill's receipt, or the slip for a Health ID just made. */
-export type ReceiptKind = 'receipt' | 'health-id'
+/** Which slip a point-of-care Print button prints: a bill's receipt, the slip for a Health ID just made, or a sale's Medicine list. */
+export type ReceiptKind = 'receipt' | 'health-id' | 'medicine-list'
 
 const RECEIPT_SELECTOR: Readonly<Record<ReceiptKind, string>> = {
-  receipt: "[data-receipt-print]:not([data-receipt-print='health-id'])",
+  receipt: "[data-receipt-print]:not([data-receipt-print='health-id']):not([data-receipt-print='medicine-list'])",
   'health-id': "[data-receipt-print='health-id']",
+  'medicine-list': "[data-receipt-print='medicine-list']",
+}
+/** Each slip as a paper: as long as it runs, and what it is, for its title. */
+export const SLIP_PAPER: Readonly<Record<ReceiptKind, PaperPrint>> = {
+  receipt: { size: 'slip', kind: 'Receipt' },
+  'health-id': { size: 'slip', kind: 'Health ID slip' },
+  'medicine-list': { size: 'slip', kind: 'Medicine list' },
 }
 
 /** The slip a Print button prints: the last one of its kind in the nearest part of the page that holds one. */
@@ -315,7 +327,7 @@ export function receiptFor(from: Element | null, kind: ReceiptKind = 'receipt'):
   return null
 }
 
-/** Prints the receipt (or a new Health ID's slip) nearest the Print button pressed, and only that. */
-export function printReceipt(button: Element | null, kind: ReceiptKind = 'receipt'): void {
-  printPaper(receiptFor(button, kind), { size: 'slip', kind: kind === 'health-id' ? 'Health ID slip' : 'Receipt' })
+/** Prints the receipt (or a new Health ID's slip, or the Medicine list) nearest the Print button pressed, and only that. */
+export function printReceipt(button: Element | null, kind: ReceiptKind = 'receipt', tell?: (what: PdfLost) => void): void {
+  printPaper(receiptFor(button, kind), SLIP_PAPER[kind], tell)
 }

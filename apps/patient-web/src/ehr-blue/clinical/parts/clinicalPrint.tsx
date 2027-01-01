@@ -1,7 +1,7 @@
-import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Fragment, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { ClinicalRecord, LabAbnormalFlag, LabResult, LabResultRevision } from '../../../staff/api'
-import { NOT_PRINTED, correctionOf } from '../../../staff/labRevisions'
+import { NOT_PRINTED, correctionOf, replacesReleased } from '../../../staff/labRevisions'
 import { WITHDRAWN_NOT_PRINTED, isWithdrawn } from '../../../staff/labWithdrawal'
 import { routeLabel } from '../../../plainLabels'
 import { ageInYears, decimalText, formatDate, formatWhen } from './format'
@@ -480,6 +480,8 @@ export interface LabPaperLine {
   readonly range: string
   readonly flag: string
   readonly released: string
+  /** That it replaces an earlier result (replacesReleased). */
+  readonly corrected?: string | null
   /** A result left off the paper: the line says why in its place, and nothing of the result. */
   readonly withheld?: true
 }
@@ -494,7 +496,7 @@ const FLAG_WORDS: Readonly<Partial<Record<LabAbnormalFlag, string>>> = {
  * printed, and why: a paper that left it out without a word would say that nothing is missing.
  */
 export function labPaperLines(results: ReadonlyArray<Pick<LabResult, 'id' | 'status' | 'correctionPending' | 'withdrawal'> & { readonly revisions: readonly LabResultRevision[] }>): LabPaperLine[] {
-  return results.flatMap(result => {
+  return results.flatMap((result): LabPaperLine[] => {
     const left = isWithdrawn(result) ? WITHDRAWN_NOT_PRINTED : correctionOf(result).pending ? NOT_PRINTED : null
     if (left) return [{ key: result.id, value: left, text: false, range: '', flag: '', released: '', withheld: true }]
     const revision = [...result.revisions].reverse().find(item => item.releaseStatus === 'released' && item.verificationStatus !== 'entered_in_error')
@@ -504,7 +506,7 @@ export function labPaperLines(results: ReadonlyArray<Pick<LabResult, 'id' | 'sta
       : revision.textValue ?? 'Not recorded'
     return [{
       key: result.id, value, text: revision.resultType === 'text', range: revision.referenceRange ?? '', flag: FLAG_WORDS[revision.abnormalFlag] ?? '',
-      released: formatWhen(revision.releasedAt ?? null),
+      released: formatWhen(revision.releasedAt ?? null), corrected: replacesReleased(result.revisions, revision),
     }]
   })
 }
@@ -524,7 +526,10 @@ export function LabResultPaper({ facility, patient, test, lines, printedAt }: {
         <table>
           <thead><tr><th>Result</th><th>Normal range</th><th>Flag</th><th>Released</th></tr></thead>
           <tbody>{lines.map(line => line.withheld ? <tr key={line.key}><td colSpan={4}>{line.value}</td></tr> : (
-            <tr key={line.key}><td><strong className={line.text ? 'hid-clinical-paper-lines' : undefined}>{line.value}</strong></td><td>{line.range}</td><td>{line.flag}</td><td>{line.released}</td></tr>
+            <Fragment key={line.key}>
+              <tr className={line.corrected ? 'hid-clinical-paper-replaces' : undefined}><td><strong className={line.text ? 'hid-clinical-paper-lines' : undefined}>{line.value}</strong></td><td>{line.range}</td><td>{line.flag}</td><td>{line.released}</td></tr>
+              {line.corrected ? <tr><td colSpan={4}><strong>{line.corrected}</strong></td></tr> : null}
+            </Fragment>
           ))}</tbody>
         </table>
       </section>

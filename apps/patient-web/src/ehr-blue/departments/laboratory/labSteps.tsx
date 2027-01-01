@@ -64,6 +64,7 @@ const busyMark = (busy: boolean) => ({ 'aria-busy': busy || undefined, 'aria-dis
  * `fallback`.
  */
 function sampleProblem(caught: unknown, fallback: string, routed: boolean) {
+  if (isHidApiError(caught) && caught.code === TIME_REFUSED) return TIME_NOT_ALLOWED
   // Payment first, asked by Lab itself: said as everywhere else, not as "changed somewhere else".
   if (isHidApiError(caught) && (caught.code === 'PAYMENT_REQUIRED' || caught.code === 'PAYMENT_PENDING_CHECK')) return BILLING_WORDS[caught.code]!
   return isHidApiError(caught) ? errorText(new HidApiError(caught.status, fallback, { code: caught.code }), fallback, routed) : fallback
@@ -229,14 +230,18 @@ const oldestTaken = () => Date.now() - TAKEN_DAYS_MAX * 24 * 60 * 60 * 1000
 export const takenMoment = (taken: string) => taken && `${taken}:00+01:00`
 
 /** What is wrong with the time typed into the TakenField `id`, or ''. */
-export function takenProblem(id: string, taken: string): string {
+function takenProblem(id: string, taken: string): string {
   const at = Date.parse(takenMoment(taken))
   // A field filled in by half reads as empty, which would send the time of this press.
   if ((document.getElementById(id) as HTMLInputElement | null)?.validity.badInput) return 'Enter the date and the time, or clear both.'
   if (!taken) return ''
-  if (!(at <= Date.now())) return 'This time is still to come. Enter when the sample was taken.'
+  if (!(at <= Date.now())) return 'This time is still to come. Enter when the sample was taken. If it is right, check the date and time of this computer.'
   return at < oldestTaken() ? 'This is more than a year ago. Check the year.' : ''
 }
+
+/** Lab refuses a time typed that can't be true by its own clock: met where this device's date is wrong, as takenProblem goes by that. */
+const TIME_REFUSED = 'SAMPLE_TIME_NOT_ALLOWED'
+const TIME_NOT_ALLOWED = 'The time of this sample can’t be right, so nothing was saved. Check the date you typed, and the date and time of this computer.'
 
 /** From this many days back the date is asked about, and nobody is stopped: a late entry from paper is true. */
 const TAKEN_DAYS_ASKED = 7
@@ -247,7 +252,7 @@ function takenDaysAgo(taken: string): number | null {
 }
 
 /** When a sample taken before now was taken: one used again for a new request. */
-export function TakenField({ id, label = 'When it was taken', value, error, onChange }: {
+function TakenField({ id, label = 'When it was taken', value, error, onChange }: {
   readonly id: string; readonly label?: string; readonly value: string; readonly error?: string; readonly onChange: (taken: string) => void
 }) {
   const days = takenDaysAgo(value)

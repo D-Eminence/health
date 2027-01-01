@@ -12,7 +12,7 @@ import { useFieldProblems } from '../useFieldProblems'
 import { RevisionList } from '../labRevisions'
 import { WITHDRAWN, WITHDRAW_PERMISSION, criticalSteps, isWithdrawn, savedOverWithdrawn, withdrawReason, type AskedBy } from '../labWithdrawal'
 import { usesNovuBackend } from '../../backendContract'
-import { amountProblem, hasComma, typedNumber } from '../../typedNumber'
+import { amountProblem, hasComma, typedNumber, wholeNumber } from '../../typedNumber'
 import { learnWrongPatientServed } from '../../wrongPatientServed'
 import { learnLateCorrectionServed, saysLateCorrection, useLateCorrectionServed } from '../../lateCorrectionServed'
 import { learnCannotCompleteFrom, useCannotCompleteServed } from '../../cannotCompleteServed'
@@ -35,7 +35,7 @@ import { QUANTITY_AND_UNIT, quantityProblem } from '../../ehr-blue/departments/p
 import { campaignStatusLabel, createdText, memberRoleLabel, sexText, statusLabel } from '../../ehr-blue/departments/outreach/outreachParts'
 import { notAnOcrId } from '../ocrIdWords'
 import { jobStatusWords } from '../../ehr-blue/departments/migrate/ocrSteps'
-import { walkInOf } from '../../ehr-blue/departments/laboratory/stage'
+import { walkInOf, yearsOf } from '../../ehr-blue/departments/laboratory/stage'
 import { outsideOf } from '../../ehr-blue/departments/pharmacy/pocFields'
 
 /**
@@ -76,7 +76,7 @@ const LAB_NOT_FOUND_FOR_WRITING = /^LAB_[A-Z_]+_NOT_FOUND$/
 const RoutedAccession = createContext(false)
 /** Whom the accession's tests were asked for by: for a walk-in there may be no doctor to phone or to ask. */
 const AskedAccession = createContext<AskedBy>({ walkIn: false, doctor: true })
-const askedBy = (item: LabWorkItem): AskedBy => ({ walkIn: walkInOf(item) !== null, doctor: walkInOf(item) === null || outsideOf(item) !== null })
+const askedBy = (item: LabWorkItem): AskedBy => ({ walkIn: walkInOf(item) !== null, doctor: walkInOf(item) === null || outsideOf(item) !== null, adult: (yearsOf(item) ?? 0) >= 18 })
 
 // A refusal's message, with each field a 400 VALIDATION_FAILED names. `routed`: a Lab write on work from an order another
 // facility sent, whose 404 for writing means the order closed (ROUTED_WRITE_CLOSED).
@@ -157,7 +157,7 @@ function useFacilityRead<T>(facilityId: string | undefined, enabled: boolean, lo
 }
 
 /** Who the patient is on a work row: named once an order from another facility is accepted, else said in words, never by id. */
-function patientLabel(item: { patientId: string; patient?: LabWorkItem['patient'] }): string {
+function patientLabel(item: { patient?: LabWorkItem['patient'] }): string {
   return item.patient ? patientCard(item.patient) : 'Patient (name not shown)'
 }
 
@@ -1010,7 +1010,7 @@ export function Laboratory() {
   const accessionPanel = selected?.accessionId && permissions.includes('lab.accession.read') ? <AskedAccession.Provider value={askedBy(selected)}><AccessionView key={`${facilityId}-${selected.accessionId}`} facilityId={facilityId} id={selected.accessionId} permissions={permissions} created={selection?.created} routed={Boolean(selectedRoute)} closed={routeClosedForWork(selectedRoute)} onChanged={() => void list.refresh()} /></AskedAccession.Provider> : selected && permissions.includes('lab.accession.create') && prepareOffered ? <AccessionForm facilityId={facilityId} item={selected} onCreated={accession => { setSelection({ facilityId, item: { ...selected, accessionId: accession.id, accessionNumber: accession.accessionNumber }, created: `Accession ${accession.accessionNumber} created.` }); focus('lab-accession-title', true); void list.refresh() }} /> : null
   // Once offered, the chosen work's result documents below it: never attached to once its order has closed. The work
   // item's own patient is sent, and never shown.
-  const resultDocuments = documents && selected ? <WorkItemDocuments kind="lab" facilityId={facilityId} workItemId={selected.id}
+  const resultDocuments = documents && selected?.patientId ? <WorkItemDocuments kind="lab" facilityId={facilityId} workItemId={selected.id}
     patientId={selected.patientId} permissions={permissions} writable={!routeClosedForWork(selectedRoute)}
     about={selected.testName ?? 'Lab test'} /> : null
   return <>
@@ -1843,7 +1843,7 @@ export function Outreach() {
     const fullName = String(form.get('fullName') ?? '').trim()
     const sex = String(form.get('sex') ?? 'unknown')
     const age = String(form.get('ageYears') ?? '').trim()
-    const ageYears = Number(age)
+    const ageYears = wholeNumber(age)
     const phone = String(form.get('phone') ?? '').trim() || undefined
     const operationalNotes = String(form.get('operationalNotes') ?? '').trim() || undefined
     // The last answer no longer applies, nor does a field refused before.
@@ -1852,7 +1852,7 @@ export function Outreach() {
     // and operational notes are taken at 3 characters or more, or none, as sent: trimmed, which a native
     // minLength does not check.
     if (!fullName) return caseProblems.refuse('outreach-case-name', 'Enter the registrant\'s full name.')
-    if (!age || !Number.isInteger(ageYears) || ageYears < 0 || ageYears > 130) return caseProblems.refuse('outreach-case-age', 'Enter an age in whole years, from 0 to 130.')
+    if (!age || !(ageYears <= 130)) return caseProblems.refuse('outreach-case-age', 'Enter an age in whole years, from 0 to 130.')
     if (phone !== undefined && phone.length < 3) return caseProblems.refuse('outreach-case-phone', 'Enter a phone number of at least 3 characters, or leave it blank.')
     if (operationalNotes !== undefined && operationalNotes.length < 3) return caseProblems.refuse('outreach-case-notes', 'Enter operational notes of at least 3 characters, or leave them blank.')
     const input = { campaignId, fullName, sex, ageYears, phone, operationalNotes }
@@ -1877,7 +1877,7 @@ export function Outreach() {
       {canReadCampaigns && <Card className="staff-card"><div className="staff-row"><h2>Campaigns</h2><RefreshButton loading={campaigns.loading} onRefresh={campaigns.refresh}>Refresh</RefreshButton></div><ListState loading={campaigns.loading} error={campaigns.error} empty="No campaigns" retry={() => void campaigns.refresh()} hasItems={Boolean(campaigns.items?.length)} />{campaigns.items?.map((campaign: OutreachCampaign) => <CampaignCard key={campaign.id} facilityId={facilityId} membershipId={membershipId} campaign={campaign} onMembershipChange={recordMembership} />)}</Card>}
     </div><div className="staff-stack">
       {canReadCases && <Card className="staff-card"><div className="staff-row"><h2>Registration cases</h2><RefreshButton loading={cases.loading} onRefresh={cases.refresh}>Refresh</RefreshButton></div><ListState loading={cases.loading} error={cases.error} empty="No registration cases" retry={() => void cases.refresh()} hasItems={Boolean(cases.items?.length)} />{cases.items?.map((item: OutreachCase) => <OutreachCaseCard key={item.id} facilityId={facilityId} item={item} canLink={permissions.includes('outreach.registration.write')} onChanged={cases.refresh} />)}</Card>}
-      {permissions.includes('outreach.registration.write') && <Card className="staff-card"><h2>New registration case</h2><form className="staff-form" noValidate onSubmit={event => void createCase(event)}>{canReadCampaigns && <Field label="Campaign" htmlFor="outreach-case-campaign" hint="Only active registration campaigns containing your facility membership appear here. A case may also be created without a campaign."><Select id="outreach-case-campaign" name="campaignId"><option value="">No campaign</option>{campaigns.items?.filter(campaign => campaign.status === 'active' && campaign.services.includes('registration') && eligibleCampaigns.facilityId === facilityId && eligibleCampaigns.ids.has(campaign.id)).map(campaign => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}</Select></Field>}<Field label="Full name" htmlFor="outreach-case-name" error={caseProblems.error('outreach-case-name')} required><Input id="outreach-case-name" name="fullName" maxLength={200} required {...caseProblems.control('outreach-case-name')} /></Field><div className="staff-form-row"><Field label="Sex" htmlFor="outreach-case-sex" required><Select id="outreach-case-sex" name="sex" required><option value="unknown">Unknown</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></Select></Field><Field label="Age (years)" htmlFor="outreach-case-age" error={caseProblems.error('outreach-case-age')} required><Input id="outreach-case-age" name="ageYears" type="number" min="0" max="130" required {...caseProblems.control('outreach-case-age')} /></Field></div><Field label="Phone" htmlFor="outreach-case-phone" error={caseProblems.error('outreach-case-phone')}><Input id="outreach-case-phone" name="phone" minLength={3} maxLength={32} {...caseProblems.control('outreach-case-phone')} /></Field><Field label="Operational notes" htmlFor="outreach-case-notes" error={caseProblems.error('outreach-case-notes')}><Textarea id="outreach-case-notes" name="operationalNotes" minLength={3} maxLength={2000} {...caseProblems.control('outreach-case-notes')} /></Field><Button type="submit" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Creating…' : 'Create case'}</Button></form></Card>}
+      {permissions.includes('outreach.registration.write') && <Card className="staff-card"><h2>New registration case</h2><form className="staff-form" noValidate onSubmit={event => void createCase(event)}>{canReadCampaigns && <Field label="Campaign" htmlFor="outreach-case-campaign" hint="Only active registration campaigns containing your facility membership appear here. A case may also be created without a campaign."><Select id="outreach-case-campaign" name="campaignId"><option value="">No campaign</option>{campaigns.items?.filter(campaign => campaign.status === 'active' && campaign.services.includes('registration') && eligibleCampaigns.facilityId === facilityId && eligibleCampaigns.ids.has(campaign.id)).map(campaign => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}</Select></Field>}<Field label="Full name" htmlFor="outreach-case-name" error={caseProblems.error('outreach-case-name')} required><Input id="outreach-case-name" name="fullName" maxLength={200} required {...caseProblems.control('outreach-case-name')} /></Field><div className="staff-form-row"><Field label="Sex" htmlFor="outreach-case-sex" required><Select id="outreach-case-sex" name="sex" required><option value="unknown">Unknown</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></Select></Field><Field label="Age (years)" htmlFor="outreach-case-age" error={caseProblems.error('outreach-case-age')} required><Input id="outreach-case-age" name="ageYears" inputMode="numeric" autoComplete="off" required {...caseProblems.control('outreach-case-age')} /></Field></div><Field label="Phone" htmlFor="outreach-case-phone" error={caseProblems.error('outreach-case-phone')}><Input id="outreach-case-phone" name="phone" minLength={3} maxLength={32} {...caseProblems.control('outreach-case-phone')} /></Field><Field label="Operational notes" htmlFor="outreach-case-notes" error={caseProblems.error('outreach-case-notes')}><Textarea id="outreach-case-notes" name="operationalNotes" minLength={3} maxLength={2000} {...caseProblems.control('outreach-case-notes')} /></Field><Button type="submit" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Creating…' : 'Create case'}</Button></form></Card>}
     </div></div>
   </>
 }

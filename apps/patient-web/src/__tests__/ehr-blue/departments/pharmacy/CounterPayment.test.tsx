@@ -93,22 +93,45 @@ describe('Sell says where payment is taken', () => {
     expect(within(rule()!).queryByRole('link')).toBeNull()
   })
 
-  it('says what a facility that has not saved its setup answers, that it is not saved, and where to save it to those who manage it', async () => {
+  const notSaved = () => screen.queryByText(/^(Save Payment setup first|Ask your administrator to save Payment setup)$/)?.closest('[data-intent]') as HTMLElement | undefined
+
+  it('until the setup is saved, says what to do first, with a button there for those who may save it, and the rule in force meanwhile', async () => {
     // The server's own default for a facility with no setup (version 0): the cashier.
     commerceApi.paymentSettings = async () => ok(counterSettings('cashier', { version: 0 }))
     working([...SELLER, 'billing.settings.manage'])
     renderDept(<Sell />, { route: '/provider/pharmacy/sell' })
-    await waitFor(() => expect(rule()?.textContent).toBe('Patients pay at the cashier.Payment setup is not saved yet.Payment setup'))
-    expect(within(rule()!).getByRole('link', { name: 'Payment setup' }).getAttribute('href')).toBe('/provider/pharmacy/settings')
-    // The counter's main action follows the same answer.
-    expect(screen.getAllByRole('button', { name: /Send to cashier/ }).length).toBeGreaterThan(0)
+    await screen.findByText('Save Payment setup first')
+    expect(notSaved()!.textContent).toContain('Choose where people pay and how they can pay. Until then, payment is taken at the cashier, not on this page.')
+    expect(within(notSaved()!).getByRole('link', { name: 'Open Payment setup' }).getAttribute('href')).toBe('/provider/pharmacy/settings')
+    // Said once, there: the line under the title is for a rule the facility chose.
+    expect(rule()).toBeNull()
+    // The counter's main action follows the same answer, and is not held back.
+    expect(screen.getAllByRole('button', { name: /Send to cashier/ })[0]!.getAttribute('aria-disabled')).toBeNull()
   })
 
-  it('offers no Payment setup link to a seller who does not manage it', async () => {
-    commerceApi.paymentSettings = async () => ok(counterSettings('cashier', { version: 0 }))
+  it('tells a seller who may not save it whom to ask, and Check again reads it anew', async () => {
+    const answers = [ok(counterSettings('cashier', { version: 0 })), ok(counterSettings('cashier', { version: 0 })), refused('UPSTREAM_UNAVAILABLE', 'Health ID can’t be reached just now.', 503), ok(counterSettings('counter', { version: 1 }))]
+    commerceApi.paymentSettings = async () => answers.shift()!
     renderDept(<Sell />, { route: '/provider/pharmacy/sell' })
-    await waitFor(() => expect(rule()?.textContent).toBe('Patients pay at the cashier.Payment setup is not saved yet.'))
-    expect(within(rule()!).queryByRole('link')).toBeNull()
+    await screen.findByText('Ask your administrator to save Payment setup')
+    expect(within(notSaved()!).queryByRole('link')).toBeNull()
+    const again = async () => { await act(async () => { fireEvent.click(within(notSaved()!).getByRole('button', { name: 'Check again' })) }) }
+    await again()
+    expect(within(notSaved()!).getByRole('status').textContent).toBe('It is not saved yet.')
+    await again()
+    expect(within(notSaved()!).getByRole('status').textContent).toBe('Health ID can’t be reached just now.')
+    await again()
+    expect(notSaved()).toBeUndefined()
+    expect(rule()?.textContent).toBe('Payment is taken here at the counter.')
+    expect(screen.getAllByRole('button', { name: /Take payment/ }).length).toBeGreaterThan(0)
+  })
+
+  it('says nothing of the setup while it is still being read', async () => {
+    commerceApi.paymentSettings = () => new Promise(() => {})
+    renderDept(<Sell />, { route: '/provider/pharmacy/sell' })
+    await screen.findByText('Nothing on the price list yet')
+    expect(rule()).toBeNull()
+    expect(document.body.textContent).not.toMatch(/Payment setup|at the cashier\b/)
   })
 
   it.each([
@@ -121,7 +144,8 @@ describe('Sell says where payment is taken', () => {
     await waitFor(() => expect(settings).toHaveBeenCalled())
     await act(async () => {})
     expect(rule()).toBeNull()
-    expect(document.body.textContent).not.toMatch(/at the counter|at the cashier\./)
+    expect(notSaved()).toBeUndefined()
+    expect(document.body.textContent).not.toMatch(/at the counter|at the cashier\b|Payment setup/)
   })
 })
 

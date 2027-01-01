@@ -10,8 +10,8 @@ import { reportProbeFailure } from '../../../probeFailure'
  * Patient billing release 1 with pharmacy point-of-care stock (hid-system BILL-1, migrations 0157-0162, backend release
  * I; the contract is docs/EHR_PLANNED_CONTRACT.md "BILL-1", built on docs/POINT_OF_CARE_SPEC.md):
  * payment setup, the price list (the facility's one item master, BILL-7), bills and their payments and HMO cover,
- * receipts, outstanding balances, end of day, pharmacy stock and counter sales. The lab's walk-ins and results sent to
- * outside doctors (§4 and §6) are not in BILL-1 and stay proposed.
+ * receipts, outstanding balances, end of day, pharmacy stock and counter sales. The lab's walk-ins (§4) are not in
+ * BILL-1 and stay proposed; their results are given from the laboratory's own device (§6).
  *
  * Every call answers one of three shapes, and a 404 that is not a missing record (BILLING_NOT_AVAILABLE, or a backend
  * without these routes) is always `notAvailable`, "not switched on yet": nothing here pretends to save. Each answer at a
@@ -253,18 +253,6 @@ export interface WalkInOrder {
   counter?: boolean
   items: { catalogueItemId: string; quantity: number; dose?: string | null; frequency?: string | null; durationDays?: number | null }[]
 }
-/**
- * Who a lab walk-in is for (owner decision 2026-10-31: work first, identity optional): always the basics, all four
- * required (to label the sample, read results against the right ranges and send them by SMS), and their Health ID
- * when they have one.
- */
-export interface LabWalkInPatient {
-  name: string; ageYears: number; sex: 'female' | 'male'; phone: string; healthId?: string | null
-}
-export interface WalkInLabRequest {
-  patient: LabWalkInPatient; outside?: OutsideOrder | null
-  tests: { catalogueItemId: string }[]; clinicalNote?: string | null; priority: 'routine' | 'urgent'
-}
 export interface WalkInAnswer { workItemIds: string[]; bill: Bill }
 /** A counter sale handed over: when, and the bill as it now stands. */
 export interface SaleHandOver { handedOverAt: string; bill: Bill }
@@ -299,10 +287,6 @@ export interface StockMovement {
 /** The largest photo or picture the upload takes (§4): 10 MB. */
 export const ORDER_PHOTO_MAX_BYTES = 10 * 1024 * 1024
 
-export interface ResultShare { shareId: string; sentTo: string; expiresAt: string }
-/** Where a released lab result goes (§6): by email (the doctor, or the patient) or by SMS (the patient). */
-export interface ResultShareInput { channel: 'email' | 'sms'; to: string }
-
 export interface ShiftTotal { method: RecordedMethod; count: number; amountKobo: number }
 export interface Shift {
   id: string; openedBy: string; openedAt: string; closedAt?: string | null; closedBy?: string | null; openingCashKobo: number
@@ -331,7 +315,13 @@ export type CommerceResult<T> =
   | { ok: false; notAvailable: true }
   | { ok: false; notAvailable?: false; error: string; code?: string; status?: number
     /** The one request field a refusal names (400 VALIDATION_FAILED's `field`), when it names one. */
-    field?: string }
+    field?: string
+    /** The ids of what a laboratory walk-in's refusal is about (laboratory/walkInAnswer.ts). */
+    named?: readonly string[]
+    /** Which of its rules was broken, where a refusal has several (a sample's time: `future`). */
+    rule?: string | null
+    /** From when what was refused is possible. */
+    allowedAt?: string | null }
 
 /**
  * Whether a write's answer leaves it open if it was saved: no answer at all, a server error, or an answer that can't be
@@ -396,10 +386,15 @@ async function call<T>(method: HttpMethod, path: string, facilityId: string,
     if (billing && isHidApiError(caught) && caught.status >= 400 && caught.status < 500 && Object.hasOwn(BILLING_WORDS, caught.code)) {
       learnBillingServed(facilityId, true)
     } else if (billing) reportProbeFailure('BILLING_PROBE_FAILED', caught)
-    return {
-      ok: false, error: messageOf(caught),
-      ...(isHidApiError(caught) ? { code: caught.code, status: caught.status, ...(caught.field ? { field: caught.field } : {}) } : {}),
-    }
+    return commerceRefusal(caught)
+  }
+}
+
+/** A refusal, in this module's words for it. */
+export function commerceRefusal(caught: unknown): Extract<CommerceResult<never>, { error: string }> {
+  return {
+    ok: false, error: messageOf(caught),
+    ...(isHidApiError(caught) ? { code: caught.code, status: caught.status, ...(caught.field ? { field: caught.field } : {}) } : {}),
   }
 }
 
@@ -438,7 +433,7 @@ export const BILLING_WORDS: Readonly<Record<string, string>> = {
   BILL_VOID: 'This bill was cancelled.',
   BILL_HAS_PAYMENTS: 'This bill has payments. Cancel them first.',
   LINE_CANCEL_BELOW_PAID: 'More has been paid than the bill would total. Cancel a payment first.',
-  BILL_NOT_A_COUNTER_SALE: 'Only a counter sale can be put on a Health ID or handed over here.',
+  BILL_NOT_A_COUNTER_SALE: 'Only a counter sale can be put under a person’s name or handed over here.',
   TILL_DAY_NOT_OPEN: 'Open your day first.',
   SHIFT_ALREADY_OPEN: 'A day is already open here.',
   TILL_DAY_OPEN: 'Close the open day first.',
@@ -699,8 +694,6 @@ export const commerce = {
   handOverSale: (facilityId: string, billId: string, idempotencyKey?: string, expectedVersion?: number) =>
     call<SaleHandOver>('POST', `/api/v1/pharmacy/sales/${id(billId)}/hand-over`, facilityId,
       { body: expectedVersion !== undefined ? { expectedVersion } : {}, idempotencyKey }),
-  labWalkIn: (facilityId: string, request: WalkInLabRequest, idempotencyKey?: string) =>
-    call<WalkInAnswer>('POST', '/api/v1/lab/walk-in-requests', facilityId, { body: request, idempotencyKey }),
   /**
    * A photo of an outside prescription or lab request form (its `fileId` is the walk-in's `photoFileId`). Multipart, one
    * image, at most 10 MB. Proposed: BILL-1 refuses a photo on a counter sale and a picture on the price list until it ships.
@@ -726,10 +719,6 @@ export const commerce = {
   /** Counts stock for a drug on the price list, or changes its unit (not while it has stock) and reorder level. */
   stockSettings: (facilityId: string, catalogueItemId: string, settings: StockSettings, idempotencyKey?: string) =>
     call<StockLine>('PUT', `/api/v1/pharmacy/stock/${id(catalogueItemId)}/settings`, facilityId, { body: settings, idempotencyKey }),
-
-  // §6 Lab results to outside doctors
-  shareLabResult: (facilityId: string, accessionId: string, share: ResultShareInput, idempotencyKey?: string) =>
-    call<ResultShare>('POST', `/api/v1/lab/accessions/${id(accessionId)}/result-shares`, facilityId, { body: share, idempotencyKey }),
 
   // §7 End of day
   /** The open day: the facility's, the signed-in cashier's, or (with `tillId`) that till's; null when none is open. */

@@ -8,10 +8,9 @@ import { forgetCannotCompleteServed } from '../../../../cannotCompleteServed'
 import { forgetLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
 import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laboratory'
-import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewRequest'
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
 import { PatientBanner } from '../../../../kasuwa/parts'
-import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
+import { DEMO_LABORATORY_ID, fakeFacility, renderDept, walkInRow, type FakeFacility } from '../harness'
 
 /*
  * Lab launch readiness: the Laboratory's work list, requests and Results as a real facility meets them, over today's
@@ -19,6 +18,8 @@ import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from 
  * live here so the open pull requests changing that file don't meet these. Every person and facility is fictional.
  */
 const api = vi.hoisted(() => ({
+  // The calls to make have their own tests (LabCalls.test.tsx): here they are never answered.
+  labCalls: vi.fn(() => new Promise(() => undefined)),
   labWorkItems: vi.fn(), createLabAccession: vi.fn(), labAccession: vi.fn(), transitionSpecimen: vi.fn(), labExecutions: vi.fn(),
   startLabExecution: vi.fn(), completeLabExecution: vi.fn(), enterLabResult: vi.fn(), correctLabResult: vi.fn(),
   verifyLabResult: vi.fn(), releaseLabResult: vi.fn(), labResultHistory: vi.fn(),
@@ -305,13 +306,18 @@ describe('lab launch: sample custody', () => {
     expect((await findCard('Haemoglobin')).textContent).toMatch(/^Collect sample:/)
   })
 
-  it('checks a walk-in, named at the counter, by name', async () => {
-    const walkIn = { name: 'Ada Example (fictional)', ageYears: 34, sex: 'female', phone: '08031234567' }
-    await openAccession(CUSTODY, accession([specimen('required')]), sampled('required', { walkIn } as unknown as Partial<LabWorkItem>))
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+  it('checks a walk-in, named at the counter, by name, where the counter isn’t open', async () => {
+    session.facility = fakeFacility(CUSTODY, { id: REAL_LAB })
+    api.labWorkItems.mockResolvedValue({ items: [sampled('required', { patientId: null, walkIn: walkInRow(),
+      patient: { fullName: 'Ada Example (fictional)', sex: 'female', dateOfBirth: null, healthIdLast4: null } })] })
+    api.labAccession.mockResolvedValue(accession([specimen('required')]))
+    renderPage()
+    await openRecord()
+    fireEvent.click(await within(stageCard()).findByRole('button', { name: 'Mark collected' }))
     const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
     expect(within(sheet).getByText('Check the name with the person before you take it.')).toBeTruthy()
     expect(sheet.textContent).not.toMatch(/didn’t send this person’s name/)
+    expect(unprovided).toEqual(new Set())
   })
 
   it('names the tube', async () => {
@@ -413,7 +419,6 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
     it('prints a released result with nothing waiting', async () => {
       await openResult(publishedResult())
       expect(await screen.findByRole('button', { name: 'Print' })).toBeTruthy()
-      expect(screen.getByRole('heading', { name: 'Give the result' })).toBeTruthy()
       expect(screen.queryByText('A correction is waiting to be checked')).toBeNull()
     })
 
@@ -443,6 +448,32 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
       expect(printed.tagName).toBe('TD')
       expect(printed.className).toMatch(/\bwhitespace-pre-line\b/)
       expect(within(slip).getByText('6.2 x10^9/L').className).not.toMatch(/whitespace-pre/)
+      printing.mockRestore()
+    })
+
+    it('says when the browser didn’t print it', async () => {
+      const printing = vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('refused') })
+      await openResult(publishedResult())
+      fireEvent.click(await screen.findByRole('button', { name: 'Print' }))
+      expect(await screen.findByText('Not printed. Print it again.')).toBeTruthy()
+      expect(document.querySelector('[data-lab-print="slip"]')).toBeNull()
+      printing.mockRestore()
+    })
+
+    it('says of a corrected result, on the page and on its paper, when the one it replaces was released', async () => {
+      const printing = vi.spyOn(window, 'print').mockImplementation(() => {})
+      const released = { verificationStatus: 'verified' as const, releaseStatus: 'released' as const }
+      await openResult(draftResult({ status: 'released', verificationStatus: 'verified', currentVersion: 3, currentReleasedVersion: 3, revisions: [
+        revision({ version: 1, ...released, releasedAt: '2026-10-09T12:00:00.000Z' }), revision({ version: 2, releasedAt: null }),
+        revision({ version: 3, ...released, numericValue: 11.7, releasedAt: '2026-10-10T08:30:00.000Z' })] }))
+      const words = 'Corrected result: replaces the one released on 9 Oct 2026, 13:00.'
+      expect(await screen.findByText(words)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+      await waitFor(() => expect(printing).toHaveBeenCalledTimes(1))
+      // Under its result, over the whole width of the paper.
+      const rows = [...document.querySelectorAll('[data-lab-print="slip"] tbody tr')]
+      expect(rows.map(row => [...row.children].map(cell => cell.textContent))).toEqual([['Hemoglobin', '11.7 g/dL', '12.0-15.5', 'Low'], [words]])
+      expect(rows[1]!.firstElementChild!.getAttribute('colspan')).toBe('4')
       printing.mockRestore()
     })
 
@@ -494,7 +525,6 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
       // The released value is still the one shown, but it is not given out.
       expect(screen.getByText('7.1')).toBeTruthy()
       expect(screen.queryByRole('button', { name: 'Print' })).toBeNull()
-      expect(screen.queryByRole('heading', { name: 'Give the result' })).toBeNull()
     })
   })
 })
@@ -731,7 +761,6 @@ describe('lab launch: lists and pages in plain words (loading, empty, access, cl
     renderDept(<Results />, { route: `${RESULTS}/work-item-1` })
     await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })
     expect(await screen.findByText(/^Reference range 12\.0-15\.5/)).toBeTruthy()
-    expect(screen.getByText('A link to this result only.')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/on their Health ID/)
   })
 })
@@ -744,86 +773,5 @@ describe('lab launch: phone width', () => {
     // Wrapped, never cut with an ellipsis: on a phone the whole name is what the sample is checked against.
     expect(shown.className).not.toMatch(/\btruncate\b/)
     expect(shown.className).toMatch(/\bbreak-words\b/)
-  })
-
-  it('keeps every New request step’s buttons in place on a phone, and offers a Health ID in true words', async () => {
-    as([...WORK, 'lab.walk-in.create'])
-    commerceApi.catalogueItems = async () => ({ ok: true, data: { items: [{ id: 'cat-1', kind: 'lab_test', name: 'Full blood count',
-      prescriptionOnly: false, prices: { cashKobo: 500000 }, active: true, version: 1 }] } })
-    commerceApi.labWalkIn = async () => ({ ok: true, data: { workItemIds: ['w-new'], bill: { id: 'bill-1', number: 'B-000123', source: 'lab',
-      status: 'paid', patient: null, lines: [], totalKobo: 500000, paidKobo: 500000, dueKobo: 0, payments: [], createdAt: '2026-11-03T09:00:00.000Z',
-      version: 1 } } })
-    renderDept(<NewRequest />, { route: '/provider/laboratory/new' })
-    const sticky = () => [...document.querySelectorAll('[data-form-actions]')].filter(bar => /max-sm:sticky/.test(bar.className))
-    fireEvent.click(await screen.findByRole('button', { name: /^Add: Full blood count/ }))
-    expect(sticky()).toEqual([])
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    fireEvent.change(await screen.findByLabelText(/^Full name/), { target: { value: 'Ada Example (fictional)' } })
-    expect(sticky()).toEqual([])
-    fireEvent.change(screen.getByLabelText(/^Age/), { target: { value: '34' } })
-    fireEvent.click(screen.getByRole('radio', { name: 'Female' }))
-    fireEvent.change(screen.getByLabelText(/^Phone/), { target: { value: '0803 123 4567' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    const skip = await screen.findByRole('button', { name: 'Skip' })
-    expect(sticky()).toEqual([])
-    fireEvent.click(skip)
-    const make = await screen.findByRole('button', { name: /^Make request/ })
-    expect(sticky()).toEqual([])
-    // Made, with no one here who may collect: Done, then the offer of a Health ID.
-    await act(async () => { fireEvent.click(make) })
-    fireEvent.click(await screen.findByRole('button', { name: 'Done' }))
-    expect(await screen.findByRole('heading', { name: 'Give them a Health ID' })).toBeTruthy()
-    expect(screen.getByText('Optional. This request and its results are then kept with their Health ID record.')).toBeTruthy()
-    expect(document.body.textContent).not.toMatch(/show on their Health ID|at any facility/)
-    expect(sticky()).toEqual([])
-  })
-
-  it('takes, for each sample, when one used again was really taken, and prints that time on its label', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:00:00.000Z') })
-    as([...WORK, 'lab.walk-in.create', 'lab.accession.create', 'lab.specimen.collect'])
-    const test = (id: string, name: string) => ({ id, kind: 'lab_test', name, packSize: 'Blood', prescriptionOnly: false, prices: { cashKobo: 500000 }, active: true, version: 1 })
-    commerceApi.catalogueItems = async () => ({ ok: true, data: { items: [test('cat-1', 'Full blood count'), test('cat-2', 'Urea')] } })
-    commerceApi.labWalkIn = async () => ({ ok: true, data: { workItemIds: ['w-1', 'w-2'], bill: { id: 'bill-1', number: 'B-000123', source: 'lab',
-      status: 'paid', patient: null, lines: [], totalKobo: 1000000, paidKobo: 1000000, dueKobo: 0, payments: [], createdAt: '2026-11-03T09:00:00.000Z', version: 1 } } })
-    api.createLabAccession.mockImplementation(async (_facility: string, workItemId: string) => ({ ...accession([specimen('required', { id: `specimen-${workItemId}`, specimenType: 'Blood' })]),
-      id: `accession-${workItemId}`, accessionNumber: `ACC-${workItemId}`, workItemId }))
-    api.transitionSpecimen.mockImplementation(async (_facility: string, _accession: string, from: LabSpecimen, _action: string, _notes: string, takenAt?: string) =>
-      ({ ...from, status: 'collected', version: 3, collectedAt: takenAt ?? '2026-11-03T09:05:00.000Z' }))
-    renderDept(<NewRequest />, { route: '/provider/laboratory/new' })
-    fireEvent.click(await screen.findByRole('button', { name: /^Add: Full blood count/ }))
-    fireEvent.click(screen.getByRole('button', { name: /^Add: Urea/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    fireEvent.change(await screen.findByLabelText(/^Full name/), { target: { value: 'Ada Example (fictional)' } })
-    fireEvent.change(screen.getByLabelText(/^Age/), { target: { value: '34' } })
-    fireEvent.click(screen.getByRole('radio', { name: 'Female' }))
-    fireEvent.change(screen.getByLabelText(/^Phone/), { target: { value: '0803 123 4567' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Skip' }))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Make request/ })) })
-    const taken = await screen.findByLabelText(/^When it was taken: Full blood count/)
-    expect(screen.getByLabelText(/^When it was taken: Urea/)).toBeTruthy()
-    fireEvent.change(taken, { target: { value: '0026-09-01T09:10' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Collect samples' }))
-    expect(screen.getByText('This is more than a year ago. Check the year.')).toBeTruthy()
-    expect(document.activeElement).toBe(taken)
-    expect(screen.queryByRole('dialog')).toBeNull()
-    fireEvent.change(taken, { target: { value: '2026-09-01T09:10' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Collect samples' }))
-    const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
-    expect(sheet.textContent).toContain('Full blood count (Blood): taken 1 Sep 2026, 09:10')
-    expect(sheet.textContent).toContain('Use a sample taken earlier only if you are sure that it is this person’s.')
-    await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Collect samples' })) })
-    expect(api.transitionSpecimen.mock.calls.map(call => call[5])).toEqual(['2026-09-01T08:10:00.000Z', undefined])
-    fireEvent.click(await screen.findByRole('button', { name: 'Print labels' }))
-    expect([...document.querySelectorAll('[data-lab-label]')].map(label => label.lastElementChild!.textContent)).toEqual(['ACC-w-1 · 1 Sep 2026, 09:10', 'ACC-w-2 · 3 Nov 2026, 10:05'])
-  })
-
-  it('keeps New request’s buttons in place on a phone, so they never cover the Total', async () => {
-    as([...WORK, 'lab.walk-in.create'])
-    renderDept(<NewRequest />, { route: '/provider/laboratory/new' })
-    const continueButton = await screen.findByRole('button', { name: 'Continue' })
-    expect(continueButton.closest('[data-form-actions]')?.className).not.toMatch(/max-sm:sticky/)
-    expect([...document.querySelectorAll('[data-form-actions]')].filter(bar => /max-sm:sticky/.test(bar.className))).toEqual([])
-    expect(screen.getByText('Total')).toBeTruthy()
   })
 })

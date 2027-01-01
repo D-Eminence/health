@@ -419,6 +419,13 @@ describe('Appointments in the frame', () => {
     await openStaffApp('/provider/appointments/new')
     fireEvent.change(await screen.findByRole('textbox', { name: 'Last name' }), { target: { value: 'Bookperson' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'First name' }), { target: { value: 'Testa' } })
+    // A date of birth typed by half is not taken for none: nobody is searched without it.
+    const born = screen.getByLabelText('Date of birth')
+    Object.defineProperty(born, 'validity', { configurable: true, value: { badInput: true } })
+    fireEvent.click(screen.getByRole('button', { name: 'Find patient' }))
+    expect(screen.getByText('Type the whole date of birth: day, month and year.')).toBeDefined()
+    await waitFor(() => expect(document.activeElement).toBe(born))
+    Object.defineProperty(born, 'validity', { configurable: true, value: { badInput: false } })
     fireEvent.click(screen.getByRole('button', { name: 'Find patient' }))
     fireEvent.click(within(await screen.findByRole('listitem', { name: 'Testa Bookperson' })).getByRole('button', { name: 'Choose Testa Bookperson' }))
     fireEvent.change(screen.getByRole('combobox', { name: 'Department' }), { target: { value: 'general_outpatient' } })
@@ -654,6 +661,13 @@ describe('Appointments in the frame', () => {
     expect(paper.textContent).toContain('Contains patient phone numbers. Keep it at the desk and shred it after use.')
     expect(paper.textContent).not.toMatch(/https?:|www\.|\/provider|localhost|\.com\b/i)
     expect(paper.querySelector('a')).toBeNull()
+    // The browser refuses the next one: said on the page.
+    act(() => { window.dispatchEvent(new Event('afterprint')) })
+    print.mockImplementationOnce(() => { throw new Error('refused') })
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+    expect(screen.getByText('Not printed. Print it again.')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+    expect(screen.queryByText('Not printed. Print it again.')).toBeNull()
     // The list on screen is not the paper; the paper goes once it has printed.
     expect(screen.getByRole('table').closest('[data-call-list-print]')).toBeNull()
     act(() => { window.dispatchEvent(new Event('afterprint')) })

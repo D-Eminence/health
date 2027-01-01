@@ -1345,15 +1345,38 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   // Any one of pharmacy.walk-in.create, lab.walk-in.create or billing.catalogue.manage (permissions here are all-required).
   proposed(r('files.orderPhotos','files','/api/v1/files/order-photos',P,false,undefined,
     `${POINT_OF_CARE} Multipart, one image (field "file"), max 10 MB; answers { fileId }. Needs pharmacy.walk-in.create, `
-    + 'lab.walk-in.create or billing.catalogue.manage.')),
+    + 'lab.walk-in.create or billing.catalogue.manage. The laboratory\'s New request sends none.')),
 
   // `?accessionNumber=` finds one request by its sample number, of any age; a backend without it answers its whole list.
   r('lab.workItems','lab','/api/v1/lab/work-items',G,false,one('GET','lab.work-item.read'),WORK_LISTS_P4C),
   r('lab.workItem','lab','/api/v1/lab/work-items/:workItemId',G,false,one('GET','lab.work-item.read')),
-  // Point of care (docs/POINT_OF_CARE_SPEC.md): walk-in requests and results sent to outside doctors. Proposed; 404 until served.
-  proposed(r('lab.walkInRequests','lab','/api/v1/lab/walk-in-requests',P,false,one('POST','lab.walk-in.create'),POINT_OF_CARE)),
-  proposed(r('lab.resultShares','lab','/api/v1/lab/accessions/:accessionId/result-shares',P,false,one('POST','lab.result.share'),
-    `${POINT_OF_CARE} Body { email }; answers { shareId, sentTo, expiresAt }.`)),
+  // Point of care (docs/POINT_OF_CARE_SPEC.md): people who walk in to a laboratory. Proposed; 404 until served.
+  proposed(r('lab.walkInTests','lab','/api/v1/lab/walk-in-tests',G,false,one('GET','lab.walk-in.create'),
+    `${POINT_OF_CARE} ?q= a test's name. What the laboratory takes at its counter, each with its price and its rules.`)),
+  proposed(r('lab.walkInRequests','lab','/api/v1/lab/walk-in-requests',P,false,one('POST','lab.walk-in.create'),
+    `${POINT_OF_CARE} One request with its tests, what the patient agreed to and its bill, all saved or nothing.`)),
+  proposed(r('lab.walkInRequest','lab','/api/v1/lab/walk-in-requests/:requestId',G,false,one('GET','lab.work-item.read'),
+    `${POINT_OF_CARE} One request with how to reach the patient, and each of its tests with its sample.`)),
+  proposed(r('lab.walkInSearch','lab','/api/v1/lab/walk-in-requests/search',P,false,one('POST','lab.work-item.read'),
+    `${POINT_OF_CARE} Requests by their number, a phone number or a name, however old. What is looked for is in the body, never in the address.`)),
+  proposed(r('lab.walkInDetails','lab','/api/v1/lab/walk-in-requests/:requestId/details',P,false,one('POST','lab.walk-in.create'),
+    `${POINT_OF_CARE} What was written down wrongly about the same person, or what they agreed to now.`)),
+  proposed(r('lab.walkInCancel','lab','/api/v1/lab/walk-in-requests/:requestId/cancel',P,false,one('POST','lab.walk-in.create'),
+    `${POINT_OF_CARE} Tests that won't be done: off the bill before their sample is taken, and on it after.`)),
+  proposed(r('lab.walkInCollect','lab','/api/v1/lab/walk-in-requests/:requestId/collect',P,false,one('POST','lab.specimen.collect'),
+    `${POINT_OF_CARE} The samples of the tests named, taken in one press, also a new one where the last can't be used. All saved or none.`)),
+  proposed(r('lab.walkInSampleNoGood','lab','/api/v1/lab/walk-in-requests/:requestId/sample-no-good',P,false,one('POST','lab.specimen.reject'),
+    `${POINT_OF_CARE} A sample that was taken can't be used: its tests wait for a new one.`)),
+  proposed(r('lab.walkInSwapAnswers','lab','/api/v1/lab/walk-in-requests/:requestId/swap-answers',P,false,one('POST','lab.walk-in.create'),
+    `${POINT_OF_CARE} Whether a sample could be someone else's, and of which other requests: their results wait until that is settled.`)),
+  proposed(r('lab.criticalCalls','lab','/api/v1/lab/critical-calls',G,false,one('GET','lab.result.enter'),
+    `${POINT_OF_CARE} Whom the laboratory must still call about a test, in the order to work through.`)),
+  proposed(r('lab.walkInContacts','lab','/api/v1/lab/walk-in-requests/:requestId/contacts',P,false,one('POST','lab.result.enter'),
+    `${POINT_OF_CARE} One call, try or message about a request, or a call handed on to a colleague.`)),
+  proposed(r('lab.walkInHandOvers','lab','/api/v1/lab/walk-in-requests/:requestId/hand-overs',P,false,one('POST','lab.result.share'),
+    `${POINT_OF_CARE} One result given out on paper or as a file, or several on one paper: who took it is written down, and the answer is what to print.`)),
+  proposed(r('lab.walkInWrongAddress','lab','/api/v1/lab/walk-in-requests/:requestId/hand-overs/:handOverId/wrong-address',P,false,one('POST','lab.result.share'),
+    `${POINT_OF_CARE} A file went to a wrong number or address.`)),
   r('lab.imports','lab','/api/v1/lab/imports',P,false,one('POST','lab.import.write')),
   r('lab.import','lab','/api/v1/lab/imports/:importId',G,false,one('GET','lab.import.read')),
   // A patient's imported Lab evidence (hid-system Session B, branch claude/ecstatic-ramanujan-q4i1eo-lab-patient-imports;
@@ -1553,7 +1576,15 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'VERSION_CONFLICT, 409 OUTREACH_SENSITIVE_TESTS_EXIST, IDEMPOTENCY_CONFLICT or OUTREACH_SENSITIVE_TEST_OFF (a test the '
     + 'owner switched off at the facility), 422 OUTREACH_SENSITIVE_TEST_INCOMPLETE (details name the missing field), '
     + 'OUTREACH_SENSITIVE_TEST_RESULT_INVALID, '
-    + 'OUTREACH_SENSITIVE_TESTS_DUPLICATE or OUTREACH_PREGNANCY_TEST_NOT_APPLICABLE.')),
+    + 'OUTREACH_SENSITIVE_TESTS_DUPLICATE or OUTREACH_PREGNANCY_TEST_NOT_APPLICABLE. From hid-system#447 each entry answered '
+    + 'also says followUpNeeded and followUpMissing (answered only: a PUT carrying them is refused).')),
+  // "Follow-up needed" (hid-system#447): online only, read when opened or asked for again, kept in the page's memory only.
+  proposed(r('outreach.sensitiveFollowUps','outreach','/api/v1/outreach/sensitive-follow-ups',G,false,one('GET','outreach.sensitive-test.read'),
+    'People whose reactive or positive result is saved with its follow-up not recorded (hid-system#447); not served by hid-system '
+    + 'main (404, and the list is not shown). Optional campaignId, limit (1 to 100, 50 when not given) and before (the last page\'s nextCursor). '
+    + 'Answers { items: [{ caseId, fullName, ageYears, phone, campaignId, waitingSince, missing }], total, nextCursor? }, longest '
+    + 'waiting first, one item a person, never naming the test or its result. Cache-Control: no-store. 400 '
+    + 'OUTREACH_LIST_CURSOR_INVALID, 503 OUTREACH_FOLLOW_UPS_BUSY (the gateway answers it as 503 UPSTREAM_UNAVAILABLE).')),
   // Assisted Health ID at an outreach event (outreach-api 0119): proposed until served; each way hides on a 404
   // NOT_FOUND or API_ROUTE_NOT_FOUND of its own route.
   proposed(r('outreach.healthIdStart','outreach','/api/v1/outreach/registration-cases/:caseId/health-id/start',P,false,one('POST','outreach.registration.write'),
