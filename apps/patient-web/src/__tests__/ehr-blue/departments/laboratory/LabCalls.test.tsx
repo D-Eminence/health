@@ -1088,6 +1088,12 @@ describe('one call', () => {
       expect(screen.queryAllByRole('alert')).toEqual([])
     })
 
+    it('says nothing of it where nobody began yet: the page just shows what is true now', async () => {
+      await open(); calls(call({ resultVersion: 3, testName: 'Potassium (repeated)' })); await back()
+      expect(await screen.findByText('L-000121 · Potassium (repeated)')).toBeTruthy()
+      expect(screen.queryByText(/What there is to tell changed/)).toBeNull()
+    })
+
     describe('of two tests in one call', () => {
       const SODIUM = call({ workItemId: 'w-2', testName: 'Sodium', resultId: 'result-2' })
       async function both(test = 'w-1') {
