@@ -135,7 +135,7 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
       allergies={allergies ? { text: allergies, onOpen: () => setAllergiesOpen(true), note: oldAllergies ? OLD_ALLERGIES : undefined } : null} medallion={editable ? <label className="group/photo absolute inset-0 cursor-pointer rounded-full">
         <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full bg-[#071a3d] ring-[calc(var(--cq)*.5)] ring-white/25 group-focus-within/photo:ring-white">{face}</span>
         {/* Seen as a control: a pill that says what it does; the whole medallion (well over 44px) is its target. */}
-        <span aria-hidden="true" className="absolute -bottom-[calc(var(--cq)*2.6)] left-1/2 inline-flex -translate-x-1/2 items-center gap-[calc(var(--cq)*1)] rounded-full bg-white px-[calc(var(--cq)*2.4)] py-[calc(var(--cq)*1.1)] text-[calc(var(--cq)*3)] leading-none font-semibold whitespace-nowrap text-[#0d3f99] shadow-[0_2px_6px_rgba(2,5,11,.35)] group-hover/photo:bg-[#eef3fb]">
+        <span aria-hidden="true" className="print:hidden absolute -bottom-[calc(var(--cq)*2.6)] left-1/2 inline-flex -translate-x-1/2 items-center gap-[calc(var(--cq)*1)] rounded-full bg-white px-[calc(var(--cq)*2.4)] py-[calc(var(--cq)*1.1)] text-[calc(var(--cq)*3)] leading-none font-semibold whitespace-nowrap text-[#0d3f99] shadow-[0_2px_6px_rgba(2,5,11,.35)] group-hover/photo:bg-[#eef3fb]">
           <Camera className="size-[calc(var(--cq)*3.2)]" />{photo.url ? 'Change photo' : 'Add photo'}</span>
         <input ref={picker} type="file" accept="image/jpeg,image/png" className="sr-only" disabled={busy !== null}
           aria-label={photo.url ? 'Change the photo on your card' : 'Add a photo to your card'} onChange={event => void choose(event)} />
@@ -240,8 +240,8 @@ export function CardFace({ name, hid, verified, facts, allergies = null, factsNo
       className="hid-card relative isolate aspect-[1.586/1] w-full overflow-hidden rounded-[calc(var(--cq)*4.6)] text-white select-none [background:linear-gradient(135deg,#1570ef_0%,#0d3f99_36%,#071a3d_68%,#02050b_100%)] shadow-[0_28px_50px_-26px_rgba(2,5,11,.85),0_2px_6px_rgba(16,24,40,.14)]">
       <CardPrint />
       {/* Light: a glare that follows the pointer, and a sheen that passes over every few seconds. */}
-      {!still && <span aria-hidden="true" className="hid-card-glare pointer-events-none absolute inset-0 mix-blend-soft-light" />}
-      {!still && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-[linear-gradient(100deg,transparent_0%,rgba(255,255,255,.14)_50%,transparent_100%)] motion-safe:animate-[hid-card-sheen_7s_ease-in-out_infinite]" />}
+      {!still && <span aria-hidden="true" className="hid-card-glare pointer-events-none absolute inset-0 mix-blend-soft-light print:hidden" />}
+      {!still && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 print:hidden bg-[linear-gradient(100deg,transparent_0%,rgba(255,255,255,.14)_50%,transparent_100%)] motion-safe:animate-[hid-card-sheen_7s_ease-in-out_infinite]" />}
       <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-white/15 ring-inset" />
 
       {/* The top: the logo and what the card is. */}

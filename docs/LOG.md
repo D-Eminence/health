@@ -4442,3 +4442,19 @@ coordinator's points on health#460.
   the button isn't wider than the page.
 - **Tests:** `ScreenLayer.test.tsx`, `OpenDialogLocked.test.tsx`, `OutreachNoSignal.test.tsx`,
   `CloseAtOnce.test.tsx`.
+
+## 2027-01-01: printed papers
+
+- **A paper that wasn't printed says so on the page:** receipts (the bill, a sale, Take payment), Health ID slips, laboratory
+  labels and results, a result in a consultation, the Outreach slip, the call list and the wristband. The words are those
+  that prescriptions have: "Not printed. Print it again.", or that its tab was closed before the paper was ready.
+- **Outreach:** a slip with a claim code counts as printed only if it was. Until then the page asks to write the code down,
+  and holds Back.
+- **A corrected result** says so on its paper, and on the laboratory's page: "Corrected result: replaces the one released on …".
+- **The Health ID card on paper** has the person's allergies whole under it, where its front has room for one or says "See
+  list", and says there if they come from the old account. It prints in its own colours in either theme, also where the
+  browser leaves out backgrounds, so that its letters and its QR code can be read.
+- **Code:** `print/notPrinted.tsx` (new), `print/printPaper.ts`, `print.css`, `laboratory/labPrint.tsx`, `clinicalPrint.tsx`,
+  `labRevisions.tsx`, `HealthIdCard.tsx`.
+- **Tests:** `notPrinted.test.tsx` (new), `printPaper.test.ts`, `print-css.test.ts`, `CardHealthDetails.test.tsx`, and those
+  of each page that prints. Fictional data only.

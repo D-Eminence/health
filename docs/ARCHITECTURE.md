@@ -1470,6 +1470,14 @@ person, and Health ID doesn't learn to whom, or whether, it was sent. The direct
 in browser storage: the page says that the Medicine list is their only copy, and asks before the next sale and before it is
 left while the list was neither printed, shared nor saved (Sign out doesn't ask).
 
+Every button that prints a paper says so when it wasn't printed, on the page, in the same words (`print/notPrinted.tsx`:
+`useNotPrinted`; prescriptions and letters take the words from there, and the counter keeps its own, as it also shares). The
+line is a live region that is always there, and the next press takes it away. A paper left behind, its page closed while the
+PDF was being made, never prints the page that is open now.
+
+The Health ID card has no Print of its own: the browser prints the page it is on. It prints in its own colours in either
+theme (`print.css`), and the person's allergies stand whole under it, as paper opens no list.
+
 ## Production requirements
 
 Because the session cookies are host-only and SameSite Strict, the portal's

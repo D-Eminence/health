@@ -70,9 +70,20 @@ describe('print without a web address', () => {
     const css = read('print.css')
     const print = css.slice(css.indexOf('@media print'))
     expect(print).toMatch(/\.hid-ehr\.hid-ehr-print-header,\s*\.hid-ehr\.hid-ehr-print-header \.hid-ehr-print-header-facility\s*\{[^}]*--ehr-ink:\s*#101828;[^}]*color:\s*#000 !important;[^}]*background:\s*transparent !important;/)
-    expect(print).toMatch(/:root\[data-theme='dark'\] body \*\s*\{\s*color:\s*#000 !important;\s*background-color:\s*transparent !important;\s*\}/)
+    expect(print).toMatch(/:root\[data-theme='dark'\] body \*:not\([^)]*\)\s*\{\s*color:\s*#000 !important;\s*background-color:\s*transparent !important;\s*\}/)
     // The dark theme's near-white ink is what it overrides (index.css), on the same .hid-ehr root the header carries.
     expect(read('index.css')).toMatch(/:root\[data-theme='dark'\] \.hid-ehr[^{]*\{[^}]*--ehr-ink:\s*#f5f5f6/)
+  })
+
+  it('prints the Health ID card in its own colours, front and back, straight and without its buttons', () => {
+    const css = read('print.css'), print = css.slice(css.indexOf('@media print')), card = read('routes/HealthIdCard.tsx')
+    // Light letters on dark blue: in dark theme they stay light, and the blue is printed where the browser would leave it out.
+    expect(print).toContain(":root[data-theme='dark'] body *:not(.hid-card-sizes > section, .hid-card-sizes > section *) {")
+    expect(print).toMatch(/\.hid-card-sizes > section \{ -webkit-print-color-adjust: exact; print-color-adjust: exact; transform: none; \}/)
+    expect(print).toMatch(/\.hid-card-sizes \{ animation: none; \}/)
+    // Both sides are a <section> straight in that box.
+    expect(card.match(/hid-card-sizes @container[^>]*>\n\s*<section /g)).toHaveLength(2)
+    expect(card.match(/print:hidden/g)!.length).toBeGreaterThanOrEqual(3)
   })
 
   it('shows the paper itself, not only hides the rest (a bare [data-…-print] lost to body:has(…) * and printed blank)', () => {
