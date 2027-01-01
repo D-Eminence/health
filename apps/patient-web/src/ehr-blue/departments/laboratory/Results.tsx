@@ -10,18 +10,21 @@ import { SAME_SCIENTIST, replacesReleased, sameScientistCheck } from '../../../s
 import { isWithdrawn, withdrawnVersion } from '../../../staff/labWithdrawal'
 import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
 import { labCounterOpen } from '../commerce/served'
+import { useTabReturn } from '../commerce/useTabReturn'
 import { useDeptAccess } from '../parts/access'
 import { matchesSearch } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
-import { personBanner, subjectOf } from './LabRequest'
+import { personBanner } from './LabRequest'
 import type { PrintJob } from '../../../print/printPaper'
 import { useLabRecord } from './labRecord'
 import { ResultSlip, usePrint, type SlipLine } from './labPrint'
 import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
-import { onPaperOnly } from './asFile'
+import { useEveryMinute } from './calls'
+import { NOT_NOW, whyNot } from './handOver'
+import { HandOvers } from './HandOvers'
 import { useWalkInRequest } from './walkInRequest'
 import { GiveResult } from './GiveResult'
-import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem, yearsOf } from './stage'
+import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem } from './stage'
 
 const RESULTS_HREF = '/provider/laboratory/results'
 
@@ -39,7 +42,7 @@ function releasedOf(execution: LabExecution): LabResultRevision | null {
 
 /**
  * Results (laboratory/results): the released results, searched by name, test or number; one opens below the list
- * (laboratory/results/:id) to print for the patient or, for a walk-in, to share as a file from this device (GiveResult).
+ * (laboratory/results/:id) to print for the patient or, for a walk-in, to hand over on paper or as a file (GiveResult).
  */
 export function Results() {
   const { facilityId, permissions, facility } = useDeptAccess()
@@ -117,28 +120,39 @@ function givenOut(executions: readonly LabExecution[]) {
   const at = released.map(({ revision }) => revision.releasedAt).filter((time): time is string => Boolean(time)).sort((one, other) => Date.parse(other) - Date.parse(one))[0]
   return { released, correcting, givable: released.length > 0 && correcting.length === 0, lines, at }
 }
-/** Why nothing of a walk-in's test may be given out now, in the clinical side's words: the server says so on its row. */
-const heldBack = (row: WalkInRow | null): string[] => !row ? [] : [
+/** Why nothing of a walk-in's test may be given out now, as its row on the list says it, until the request itself is read. */
+const heldBack = (row: WalkInRow): string => [
   row.ended ? 'This test was ended.' : '', row.swap ? 'The sample may be someone else’s.' : '',
   row.notForAge ? 'Not for somebody under 18. Ask the clinical lead.' : '', row.checkAgain ? 'Sex or age changed. Save, check and release it again.' : '',
-].filter(Boolean)
+].filter(Boolean).join(' ')
+/** What the result's own card says already, where it shows it. */
+const SAID_BY_THE_RESULT: ReadonlySet<string> = new Set(['RESULT_NOT_RELEASED', 'RESULT_WITHDRAWN', 'CORRECTION_WAITING'])
 /** How long Print waits for its read: in Safari the paper's own tab is in front meanwhile, and must not wait for ever. */
 const READ_AGAIN_MS = 15_000
 
 /**
- * One released result: its values, and the ways to give it to the patient. It is read again before it is printed or shared, as a
- * paper lasts longer than a page left open, and only what the page shows is given out: a result withdrawn, corrected or being
- * corrected since is shown as it is now instead.
+ * One released result: its values, and the ways to give it to the patient. A walk-in's is given out through the server, which writes
+ * it down and looks at it once more (GiveResult). Another's is read again before it is printed, as a paper lasts longer than a page
+ * left open, and only what the page shows is printed: a result withdrawn, corrected or being corrected since is shown as it is now
+ * instead.
  */
 function ResultView({ facilityId, item, permissions }: { readonly facilityId: string; readonly item: LabWorkItem; readonly permissions: readonly string[] }) {
   const { facility } = useDeptAccess()
   const person = personOf(item)
-  const subject = subjectOf(item)
   const record = useLabRecord(facilityId, item.accessionId, permissions.includes('lab.accession.read'), permissions.includes('lab.execution.read'))
   const shown = givenOut(record.executions)
   const { released, correcting } = shown
-  const held = heldBack(labCounterOpen(facilityId) ? walkInOf(item) : null)
-  const givable = shown.givable && held.length === 0
+  // Walk-ins come with the laboratory's counter, which Health ID doesn't serve yet (commerce/served.ts). A hospital's order has its own pages.
+  const walkIn = labCounterOpen(facilityId) ? walkInOf(item) : null
+  const gives = permissions.includes('lab.result.share')
+  /** The request itself: how to reach them, who may take it, and what the server says of giving it out. */
+  const request = useWalkInRequest(facilityId, walkIn && gives ? walkIn.requestId : null)
+  const reread = () => { if (walkIn && gives) request.reload() }
+  useTabReturn(reread)
+  useEveryMinute(reread)
+  const test = request.data?.tests.find(({ workItemId }) => workItemId === item.id) ?? null
+  const held = !walkIn ? '' : !request.data ? heldBack(walkIn) : !test ? NOT_NOW
+    : SAID_BY_THE_RESULT.has(test.giveOut?.paper ?? '') && (correcting.length > 0 || released.length === 0) ? '' : whyNot(test, 'paper') ?? ''
   const withdrawn = record.executions.filter(execution => execution.result && isWithdrawn(execution.result))
   const { print, start, notPrinted: lost, area } = usePrint()
   const focus = useFocusById()
@@ -147,29 +161,18 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   /** The print whose result is being read again; leaving the page drops it. */
   const printing = useRef<PrintJob | null>(null)
   useEffect(() => () => { printing.current?.cancel(); printing.current = null }, [])
-  // Walk-ins come with the laboratory's counter, which Health ID doesn't serve yet (commerce/served.ts). A hospital's order has its own pages.
-  const walkIn = labCounterOpen(facilityId) && permissions.includes('lab.result.share') ? walkInOf(item) : null
-  /** Their number, which the lists don't carry. */
-  const request = useWalkInRequest(facilityId, walkIn ? walkIn.requestId : null)
-  const years = yearsOf(item)
-  /** Also where no value carries the flag: the checker said that it needs a doctor now. */
-  const critical = walkIn?.call?.about === 'critical'
-  const test = item.testName ?? 'Lab test'
   const number = record.accession?.accessionNumber ?? item.accessionNumber ?? requestOf(item)?.number ?? ''
-  const slip = (hid: string | null) => <ResultSlip facility={facility?.name ?? 'Laboratory'} name={person.name} ageSex={ageSex(person)} hid={hid}
-    requestNumber={number} released={stampText(shown.at ?? releasedAtOf(item))} lines={shown.lines} />
 
-  const changedWords = (done: string, again: string | null) => `These results have changed since you opened them, so they were not ${done}. Check them${again ? `, then press ${again} again` : ''}.`
-  const mayShare = (now: typeof shown) => walkIn !== null && now.givable && onPaperOnly(years, now.lines, critical) === null
-  /** Reads the result again. Null where it is as shown; else what the page says now: `done` names what wasn't done, `button` what to press where `may`. */
-  async function changedSince(done: string, button: string, may: (now: typeof shown) => boolean): Promise<string | null> {
+  /** Reads the result again. Null where it is as shown; else what the page says now. */
+  async function changedSince(): Promise<string | null> {
     let timer: number | undefined
     const read = await Promise.race([record.readNow(), new Promise<'late'>(late => { timer = window.setTimeout(() => late('late'), READ_AGAIN_MS) })])
     window.clearTimeout(timer)
     const now = read && read !== 'late' && !read.error && !read.hidden ? givenOut(read.executions) : null
     const same = (given: typeof shown) => JSON.stringify([given.givable, given.lines, given.at])
-    if (!now) return `The result could not be read again. Nothing was ${done}.`
-    return same(now) === same(shown) ? null : changedWords(done, may(now) ? button : null)
+    if (!now) return 'The result could not be read again. Nothing was printed.'
+    return same(now) === same(shown) ? null
+      : `These results have changed since you opened them, so they were not printed. Check them${now.givable ? ', then press Print again' : ''}.`
   }
 
   async function printAsRead() {
@@ -177,41 +180,39 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
     const job = start('slip')
     printing.current = job
     setNotGiven(null); setChecking(true)
-    const changed = await changedSince('printed', 'Print', now => now.givable)
+    const changed = await changedSince()
     if (printing.current !== job) return
     printing.current = null
     setChecking(false)
-    if (changed === null) { print('slip', slip(person.hidText), job); return }
+    if (changed === null) {
+      print('slip', <ResultSlip facility={facility?.name ?? 'Laboratory'} name={person.name} ageSex={ageSex(person)} hid={person.hidText}
+        requestNumber={number} released={stampText(shown.at ?? releasedAtOf(item))} lines={shown.lines} />, job)
+      return
+    }
     job.cancel()
     setNotGiven({ title: 'Not printed', text: changed })
     // Where there is nothing left to print, its button goes.
     focus('lab-record-title', true)
   }
-
-  async function asShown(button: string): Promise<boolean> {
-    setNotGiven(null)
-    const changed = await changedSince('shared', button, mayShare)
-    if (changed === null) return true
-    notShared(changed)
-    return false
-  }
-  function notShared(text: string) {
-    setNotGiven({ title: 'Not shared', text })
+  /** The server wouldn't give it out after all: the page shows it again as it is now. */
+  function refusedBecause(why: string) {
+    setNotGiven({ title: 'Not given out', text: why })
+    record.reload(); request.reload()
     // Always, as the closing sheet gives the focus back to its button, and these words can be above the screen by then.
     focus('lab-record-title')
   }
 
   return <FormPage wide back={{ to: RESULTS_HREF, label: 'Back to results' }}
-    title={<span id="lab-record-title" tabIndex={-1} className="outline-none">{test}</span>}>
+    title={<span id="lab-record-title" tabIndex={-1} className="outline-none">{item.testName ?? 'Lab test'}</span>}>
     {personBanner(person)}
     <Card>
-      <CardHeader as="h2" title="Result" actions={givable ? <Button icon={Printer} aria-busy={checking || undefined} aria-disabled={checking || undefined}
+      <CardHeader as="h2" title="Result" actions={shown.givable && !walkIn ? <Button icon={Printer} aria-busy={checking || undefined} aria-disabled={checking || undefined}
         onClick={() => void printAsRead()}>Print</Button> : undefined} />
       <div className="flex flex-col gap-4 p-5">
         <div role="status" className="empty:hidden">{checking ? <p className="m-0 text-[14px] text-ink-3">Reading the result again before printing…</p> : null}</div>
         {notGiven ? <Alert intent="warning" title={notGiven.title}>{notGiven.text}</Alert> : null}
-        {givable ? lost : null}
-        {held.length > 0 ? <Alert intent="warning" live={false} title="Don’t give this out now">{held.join(' ')}</Alert> : null}
+        {shown.givable && !walkIn ? lost : null}
+        {held ? <Alert intent="warning" live={false} title="Don’t give this out now">{held}</Alert> : null}
         {correcting.length > 0 ? <Alert intent="warning" title="A correction is waiting to be checked">
           {correcting.map(execution => execution.test.name).join(', ')}: the result below is being corrected. Don’t print or give it out until the
           correction is checked and released.</Alert> : null}
@@ -233,12 +234,14 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         </ul> : null}
       </div>
     </Card>
-    {walkIn && givable && !request.data ? request.status === 'loading' ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading the number on the request…</p>
-      : <Alert intent="warning" title="Couldn’t load the number on the request" action={<Button size="sm" icon={RotateCcw} onClick={request.reload}>Try again</Button>}>
-        Nothing can be shared without it. You can still print the result and hand it over.</Alert> : null}
-    {walkIn && givable && request.data ? <GiveResult laboratory={facility?.name ?? 'the laboratory'} person={person} phone={request.data.details.phone} ageYears={years} critical={critical} requestNumber={requestOf(item)?.number ?? number}
-      fileNumber={number} lines={shown.lines} released={stampText(shown.at ?? releasedAtOf(item))}
-      subject={subject.banner} slip={slip(null)} readAgain={asShown} changed={button => notShared(changedWords('shared', mayShare(shown) ? button : null))} /> : null}
+    {!walkIn || !shown.givable || held ? null : !gives ? <p className="m-0 text-[15px] text-ink-2">Your role can’t give out results here.</p>
+      : request.data && test ? <GiveResult facilityId={facilityId} laboratory={facility?.name ?? 'the laboratory'} row={walkIn} request={request.data} test={test} permissions={permissions}
+        results={released.map(({ execution, revision }) => ({ workItemId: item.id, resultId: execution.result!.id, resultVersion: revision.version }))} lines={shown.lines}
+        onReread={request.reload} onRefused={refusedBecause} />
+        : request.status === 'loading' ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading the request…</p>
+          : <Alert intent="warning" title="Couldn’t load the request" action={<Button size="sm" icon={RotateCcw} onClick={request.reload}>Try again</Button>}>
+            Nothing can be given out without it.</Alert>}
+    {request.data ? <HandOvers facilityId={facilityId} request={request.data} onReread={request.reload} /> : null}
     {area}
   </FormPage>
 }

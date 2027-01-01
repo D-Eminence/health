@@ -49,14 +49,14 @@ function namedIn(details: unknown, fields: boolean): string[] {
   })
 }
 
-/** A walk-in route's answer as the pages read one: its data, not open here (404), or a refusal in words. */
-export async function walkInAnswer<T>(asked: Promise<T>): Promise<CommerceResult<T>> {
+/** A walk-in route's answer as the pages read one: its data, not open here (404), or a refusal in words: `words`, where the route has its own. */
+export async function walkInAnswer<T>(asked: Promise<T>, words: Readonly<Record<string, string>> = WALK_IN_WORDS): Promise<CommerceResult<T>> {
   try {
     return { ok: true, data: await asked }
   } catch (caught) {
     if (!isHidApiError(caught)) return commerceRefusal(caught)
-    if (Object.hasOwn(WALK_IN_WORDS, caught.code)) {
-      return { ok: false, error: WALK_IN_WORDS[caught.code]!, code: caught.code, status: caught.status, named: namedIn(caught.details, caught.code === 'VALIDATION_FAILED'), rule: caught.rule, allowedAt: caught.allowedAt }
+    if (Object.hasOwn(words, caught.code)) {
+      return { ok: false, error: words[caught.code]!, code: caught.code, status: caught.status, named: namedIn(caught.details, caught.code === 'VALIDATION_FAILED'), rule: caught.rule, allowedAt: caught.allowedAt }
     }
     return caught.status === 404 || caught.status === 501 ? { ok: false, notAvailable: true } : commerceRefusal(caught)
   }

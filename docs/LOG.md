@@ -4631,3 +4631,29 @@ coordinator's points on health#460.
   `page.tsx`, `commerce/EndOfDay.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes
   (`packages/contracts`), a refusal's `allowedAt` (`packages/http`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
 - **Tests:** `LabCalls.test.tsx` (new). Made-up people only.
+
+## 2027-01-01: Giving out a walk-in's result (demo facilities only)
+
+- **"Give the result"** on a released result: "Print and hand over", or "Share the file" ("Save as PDF" where the device has no
+  share list). A sheet asks who takes it and for two checks of the person. Nothing is ticked beforehand. Health ID writes down who took it and
+  when, and only then does the paper print or the file leave.
+- **Who takes it:** the patient, or the adult named with a child. Somebody who was named to collect it may take ordinary results
+  on paper, never a private one or one that needs a doctor. A private one asks for a talk first.
+- **A file:** are they here, where does it go, and was that read back to them. Where they aren't here it goes only to the number on the
+  request. Results that stay on paper still do, by the server's word and by this page's own list.
+- **The paper is what the server answers** and nothing else: the laboratory and its phone number, when the sample was taken,
+  what the patient answered before it, and "Copy" on a second one. It never says that a result is normal.
+- **Several results of one request** fit on one paper.
+- **A lost answer** says that we don't know yet; the same press again is the same hand-over. "Print it again", after a jam, too.
+- **If it can't be given out after all** (a newer result, a correction, maybe someone else's sample), the sheet closes, the page
+  reads the result again and says why.
+- **"Handed over"** lists what was given out: to whom, when, how and by whom; and a file that went to a wrong number can be written down there.
+- **What is still to pay** stands beside it, with "Take payment". It never holds the result.
+- **"Tell the patient it's ready"** asks first whether they said that WhatsApp is all right. If not, they are rung.
+- **Not offered yet:** typing in later what was handed over while the internet was down.
+- **Order:** after the calls to make. The laboratory's server doesn't have these routes yet. Real facilities don't see any of it: there a
+  result prints as before, and so does a hospital's own order everywhere.
+- **Code:** `laboratory/GiveResult.tsx`, `HandOvers.tsx`, `handOver.ts`, `handOverPaper.tsx` (new), `Results.tsx`, `Tick.tsx`, `stage.ts`,
+  `walkInAnswer.ts`, `walkInRequest.ts`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`),
+  `docs/POINT_OF_CARE_SPEC.md`, `docs/ARCHITECTURE.md`, the stand-in server.
+- **Tests:** `GiveResult.test.tsx` (written anew), `PointOfCareServed.test.tsx`. Made-up people only.

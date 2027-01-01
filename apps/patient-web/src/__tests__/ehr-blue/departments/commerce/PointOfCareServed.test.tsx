@@ -6,7 +6,7 @@ import {
   DEMO_HOSPITAL, DEMO_LABORATORY, LAB_WORK, PHARMACY_WORK, REAL_FACILITY, SESSION, facility, json, openStaffApp, serve, sessionAt, where,
   type Answer, type Sent,
 } from '../../frame/blueHarness'
-import { DEMO_PHARMACY_ID, walkInRequest, walkInRow } from '../harness'
+import { DEMO_PHARMACY_ID, walkInRequest, walkInTest, walkInRow } from '../harness'
 
 /*
  * The point-of-care pages (parity report 3.1 #20: Payments, Price list, End of day, Payment setup, the lab's New request,
@@ -226,8 +226,9 @@ describe('the live pages that lead into point of care, at a real facility', () =
     const sent = serve({ [SESSION]: [sessionAt(lab, [lab])], ...releasedRecord(releasedWalkIn) })
     await openStaffApp('/provider/laboratory/results/work-item-1')
     expect(await screen.findByText('Hemoglobin')).toBeDefined()
-    expect(screen.queryByRole('heading', { name: 'Give the result' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^(Share|Save|Tell)/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Print' })).toBeDefined()
+    expect(screen.queryByRole('heading', { name: /^(Give the result|Handed over)$/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^(Share|Save|Tell|Print and)/ })).toBeNull()
     expect(unserved(sent)).toEqual([])
   })
 })
@@ -282,11 +283,12 @@ describe('at the demo facilities, as before', () => {
     await waitFor(() => expect(sent.map(request => request.route)).toContain(CATALOGUE))
   })
 
-  it('offers a walk-in’s released result as a file at Demo Laboratory, and asks the server only for their number', async () => {
+  it('offers a walk-in’s released result on paper and as a file at Demo Laboratory, and asks the server only for the request', async () => {
     const demo = facility(DEMO_LABORATORY, 'Demo Laboratory', [...LAB, ...SHARE], ['lab'])
-    const sent = serve({ [SESSION]: [sessionAt(demo, [demo])], ...releasedRecord(releasedWalkIn), [WALK_IN]: [() => json(walkInRequest())] })
+    const sent = serve({ [SESSION]: [sessionAt(demo, [demo])], ...releasedRecord(releasedWalkIn), [WALK_IN]: [() => json(walkInRequest({ age: { value: 34, unit: 'years' } }, [walkInTest('work-item-1', { giveOut: { paper: null, file: null } })]))] })
     await openStaffApp('/provider/laboratory/results/work-item-1')
     expect(await screen.findByRole('heading', { name: 'Give the result' })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Print and hand over' })).toBeDefined()
     expect(screen.getByRole('button', { name: 'Save as PDF' })).toBeDefined()
     expect(unserved(sent)).toEqual([WALK_IN])
   })

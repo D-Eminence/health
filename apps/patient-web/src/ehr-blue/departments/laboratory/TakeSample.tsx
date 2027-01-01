@@ -17,7 +17,7 @@ import { takenMoment } from './labSteps'
 import { personBanner, RequestBill } from './LabRequest'
 import { Refused } from './Refused'
 import { SampleNoGood } from './SampleNoGood'
-import { personOf, walkInOf, waitedText } from './stage'
+import { mayBePregnant, personOf, walkInOf, waitedText } from './stage'
 import { Tick } from './Tick'
 import { walkInAnswer, WALK_IN_WORDS } from './walkInAnswer'
 import type { YesNo } from './walkInForm'
@@ -52,8 +52,6 @@ const TIME_WRONG: Readonly<Record<string, Problem>> = {
   too_old: { box: 'taken', text: 'More than 7 days ago.' },
   before_collected: { box: 'receivedAt', text: 'Received before it was drawn?' },
 }
-/** Whom pregnancy and the last period are asked of. */
-const mayBePregnant = (sex: string | null, years: number | null) => sex?.toLowerCase() === 'female' && (years === null || (years >= 10 && years <= 55))
 
 const half = (box: Box) => (document.getElementById(`lab-take-${box}`) as HTMLInputElement | null)?.validity.badInput === true
 const words = (typed: string) => typed.trim().replace(/\s+/g, ' ')

@@ -1,3 +1,5 @@
+import type { LabAbnormalFlag } from './api'
+
 /*
  * People who come to a laboratory without an order on Health ID, with or without a doctor's paper: what the laboratory's
  * walk-in routes take and answer (docs/POINT_OF_CARE_SPEC.md §4). Nobody needs a Health ID for it, and no answer names one.
@@ -87,13 +89,20 @@ export interface WalkInSample {
   readonly drawnBy: string | null
   readonly fasting: string | null; readonly medicines: string | null; readonly pregnant: string | null; readonly lastPeriod: string | null
 }
+/** Whether a result may be given out to the patient, or to the adult with a child: null where it may, else the code that says why not. */
+export interface GiveOut { readonly paper: string | null; readonly file: string | null }
 export interface WalkInRequestTest {
   readonly workItemId: string; readonly testName: string; readonly private: boolean
+  /** Not told by phone, and not given to somebody who collects it. */
+  readonly sensitive?: boolean
   readonly tube: string | null
   readonly sample: WalkInSample | null
   readonly takeAgain: boolean; readonly checkAgain: boolean; readonly notForAge: boolean
   readonly ended: unknown
-  readonly resultId: string | null
+  readonly resultId: string | null; readonly resultVersion?: number | null
+  readonly giveOut?: GiveOut | null
+  /** It is talked over in private before the paper is given. */
+  readonly privateTalkNeeded?: boolean
 }
 /** One request with everything that is known of it. */
 export interface WalkInRequest {
@@ -107,8 +116,13 @@ export interface WalkInRequest {
     readonly sex?: string | null; readonly dateOfBirth?: string | null; readonly age?: WalkInAge | null
     readonly secondContact?: { readonly name: string; readonly phone: string } | null
     readonly guardian: WalkInPerson | null
+    /** Who may fetch the paper for them. */
+    readonly collector?: WalkInPerson | null
   }
   readonly tests: readonly WalkInRequestTest[]
+  /** What was given out already, as it was written down. */
+  readonly handOvers?: readonly HandOver[]
+  readonly bill?: { readonly id: string; readonly status: WalkInMade['bill']['status']; readonly dueKobo: number; readonly refundDueKobo?: number } | null
   readonly laboratory?: { readonly name: string; readonly phone: string | null } | null
   /** The sample may be someone else's. */
   readonly swap?: string | null
@@ -187,6 +201,61 @@ export interface LabCallInput {
 }
 /** What is still open on the request. */
 export interface LabCallSaved { readonly calls: readonly LabCall[]; readonly replayed?: boolean }
+
+export type HandOverForm = 'paper' | 'file'
+export type HandOverTo = 'patient' | 'guardian' | 'collector'
+export type PersonCheck = 'name' | 'date_of_birth_or_age' | 'phone' | 'request_number'
+export type HandOverWay = 'whatsapp' | 'email' | 'other'
+export type HandOverAddress = 'number_on_request' | 'other_address'
+/** One result given out, or several on one paper. On paper `way`, `sentTo`, `personPresent` and `addressReadBack` are null. */
+export interface HandOverInput {
+  readonly form: HandOverForm; readonly to: HandOverTo
+  /** At least two. */
+  readonly checked: readonly PersonCheck[]
+  readonly privateTalk: boolean
+  readonly way: HandOverWay | null; readonly sentTo: HandOverAddress | null
+  readonly personPresent: boolean | null; readonly addressReadBack: boolean | null
+  /** The versions looked at: a newer one is refused. */
+  readonly results: readonly { readonly workItemId: string; readonly resultId: string; readonly resultVersion: number }[]
+  /** Only where it is typed in later. */
+  readonly happenedAt: string | null
+}
+/** One result as it is given out. `lines` are the sentences that belong to it, ready to print. */
+export interface HandOverResult {
+  readonly workItemId: string; readonly testName: string
+  readonly resultType: 'numeric' | 'text'; readonly numericValue: number | null; readonly textValue: string | null
+  readonly unit: string | null; readonly referenceRange: string | null; readonly abnormalFlag: LabAbnormalFlag
+  readonly collectedAt: string | null; readonly releasedAt: string | null
+  readonly lines?: readonly string[]
+}
+/** Everything the paper or the file may say. A file's has no doctor and no answers about the sample but the fasting. */
+export interface HandOverContent {
+  readonly laboratory: { readonly name: string; readonly phone: string | null }
+  readonly request: { readonly number: string; readonly takenAt: string; readonly doctor?: string | null }
+  readonly person: { readonly name: string; readonly sex: string | null; readonly dateOfBirth: string | null; readonly age: WalkInAge | null }
+  readonly sample: { readonly fasting?: string | null; readonly medicines?: string | null; readonly pregnant?: string | null; readonly lastPeriod?: string | null }
+  readonly results: readonly HandOverResult[]
+  readonly notices: readonly string[]
+  /** It was given out before. */
+  readonly copyOf: { readonly handedOverAt: string; readonly line: string } | null
+}
+/** Written down. Sent again with its key it is looked at again: then `content` is null where it may not be given out any more, and `refusal` says why. */
+export interface HandedOver {
+  readonly handOverId: string; readonly handedOverAt: string
+  readonly refusal: string | null; readonly content: HandOverContent | null
+  readonly bill?: { readonly dueKobo: number } | null
+  readonly replayed?: boolean
+}
+/** A hand-over as the request lists it. */
+export interface HandOver {
+  readonly id: string
+  readonly at: string; readonly recordedAt: string; readonly typedLater: boolean
+  readonly by: string | null
+  readonly form: HandOverForm; readonly to: HandOverTo
+  readonly way: HandOverWay | null; readonly sentTo: HandOverAddress | null
+  readonly testNames: readonly string[]
+  readonly wrongAddress: { readonly at: string; readonly by: string | null } | null
+}
 
 /** "5 days", "1 month", "34 years". */
 export const ageText = ({ value, unit }: WalkInAge): string => `${value} ${value === 1 ? unit.slice(0, -1) : unit}`

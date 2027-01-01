@@ -1300,6 +1300,10 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${POINT_OF_CARE} Whom the laboratory must still call about a test, in the order to work through.`)),
   proposed(r('lab.walkInContacts','lab','/api/v1/lab/walk-in-requests/:requestId/contacts',P,false,one('POST','lab.result.enter'),
     `${POINT_OF_CARE} One call, try or message about a request, or a call handed on to a colleague.`)),
+  proposed(r('lab.walkInHandOvers','lab','/api/v1/lab/walk-in-requests/:requestId/hand-overs',P,false,one('POST','lab.result.share'),
+    `${POINT_OF_CARE} One result given out on paper or as a file, or several on one paper: who took it is written down, and the answer is what to print.`)),
+  proposed(r('lab.walkInWrongAddress','lab','/api/v1/lab/walk-in-requests/:requestId/hand-overs/:handOverId/wrong-address',P,false,one('POST','lab.result.share'),
+    `${POINT_OF_CARE} A file went to a wrong number or address.`)),
   r('lab.imports','lab','/api/v1/lab/imports',P,false,one('POST','lab.import.write')),
   r('lab.import','lab','/api/v1/lab/imports/:importId',G,false,one('GET','lab.import.read')),
   // A patient's imported Lab evidence (hid-system Session B, branch claude/ecstatic-ramanujan-q4i1eo-lab-patient-imports;

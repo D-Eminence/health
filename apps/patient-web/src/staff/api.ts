@@ -27,7 +27,7 @@ import {
   DOCUMENT_TYPES_NOT_SERVED, DOCUMENT_TYPES_NOT_SERVED_MESSAGE, documentTypesServed, isDocumentType, type DocumentType,
 } from '../documentTypes'
 import type { LabWithdrawal, WithdrawReason } from './labWithdrawal'
-import type { LabCallInput, LabCalls, LabCallSaved, SampleNoGoodAnswer, SampleNoGoodInput, SamplesTaken, TakeSamplesInput, WalkInMade, WalkInRequest, WalkInRequestInput, WalkInRow, WalkInTests } from './labWalkIns'
+import type { HandedOver, HandOver, HandOverInput, LabCallInput, LabCalls, LabCallSaved, SampleNoGoodAnswer, SampleNoGoodInput, SamplesTaken, TakeSamplesInput, WalkInMade, WalkInRequest, WalkInRequestInput, WalkInRow, WalkInTests } from './labWalkIns'
 import { SOURCE_DELETED, isSourceDeletedRefusal, type DocumentDownload, type DocumentLink } from '../documentSource'
 import {
   emergencySearchBody, parsePatientSearchAnswer, patientSearchBody,
@@ -3388,6 +3388,12 @@ export const staffApi = {
   /** One call, try or message about a request, or a call handed on. The same key again answers how things stand now. */
   saveLabCall: (facilityId: string, requestId: string, input: LabCallInput, key: string) =>
     client.post<LabCallSaved>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/contacts`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
+  /** One result given out on paper or as a file, or several on one paper: written down first, and answered with what to print. */
+  handOverLabResult: (facilityId: string, requestId: string, input: HandOverInput, key: string) =>
+    client.post<HandedOver>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/hand-overs`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
+  /** A file went to a wrong number or address. */
+  labHandOverWentWrong: (facilityId: string, requestId: string, handOverId: string, reason: string, key: string) =>
+    client.post<HandOver>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/hand-overs/${encodeURIComponent(handOverId)}/wrong-address`, { reason }, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
   createLabAccession: (facilityId: string, workItemId: string, specimenType: string, reason: string) =>
     client.post<LabAccession>(`/api/v1/lab/work-items/${encodeURIComponent(workItemId)}/accession`,
       { requirements: [{ specimenType }], reason },
