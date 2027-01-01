@@ -71,21 +71,23 @@ function HandOn({ facilityId, groups, onDone }: { readonly facilityId: string; r
   const [problem, setProblem] = useState('')
   const [failed, setFailed] = useState<readonly string[]>([])
   const [busy, setBusy] = useState(false)
+  /** Something was sent: what is open now is another thing than what was read. */
+  const sent = useRef(false)
   /** The calls handed on by this sheet, and the key of each press that got no answer. */
   const handed = useRef(new Map<string, string>())
   const lost = useRef(new Map<string, { readonly said: string; readonly key: string }>())
   const typed = name.trim().replace(/\s+/g, ' ')
   const count = groups.length === 1 ? 'this call' : `these ${groups.length} calls`
 
-  function start() { setName(''); setProblem(''); setFailed([]); handed.current = new Map(); setOpen(true) }
+  function start() { setName(''); setProblem(''); setFailed([]); handed.current = new Map(); sent.current = false; setOpen(true) }
   function close() {
     setOpen(false)
-    if (handed.current.size > 0) onDone('')
+    if (sent.current) onDone('')
   }
   async function save() {
     if (busy) return
     if (typed.length < 2) { setProblem('Type the name of who goes on.'); document.getElementById(`${id}-name`)?.focus(); return }
-    setBusy(true); setProblem(''); setFailed([])
+    setBusy(true); setProblem(''); setFailed([]); sent.current = true
     const not: string[] = []
     for (const group of groups) {
       if (handed.current.get(group.key) === typed) continue
@@ -98,7 +100,8 @@ function HandOn({ facilityId, groups, onDone }: { readonly facilityId: string; r
       const result = await walkInAnswer(staffApi.saveLabCall(facilityId, first.requestId, input, key))
       if (isLostAnswer(result)) lost.current.set(group.key, { said, key })
       else lost.current.delete(group.key)
-      if (result.ok) handed.current.set(group.key, typed)
+      // One that a colleague closed meanwhile needs nobody to go on with it.
+      if (result.ok || (!result.notAvailable && result.code === 'CALL_NOT_OPEN')) handed.current.set(group.key, typed)
       else not.push(`${first.name}, ${testsOf(group)}: ${isLostAnswer(result) ? 'we don’t know yet if this was saved.' : result.notAvailable ? 'this can’t be saved here yet.' : result.error}`)
     }
     setBusy(false)

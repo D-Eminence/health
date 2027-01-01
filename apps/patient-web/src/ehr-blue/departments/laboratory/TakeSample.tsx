@@ -1,6 +1,6 @@
 import { ageInYears, formatDate, formatDateTime, formatTime, lagosDay } from '@hid/ui/display'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowRight, Check, Droplet, PackageCheck, Printer, RotateCcw } from 'lucide-react'
+import { ArrowRight, Check, Droplet, PackageCheck, Phone, Printer, RotateCcw } from 'lucide-react'
 import { Segmented } from '../../../kasuwa/interactive'
 import { FormActions, FormPage } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, DescriptionList, Field, Input } from '../../../kasuwa/ui'
@@ -11,6 +11,7 @@ import { isDay } from '../pharmacy/walkIn'
 import { isLostAnswer, type WorkItemBill } from '../commerce/api'
 import { isUrgent } from '../parts/WorkQueue'
 import { billOwing } from '../pharmacy/pocFields'
+import { callAddress, callNext } from './calls'
 import { Labels, usePrint } from './labPrint'
 import { takenMoment } from './labSteps'
 import { personBanner, RequestBill } from './LabRequest'
@@ -264,7 +265,8 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     {read.status === 'loading' && !request ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
     <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{notice}</p> : null}</div>
     {late ? <Alert intent="warning">Drawn more than 24 hours ago. Is the time right?</Alert> : null}
-    {again.length > 0 ? <Alert intent="warning" live={false} title="A new sample is needed">
+    {again.length > 0 ? <Alert intent="warning" live={false} title="A new sample is needed"
+      action={callNext(row.call, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id })}>Call</Button> : undefined}>
       {again.map(test => test.testName).join(', ')}: the last sample can’t be used. The new one costs nothing extra.{call ? <> If they have gone home, call them: <span className="whitespace-nowrap font-medium tabular">{call}</span>.</> : ' There is no phone number on this request.'}
     </Alert> : null}
     {tooYoung.length > 0 ? <Alert intent="warning" live={false}>{tooYoung.map(test => test.testName).join(', ')}: not taken at the counter at this age.</Alert> : null}

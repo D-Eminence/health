@@ -1,7 +1,7 @@
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import { useEffect, useRef, useState } from 'react'
 import { staffApi } from '../../../staff/api'
-import type { LabCall, LabCalls } from '../../../staff/labWalkIns'
+import type { LabCall, LabCalls, WalkInCall } from '../../../staff/labWalkIns'
 import type { Tone } from '../../../kasuwa/ui'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useTabReturn } from '../commerce/useTabReturn'
@@ -85,5 +85,9 @@ export function triedWords({ tries, lastTry }: LabCall, now = Date.now()): strin
 /** What to say, with the laboratory's own number in its place. */
 export const saidWords = (say: readonly string[], phone: string | null) => say.map(sentence => sentence.replaceAll('{phone}', phone ?? 'the laboratory’s number'))
 
+/** Whether the next step of this test's call is to call: not to check or to release it first. */
+export const callNext = (call: WalkInCall | null | undefined, permissions: readonly string[]) =>
+  call != null && call.state !== 'check_first' && call.state !== 'release_first' && permissions.includes(CALLS_PERMISSION)
+
 /** The address of a call's own page; `warn` before the check. */
-export const callAddress = ({ workItemId }: LabCall, warn = false) => `/provider/laboratory/calls/${encodeURIComponent(workItemId)}${warn ? '/warn' : ''}`
+export const callAddress = ({ workItemId }: Pick<LabCall, 'workItemId'>, warn = false) => `/provider/laboratory/calls/${encodeURIComponent(workItemId)}${warn ? '/warn' : ''}`

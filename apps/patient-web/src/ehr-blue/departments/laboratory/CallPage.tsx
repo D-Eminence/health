@@ -15,6 +15,7 @@ import { useDeptAccess } from '../parts/access'
 import { callAddress, callGroups, dueWords, mayWarn, saidWords, triedWords, useLabCalls, useNow, whoText, type CallGroup } from './calls'
 import { ResultValue, takenMoment } from './labSteps'
 import { personBanner } from './LabRequest'
+import { Refused } from './Refused'
 import { sexWord } from './stage'
 import { Tick } from './Tick'
 import { walkInAnswer } from './walkInAnswer'
@@ -118,8 +119,8 @@ function OneCall({ facilityId, workItemId, warn }: { readonly facilityId: string
   const first = group?.first ?? null
   const request = useWalkInRequest(facilityId, first?.requestId ?? null)
   const details = request.data?.details ?? null
-  // Checked or released meanwhile, or not yet: what is to be done is another thing than this page's.
-  const callable = first !== null && (warn ? first.about === 'critical' && first.state === 'check_first' : first.state !== 'check_first' && first.state !== 'release_first')
+  // Checked or released meanwhile, or not yet, or warned: what is to be done is another thing than this page's.
+  const callable = first !== null && (warn ? first.about === 'critical' && first.state === 'check_first' && !first.warned : first.state !== 'check_first' && first.state !== 'release_first')
   const people = first ? peopleOf(first, request.data) : []
   const who = people.find(({ key }) => key === draft.who)
   const facts = { warn, sensitive: first?.sensitive === true, critical: first?.about === 'critical', swap: Boolean(request.data?.swap) }
@@ -150,7 +151,7 @@ function OneCall({ facilityId, workItemId, warn }: { readonly facilityId: string
     setBusy(false)
     if (result.ok) {
       const open = result.data.calls.some(({ about, workItemId: of }) => about === group.first.about && group.calls.some(({ workItemId: ours }) => ours === of))
-      setNotice(warn ? 'The warning is saved. Check the result as soon as you can.' : open ? 'Saved. This stays on the list until they are reached.' : 'Saved. Nothing more to call about here.')
+      setNotice(warn ? call.reached ? 'The warning is saved.' : 'Saved. They aren’t warned yet.' : open ? 'Saved. This stays on the list until they are reached.' : 'Saved. Nothing more to call about here.')
       setDraft(EMPTY); setWaiting(null)
       // What the server says is open now, until the list is read again.
       const rest = (read.data?.items ?? []).filter(({ requestId }) => requestId !== group.first.requestId)
@@ -188,10 +189,10 @@ function OneCall({ facilityId, workItemId, warn }: { readonly facilityId: string
     <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{notice}</p> : null}</div>
     {first ? <Alert intent={first.about === 'critical' ? 'error' : 'warning'} live={false} title={warn ? 'Critical, and not checked yet.' : callText(first)}>
       {[due?.text, tried, first.carriedOnBy ? `${first.carriedOnBy} goes on with this.` : null, first.warned ? 'The patient was warned.' : null].filter(Boolean).join(' ')}</Alert>
-      : read.data && !refused ? <Alert intent="info" live={false}>Nothing to call about any more.</Alert> : null}
+      : read.data && !refused && !notice ? <Alert intent="info" live={false}>Nothing to call about any more.</Alert> : null}
 
     {first && !callable ? <Card><div className="flex flex-col items-start gap-4 p-5">
-      <p className="m-0 text-[15px] text-ink-2">{first.state === 'release_first' ? 'Release the result first, then call.' : warn ? 'The result is checked: make the full call.' : 'Check the result first.'}</p>
+      <p className="m-0 text-[15px] text-ink-2">{first.state === 'release_first' ? 'Release the result first, then call.' : first.state !== 'check_first' ? 'The result is checked: make the full call.' : first.warned ? 'Check the result as soon as you can, then make the full call.' : 'Check the result first.'}</p>
       <div className="flex flex-wrap gap-2">
         {first.state === 'check_first' && mayWarn(first, now) ? <Button icon={Phone} to={callAddress(first, true)}>Warn the patient</Button> : null}
         <Button variant="primary" to={first.state === 'check_first' || first.state === 'release_first' ? `${WORK_LIST}/${encodeURIComponent(first.workItemId)}` : callAddress(first)}>
@@ -267,12 +268,12 @@ function OneCall({ facilityId, workItemId, warn }: { readonly facilityId: string
         </div>
       </Card> : null}
 
-      {refused ? <Alert intent="error">{refused}</Alert> : null}
+      {refused ? <Refused text={refused} /> : null}
       <FormActions>
         <Button type="submit" variant="primary" size="lg" icon={Check} aria-busy={busy || undefined} aria-disabled={busy || undefined}>{busy ? 'Saving…' : 'Save'}</Button>
       </FormActions>
     </form> : null}
-    {refused && !(group && callable) ? <Alert intent="error">{refused}</Alert> : null}
+    {refused && !(group && callable) ? <Refused text={refused} /> : null}
     {read.data && !first ? <FormActions sticky={false}><Button variant="primary" to={WORK_LIST}>Back to the work list</Button></FormActions> : null}
   </FormPage>
 }
