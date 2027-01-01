@@ -152,13 +152,15 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   /** Their number, which the lists don't carry. */
   const request = useWalkInRequest(facilityId, walkIn ? walkIn.requestId : null)
   const years = yearsOf(item)
+  /** Also where no value carries the flag: the checker said that it needs a doctor now. */
+  const critical = walkIn?.call?.about === 'critical'
   const test = item.testName ?? 'Lab test'
   const number = record.accession?.accessionNumber ?? item.accessionNumber ?? requestOf(item)?.number ?? ''
   const slip = (hid: string | null) => <ResultSlip facility={facility?.name ?? 'Laboratory'} name={person.name} ageSex={ageSex(person)} hid={hid}
     requestNumber={number} released={stampText(shown.at ?? releasedAtOf(item))} lines={shown.lines} />
 
   const changedWords = (done: string, again: string | null) => `These results have changed since you opened them, so they were not ${done}. Check them${again ? `, then press ${again} again` : ''}.`
-  const mayShare = (now: typeof shown) => walkIn !== null && now.givable && onPaperOnly(years, now.lines) === null
+  const mayShare = (now: typeof shown) => walkIn !== null && now.givable && onPaperOnly(years, now.lines, critical) === null
   /** Reads the result again. Null where it is as shown; else what the page says now: `done` names what wasn't done, `button` what to press where `may`. */
   async function changedSince(done: string, button: string, may: (now: typeof shown) => boolean): Promise<string | null> {
     let timer: number | undefined
@@ -234,7 +236,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
     {walkIn && givable && !request.data ? request.status === 'loading' ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading the number on the request…</p>
       : <Alert intent="warning" title="Couldn’t load the number on the request" action={<Button size="sm" icon={RotateCcw} onClick={request.reload}>Try again</Button>}>
         Nothing can be shared without it. You can still print the result and hand it over.</Alert> : null}
-    {walkIn && givable && request.data ? <GiveResult laboratory={facility?.name ?? 'the laboratory'} person={person} phone={request.data.details.phone} ageYears={years} requestNumber={requestOf(item)?.number ?? number}
+    {walkIn && givable && request.data ? <GiveResult laboratory={facility?.name ?? 'the laboratory'} person={person} phone={request.data.details.phone} ageYears={years} critical={critical} requestNumber={requestOf(item)?.number ?? number}
       fileNumber={number} lines={shown.lines} released={stampText(shown.at ?? releasedAtOf(item))}
       subject={subject.banner} slip={slip(null)} readAgain={asShown} changed={button => notShared(changedWords('shared', mayShare(shown) ? button : null))} /> : null}
     {area}

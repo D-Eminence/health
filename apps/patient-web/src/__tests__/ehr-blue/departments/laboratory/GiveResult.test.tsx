@@ -357,6 +357,14 @@ describe('what stays on paper', () => {
     expect(screen.queryByText('Tell the patient it’s ready')).toBeNull()
   })
 
+  it('does the same where no value carries the flag, and there is a critical call to make', async () => {
+    device(async () => {})
+    await open({ walkIn: walkInRow({ number: 'LR-000121', age: { value: 34, unit: 'years' }, call: { about: 'critical', state: 'needed' } }) })
+    expect(screen.getByText('Needs a doctor now: on paper, and call the patient. Their number: 0803 123 4567.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Share the file' })).toBeNull()
+    expect(screen.queryByText('Tell the patient it’s ready')).toBeNull()
+  })
+
   it('offers no file of a private test, and can still say that it is ready', async () => {
     device(async () => {})
     reads(execution({}, 'Genotype'))

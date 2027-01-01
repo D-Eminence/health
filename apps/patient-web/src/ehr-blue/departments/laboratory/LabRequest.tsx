@@ -316,7 +316,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   }
 
   // A label names every test in its tube, also when it is printed again from one of them.
-  const labels = counter ? tubeLabels(counter, person, tubeOf(counter.tests, item.id)) : (accession?.specimens ?? []).map(specimen => ({
+  const labels = counter && !walkIn?.ended ? tubeLabels(counter, person, tubeOf(counter.tests, item.id)) : atCounter && !counter && counterRead.status !== 'off' ? [] : (accession?.specimens ?? []).map(specimen => ({
     key: specimen.id, name: person.name, ageSex: ageSex(person), test: `${test} · ${specimen.specimenType}`,
     // When it was taken; before that, now.
     requestNumber: accession?.accessionNumber ?? requestOf(item)?.number ?? '', date: stampText(specimen.collectedAt),
@@ -450,7 +450,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
           ? <div className="flex flex-wrap border-t border-line pt-4"><SampleNoGood facilityId={facilityId} requestId={counter.request.id} tests={counter.tests.filter(other => other.workItemId === item.id)}
             known={counter.tests} subject={subject.banner} onSaved={ids => {
               if (ids.length > 0) setNotice('Marked as no good. A new sample is needed.')
-              focus('lab-record-title', true); counterRead.reload(); onListChanged()
+              focus('lab-record-title', true); counterRead.reload(); record.reload(); onListChanged()
             }} /></div> : null}
         {stage === 'done' && !record.hidden ? <>
           {released.length > 0 ? <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
@@ -482,7 +482,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       <ResultHistory key={execution.id} facilityId={facilityId} execution={execution} showWithdrawn={granted.includes(WITHDRAW_PERMISSION)} onRefused={record.recheck} />) : null}
 
     {counterRead.error ? <Alert intent="warning" title="Couldn’t load the number on the request" action={<Button size="sm" icon={RotateCcw} onClick={counterRead.reload}>Try again</Button>}>
-      Who to call, and whether a doctor asked for it, isn’t shown until then.</Alert> : null}
+      Who to call, and whether a doctor asked for it, isn’t shown until then, and no label can be printed.</Alert> : null}
     <Card>
       <CardHeader as="h2" title="Request" actions={bill !== undefined ? <RequestBill bill={bill} onTake={takeHere ? returnTo => onTakePayment(listed, returnTo) : undefined} /> : undefined} />
       <DescriptionList items={[
