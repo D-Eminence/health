@@ -1060,6 +1060,15 @@ describe('a press whose answer was lost', () => {
     expect([papers.length, kept.length, new Set(keys()).size]).toEqual([1, 1, 1])
   })
 
+  it('is over once the server, which looks for the key first, refuses it for what was ticked', async () => {
+    await open(); await forPaper()
+    api.handOverLabResult.mockRejectedValueOnce(lost()); await confirm()
+    refuseOnce(422, 'TWO_CHECKS_NEEDED'); await confirm()
+    expect([alertWords(), within(sheet()).getAllByRole('checkbox').some(box => box.matches(':disabled'))]).toEqual(['Check two things first.', false])
+    await press('Cancel', sheet())
+    expect(said()).toBe('')
+  })
+
   it('is not for whoever signs in after them to see', async () => {
     const view = await lostOne()
     const go = hold()

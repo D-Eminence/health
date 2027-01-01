@@ -161,7 +161,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   }, [asking, notAsFile, focus, id])
 
   // Its answer came after all, while the sheet asks about it again: the sheet is as it was ticked, and goes on with the same press.
-  const settled = doubt !== null && !doubt.unsure && !busy
+  const settled = doubt !== null && !doubt.unsure
   useEffect(() => {
     if (!settled) return
     setDoubt(null); setRefused(''); setOpening(false)

@@ -86,7 +86,7 @@ export function useTries(workItemId: string) {
     begin: (isIt: (press: Press) => boolean): Press | null => {
       const { pressed, sheet: before } = current()
       const still = pressed.some(press => about(press) && press.out > 0) ? pressed.filter(press => press.unsure || !about(press)) : pressed
-      const again = still.filter(press => press.unsure && about(press) && isIt(press)).at(-1) ?? null
+      const again = still.filter(press => press.unsure && isIt(press)).at(-1) ?? null
       if (again) again.sheet = before + 1
       keep({ pressed: still, sheet: before + 1 })
       return again
