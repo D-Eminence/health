@@ -10,19 +10,19 @@ import { useTabReturn } from '../commerce/useTabReturn'
 import { CRITICAL_ON_PAPER } from './asFile'
 import { useEveryMinute, useLasting } from './calls'
 import { CancelTests } from './CancelTests'
+import { MaySwapped } from './MaySwapped'
 import { Said } from './GiveResult'
 import { needsDoctor, whyNot } from './handOver'
 import { HandOvers } from './HandOvers'
 import { requestBanner } from './LabRequest'
 import { Owing } from './Owing'
 import { Refused } from './Refused'
-import { detailsHref, REQUESTS_HREF } from './requestSearch'
+import { detailsHref, REQUESTS_HREF, workHref } from './requestSearch'
 import { ENDED } from './stage'
 import { billOf, owed, useWalkInRequest, waitsForSample } from './walkInRequest'
 
 const person = ({ name, relation }: NonNullable<WalkInRequest['details']['guardian']>) => `${name} (${relation})`
 
-const workHref = (workItemId: string) => `/provider/laboratory/work/${encodeURIComponent(workItemId)}`
 
 /** Where a test stands, in the words the other pages have for it, and the page that goes on with it: the samples have one page for all, below. */
 function standing(test: WalkInRequestTest, handOvers: WalkInRequest['handOvers'] = []): { readonly text: string; readonly to: string | null; readonly go: string } {
@@ -71,7 +71,7 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
     actions={priority === 'urgent' ? <Badge tone="danger">Urgent</Badge> : undefined}>
     {requestBanner(details)}
     {error ? <Alert intent="warning" title="Couldn’t load the request again" action={<Button size="sm" icon={RotateCcw} onClick={again}>Try again</Button>}>{error}</Alert> : null}
-    {request.swap ? <Alert intent="warning" live={false}>The sample may be someone else’s.</Alert> : null}
+    {request.swap ? <MaySwapped requestId={requestId} /> : null}
     <div id="lab-request-said" tabIndex={-1} className="outline-none empty:hidden"><Said>{said}</Said></div>
     {moved.why ? <Refused key={moved.times} focused text={moved.why} /> : null}
     <Card aria-labelledby="lab-request-tests">

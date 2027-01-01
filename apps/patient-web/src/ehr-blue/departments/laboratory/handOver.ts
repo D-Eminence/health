@@ -3,6 +3,7 @@ import { ageText, type HandOver, type HandOverForm, type HandOverInput, type Han
 import { CRITICAL_ON_PAPER, everydayTest } from './asFile'
 import { wholeYears } from './stage'
 import { WALK_IN_WORDS } from './walkInAnswer'
+import { MAY_BE_SWAPPED } from './walkInRow'
 
 /*
  * Giving a walk-in's result out (GiveResult.tsx): who may take it, what is asked first, and what is sent. Whether a result may be
@@ -14,7 +15,7 @@ const WHY_NOT: Readonly<Record<string, string>> = {
   RESULT_NOT_RELEASED: 'Not checked and released yet.',
   RESULT_WITHDRAWN: 'This result was taken back.',
   CORRECTION_WAITING: 'A correction is waiting. Check and release it first.',
-  SWAP_OPEN: 'The sample may be someone else’s.',
+  SWAP_OPEN: MAY_BE_SWAPPED,
   NOT_FOR_AGE: 'Not for somebody under 18. Ask the clinical lead.',
   CHECK_AGAIN: 'Sex or age changed. Save, check and release it again.',
   WORK_ENDED: 'This test was ended.',

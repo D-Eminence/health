@@ -12,6 +12,8 @@ const CRITICAL: Readonly<Record<string, string>> = { check_first: 'Critical: che
 const CALLS: Readonly<Record<string, string>> = {
   correction: 'The result changed. Tell them.', ended: 'The result was taken back. Tell them.', new_sample: 'A new sample is needed. Call the patient.',
 }
+export const MAY_BE_SWAPPED = 'The sample may be someone else’s.'
+
 /**
  * What the call is about. Where it has to be settled first whose sample it is (`settle`), nobody is told about the result yet, or
  * without its value. A call this page doesn't know is still a call.
@@ -39,7 +41,7 @@ export function walkInSays(row: WalkInRow | null, now = Date.now()): RowWords[] 
   const waiting = row.flagNotSet ? waitedText(row.waitingCheckSince, now) : null
   const all: (RowWords | false)[] = [
     row.call !== null && { text: callText(row.call, stepOf({ ...row.call, swapOpen: row.swap !== null }) === 'settle'), tone: row.call.about === 'critical' ? 'danger' : 'warn' },
-    row.swap !== null && { text: 'The sample may be someone else’s.', tone: 'warn' },
+    row.swap !== null && { text: MAY_BE_SWAPPED, tone: 'warn' },
     ...(row.ended ? [{ text: ENDED, tone: 'neutral' as const }] : [
       row.checkAgain && { text: 'Sex or age changed. Save, check and release it again.', tone: 'warn' as const },
       row.notForAge && { text: 'Not for this age.', tone: 'warn' as const },

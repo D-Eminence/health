@@ -148,7 +148,7 @@ export function stepOf({ about, state, swapOpen }: Doubted & Pick<WalkInCall, 's
   if (inDoubt({ about, swapOpen })) return 'settle'
   return state === 'release_first' ? 'release' : 'call'
 }
-export const STEP_WORDS = { check: 'Check it', settle: 'Open the test', release: 'Release it' } as const
+export const STEP_WORDS = { check: 'Check it', settle: 'Whose sample is it?', release: 'Release it' } as const
 /** Where the patient is warned of this one: before its check on a page of its own. */
 export const warnAddress = (call: LabCall) => callAddress(call, call.state === 'check_first')
 

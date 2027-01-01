@@ -29,9 +29,10 @@ import { billHoldsWork, billNow, billOf, billOwing, outsideOf, paysFirst, type T
 import { useLabRecord } from './labRecord'
 import { Labels, usePrint } from './labPrint'
 import { RequestLink } from './RequestLinks'
+import { useWhoseSample, WhoseSampleLink } from './MaySwapped'
 import { SampleNoGood } from './SampleNoGood'
 import { numberToCall, tubeLabels, tubeOf, useWalkInRequest } from './walkInRequest'
-import { walkInSays } from './walkInRow'
+import { MAY_BE_SWAPPED, walkInSays } from './walkInRow'
 import { callAddress, callNext, callWord } from './calls'
 import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabStepOn, type LabSubject } from './labSteps'
 import { asShown, CHANGED_FIRST, changedMeanwhile, correctionWaiting, LAB_RESULTS_HIDDEN, labResultsReadDoubt, MOVED_ON, TYPED_BEFORE, stampText } from './labText'
@@ -150,6 +151,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   // Only the request says that no doctor asked: until it is read, nobody is told so.
   const asked = { walkIn: atCounter, doctor: walkIn === null || outside !== null ? true : counter ? false : null, adult: (yearsOf(item) ?? 0) >= 18 }
   const call = walkIn && callNext(walkIn, permissions)
+  const toWhoseSample = useWhoseSample()
   const test = item.testName ?? 'Lab test'
   // An accession made here before the list says so.
   const [made, setMade] = useState<LabAccession | null>(null)
@@ -379,7 +381,8 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {/* Not announced while the page says the ending this page has just made, with focus on it. */}
     {closed ? <Alert intent="warning" live={!ended}>{walkIn?.ended ? 'This test was cancelled or ended' : 'This order from another facility has ended'}, so nothing more can be recorded on it. You can still read what was recorded.</Alert> : null}
     {walkInSays(walkIn).filter(({ tone }) => tone !== 'neutral').map(({ text, tone }, at) => <Alert key={text} intent={tone === 'danger' ? 'error' : 'warning'} live={false}
-      action={at === 0 && call ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: call.about })}>{callWord(walkIn)}</Button> : undefined}>{text}</Alert>)}
+      action={text === MAY_BE_SWAPPED ? <WhoseSampleLink requestId={walkIn!.requestId} from="Back to the test" />
+        : at === 0 && call ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: call.about })}>{callWord(walkIn)}</Button> : undefined}>{text}</Alert>)}
     <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink">
       <Check className="size-4" aria-hidden />{notice}</p> : null}</div>
     {refused ? <Alert intent="error">{refused}</Alert> : null}
@@ -457,7 +460,8 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
         </div>) : null}
         {counter && (stage === 'testing' || stage === 'enter') && !closed && !record.hidden && granted.includes('lab.specimen.reject') && accession && executions.every(execution => !execution.result)
           ? <div className="flex flex-wrap border-t border-line pt-4"><SampleNoGood facilityId={facilityId} requestId={counter.request.id} tests={counter.tests.filter(other => other.workItemId === item.id)}
-            known={counter.tests} subject={subject.banner} onSaved={ids => {
+            known={counter.tests} subject={subject.banner} onSaved={(ids, swap) => {
+              if (swap) { onListChanged(); toWhoseSample(counter.request.id); return }
               if (ids.length > 0) setNotice('Marked as no good. A new sample is needed.')
               focus('lab-record-title', true); counterRead.reload(); record.reload(); onListChanged()
             }} /></div> : null}

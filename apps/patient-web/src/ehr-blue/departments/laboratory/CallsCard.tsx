@@ -7,6 +7,7 @@ import { useFocusById } from '../../../staff/focus'
 import type { LabCall } from '../../../staff/labWalkIns'
 import { useStillUnsure } from '../commerce/stillUnsure'
 import { callAddress, callGroups, dueWords, mayWarn, STEP_WORDS, stepOf, triedWords, useLabCalls, useNow, useSlow, warnAddress, withAnswer, type CallGroup } from './calls'
+import { whoseSampleHref } from './requestSearch'
 import { WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS, walkInAnswer } from './walkInAnswer'
 import { callText } from './walkInRow'
 
@@ -81,7 +82,7 @@ export function CallRow({ group, now }: { readonly group: CallGroup; readonly no
       {/* To settle whose sample it is can take long: where they may be warned, that is what to do now. */}
       {warn ? <Button variant={step === 'settle' ? 'primary' : undefined} icon={Phone} to={warnAddress(first)}>Warn the patient{whom}</Button> : null}
       {step === 'call' ? <Button variant="primary" icon={Phone} to={callAddress(first)}>Call{whom}</Button>
-        : <Button variant={warn && step === 'settle' ? undefined : 'primary'} iconRight={ArrowRight} to={own}>{STEP_WORDS[step]}{whom}</Button>}
+        : <Button variant={warn && step === 'settle' ? undefined : 'primary'} iconRight={ArrowRight} to={step === 'settle' ? whoseSampleHref(first.requestId) : own}>{STEP_WORDS[step]}{whom}</Button>}
     </div>
   </li>
 }

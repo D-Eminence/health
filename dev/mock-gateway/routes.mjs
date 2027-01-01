@@ -1605,7 +1605,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
     })
     return [200, { items, nextPage: page * size < found.length ? page + 1 : null }]
   }
-  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/details|\/collect|\/sample-no-good|\/cancel|\/contacts|\/hand-overs(?:\/([^/]+)\/wrong-address)?)?$/.exec(path)
+  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/details|\/collect|\/sample-no-good|\/swap-answers|\/cancel|\/contacts|\/hand-overs(?:\/([^/]+)\/wrong-address)?)?$/.exec(path)
   if (counter) {
     const made = walkIns.get(decodeURIComponent(counter[1]))
     if (!made) return pocProblem(404, 'WALK_IN_REQUEST_NOT_FOUND', 'No such request.')
@@ -1738,6 +1738,18 @@ function labRoute(method, path, { body, query, headers } = {}) {
         return { workItemId: work.id, accessionId: accession.id, accessionNumber: accession.accessionNumber, specimen: accession.specimens[0].id, tube: work.walkIn.tube }
       })
       return keep({ tests, lateSample: drawn < Date.now() - DAY })
+    }
+    if (counter[2] === '/swap-answers') {
+      const reason = String(body.reason ?? '').trim(), others = body.otherRequestIds, asked = rows.find(work => work.walkIn.swap)?.walkIn.swap
+      if (!['no', 'yes'].includes(body.answer) || !Array.isArray(others) || (body.answer === 'yes') !== others.length > 0 || others.includes(made.request.id) || reason.length < 8 || reason.length > 500) {
+        return pocProblem(400, 'VALIDATION_FAILED', 'A field is missing or wrong.')
+      }
+      if (others.some(id => !walkIns.has(id))) return pocProblem(404, 'WALK_IN_REQUEST_NOT_FOUND', 'No such request.')
+      if (!asked) return pocProblem(409, 'NOT_ASKED', 'Nobody asks that.')
+      if (asked === 'named' && body.answer === 'yes') return pocProblem(409, 'USE_WRONG_PERSON', 'Another request named this one.')
+      for (const work of rows) work.walkIn.swap = null
+      for (const work of labWork.filter(entry => others.includes(entry.walkIn?.requestId))) work.walkIn.swap ??= 'named'
+      return keep({ swap: null })
     }
     if (counter[2] === '/cancel') {
       const reason = String(body.reason ?? '').trim()

@@ -209,6 +209,9 @@ export interface SampleNoGoodAnswer {
   readonly replayed?: boolean
 }
 
+/** "Could this sample be someone else's?" With yes, whose: the results of those requests are held too, until it is settled there. */
+export interface SwapAnswerInput { readonly answer: 'no' | 'yes'; readonly otherRequestIds: readonly string[]; readonly reason: string }
+
 export type CalledPerson = 'patient' | 'guardian' | 'outside_doctor' | 'hospital_doctor' | 'second_contact' | 'other'
 export type CallHow = 'phone' | 'in_person' | 'message' | 'handed_on'
 /** Somebody who must be told something of a test, until they are reached. The server writes the list in the order to work through it. */

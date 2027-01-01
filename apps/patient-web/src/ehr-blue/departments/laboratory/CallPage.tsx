@@ -19,6 +19,7 @@ import { CallRow } from './CallsCard'
 import { ResultValue, takenMoment } from './labSteps'
 import { personBanner } from './LabRequest'
 import { Refused } from './Refused'
+import { whoseSampleHref } from './requestSearch'
 import { sexWord } from './stage'
 import { Tick } from './Tick'
 import { WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS, walkInAnswer } from './walkInAnswer'
@@ -332,7 +333,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
             : first.about !== 'critical' ? 'There is something else to tell the patient now.' : 'The result is checked: make the full call.'}{warnFrom ? ` A warning is possible from ${formatTimeOrDateTime(warnFrom, now)}.` : ''}</p>
       <div className="flex flex-wrap gap-2">
         {mayWarn(first, now) ? <Button icon={Phone} to={warnAddress(first)}>Warn the patient</Button> : null}
-        <Button variant="primary" to={step === 'call' ? callAddress(first) : `${WORK_LIST}/${encodeURIComponent(first.workItemId)}`}>{step === 'call' ? 'Go to the call' : STEP_WORDS[step]}</Button>
+        <Button variant="primary" to={step === 'call' ? callAddress(first) : step === 'settle' ? whoseSampleHref(first.requestId) : `${WORK_LIST}/${encodeURIComponent(first.workItemId)}`}>{step === 'call' ? 'Go to the call' : STEP_WORDS[step]}</Button>
       </div>
     </div></Card> : null}
 

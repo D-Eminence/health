@@ -8,6 +8,12 @@ export const requestHref = (requestId: string) => `${REQUESTS_HREF}/${encodeURIC
 /** Where its details are corrected. */
 export const detailsHref = (requestId: string) => `${requestHref(requestId)}/details`
 
+/** Where it is settled whose sample it is. */
+export const whoseSampleHref = (requestId: string) => `${requestHref(requestId)}/whose-sample`
+
+/** One test's own page. */
+export const workHref = (workItemId: string) => `/provider/laboratory/work/${encodeURIComponent(workItemId)}`
+
 /** Said where nothing could be found by what was typed. */
 export const SEARCH_BY = 'Type a request number, a phone number, or at least 3 letters of a name.'
 export const SEARCH_MAX = 120
