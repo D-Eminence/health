@@ -387,6 +387,7 @@ describe('Take the sample', () => {
   const tooYoung = () => screen.getByText(/not taken at the counter at this age/).textContent
   it('doesn’t take a test that isn’t for this age, says so, and goes on from the one that was taken', async () => {
     const no = { ...SUGAR, notForAge: true }
+    as([...ALL, 'lab.walk-in.create'])
     await open([no, FBC])
     expect(screen.queryByRole('checkbox', { name: 'Fasting blood sugar' })).toBeNull()
     expect(tooYoung()).toContain('Fasting blood sugar: not taken at the counter at this age. Cancel it on the request, L-000121.')
@@ -406,6 +407,11 @@ describe('Take the sample', () => {
     await open([{ ...SUGAR, notForAge: true }])
     expect(tooYoung()).toContain('Fasting blood sugar: not taken at the counter at this age.')
     expect([screen.queryAllByRole('checkbox'), screen.queryByRole('button', { name: /^Drawn/ })]).toEqual([[], null])
+  })
+
+  it('sends somebody who can’t cancel it to a colleague who can', async () => {
+    await open([{ ...SUGAR, notForAge: true }])
+    expect(tooYoung()).toContain('not taken at the counter at this age. Ask a colleague who takes requests to cancel it: L-000121.')
   })
 
   it('doesn’t speak of a listed tube where none is listed', async () => {

@@ -4711,7 +4711,8 @@ coordinator's points on health#460.
   back, what was handed over, and the details. Its number leads there from each of its tests, and Back leads to the test again.
 - **"Cancel tests"** there, for tests without a result: which ones, and why. Nothing is ticked beforehand unless there is only one. A test
   whose sample was never taken comes off the bill, also when it was paid, and the page then says what is to be given back; one whose sample
-  was taken stays on it. After a lost answer the same press again can't cancel twice. If the request moved on meanwhile, the page says why.
+  was taken stays on it. After a lost answer the same press again can't cancel twice. If the request moved on meanwhile, nothing is
+  cancelled, and the page says why.
 - **A test that has left the lists** opens from its request all the same: it is read by itself.
 - **What was searched for** can be a name or a phone number. It is never in the address and never stored: in memory only, until they sign out.
 - **"Not taken at the counter at this age"** now says where to cancel it.
