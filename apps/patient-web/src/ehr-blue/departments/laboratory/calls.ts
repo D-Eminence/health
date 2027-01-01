@@ -61,6 +61,9 @@ export function useLasting<T, R extends CommerceRead<T>>(key: string | null, rea
   return kept.data ? { ...read, status: 'error', data: kept.data, error: read.error ?? 'Try again in a moment.' } : { ...read, status: 'off', data: null, error: null }
 }
 
+/** The laboratories whose calls were read since the website was opened: a page opened again knows that there is a list. */
+export const callsSeen = new Set<string>()
+
 /**
  * The calls of a laboratory. This list is the only reminder there is, so it is read again every minute, when the person comes
  * back to this tab, and whenever `again` changes; and once it was read it never goes away without a word.
@@ -68,7 +71,8 @@ export function useLasting<T, R extends CommerceRead<T>>(key: string | null, rea
 export function useLabCalls(facilityId: string, again?: unknown) {
   const key = `lab-calls:${facilityId}`
   const read = useLasting(key, useCommerceRead<LabCalls>(key, signal => walkInAnswer(staffApi.labCalls(facilityId, signal))))
-  const { reload } = read
+  const { reload, data } = read
+  useEffect(() => { if (data) callsSeen.add(key) }, [data, key])
   // The list's first answer comes with this one's: only a later one asks again.
   const before = useRef(again)
   useEffect(() => {
@@ -78,7 +82,24 @@ export function useLabCalls(facilityId: string, again?: unknown) {
   }, [again, reload])
   useTabReturn(reload)
   useEveryMinute(reload)
-  return read
+  return read.status === 'off' && callsSeen.has(key) ? { ...read, status: 'error' as const, data: null, error: 'Try again in a moment.' } : read
+}
+
+const isSame = (one: LabCall, other: LabCall) => one.workItemId === other.workItemId && one.about === other.about
+/**
+ * The newest list with what the server answered to a save. The answer may be older than the list, which is read again every minute:
+ * it takes away only what was `sent` with the save, and never puts an older result in the place of a newer one.
+ */
+export function withAnswer(items: readonly LabCall[], sent: readonly LabCall[], answer: readonly LabCall[]): LabCall[] {
+  const older = (one: LabCall, other: LabCall) => (one.resultVersion ?? 0) < (other.resultVersion ?? 0)
+  const now = items.flatMap(call => {
+    const said = answer.find(of => isSame(of, call))
+    if (said) return [older(said, call) ? call : said]
+    const was = sent.find(of => isSame(of, call))
+    return was && !older(was, call) ? [] : [call]
+  })
+  const added = answer.filter(of => !items.some(call => isSame(of, call))), at = now.findIndex(({ requestId }) => requestId === added[0]?.requestId)
+  return at === -1 ? [...added, ...now] : [...now.slice(0, at), ...added, ...now.slice(at)]
 }
 
 /** Whether something is still waited for after a second: until then nothing is said of it. */
