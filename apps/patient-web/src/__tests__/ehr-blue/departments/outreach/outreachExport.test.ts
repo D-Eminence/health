@@ -204,6 +204,9 @@ describe('Excel', () => {
 
   it('drops what XML cannot hold', () => {
     expect(xmlText('a\u0001b\u0008c"d\n')).toBe('abc&quot;d\n')
+    // Half of an emoji goes; a whole one stays, also right beside a half.
+    expect(xmlText('\uDE00a\uD83D b\uFFFE\uFFFF')).toBe('a b')
+    expect(xmlText('\uD83D\u{1F600}\uDE00\u{1F600}')).toBe('\u{1F600}\u{1F600}')
   })
 })
 

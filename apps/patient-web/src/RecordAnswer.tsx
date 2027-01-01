@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from 'react'
+import { replaceWhere } from './replaceWhere'
 
 /*
  * The one renderer for record assistant answers, used by the patient chat (app.) and the staff chat (ehr.).
@@ -12,6 +13,8 @@ import { Fragment, type ReactNode } from 'react'
 const DASHES = '\u2012\u2013\u2014\u2015'
 const D = `[${DASHES}]`
 const re = (source: string, flags = 'g') => new RegExp(source, flags)
+/** Whether the character before a match is part of a word, not a space or the start of the text. */
+const afterWord = ({ input, index }: RegExpExecArray) => /\S/.test(input.charAt(index - 1))
 
 /**
  * Removes en dashes, em dashes and similar from assistant text in the browser, so every answer reads cleanly,
@@ -24,7 +27,7 @@ const re = (source: string, flags = 'g') => new RegExp(source, flags)
  * - Any other dash (an en dash inside a word such as "Smith\u2013Jones") becomes "-".
  */
 export function cleanAssistantText(text: string): string {
-  return text
+  const tidied = text
     .replace(/\r\n?/g, '\n')
     .replace(re(`^[ \\t]*(?:[-*_${DASHES}][ \\t]*){3,}$`, 'gm'), '')
     .replace(re(`\\b(\\d{4})${D}(\\d{2})${D}(\\d{2})\\b`), '$1-$2-$3')
@@ -33,8 +36,8 @@ export function cleanAssistantText(text: string): string {
     .replace(re(`^([ \\t]*)${D}[ \\t]+`, 'gm'), '$1- ')
     .replace(re(`^([ \\t]*(?:[-*\u2022][ \\t]+)?[^\\n:]{1,40}:)[ \\t]*${D}[ \\t]*$`, 'gm'), '$1 Not recorded')
     .replace(re(`[ \\t]+${D}[ \\t]*$`, 'gm'), '')
-    .replace(re(`[ \\t]+${D}[ \\t]*(?=\\S)|(?<=\\S)${D}[ \\t]+`), ', ')
-    .replace(re(`(?<=\\S)[\u2014\u2015](?=\\S)`), ', ')
+  const spaced = replaceWhere(tidied, re(`[ \\t]+${D}[ \\t]*(?=\\S)|${D}[ \\t]+`), match => /^[ \t]/.test(match[0]) || afterWord(match) ? ', ' : null)
+  return replaceWhere(spaced, re(`[\u2014\u2015](?=\\S)`), match => afterWord(match) ? ', ' : null)
     .replace(re(D), '-')
 }
 
