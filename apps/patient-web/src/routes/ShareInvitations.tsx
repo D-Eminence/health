@@ -137,8 +137,8 @@ export function ShareInvitationsCard({ onShared, activeGrants }: {
           <div className="min-w-0 flex-[1_1_12rem]">
             <p className="m-0 text-sm font-semibold [overflow-wrap:anywhere] text-ink">{invitee(item)}</p>
             <p className="m-0 mt-0.5 text-[13px] text-ink-3">{[shareLevelLabel(item.level), shareDurationLabel(item.duration)].filter(Boolean).join(' · ')}</p>
-            <p className="m-0 text-[13px] text-ink-3">Sent {sentAt(item.createdAt)}{item.status === 'pending' || item.status === 'accepted' ? ` · Ends ${shareDay(item.expiresAt)}` : ''}
-              {item.status === 'pending' && item.deliveryOutcome === 'not_confirmed' ? ' · We aren’t sure the email arrived' : ''}</p>
+            <p className="m-0 text-[13px] text-ink-3">{item.deliveryOutcome === 'not_confirmed' ? 'Invited' : 'Sent'} {sentAt(item.createdAt)}{item.status === 'pending' || item.status === 'accepted' ? ` · Ends ${shareDay(item.expiresAt)}` : ''}
+              {item.status === 'pending' && item.deliveryOutcome === 'not_confirmed' ? ' · We don’t know if the email went out' : ''}</p>
             {item.status === 'accepted' && item.offer && <p className="m-0 mt-1 text-[13px] text-ink-2">
               {item.offer.clinicianName ?? 'A health worker'}, {SHARE_ROLE_LABELS[item.offer.role]} at {[item.offer.facilityName, item.offer.organizationName].filter(Boolean).join(', ')}.
               {item.offer.newOnHealthId && <> <Badge size="sm" tone="warn">New on Health ID</Badge></>}</p>}
