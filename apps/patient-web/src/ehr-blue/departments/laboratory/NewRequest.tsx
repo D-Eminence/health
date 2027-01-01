@@ -10,7 +10,6 @@ import { ageText, type AgeUnit, type WalkInMade, type WalkInRequestInput, type W
 import { LAB_WORK, refusedWorkText, type RefusedWork } from '../../../staff/refusedWork'
 import { ITEM_SEARCH_REFUSED, searchTextRefused, type WorkItemBill } from '../commerce/api'
 import { useAttemptKey } from '../commerce/attemptKey'
-import { waitingForCheckKobo } from '../commerce/billState'
 import { naira } from '../commerce/money'
 import { NotSaved } from '../commerce/NotSaved'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
@@ -26,6 +25,7 @@ import { walkInAnswer, WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS } from './walkInAns
 import {
   babysAge, boxOf, changed, EMPTY_DRAFT, isAlone, isChild, patientProblems, requestOf, testsProblems, tooYoung, tooYoungFor, type Box, type Draft, type Problems, type YesNo,
 } from './walkInForm'
+import { owed } from './walkInRequest'
 import { RequestSlip } from './walkInSlip'
 
 const WORK = '/provider/laboratory/work'
@@ -379,13 +379,6 @@ function Questions({ form, child }: { readonly form: Form; readonly child: boole
 }
 
 // ------------------------------------------------------------------ made --
-/** What is still to pay once the payment step is left, as the bill was last read: said beside the request, for whoever takes the sample. */
-function owed(bill: NonNullable<WorkItemBill>): string {
-  const waiting = waitingForCheckKobo(bill)
-  const due = bill.dueKobo > 0 ? bill.status === 'part_paid' ? `Part paid, ${naira(bill.dueKobo)} left.` : `Unpaid: ${naira(bill.dueKobo)}.` : ''
-  return [due, waiting > 0 ? `${naira(waiting)} by transfer isn’t confirmed yet.` : ''].filter(Boolean).join(' ')
-}
-
 /** The request as saved: the slip to sign, the payment (now or later, never in the way of the sample), and what comes next. */
 function Made({ facilityId, facilityName, permissions, made: { answer, request: sent, twice }, onAgain }: {
   readonly facilityId: string; readonly facilityName: string; readonly permissions: readonly string[]; readonly made: Saved; readonly onAgain: () => void

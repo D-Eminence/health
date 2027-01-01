@@ -1,6 +1,6 @@
 import { ageInYears, formatDate } from '@hid/ui/display'
 import type { LabAccession, LabExecution, LabResult, LabWorkItem } from '../../../staff/api'
-import { ageText, type WalkInRow } from '../../../staff/labWalkIns'
+import { ageText, type WalkInAge, type WalkInRow } from '../../../staff/labWalkIns'
 import { WITHDRAWN } from '../../../staff/labWithdrawal'
 import { patientLabel } from '../parts/routedWork'
 import { babysAge } from './walkInForm'
@@ -185,12 +185,12 @@ export interface LabPerson {
   readonly hidText: string
 }
 
-/** In whole years: from the date of birth, or as a walk-in said it. Null when neither is known. */
-export function yearsOf(item: LabWorkItem): number | null {
-  const said = item.walkIn?.age
-  if (!said) return item.patient?.dateOfBirth ? ageInYears(item.patient.dateOfBirth) : null
-  return said.unit === 'years' ? said.value : Math.floor(said.value / (said.unit === 'months' ? 12 : 366))
-}
+/** In whole years: as a walk-in said it, or from the date of birth. Null when neither is known. */
+export const wholeYears = (said: WalkInAge | null | undefined, dateOfBirth: string | null | undefined): number | null =>
+  said ? said.unit === 'years' ? said.value : Math.floor(said.value / (said.unit === 'months' ? 12 : 366)) : dateOfBirth ? ageInYears(dateOfBirth) : null
+export const yearsOf = (item: LabWorkItem) => wholeYears(item.walkIn?.age, item.patient?.dateOfBirth)
+/** Whom pregnancy and the last period are asked of. */
+export const mayBePregnant = (sex: string | null, years: number | null) => sex?.toLowerCase() === 'female' && (years === null || (years >= 10 && years <= 55))
 
 function ageOf(item: LabWorkItem): string | null {
   const said = item.walkIn?.age, years = yearsOf(item)

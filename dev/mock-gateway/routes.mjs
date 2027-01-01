@@ -1275,10 +1275,10 @@ const labPaid = n => ({ billId: `bill-lab-paid-${n}`, status: 'paid', dueKobo: 0
 /** The requests of people who walked in, by their id: what was asked, and how to reach them. */
 const walkIns = new Map()
 /** The tests of one person who walked in, each `[id, test, tube, more]`: one row on the work list for each. */
-function labWalkIn(number, [fullName, sex, dateOfBirth, age, phone], tests, { ago, priority = 'routine', outside = null, clinicalNote = null, guardian = null, secondContact = null, noPhoneReason = null } = {}) {
+function labWalkIn(number, [fullName, sex, dateOfBirth, age, phone], tests, { ago, priority = 'routine', outside = null, clinicalNote = null, guardian = null, collector = null, secondContact = null, noPhoneReason = null } = {}) {
   const id = `lr-${number.replace(/\D+0*/g, '')}`, acceptedAt = iso(-ago * MIN)
-  walkIns.set(id, { request: { id, number, takenAt: acceptedAt, priority, outside, clinicalNote }, detailsVersion: 1, details: { name: fullName, sex, dateOfBirth, age, phone, noPhoneReason, secondContact, guardian },
-    laboratory: { name: 'Demo Laboratory', phone: '+2348030000000' }, swap: null })
+  walkIns.set(id, { request: { id, number, takenAt: acceptedAt, priority, outside, clinicalNote }, detailsVersion: 1, details: { name: fullName, sex, dateOfBirth, age, phone, noPhoneReason, secondContact, guardian, collector },
+    laboratory: { name: 'Demo Laboratory', phone: '+2348030000000' }, swap: null, handOvers: [] })
   const rows = tests.map(([workItemId, testName, tube, more = {}]) => ({ id: workItemId, origin: 'counter', patientId: null, testName, acceptedAt, priority,
     patient: { fullName, sex, dateOfBirth, healthIdLast4: null }, request: { id, number }, outside, sample: null, ...more,
     walkIn: { requestId: id, number, age, tube, private: false, takeAgain: false, checkAgain: false, notForAge: false, swap: null, ended: null, call: null, ...more.walkIn } }))
@@ -1318,6 +1318,12 @@ labWalkIn('L-000106', ['Garba Danjuma', 'male', null, { value: 61, unit: 'years'
   [['lw-12', 'Fasting blood sugar', GREY, { bill: labPaid(9), sample: walkInSample(75), walkIn: { call: { about: 'critical', state: 'check_first', dueAt: iso(-5 * MIN), lateAt: iso(25 * MIN) } } }]], { ago: 90 })
 labWalkIn('L-000099', ['Ifeoma Nwankwo', 'female', '1997-03-15', null, '+2348035551099'],
   [['lw-13', 'Hepatitis B screening', 'Red top, 1 tube', { bill: labPaid(10), sample: walkInSample(300), walkIn: { private: true, call: { about: 'correction', state: null, dueAt: iso(90 * MIN), lateAt: null } } }]], { ago: 320 })
+// Everything ready, one of it private, nothing paid yet, and a sister who may fetch the paper.
+labWalkIn('L-000101', ['Tope Balogun', 'female', null, { value: 34, unit: 'years' }, '+2348035551100'],
+  [['lw-14', 'Full blood count', PURPLE, { sample: walkInSample(200, { fasting: 'no' }) }], ['lw-15', 'Malaria parasite test', PURPLE, { sample: walkInSample(200, { fasting: 'no' }) }],
+    ['lw-16', 'Pregnancy test', 'Urine cup', { sample: walkInSample(198, { fasting: 'no', lastPeriod: '2026-11-28' }), walkIn: { private: true } }]],
+  { ago: 210, collector: { name: 'Bola Balogun', relation: 'sister' } })
+pocBills.push(Object.assign(pocBill('bill-lr-101', 'lab', null, [['cat-fbc', 1, 'lw-14'], ['cat-mp', 1, 'lw-15'], ['cat-preg', 1, 'lw-16']], { ago: 210 }), { displayName: 'Tope Balogun' }))
 labAccession('lw-10', 'Blood, EDTA tube', 'rejected')
 labAccession('lw-4', 'Urine, clean catch', 'collected')
 labExecution(labAccession('lw-5', 'Blood film', 'received').specimens[0], 'in_progress')
@@ -1333,6 +1339,13 @@ Object.assign(labExecution(labAccession('lw-12', 'Blood, fluoride tube', 'receiv
   { resultType: 'numeric', numericValue: 1.9, unit: 'mmol/L', referenceRange: '3.9-5.5', abnormalFlag: 'critical_candidate' }).result.revisions[0], { enteredAt: iso(-35 * MIN) })
 labRelease(labExecution(labAccession('lw-13', 'Blood, serum tube', 'received').specimens[0], 'completed',
   { resultType: 'text', textValue: 'Not reactive', referenceRange: 'Not reactive', abnormalFlag: 'normal', reason: 'The wrong line was read.' }).result)
+
+labRelease(labExecution(labAccession('lw-14', 'Blood, EDTA tube', 'received').specimens[0], 'completed',
+  { resultType: 'text', textValue: 'Hb 12.4 g/dL\nWBC 6.1 x10^9/L\nPlatelets 230 x10^9/L', abnormalFlag: 'normal' }).result)
+labRelease(labExecution(labAccession('lw-15', 'Blood, EDTA tube', 'received').specimens[0], 'completed',
+  { resultType: 'text', textValue: 'No malaria parasites seen', referenceRange: 'Not seen', abnormalFlag: 'normal' }).result)
+labRelease(labExecution(labAccession('lw-16', 'Urine', 'received').specimens[0], 'completed',
+  { resultType: 'text', textValue: 'Negative', referenceRange: null, abnormalFlag: 'unknown' }).result)
 
 const labResultOf = work => [...labExecutionsById.values()].find(execution => execution.accessionId === work.accessionId && execution.result)?.result ?? null
 const LAB_CALL_SAYS = {
@@ -1359,6 +1372,36 @@ function labCall(work) {
 const LAB_CALL_ORDER = ['critical', 'ended', 'correction', 'new_sample']
 const labCallsOf = works => works.map(work => work.walkIn && labCall(work)).filter(Boolean)
   .sort((a, b) => LAB_CALL_ORDER.indexOf(a.about) - LAB_CALL_ORDER.indexOf(b.about) || String(a.dueAt ?? '9').localeCompare(String(b.dueAt ?? '9')))
+
+const labYears = details => ageOfWalkIn(details) ?? 0
+const labNeedsDoctor = work => work.walkIn.call?.about === 'critical' || labResultOf(work)?.revisions.at(-1).abnormalFlag === 'critical_candidate'
+/** Whether a result may be given out to the patient, or to the adult with a child: null is yes. */
+function labGiveOut(work) {
+  const { ended, swap, notForAge, checkAgain, requestId, private: hidden } = work.walkIn, result = labResultOf(work)
+  const no = ended ? 'WORK_ENDED' : !result?.currentReleasedVersion ? 'RESULT_NOT_RELEASED' : result.currentVersion !== result.currentReleasedVersion ? 'CORRECTION_WAITING'
+    : swap ? 'SWAP_OPEN' : notForAge ? 'NOT_FOR_AGE' : checkAgain ? 'CHECK_AGAIN' : null
+  return { paper: no, file: no ?? (labNeedsDoctor(work) ? 'CRITICAL_PAPER_ONLY' : hidden || labYears(walkIns.get(requestId).details) < 18 ? 'PAPER_ONLY' : null) }
+}
+/** What the paper or the file says: everything of it comes from here. */
+function labHandOverContent({ request, details, laboratory, handOvers }, works, form, id) {
+  const day = at => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }).format(new Date(at))
+  const { outside } = request, by = 'Dr Tunde Bello'
+  const results = works.map(work => {
+    const result = labResultOf(work), revision = result.revisions.find(entry => entry.version === result.currentReleasedVersion)
+    const { resultType, numericValue = null, textValue = null, unit = null, referenceRange = null, abnormalFlag, releasedAt } = revision
+    const first = result.revisions.find(entry => entry.releasedAt && entry.version < revision.version)
+    const { collectedAt = null, receivedAt = collectedAt, drawnBy, fasting = null, medicines = null, pregnant = null, lastPeriod = null } = work.sample ?? {}
+    const before = handOvers.slice(0, handOvers.findIndex(of => of.id === id)).find(of => of.workItemIds.includes(work.id))
+    return { workItemId: work.id, testName: work.testName, resultType, numericValue, textValue, unit, referenceRange, abnormalFlag,
+      sample: { collectedAt, receivedAt, drawnBy: drawnBy ?? by, fasting, ...form === 'paper' && { medicines, pregnant, lastPeriod } }, checkedBy: by, checkedAt: releasedAt, releasedBy: by, releasedAt,
+      copyOf: before ? { firstGivenAt: before.at } : null, linesAbove: [before && `Copy. First given on ${day(before.at)}. Sample taken on ${day(collectedAt ?? before.at)}.`].filter(Boolean),
+      lines: [first && `Replaces the result given on ${day(first.releasedAt)}.`, abnormalFlag === 'unknown' && 'High or low was not marked for this result.', !referenceRange && 'No reference range was given for this result.'].filter(Boolean) }
+  })
+  return { laboratory, request: { number: request.number, takenAt: request.takenAt, ...form === 'paper' && { doctor: outside ? [outside.prescriberName, outside.facilityName].filter(Boolean).join(', ') : null } },
+    person: { name: details.name, sex: details.sex, dateOfBirth: details.dateOfBirth, age: details.age }, results,
+    top: works.some(labNeedsDoctor) ? ['Go to the nearest hospital emergency department now, and take this with you.'] : [],
+    notices: ['This result is not in your Health ID.', 'Take this result to a doctor or clinic. This report is not a diagnosis.'] }
+}
 
 /** A work item as GET /lab/work-items sends it, with the proposed fields: its bill, stage facts and what a walk-in's row asks for. */
 function labWorkView(work) {
@@ -1504,7 +1547,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
   }
   if (method === 'POST' && path === '/lab/walk-in-requests') {
     if (!body) return NO_BODY()
-    const key = headers?.['idempotency-key']
+    const key = headers?.get?.('idempotency-key')
     const before = key && walkInsMade.get(key)
     if (before) return before.sent === JSON.stringify(body) ? [200, { ...before.answer, replayed: true }] : pocProblem(409, 'IDEMPOTENCY_CONFLICT', 'The same key with another body.')
     const who = body.patient ?? {}, age = ageOfWalkIn(who), paper = body.outside !== null && body.outside !== undefined
@@ -1529,7 +1572,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
     const workItemIds = items.map((_, index) => `lw-walkin-${seq}-${index + 1}`)
     const rows = labWalkIn(request.number, [who.name.trim(), who.sex, who.dateOfBirth ?? null, who.age ?? null, who.phone ?? null],
       rules.map((test, index) => [workItemIds[index], test.name, test.tube, { walkIn: { private: test.private } }]),
-      { ago: 0, priority: body.priority === 'urgent' ? 'urgent' : 'routine', outside: body.outside ?? null, clinicalNote: body.clinicalNote ?? null, guardian: body.guardian ?? null,
+      { ago: 0, priority: body.priority === 'urgent' ? 'urgent' : 'routine', outside: body.outside ?? null, clinicalNote: body.clinicalNote ?? null, guardian: body.guardian ?? null, collector: body.agreed.collector ?? null,
         secondContact: who.secondContact ?? null, noPhoneReason: who.noPhoneReason ?? null })
     labWork.splice(labWork.length - rows.length, rows.length)
     labWork.unshift(...rows)
@@ -1542,24 +1585,42 @@ function labRoute(method, path, { body, query, headers } = {}) {
     if (key) walkInsMade.set(key, { sent: JSON.stringify(body), answer })
     return [201, answer]
   }
-  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/collect|\/sample-no-good|\/contacts)?$/.exec(path)
+  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/collect|\/sample-no-good|\/contacts|\/hand-overs(?:\/([^/]+)\/wrong-address)?)?$/.exec(path)
   if (counter) {
     const made = walkIns.get(decodeURIComponent(counter[1]))
     if (!made) return pocProblem(404, 'WALK_IN_REQUEST_NOT_FOUND', 'No such request.')
     const rows = labWork.filter(work => work.walkIn?.requestId === made.request.id)
     const resultOf = labResultOf
     if (method === 'GET' && !counter[2]) {
-      return [200, { ...made, swap: rows.find(work => work.walkIn.swap)?.walkIn.swap ?? null, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, tube: work.walkIn.tube, sample: work.sample,
-        takeAgain: work.walkIn.takeAgain, checkAgain: work.walkIn.checkAgain, notForAge: work.walkIn.notForAge, ended: work.walkIn.ended, resultId: resultOf(work)?.id ?? null })) }]
+      const bill = pocBills.find(entry => entry.lines.some(line => rows.some(work => work.id === line.workItemId)))
+      return [200, { ...made, swap: rows.find(work => work.walkIn.swap)?.walkIn.swap ?? null, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, sensitive: work.walkIn.private, tube: work.walkIn.tube, sample: work.sample,
+        takeAgain: work.walkIn.takeAgain, checkAgain: work.walkIn.checkAgain, notForAge: work.walkIn.notForAge, ended: work.walkIn.ended, resultId: resultOf(work)?.id ?? null, resultVersion: resultOf(work)?.currentReleasedVersion ?? null,
+        giveOut: labGiveOut(work), privateTalkNeeded: work.walkIn.private || labNeedsDoctor(work) })),
+      handOvers: made.handOvers, bill: bill ? { id: bill.id, number: bill.number, status: bill.status, totalKobo: bill.totalKobo, dueKobo: bill.dueKobo, refundDueKobo: 0 } : null }]
     }
     if (method !== 'POST' || !counter[2]) return null
     if (!body) return NO_BODY()
-    const key = headers?.['idempotency-key']
+    const key = headers?.get?.('idempotency-key')
     const before = key && walkInsMade.get(key)
-    if (before) return before.sent === JSON.stringify(body) ? [200, { ...before.answer, ...(counter[2] === '/contacts' ? { calls: labCallsOf(rows) } : {}), replayed: true }] : pocProblem(409, 'IDEMPOTENCY_CONFLICT', 'The same key with another body.')
+    if (before && before.sent !== JSON.stringify(body)) return pocProblem(409, 'IDEMPOTENCY_CONFLICT', 'The same key with another body.')
+    if (before?.works) {
+      // A hand-over sent again: written down once, and looked at again before it is printed again.
+      const refusal = before.works.map((work, at) => labGiveOut(work)[body.form] ?? (labResultOf(work).currentReleasedVersion !== body.results[at].resultVersion ? 'RESULT_CHANGED' : null)).find(Boolean) ?? null
+      return [200, { handOverId: before.id, handedOverAt: before.at, replayed: true, refusal, content: refusal ? null : labHandOverContent(made, before.works, body.form, before.id) }]
+    }
+    if (before) return [200, { ...before.answer, ...(counter[2] === '/contacts' ? { calls: labCallsOf(rows) } : {}), replayed: true }]
+    if (counter[2].endsWith('/wrong-address')) {
+      const of = made.handOvers.find(entry => entry.id === decodeURIComponent(counter[3]))
+      if (!of || of.form !== 'file') return pocProblem(404, 'HAND_OVER_NOT_FOUND', 'No such hand-over.')
+      if (of.wrongAddress) return pocProblem(409, 'ALREADY_RECORDED', 'Written down already.')
+      if (!(String(body.reason ?? '').trim().length >= 8)) return pocProblem(400, 'VALIDATION_FAILED', 'Say what happened.')
+      of.wrongAddress = { at: iso(), by: 'Dr Tunde Bello' }
+      if (key) walkInsMade.set(key, { sent: JSON.stringify(body), answer: of })
+      return [200, of]
+    }
     const keep = answer => { if (key) walkInsMade.set(key, { sent: JSON.stringify(body), answer }); return [200, answer] }
     const about = (status, code, works) => [status, { ...pocProblem(status, code, 'These tests.')[1], errors: [{ field: 'tests', messages: works.map(work => work.id) }] }]
-    const asked = counter[2] === '/collect' ? body.samples?.map(sample => sample.workItemId) : counter[2] === '/contacts' ? body.tests?.map(test => test.workItemId) : body.workItemIds
+    const asked = counter[2] === '/collect' ? body.samples?.map(sample => sample.workItemId) : counter[2] === '/contacts' ? body.tests?.map(test => test.workItemId) : counter[2] === '/hand-overs' ? body.results?.map(result => result.workItemId) : body.workItemIds
     const works = (asked ?? []).map(id => rows.find(work => work.id === id))
     if (works.length === 0 || works.some(work => !work)) return pocProblem(400, 'VALIDATION_FAILED', 'Name the tests.')
     if (works.some(work => work.walkIn.ended)) return about(409, 'WORK_ENDED', works.filter(work => work.walkIn.ended))
@@ -1591,6 +1652,24 @@ function labRoute(method, path, { body, query, headers } = {}) {
         else Object.assign(call, { tries: (call.tries ?? 0) + 1, lastTry: { at: new Date(when).toISOString(), person: body.person, how: body.how }, warned: (call.warned ?? false) || (warning && body.reached && (body.person === 'patient' || body.person === 'guardian')) })
       }
       return keep({ calls: labCallsOf(rows) })
+    }
+    if (counter[2] === '/hand-overs') {
+      const file = body.form === 'file', child = labYears(made.details) < 18
+      const no = works.map((work, at) => [work, labGiveOut(work)[body.form] ?? (labResultOf(work).currentReleasedVersion !== body.results[at].resultVersion ? 'RESULT_CHANGED' : null)]).find(([, code]) => code)
+      if (no) return [409, { ...pocProblem(409, no[1], 'It can’t be given out.')[1], workItemId: no[0].id }]
+      const hidden = works.find(work => work.walkIn.private || labNeedsDoctor(work))
+      // An adult's critical paper may be collected: the patient is called all the same.
+      if (body.to === 'collector' ? file || !made.details.collector || works.some(work => work.walkIn.private || (child && labNeedsDoctor(work))) : body.to !== (made.details.guardian ? 'guardian' : 'patient') || (child && file)) return pocProblem(409, 'RECEIVER_NOT_ALLOWED', 'Not to this person.')
+      if (new Set(body.checked).size < 2) return pocProblem(422, 'TWO_CHECKS_NEEDED', 'Check two things.')
+      if (hidden && !body.privateTalk) return pocProblem(422, 'PRIVATE_TALK_NEEDED', 'Talk in private first.')
+      if (file ? !['whatsapp', 'email', 'other'].includes(body.way) || !body.sentTo || (body.way === 'email' && body.sentTo !== 'other_address') : body.way !== null || body.sentTo !== null || body.personPresent !== null || body.addressReadBack !== null) return pocProblem(400, 'VALIDATION_FAILED', 'Say where it goes.')
+      if (file && !body.addressReadBack) return pocProblem(422, 'READ_BACK_NEEDED', 'Read it back.')
+      if (file && !body.personPresent && body.sentTo !== 'number_on_request') return pocProblem(422, 'PERSON_MUST_BE_PRESENT', 'They must be here.')
+      const of = { id: `ho-${made.handOvers.length + 1}-${made.request.id}`, at: iso(), recordedAt: iso(), typedLater: false, by: 'Dr Tunde Bello', form: body.form, to: body.to, way: body.way, sentTo: body.sentTo,
+        testNames: works.map(work => work.testName), workItemIds: works.map(work => work.id), wrongAddress: null }
+      made.handOvers.push(of)
+      if (key) walkInsMade.set(key, { sent: JSON.stringify(body), works, id: of.id, at: of.at })
+      return [201, { handOverId: of.id, handedOverAt: of.at, replayed: false, refusal: null, content: labHandOverContent(made, works, body.form, of.id) }]
     }
     if (counter[2] === '/collect') {
       if (!body.personChecked || !body.slipSigned || (made.request.outside ? body.paperCompared !== true : body.paperCompared !== null)) return pocProblem(422, 'SAMPLE_CHECKS_NEEDED', 'Answer each check.')

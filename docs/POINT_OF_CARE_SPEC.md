@@ -122,6 +122,12 @@ is refused. The types are in `apps/patient-web/src/staff/labWalkIns.ts`.
   each with whom to try, by when, and what to say. Nobody is alarmed by it, and the page says so.
 - `POST /api/v1/lab/walk-in-requests/:id/contacts` with an `Idempotency-Key` → `{ calls }`, what is still open on the request: one
   call, try or message, or a call handed on to a colleague. A try doesn't close a call. Only what was asked is sent as done.
+- `GET /api/v1/lab/walk-in-requests/:id` also says, for each test, whether its result may be given out on paper and as a file
+  (`giveOut`: `null` is yes, else why not) and whether it is talked over in private first; who may collect it; the bill; and what was handed over.
+- `POST /api/v1/lab/walk-in-requests/:id/hand-overs` (`lab.result.share`) with an `Idempotency-Key` → `{ handOverId, handedOverAt,
+  refusal, content }`: one result as a file, or one or several on one paper. Who took it is written down first, and `content` is what to print: the
+  page draws the paper from it alone. The same key again answers the same hand-over, looked at again: `refusal` says why it may not be printed now.
+- `POST /api/v1/lab/walk-in-requests/:id/hand-overs/:handOverId/wrong-address` (`lab.result.share`): a file went to a wrong number or address.
 - **An unpaid bill never holds the sample or a result** here: the page offers "Pay later" beside the payment.
 
 **Counter hand-over (pharmacy):** `POST /api/v1/pharmacy/sales/:billId/hand-over` (`pharmacy.dispensing.create`) →

@@ -1,6 +1,9 @@
 import { formatPhone } from '@hid/ui/display'
 import { staffApi } from '../../../staff/api'
 import type { WalkInRequest, WalkInRequestTest } from '../../../staff/labWalkIns'
+import type { WorkItemBill } from '../commerce/api'
+import { waitingForCheckKobo } from '../commerce/billState'
+import { naira } from '../commerce/money'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import type { SampleLabel } from './labPrint'
 import { stampText } from './labText'
@@ -61,3 +64,10 @@ export const tubeLabels = (request: WalkInRequest, person: LabPerson, tests: rea
     key, name: person.name, ageSex: ageSex(person), test: inTube.map(test => test.testName).join(', '), tube,
     requestNumber: request.request.number, date: stampText(inTube[0]!.sample!.collectedAt),
   }))
+
+/** What is still to pay, as the bill was last read: said beside the request, and never in the way of the sample or the result. */
+export function owed(bill: NonNullable<WorkItemBill>): string {
+  const waiting = waitingForCheckKobo(bill)
+  const due = bill.dueKobo > 0 ? bill.status === 'part_paid' ? `Part paid, ${naira(bill.dueKobo)} left.` : `Unpaid: ${naira(bill.dueKobo)}.` : ''
+  return [due, waiting > 0 ? `${naira(waiting)} by transfer isn’t confirmed yet.` : ''].filter(Boolean).join(' ')
+}

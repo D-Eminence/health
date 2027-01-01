@@ -35,7 +35,7 @@ const WORDS = new Set([...TESTS, `
   .flatMap(names => names.split(/[\s/]+/)).map(word => word.replace(/^\d+/, '')).filter(Boolean))
 
 /** "Full blood count (FBC)", "FBC and malaria parasite test": each name in it has to be on the list. */
-function everydayTest(test: string): boolean {
+export function everydayTest(test: string): boolean {
   const whole = test.trim().toLowerCase().replace(/\s+/g, ' ')
   if (TESTS.has(whole)) return true
   const names = whole.split(/[()[\],+&/]|\band\b/).map(name => name.trim()).filter(Boolean)
@@ -60,9 +60,18 @@ export const CRITICAL_ON_PAPER = 'Needs a doctor now: on paper, and call the pat
 export const CHILD_ON_PAPER = 'Under 18: on paper only. Hand it to their parent or guardian, in private.'
 export const PRIVATE_ON_PAPER = 'On paper only. Hand it to the patient, in private.'
 
+const isCritical = (lines: readonly SlipLine[], critical: boolean) => critical || lines.some(line => line.flag === 'critical_candidate')
+/**
+ * Whether these results are for the patient alone, or for the adult with a child: nobody else collects the paper. So is everything
+ * that isn't known to be an everyday result, that of somebody whose age nobody knows, and a child's that needs a doctor now. An
+ * adult's may be collected, and the patient is called all the same.
+ */
+export const forThemAlone = (ageYears: number | null, lines: readonly SlipLine[], critical = false): boolean =>
+  !(ageYears !== null && (ageYears >= 18 || !isCritical(lines, critical))) || !lines.every(line => everydayTest(line.test) && everydayWords(line))
+
 /** Why these results don't leave as a file, in the words the page says it with; null where they may. An age nobody knows may be a child's. `critical`: there is a call to make about it. */
 export function onPaperOnly(ageYears: number | null, lines: readonly SlipLine[], critical = false): string | null {
-  if (critical || lines.some(line => line.flag === 'critical_candidate')) return CRITICAL_ON_PAPER
+  if (isCritical(lines, critical)) return CRITICAL_ON_PAPER
   if (ageYears === null) return PRIVATE_ON_PAPER
   if (!(ageYears >= 18)) return CHILD_ON_PAPER
   return lines.every(line => everydayTest(line.test) && everydayWords(line)) ? null : PRIVATE_ON_PAPER

@@ -34,14 +34,22 @@ export function usePrint() {
     if (!paper) return
     return paper.job.run(area.current, () => setPaper(current => current?.round === paper.round ? null : current), paper.job.tell)
   }, [paper])
-  /** For a paper that is ready only after a read: then `print` it, or `cancel` the job. */
-  const start = useCallback((kind: PaperKind): Started => ({ ...startPrint(PAPERS[kind]), tell: tell() }), [tell])
+  /**
+   * For a paper that is ready only after a read: then `print` it, or `cancel` the job. `onLost`: it wasn't printed after all, also
+   * where that is known only after something newer was said or `quiet` was called.
+   */
+  const start = useCallback((kind: PaperKind, onLost?: () => void): Started => {
+    const say = tell()
+    return { ...startPrint(PAPERS[kind]), tell: what => { say(what); if (what !== 'page') onLost?.() } }
+  }, [tell])
+  /** Says no more of the last paper: the button that prints it again has gone. */
+  const quiet = useCallback(() => { tell() }, [tell])
   /** Prints a paper from the press that asks for it, or with the job `start` made in that press. */
   const print = useCallback((kind: PaperKind, node: ReactNode, job: Started = start(kind)) => {
     setPaper(current => ({ kind, node, round: (current?.round ?? 0) + 1, job }))
   }, [start])
   const shown = paper ? <div ref={area} data-lab-print={paper.kind} aria-hidden="true" className="hidden print:block">{paper.node}</div> : null
-  return { print, start, notPrinted, area: shown }
+  return { print, start, quiet, notPrinted, area: shown }
 }
 
 /** What a sample label says: who, their age and sex, the test, the request number and the date. */
