@@ -100,6 +100,11 @@ describe.each(['modal', 'drawer'] as const)('a %s of a page in the shell', kind 
     expect(document.activeElement).toBe(opener)
   })
 
+  it('takes focus in its first box that can be typed in, never on one that is switched off', () => {
+    render(<Modal open title="Demo" onClose={() => undefined}><input aria-label="Counted in" disabled /><select aria-label="Unit" disabled /><input aria-label="How many" /></Modal>)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'How many' }))
+  })
+
   it('closes one at a time with Escape: the question first, with focus back on what asked it', () => {
     render(<Shell><Counter kind={kind} /></Shell>)
     openPayment()

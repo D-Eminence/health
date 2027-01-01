@@ -107,7 +107,7 @@ export function Modal({ open: asked, onClose, title, description, children, foot
     document.addEventListener('keydown', onKey)
     const previous = document.activeElement as HTMLElement | null
     const box = ref.current
-    ;(box?.querySelector<HTMLElement>('[autofocus],input:not([type=hidden]),select,textarea') ?? box?.querySelector<HTMLElement>('button'))?.focus()
+    ;(box?.querySelector<HTMLElement>('[autofocus],input:not([type=hidden]):not(:disabled),select:not(:disabled),textarea:not(:disabled)') ?? box?.querySelector<HTMLElement>('button'))?.focus()
     return () => { document.removeEventListener('keydown', onKey); previous?.focus?.() }
   }, [open])
   if (!open) return null

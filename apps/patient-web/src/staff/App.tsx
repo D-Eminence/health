@@ -1073,7 +1073,12 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
   const deleteLabel = `Sign out and delete ${listed ?? 'them'}`
   return <div className="staff-sign-out-prompt-backdrop">
     <section ref={prompt} role="alertdialog" aria-modal="true" aria-labelledby="staff-sign-out-prompt-title" aria-describedby="staff-sign-out-prompt-text" className="staff-sign-out-prompt"
-      onKeyDown={event => { if (event.key === 'Escape' && !sending) answerSignOut('stay') }}>
+      onKeyDown={event => {
+        if (event.key !== 'Escape') return
+        // The dialog under this question never hears it: it would close too, with what was typed in it.
+        event.stopPropagation()
+        if (!sending) answerSignOut('stay')
+      }}>
       <h2 id="staff-sign-out-prompt-title">Sign out?</h2>
       <div id="staff-sign-out-prompt-text" className="staff-sign-out-prompt-text">
         {waiting > 0 && <p>{these}</p>}
