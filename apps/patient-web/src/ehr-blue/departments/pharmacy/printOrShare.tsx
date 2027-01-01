@@ -132,6 +132,9 @@ export function PrintOrShare({ sale, receipt, list, onKept }: {
   const shown: Paper = list ? picked : 'receipt'
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ words: string; problem: boolean } | null>(null)
+  /** On a phone the bar with "New sale" lies over the place under the buttons: what came of a press is brought above it. */
+  const answer = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (said) answer.current?.scrollIntoView?.({ block: 'nearest' }) }, [said])
   const [canShare] = useState(() => canSharePdf())
   const shareWord = canShare ? SHARE_WORD[shown] : SAVE_WORD
   /** The PDF made last, and the words of the paper it is of: pressed again, the same paper is shared at once. */
@@ -193,7 +196,7 @@ export function PrintOrShare({ sale, receipt, list, onKept }: {
       <Button icon={canShare ? Share2 : Download} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={event => void share(event.currentTarget)}>
         {busy ? 'Making the PDF…' : shareWord}</Button>
     </div>
-    <div role="status" aria-live="polite" className="print:hidden">{said ? <p className={`m-0 text-[14px] font-medium ${said.problem ? 'text-danger-ink' : 'text-ink'}`}>{said.words}</p> : null}</div>
+    <div ref={answer} role="status" aria-live="polite" className="scroll-mb-44 print:hidden">{said ? <p className={`m-0 text-[14px] font-medium ${said.problem ? 'text-danger-ink' : 'text-ink'}`}>{said.words}</p> : null}</div>
     <p className="m-0 text-[13px] text-ink-2 print:hidden">{canShare ? 'Share opens the apps on this device, like WhatsApp or Gmail. ' : ''}Health ID sends nothing. Check the number or email before you send. Anyone with the file can read it.</p>
   </section>
 }

@@ -402,6 +402,19 @@ describe('sharing', () => {
     expect(screen.queryByText('This is the only copy of the directions')).toBeNull()
   })
 
+  it('brings what came of it into view: on a phone the bar of “New sale” lies over that place', async () => {
+    const seen: string[] = []
+    Element.prototype.scrollIntoView = function into(this: Element) { seen.push(this.textContent ?? '') }
+    try {
+      shares(async () => {})
+      open()
+      await direct()
+      await toDone()
+      await press('Medicine list'); await press('Share list')
+      expect(seen).toContain('Finish sending it in the app you picked.')
+    } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') }
+  })
+
   it('with no network for a part of it: says that the PDF could not be made, and Print is still there', async () => {
     shares(async () => {})
     pdf.paperPdf.mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module'))
