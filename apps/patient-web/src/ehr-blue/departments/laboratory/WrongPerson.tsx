@@ -40,23 +40,26 @@ const NOT_LOOKED_AT = 'Nothing was saved: the request couldn’t be looked at ag
 const REASON_MIN = 8
 const REASON_MAX = 500
 
-/** A request with the results of its tests as the laboratory has them; one that couldn't be read isn't among them. */
-interface Opened { readonly request: WalkInRequest; readonly results: ReadonlyMap<string, LabResult> }
+/** A request with the results of its tests as the laboratory has them; one that couldn't be read isn't among them. `urgent`: whose checker said that it needs a doctor now. */
+interface Opened { readonly request: WalkInRequest; readonly results: ReadonlyMap<string, LabResult>; readonly urgent: ReadonlySet<string> }
 
-async function readResults(facilityId: string, { tests }: WalkInRequest): Promise<Opened['results']> {
-  const found = await Promise.all(tests.filter(test => test.resultId && !test.ended).map(async test => {
+async function readResults(facilityId: string, { tests }: WalkInRequest): Promise<Omit<Opened, 'request'>> {
+  const results = new Map<string, LabResult>(), urgent = new Set<string>()
+  await Promise.all(tests.filter(test => test.resultId && !test.ended).map(async ({ workItemId, resultId, giveOut }) => {
+    if (giveOut?.file === 'CRITICAL_PAPER_ONLY') urgent.add(workItemId)
     try {
-      const { accessionId } = await staffApi.labWorkItem(facilityId, test.workItemId)
+      const { accessionId, walkIn } = await staffApi.labWorkItem(facilityId, workItemId)
+      if (walkIn?.call?.about === 'critical') urgent.add(workItemId)
       const { executions } = await readRecord(facilityId, accessionId!, true)
-      const result = executions.find(execution => execution.result?.id === test.resultId)?.result
-      return result ? [[test.workItemId, result] as const] : []
-    } catch { return [] }
+      const result = executions.find(execution => execution.result?.id === resultId)?.result
+      if (result) results.set(workItemId, result)
+    } catch { /* The page says that it can't be shown. */ }
   }))
-  return new Map(found.flat())
+  return { results, urgent }
 }
 async function readOpened(facilityId: string, requestId: string, signal?: AbortSignal): Promise<CommerceResult<Opened>> {
   const came = await readWalkInRequest(facilityId, requestId, signal)
-  return came.ok ? { ok: true, data: { request: came.data, results: await readResults(facilityId, came.data) } } : came
+  return came.ok ? { ok: true, data: { request: came.data, ...await readResults(facilityId, came.data) } } : came
 }
 
 const open = ({ tests }: WalkInRequest) => tests.filter(test => !test.ended)
@@ -158,8 +161,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
     setSending(false)
   }
 
-  // What its checker said is known by how it may be given out.
-  if (ended) return page(<Ended answer={ended} now={now} urgent={test => answers.get(keyOf(test)) === true || test.giveOut?.file === 'CRITICAL_PAPER_ONLY'} />)
+  if (ended) return page(<Ended answer={ended} now={now} urgent={test => answers.get(keyOf(test)) === true || now.urgent.has(test.workItemId)} />)
   const toRequest = <Button variant="primary" className="self-start" to={requestHref(id)}>Back to the request</Button>
   if (tests.length === 0) return page(<>
     {requestBanner(request.details)}

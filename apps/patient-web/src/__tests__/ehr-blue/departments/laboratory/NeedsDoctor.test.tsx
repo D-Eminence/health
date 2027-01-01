@@ -475,6 +475,28 @@ describe('whoever takes a walk-in’s result back', () => {
       expect(last().slice(1, 3).concat(last()[4])).toEqual([second, 'result_not_reliable', true])
     })
 
+  it('is shown the way to end the whole request, where the result is another person’s', async () => {
+    session.facility = fakeFacility([...LAB, 'lab.walk-in.create'])
+    await open()
+    const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
+    const way = () => within(sheet).queryByRole('link', { name: 'Wrong person' })
+    reason(); expect([way(), text().includes('use Wrong person instead')]).toEqual([null, false])
+    fireEvent.click(screen.getByRole('radio', { name: 'This result belongs to another person' }))
+    expect(within(sheet).getByText('This request was made here, so use Wrong person instead: it ends the whole request, and takes back each result.')).toBeTruthy()
+    expect(way()!.getAttribute('href')).toBe('/provider/laboratory/requests/lr-1/wrong-person')
+    // It is asked for all the same: some results may be another person's, and the rest not.
+    answer('No'); api.withdrawLabResult.mockRejectedValueOnce(refusal(409, 'USE_WRONG_PERSON'))
+    await click(WITHDRAW, sheet)
+    expect(within(sheet).getByRole('alert').textContent).toContain('The result was not withdrawn. This request was made here, so use Wrong person instead')
+  })
+
+  it('isn’t shown it for a hospital’s order', async () => {
+    await open(checked(), item(undefined, 'patient-1'))
+    await click(new RegExp(`^${WITHDRAW}`)); await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('radio', { name: 'This result belongs to another person' }))
+    expect(text()).not.toContain('Wrong person')
+  })
+
   it('isn’t told to press again where the value is another one by then, and was checked', async () => {
     await open()
     const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
