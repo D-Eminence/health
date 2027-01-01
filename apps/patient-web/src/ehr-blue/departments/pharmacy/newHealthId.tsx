@@ -23,6 +23,7 @@ import { ENROLL_WITHOUT_NIN, LINK_REASON_LABEL } from '../registration/registrat
 import { OwnRegistrations, readOwnUnfinished, startedOn } from './ownRegistrations'
 import type { MadeHealthId } from './walkIn'
 import '../commerce/commerce.css'
+import { useNotPrinted } from '../../../print/notPrinted'
 import { printReceipt } from '../../../print/printPaper'
 
 /*
@@ -1202,6 +1203,7 @@ const UNSENT = {
 export function MadeHealthIdPanel({ idBase, made }: { readonly idBase: string; readonly made: MadeHealthId }) {
   const { facility } = useDeptAccess()
   const unsent = UNSENT[made.sent ?? 'no']
+  const { tell, notPrinted } = useNotPrinted()
   const madeFor = made.registered ? 'Registered as' : 'Health ID for'
   return <div className="flex flex-col gap-4">
     <div className="flex flex-col items-start gap-2 rounded-xl bg-success-soft/60 px-5 py-4 ring-1 ring-inset ring-line">
@@ -1211,7 +1213,8 @@ export function MadeHealthIdPanel({ idBase, made }: { readonly idBase: string; r
       <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{made.email
         ? <>Sent to {made.email}. They can sign in and see their records.</>
         : unsent.shown}</p>
-      <Button icon={Printer} onClick={event => printReceipt(event.currentTarget, 'health-id')}>Print slip</Button>
+      <Button icon={Printer} onClick={event => printReceipt(event.currentTarget, 'health-id', tell())}>Print slip</Button>
+      {notPrinted}
     </div>
     <section data-receipt-print="health-id" aria-hidden="true" className="hidden print:block">
       <div className="flex flex-col gap-2 p-4 text-black">

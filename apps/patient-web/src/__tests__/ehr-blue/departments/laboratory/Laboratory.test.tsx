@@ -821,6 +821,14 @@ describe('sample custody', () => {
       .toEqual(['ACC-2026-000123 · 1 Sep 2026, 09:10', 'ACC-2026-000123 · 30 Dec 2026, 10:00'])
   })
 
+  it('says when the browser didn’t print a label', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('refused') })
+    await openAccession(CUSTODY, accession([specimen('required')]))
+    fireEvent.click(screen.getByRole('button', { name: 'Print label' }))
+    expect(within(stageCard()).getByText('Not printed. Print it again.')).toBeTruthy()
+    print.mockRestore()
+  })
+
   it('sends nothing when the patient check is cancelled', async () => {
     await openAccession(CUSTODY, accession([specimen('required')]))
     fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))

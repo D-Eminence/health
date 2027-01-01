@@ -509,7 +509,7 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
   const [problem, setProblem] = useState('')
   const made = useRef(new Map<string, LabAccession>())
   const [done, setDone] = useState<readonly LabAccession[] | null>(null)
-  const { print, area } = usePrint()
+  const { print, notPrinted, area } = usePrint()
   const can = permissions.includes('lab.accession.create') && permissions.includes('lab.specimen.collect')
 
   function check(event: FormEvent) {
@@ -569,6 +569,7 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
         <ul className="m-0 flex list-none flex-col gap-2 p-0">{labels.map(label => <li key={label.key}
           className="rounded-lg px-3 py-2 text-[14px] ring-1 ring-inset ring-line"><strong>{label.name}</strong> · {label.ageSex}<br />{label.test} · <span className="tabular">{label.requestNumber}</span></li>)}</ul>
         <FormActions sticky={false}>
+          {notPrinted}
           <Button icon={Printer} onClick={() => print('label', <Labels labels={labels} />)}>{labels.length > 1 ? 'Print labels' : 'Print label'}</Button>
           <Button variant="primary" size="lg" iconRight={ArrowRight} onClick={() => onCollected(done)}>Done</Button>
         </FormActions>

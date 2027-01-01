@@ -28,6 +28,17 @@ export function sameScientistCheck(revision: LabResultRevision): { readonly text
 }
 
 /**
+ * For a printout of a corrected result: which one it replaces, as an earlier paper of it may still be about. Null where no
+ * earlier version was released.
+ */
+export function replacesReleased(revisions: readonly LabResultRevision[], shown: LabResultRevision): string | null {
+  const before = revisions.filter(revision => revision.version < shown.version && (revision.releaseStatus === 'released' || revision.releasedAt))
+    .sort((one, other) => other.version - one.version)[0]
+  if (!before) return null
+  return before.releasedAt ? `Corrected result: replaces the one released on ${formatDateTime(before.releasedAt)}.` : 'Corrected result: replaces an earlier one.'
+}
+
+/**
  * Whether the versions shown skip a number. A released view keeps each
  * revision's stored version (hid-system lab-executions.service.ts releasedView),
  * so a gap is a revision that was never released, whose value is not returned.

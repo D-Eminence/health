@@ -6,7 +6,7 @@ import { FormPage, PageState, Value } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, EmptyState, Input, PageHeader } from '../../../kasuwa/ui'
 import { staffApi, type LabExecution, type LabResultRevision, type LabWorkItem } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
-import { SAME_SCIENTIST, sameScientistCheck } from '../../../staff/labRevisions'
+import { SAME_SCIENTIST, replacesReleased, sameScientistCheck } from '../../../staff/labRevisions'
 import { isWithdrawn, withdrawnVersion } from '../../../staff/labWithdrawal'
 import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
 import { labCounterOpen } from '../commerce/served'
@@ -110,7 +110,7 @@ function givenOut(executions: readonly LabExecution[]) {
   const correcting = executions.filter(execution => correctionWaiting(execution.result))
   const lines: SlipLine[] = released.map(({ execution, revision }) => ({
     key: execution.id, test: execution.test.name, value: revisionText(revision), text: revision.resultType === 'text', unit: revision.unit,
-    range: revision.referenceRange, flag: revision.abnormalFlag,
+    range: revision.referenceRange, flag: revision.abnormalFlag, corrected: replacesReleased(execution.result!.revisions, revision),
   }))
   return { released, correcting, givable: released.length > 0 && correcting.length === 0, lines }
 }
@@ -131,7 +131,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   const shown = givenOut(record.executions)
   const { released, correcting, givable } = shown
   const withdrawn = record.executions.filter(execution => execution.result && isWithdrawn(execution.result))
-  const { print, start, area } = usePrint()
+  const { print, start, notPrinted: lost, area } = usePrint()
   const focus = useFocusById()
   const [checking, setChecking] = useState(false)
   const [notPrinted, setNotPrinted] = useState('')
@@ -175,6 +175,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
       <div className="flex flex-col gap-4 p-5">
         <div role="status" className="empty:hidden">{checking ? <p className="m-0 text-[14px] text-ink-3">Reading the result again before printing…</p> : null}</div>
         {notPrinted ? <Alert intent="warning" title="Not printed">{notPrinted}</Alert> : null}
+        {lost}
         {correcting.length > 0 ? <Alert intent="warning" title="A correction is waiting to be checked">
           {correcting.map(execution => execution.test.name).join(', ')}: the result below is being corrected. Don’t print or give it out until the
           correction is checked and released.</Alert> : null}
@@ -185,12 +186,13 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
           ? 'The lab withdrew this result. There is no released result to show.' : 'No released result to show.'}</p> : null}
         {released.length > 0 ? withdrawn.map(execution => <p key={execution.id} className="m-0 text-[15px] text-ink-2">{execution.test.name}: the lab withdrew this result.</p>) : null}
         {released.length > 0 ? <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
-          {released.map(({ execution, revision }) => <li key={execution.id} className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0">
+          {released.map(({ execution, revision }, index) => <li key={execution.id} className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0">
             <span className="text-[15px] font-medium text-ink">{execution.test.name}</span>
             <span className="text-[19px]"><Value value={revisionText(revision)} unit={revision.unit} flag={flagLevel(revision.abnormalFlag)} lines={revision.resultType === 'text'} /></span>
             <span className="text-caption text-ink-3">{[revision.referenceRange ? `Reference range ${revision.referenceRange}` : null,
               revision.releasedAt ? `Released ${stampText(revision.releasedAt)}` : null].filter(Boolean).join(' · ')}</span>
             {sameScientistCheck(revision) ? <span className="text-caption text-ink-2">{SAME_SCIENTIST}</span> : null}
+            {shown.lines[index]?.corrected ? <span className="text-caption text-ink-2">{shown.lines[index].corrected}</span> : null}
           </li>)}
         </ul> : null}
       </div>

@@ -215,7 +215,7 @@ function showPdf(tab: Window, pdf: Blob) {
   setTimeout(() => URL.revokeObjectURL(address), PDF_ADDRESS_MS)
 }
 
-/** The paper as a PDF in `tab`; the page prints itself instead if the PDF cannot be made. */
+/** The paper as a PDF in `tab`; the page prints itself instead if the PDF cannot be made, where the paper is still on it. */
 function pdfPrint(paper: PaperPrint, tab: Window): PrintJob {
   let started = false
   // Ends the paper while its PDF is made, and not once it is shown or the page prints itself.
@@ -255,6 +255,11 @@ function pdfPrint(paper: PaperPrint, tab: Window): PrintJob {
           making = null
           logger.warn('A paper could not be made into a PDF; the page prints itself.', { reason: error instanceof Error ? error.name : 'unknown' })
           close()
+          // Its page was left meanwhile: the page that is open now isn't this paper.
+          if (!root.isConnected) {
+            tell?.('refused')
+            return done()
+          }
           tell?.('page')
           pagePrint(paper, true).run(root, done, tell)
         })
@@ -293,9 +298,9 @@ export function startPrint(paper: PaperPrint): PrintJob {
   return pdfPrint(paper, tab)
 }
 
-/** Prints a paper that is on the page already (a receipt), from the click that asks for it. */
-export function printPaper(root: Element | null, paper: PaperPrint): void {
-  startPrint(paper).run(root, () => {})
+/** Prints a paper that is on the page already (a receipt), from the click that asks for it. `tell`: as for a job's `run`. */
+export function printPaper(root: Element | null, paper: PaperPrint, tell?: (what: PdfLost) => void): void {
+  startPrint(paper).run(root, () => {}, tell)
 }
 
 /** Which slip a point-of-care Print button prints: a bill's receipt, the slip for a Health ID just made, or a sale's Medicine list. */
@@ -323,6 +328,6 @@ export function receiptFor(from: Element | null, kind: ReceiptKind = 'receipt'):
 }
 
 /** Prints the receipt (or a new Health ID's slip, or the Medicine list) nearest the Print button pressed, and only that. */
-export function printReceipt(button: Element | null, kind: ReceiptKind = 'receipt'): void {
-  printPaper(receiptFor(button, kind), SLIP_PAPER[kind])
+export function printReceipt(button: Element | null, kind: ReceiptKind = 'receipt', tell?: (what: PdfLost) => void): void {
+  printPaper(receiptFor(button, kind), SLIP_PAPER[kind], tell)
 }

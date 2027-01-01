@@ -661,6 +661,13 @@ describe('Appointments in the frame', () => {
     expect(paper.textContent).toContain('Contains patient phone numbers. Keep it at the desk and shred it after use.')
     expect(paper.textContent).not.toMatch(/https?:|www\.|\/provider|localhost|\.com\b/i)
     expect(paper.querySelector('a')).toBeNull()
+    // The browser refuses the next one: said on the page.
+    act(() => { window.dispatchEvent(new Event('afterprint')) })
+    print.mockImplementationOnce(() => { throw new Error('refused') })
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+    expect(screen.getByText('Not printed. Print it again.')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+    expect(screen.queryByText('Not printed. Print it again.')).toBeNull()
     // The list on screen is not the paper; the paper goes once it has printed.
     expect(screen.getByRole('table').closest('[data-call-list-print]')).toBeNull()
     act(() => { window.dispatchEvent(new Event('afterprint')) })

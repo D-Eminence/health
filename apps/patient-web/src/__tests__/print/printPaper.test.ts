@@ -352,6 +352,22 @@ describe('Safari and every browser on an iPhone or iPad: a PDF in a new tab', ()
     expect(tab.location.replace).not.toHaveBeenCalled()
   })
 
+  it('prints nothing when the PDF cannot be made and the page with the paper was left meanwhile: another page is open now', async () => {
+    browser(SAFARI)
+    const tab = fakeTab()
+    vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    let failed: (reason: unknown) => void = () => {}
+    paperPdf.mockReturnValue(new Promise((_made, fail) => { failed = fail }))
+    const [root, done, tell] = [paper(), vi.fn(), vi.fn()]
+    startPrint({ size: 'slip', kind: 'Receipt' }).run(root, done, tell)
+    await vi.waitFor(() => expect(paperPdf).toHaveBeenCalled())
+    root.remove()
+    failed(new Error('no font'))
+    await vi.waitFor(() => expect(done).toHaveBeenCalledOnce())
+    expect([print.mock.calls.length, tell.mock.calls, tab.close.mock.calls.length]).toEqual([0, [['refused']], 1])
+  })
+
   it('knows whether its tab was closed, and says so where that was while the PDF was made', async () => {
     browser(SAFARI)
     const tab = fakeTab()

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type * as BlueRoutes from '../../../../ehr-blue/routes'
 import type * as PrintPaper from '../../../../print/printPaper'
 import { REAL_FACILITY, SESSION, facility, json, openStaffApp, problem, serve, sessionAt, where, type Sent } from '../../frame/blueHarness'
@@ -310,7 +310,7 @@ describe('Emergency department board in the frame', () => {
     fireEvent.click(within(wristband).getByRole('button', { name: 'Print wristband' }))
     expect(pagePrint).not.toHaveBeenCalled()
     expect(printed).toHaveBeenCalledOnce()
-    const [paper, kind] = printed.mock.calls[0]! as [HTMLElement, unknown]
+    const [paper, kind, tell] = printed.mock.calls[0]! as [HTMLElement, unknown, (what: string) => void]
     expect(kind).toEqual({ size: 'slip', kind: 'Wristband' })
     // The slip alone: the facility's print header, the label and the Health ID, hidden on screen and from screen readers.
     expect(paper.getAttribute('data-receipt-print')).toBe('health-id')
@@ -318,6 +318,8 @@ describe('Emergency department board in the frame', () => {
     expect(paper.querySelector('[data-print-header]')?.textContent).toContain('Fictional Hospital')
     expect(paper.textContent).toContain('Unknown patient U-0007')
     expect(paper.textContent).toContain('HID-ZZZZ77')
+    act(() => { tell('refused') })
+    expect(within(wristband).getByText('Not printed. Print it again.')).toBeDefined()
     noIdentityInAddresses()
   })
 

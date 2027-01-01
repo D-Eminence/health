@@ -155,6 +155,10 @@ describe.each(Object.entries(PAGES))('the health details on the card: %s', (page
     const button = within(card()).getByRole('button', { name: /, all allergies: / })
     expect(button.getAttribute('title')).toBe(text)
     expect(button.textContent).toContain(`, all allergies: ${text}. Open the list.`)
+    // Paper opens nothing: there it stands whole under the card, and only there.
+    const printed = card().nextElementSibling as HTMLElement
+    expect([...printed.children].map(line => line.textContent)).toEqual(['Allergies', text])
+    expect([printed.className.split(' ').filter(name => ['hidden', 'print:block'].includes(name)), printed.getAttribute('aria-hidden')]).toEqual([['hidden', 'print:block'], 'true'])
     const { list, text: shown } = await opened()
     expect(shown).toBe(text)
     // At the end of the page's shell, not in the card's column: that stays in view on a computer, and the page's top bar lay
@@ -179,6 +183,24 @@ describe.each(Object.entries(PAGES))('the health details on the card: %s', (page
     if (page === 'Profile') expect(asked(sent, RECORDS)).toBe(0)
     await waitFor(() => expect(within(card()).queryByText(LOADING)).toBeNull())
     expect(within(card()).queryByText(UNAVAILABLE)).toBeNull()
+  })
+})
+
+describe('the card on paper', () => {
+  const under = () => [...(card().nextElementSibling?.children ?? [])].map(line => line.textContent)
+  it('says under old allergies that they are old', async () => {
+    await PAGES.Profile({ health: never, old: OLD })
+    await waitFor(() => expect(under()).toEqual(['Allergies', 'Penicillin', 'From your old Health ID account. Check it and save it in your profile.']))
+  })
+
+  it('has nothing under it where there are no allergies, or where they aren’t known', async () => {
+    const { view } = await PAGES.Profile({ health: { ...own, allergies: null }, old: null })
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'B+'], ['Genotype', 'AA']]))
+    expect(card().nextElementSibling).toBeNull()
+    view.unmount()
+    await PAGES.Profile({ health: 'fails', old: OLD })
+    await unavailable()
+    expect(card().nextElementSibling).toBeNull()
   })
 })
 
@@ -408,7 +430,7 @@ describe('the list of allergies the card opens', () => {
     const { view } = await PAGES.Profile({ health: never, old: OLD })
     await waitFor(() => expect(facts()).toHaveLength(3))
     await press(within(card()).getByRole('button', { name: /all allergies: Penicillin/ }))
-    expect(screen.getByText('From your old Health ID account. Check it and save it in your profile.')).toBeTruthy()
+    expect(within(screen.getByRole('dialog')).getByText('From your old Health ID account. Check it and save it in your profile.')).toBeTruthy()
     expect(screen.queryByText('On your card, and shown to clinicians you share your records with.')).toBeNull()
     view.unmount()
     await PAGES.Profile({ health: own, old: OLD })

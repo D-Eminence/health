@@ -446,6 +446,32 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
       printing.mockRestore()
     })
 
+    it('says when the browser didn’t print it', async () => {
+      const printing = vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('refused') })
+      await openResult(publishedResult())
+      fireEvent.click(await screen.findByRole('button', { name: 'Print' }))
+      expect(await screen.findByText('Not printed. Print it again.')).toBeTruthy()
+      expect(document.querySelector('[data-lab-print="slip"]')).toBeNull()
+      printing.mockRestore()
+    })
+
+    it('says of a corrected result, on the page and on its paper, when the one it replaces was released', async () => {
+      const printing = vi.spyOn(window, 'print').mockImplementation(() => {})
+      const released = { verificationStatus: 'verified' as const, releaseStatus: 'released' as const }
+      await openResult(draftResult({ status: 'released', verificationStatus: 'verified', currentVersion: 3, currentReleasedVersion: 3, revisions: [
+        revision({ version: 1, ...released, releasedAt: '2026-10-09T12:00:00.000Z' }), revision({ version: 2, releasedAt: null }),
+        revision({ version: 3, ...released, numericValue: 11.7, releasedAt: '2026-10-10T08:30:00.000Z' })] }))
+      const words = 'Corrected result: replaces the one released on 9 Oct 2026, 13:00.'
+      expect(await screen.findByText(words)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+      await waitFor(() => expect(printing).toHaveBeenCalledTimes(1))
+      // Under its result, over the whole width of the paper.
+      const rows = [...document.querySelectorAll('[data-lab-print="slip"] tbody tr')]
+      expect(rows.map(row => [...row.children].map(cell => cell.textContent))).toEqual([['Hemoglobin', '11.7 g/dL', '12.0-15.5', 'Low'], [words]])
+      expect(rows[1]!.firstElementChild!.getAttribute('colspan')).toBe('4')
+      printing.mockRestore()
+    })
+
     describe('printed from a page left open', () => {
       const print = async () => {
         const printing = vi.spyOn(window, 'print').mockImplementation(() => {})
@@ -846,6 +872,10 @@ describe('lab launch: phone width', () => {
     expect(api.transitionSpecimen.mock.calls.map(call => call[5])).toEqual(['2026-09-01T08:10:00.000Z', undefined])
     fireEvent.click(await screen.findByRole('button', { name: 'Print labels' }))
     expect([...document.querySelectorAll('[data-lab-label]')].map(label => label.lastElementChild!.textContent)).toEqual(['ACC-w-1 · 1 Sep 2026, 09:10', 'ACC-w-2 · 3 Nov 2026, 10:05'])
+    act(() => { window.dispatchEvent(new Event('afterprint')) })
+    vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('refused') })
+    fireEvent.click(screen.getByRole('button', { name: 'Print labels' }))
+    expect(screen.getByText('Not printed. Print it again.')).toBeTruthy()
   })
 
   it('keeps New request’s buttons in place on a phone, so they never cover the Total', async () => {

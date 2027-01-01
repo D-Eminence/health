@@ -300,6 +300,31 @@ describe('leaving the case view while a Health ID is made', () => {
     expect(onBack).toHaveBeenCalledTimes(1)
   })
 
+  it('says under the button pressed that the slip wasn’t printed, and holds Back for the claim code until it is', async () => {
+    api.createUnverifiedOutreachHealthId.mockResolvedValue(MADE)
+    const { onBack } = renderWithWaysOut()
+    const region = await createWithNoEmail()
+    await within(region).findByText('K7Q-4MZ')
+    const said = () => screen.queryAllByText('Not printed. Print it again.')
+    print.mockImplementation(() => { throw new Error('refused') })
+    await press(within(region).getByRole('button', { name: 'Print slip' }))
+    expect(said().map(line => region.contains(line))).toEqual([true])
+    await press(backButton())
+    expect(onBack).not.toHaveBeenCalled()
+    expect(within(region).getByRole('button', { name: 'I’ve written it down' })).toBeTruthy()
+    // The same from the button at the top of the page, which says it there.
+    await press(screen.getAllByRole('button', { name: 'Print slip' })[0]!)
+    expect(said().map(line => region.contains(line))).toEqual([false])
+    await press(backButton())
+    expect(onBack).not.toHaveBeenCalled()
+    print.mockImplementation(() => undefined)
+    await press(within(region).getByRole('button', { name: 'Print slip' }))
+    expect(said()).toEqual([])
+    await act(async () => { window.dispatchEvent(new Event('afterprint')) })
+    await press(backButton())
+    expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
   it('lets Back go once the slip is printed, and the slip says until when the claim code works', async () => {
     api.createUnverifiedOutreachHealthId.mockResolvedValue(MADE)
     const { onBack } = renderWithWaysOut()

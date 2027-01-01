@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { isHidApiError, retryAfterSeconds } from '@hid/http'
 import { EhrInput } from '@hid/ui/ehr'
 import { Copy, IdCard, Printer } from 'lucide-react'
@@ -152,7 +152,7 @@ interface CodeStep {
   readonly attempt: { readonly signature: string; readonly key: string } | null
 }
 
-export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintSlip, onHold, onToCheck, onRefusedUnder18, auto = false, group = true }: {
+export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintSlip, notPrinted, codePrinted = false, onHold, onToCheck, onRefusedUnder18, auto = false, group = true }: {
   readonly facilityId: string
   readonly item: OutreachCase
   /**
@@ -171,8 +171,11 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
    * included, so the slip can print it; the claim code is held in memory only, never stored.
    */
   readonly onCreated: (made?: MadeHere) => void
-  /** "Print slip", once a Health ID is shown. */
+  /** "Print slip", once a Health ID is shown; `notPrinted`: the line that says it wasn't printed, for under its button. */
   readonly onPrintSlip?: () => void
+  readonly notPrinted?: ReactNode
+  /** Whether the claim code shown is on a slip sent to print. */
+  readonly codePrinted?: boolean
   /**
    * What leaving the view must wait for, as it changes: while a confirm or a create with no email is sent (a page left
    * then loses the answer, and with it a claim code for good), and while a claim code is shown until the slip is printed
@@ -209,7 +212,7 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
   const [busy, setBusy] = useState(false)
   // A confirm or a create with no email under way: leaving now would lose its answer.
   const [creating, setCreating] = useState(false)
-  // The claim code shown has been printed or written down.
+  // The claim code shown has been written down.
   const [noted, setNoted] = useState(false)
   // A create with no email from this view went unanswered, for an adult: "already created" after it means its claim code was lost.
   const unanswered = useRef(false)
@@ -253,7 +256,7 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
   }
 
   // Under 18 no claim code is shown or printed. It still works: corrected back to 18 or over, it shows again.
-  const hold: HealthIdHold = creating ? 'creating' : justMade?.claimCode && !noted && !minor ? 'claim' : null
+  const hold: HealthIdHold = creating ? 'creating' : justMade?.claimCode && !noted && !codePrinted && !minor ? 'claim' : null
   useEffect(() => {
     onHold?.(hold)
     return () => { if (hold) onHold?.(null) }
@@ -538,12 +541,13 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
           : <p className="m-0 text-body text-ink">{MADE_BEFORE}</p>}
         {madeByEmail ? <p className="m-0 text-body text-ink-2">{NO_PASSWORD_YET}</p> : null}
         <div className="flex flex-wrap gap-2">
-          {onPrintSlip ? <Button icon={Printer} variant={claimCode ? 'primary' : undefined} onClick={() => { if (claimCode) setNoted(true); onPrintSlip() }}>Print slip</Button> : null}
-          {claimCode && !noted ? <Button onClick={() => setNoted(true)}>I’ve written it down</Button> : null}
+          {onPrintSlip ? <Button icon={Printer} variant={claimCode ? 'primary' : undefined} onClick={onPrintSlip}>Print slip</Button> : null}
+          {claimCode && !noted && !codePrinted ? <Button onClick={() => setNoted(true)}>I’ve written it down</Button> : null}
           {/* The Health ID only: a claim code left on a shared phone's clipboard could let someone else claim it. */}
           <Button icon={Copy} onClick={() => { void navigator.clipboard?.writeText(made.healthId).catch(() => undefined) }}>
             Copy</Button>
         </div>
+        {notPrinted}
       </div>
     )
   } else if (noneForMinor) {
