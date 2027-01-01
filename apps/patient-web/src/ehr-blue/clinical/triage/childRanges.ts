@@ -3,8 +3,8 @@ import type { VitalRange } from './ranges'
 
 /*
  * Limits for a child's vital signs, by age: SUGGESTED, NOT SIGNED. No clinical lead has agreed to them, and while
- * CHILD_RANGES_SIGNED is null no page reads them: a child's reading has no High, Low or Critical. Each block names where
- * its numbers come from and the ages that source is for. "Extended" is a number used at other ages than its source's: the
+ * CHILD_RANGES_SIGNED is null no page reads them: of a child's reading only low oxygen is marked (ranges.ts). Each block
+ * names where its numbers come from and the ages that source is for. "Extended" is a number used at other ages than its source's: the
  * extension is suggested here, no source has it, and it is part of what is signed. Where no source was found at all there
  * is no limit, and so no mark: a low diastolic pressure at any age, a high blood pressure under 1 year.
  *

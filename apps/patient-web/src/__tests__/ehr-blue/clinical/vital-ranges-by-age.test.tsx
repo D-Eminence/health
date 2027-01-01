@@ -18,8 +18,8 @@ import { ENCOUNTER_ID, FACILITY_ID, PATIENT_ID, activePatient, allowedLookup, la
 
 /**
  * The limits for children by age (triage/childRanges.ts), which are suggested and not signed: what every page does once
- * they are. The signature is given here alone, made up like everything else; without it nothing is marked (the last test
- * of each part, and vital-ranges.test.ts with the file as it is).
+ * they are. The signature is given here alone, made up like everything else; without it only low oxygen is marked (the last
+ * test of each part, and vital-ranges.test.ts with the file as it is).
  */
 
 const child = vi.hoisted(() => ({
@@ -244,8 +244,8 @@ describe('what a page says once it is signed', () => {
     expect([MARKS_BY_A_CHILDS_AGE, MARKS_BEFORE_18_BY_AGE, NO_MARKS_UNDER_2_ESTIMATED, ESTIMATED_BEFORE_2]).toEqual([
       'High, Low and Critical go by limits for a child’s age, not an adult’s. Low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.',
       'Readings taken before the age of 18 are marked High, Low or Critical by limits for a child’s age, not an adult’s. In them low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.',
-      'High, Low and Critical aren’t marked for a child under 2 whose age is an estimate, and the BMI isn’t worked out. A value without a mark may still be too high or too low.',
-      'This patient’s age is an estimate, so readings from before the age of 2 aren’t marked.',
+      'Only SpO₂ is marked for a child under 2 whose age is an estimate, and the BMI isn’t worked out. A value without a mark may still be too high or too low.',
+      'This patient’s age is an estimate, so in readings from before the age of 2 only SpO₂ is marked.',
     ])
     const unlimited = everyMonth.flatMap(months => (['systolicMmhg', 'diastolicMmhg', 'pulseBpm', 'temperatureC', 'respiratoryRate'] as const).flatMap(name =>
       [vitalFlag(name, 0, aged(months)) ? '' : `low ${name}`, vitalFlag(name, 1000, aged(months)) ? '' : `high ${name}${months < 12 ? ' under 1 year' : ''}`]))
@@ -259,13 +259,18 @@ describe('what a page says once it is signed', () => {
     expect(marksNote([vitalsAge({}, TODAY, TODAY)])).toBe(MARKS_WITHOUT_AN_AGE)
   })
 
-  it('is that an estimated age is one, and that nothing is marked by it under 2 years', () => {
+  it('is that an estimated age is one, and that only oxygen is marked by it under 2 years', () => {
     expect(marksNote([guessed(6)])).toBe(`${MARKS_BY_A_CHILDS_AGE} ${AGE_ESTIMATED}`)
     expect(marksNote([guessed(1), guessed(0)])).toBe(NO_MARKS_UNDER_2_ESTIMATED)
     expect(marksNote([guessed(2), guessed(1)])).toBe(`${MARKS_BY_A_CHILDS_AGE} ${ESTIMATED_BEFORE_2}`)
     expect(marksNote([ADULT, before(15, estimated)])).toBe(`${MARKS_BEFORE_18_BY_AGE} ${AGE_ESTIMATED}`)
     expect(marksNote([ADULT, before(1, estimated)])).toBe(`${MARKS_BEFORE_18_BY_AGE} ${ESTIMATED_BEFORE_2}`)
     expect(marksNote([guessed(25)])).toBe(MARKS_BY_AN_ESTIMATED_AGE)
+    for (const signed of [SIGNED, null]) {
+      child.signed = signed
+      expect([94, 93.9, 89.9].map(value => vitalFlag('oxygenSaturationPercent', value, guessed(1)))).toEqual([null, 'low', 'critical'])
+      expect([vitalFlag('pulseBpm', 250, guessed(1)), vitalFlag('temperatureC', 41, guessed(1))]).toEqual([null, null])
+    }
   })
 
   it.each([[null, true], [SIGNED, false]] as const)('is the same in Help and in the page’s guide (signed: %o)', async (signed, adultsOnly) => {
@@ -274,7 +279,7 @@ describe('what a page says once it is signed', () => {
     const { PAGE_GUIDES } = await import('../../../ehr-blue/frame/pageGuides')
     const { GUIDES } = await import('../../../ehr-blue/frame/HelpPage')
     for (const steps of [PAGE_GUIDES.triage!.steps, GUIDES.find(guide => guide.id === 'vitals')!.steps]) {
-      expect(steps.some(step => step.includes('A child’s readings aren’t marked.'))).toBe(adultsOnly)
+      expect(steps.some(step => step.includes('For a child only SpO₂ is marked.'))).toBe(adultsOnly)
       expect(steps.some(step => step.includes('Values outside the range for the patient’s age are flagged High, Low or Critical as you type.'))).toBe(!adultsOnly)
       expect(steps.some(step => step.endsWith('If the age isn’t known, readings are marked as for an adult.'))).toBe(true)
     }
@@ -378,11 +383,11 @@ describe('every page follows, for a child of 6', () => {
       beside('Respirations / min', '29'), beside('SpO₂ (%)', '88')]).toEqual(['High', 'High', '', 'High', '', 'Critical'])
   })
 
-  it('and while it isn’t signed, none of them marks a thing', async () => {
+  it('and while it isn’t signed, each of them marks the low oxygen alone', async () => {
     child.signed = null
     for (const [, element, path, rest, scope] of PAGES) {
       renderPage(element, path, rest)
-      expect(marked(await scope())).toEqual(MARKS.map(mark => mark.replace(/ (?:High|Critical)$/, '')))
+      expect(marked(await scope())).toEqual(MARKS.map(mark => mark.replace(/ High$/, '')))
       expect(said()).toEqual(rest === '/new' ? [NO_MARKS_FOR_A_CHILD, NO_MARKS_FOR_A_CHILD] : [NO_MARKS_FOR_A_CHILD])
       cleanup()
     }

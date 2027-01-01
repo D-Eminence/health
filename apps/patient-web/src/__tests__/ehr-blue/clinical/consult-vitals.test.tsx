@@ -233,11 +233,11 @@ describe('Consultation record: Vitals card', () => {
       api.vitalCorrections.mockResolvedValue([{ ...CORRECTION, vitalId: 'vital-2', replacementValues: SECOND }])
       const card = await openEncounter()
       const corrected = await card.findByText(/^Corrected \(correction 1\):/)
-      const [high, low, critical, first, second] = marked ? [' High', ' Low', ' Critical', ' · BMI 16.5 kg/m²', ' · BMI 16.9 kg/m²'] : ['', '', '', '', '']
+      const [high, low, first, second] = marked ? [' High', ' Low', ' · BMI 16.5 kg/m²', ' · BMI 16.9 kg/m²'] : ['', '', '', '']
       const recorded = `BP 150/95 mmHg${high} · 36.6 °C · 45 bpm${low} · SpO₂ 97.5% · 20 kg · 110 cm${first}`
       expect(card.getByText(/^BP 150\/95 mmHg/).textContent).toBe(recorded)
       expect(card.getByText(/^Originally recorded:/).textContent).toBe(`Originally recorded: ${recorded}`)
-      expect(corrected.textContent).toBe(`Corrected (correction 1): BP 85/50 mmHg${low} · 130 bpm${high} · SpO₂ 88%${critical} · 20.5 kg · 110 cm${second}`)
+      expect(corrected.textContent).toBe(`Corrected (correction 1): BP 85/50 mmHg${low} · 130 bpm${high} · SpO₂ 88% Critical · 20.5 kg · 110 cm${second}`)
 
       fireEvent.click((await card.findAllByRole('button', { name: 'Correct these vitals' }))[0]!)
       const form = card.getByRole('group', { name: 'Corrected vital measurements' })

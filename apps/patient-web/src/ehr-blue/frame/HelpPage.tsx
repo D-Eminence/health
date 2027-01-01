@@ -62,7 +62,7 @@ export const GUIDES: readonly Guide[] = [
     'Open the patient, then select Record vitals.',
     CHILD_RANGES_SIGNED
       ? 'Choose the visit, then enter the readings. Values outside the range for the patient’s age are flagged High, Low or Critical as you type. If the age isn’t known, readings are marked as for an adult.'
-      : 'Choose the visit, then enter the readings. For patients of 18 and over, values outside the normal adult range are flagged High, Low or Critical as you type. A child’s readings aren’t marked. If the age isn’t known, readings are marked as for an adult.',
+      : 'Choose the visit, then enter the readings. For patients of 18 and over, values outside the normal adult range are flagged High, Low or Critical as you type. For a child only SpO₂ is marked. If the age isn’t known, readings are marked as for an adult.',
     'Select Save record. Back to consultation takes you to the visit.',
   ] },
   { id: 'consult', title: 'Run a consultation', permission: 'ehr.encounter.write', pages: ['patients', 'clinical'], steps: [
