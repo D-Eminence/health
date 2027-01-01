@@ -1391,7 +1391,7 @@ function labHandOverContent({ request, details, laboratory, handOvers }, works, 
     const { resultType, numericValue = null, textValue = null, unit = null, referenceRange = null, abnormalFlag, releasedAt } = revision
     const first = result.revisions.find(entry => entry.releasedAt && entry.version < revision.version)
     const { collectedAt = null, receivedAt = collectedAt, drawnBy, fasting = null, medicines = null, pregnant = null, lastPeriod = null } = work.sample ?? {}
-    const before = handOvers.find(of => of.id !== id && of.workItemIds.includes(work.id))
+    const before = handOvers.slice(0, handOvers.findIndex(of => of.id === id)).find(of => of.workItemIds.includes(work.id))
     return { workItemId: work.id, testName: work.testName, resultType, numericValue, textValue, unit, referenceRange, abnormalFlag,
       sample: { collectedAt, receivedAt, drawnBy: drawnBy ?? by, fasting, ...form === 'paper' && { medicines, pregnant, lastPeriod } }, checkedBy: by, checkedAt: releasedAt, releasedBy: by, releasedAt,
       copyOf: before ? { firstGivenAt: before.at } : null, linesAbove: [before && `Copy. First given on ${day(before.at)}. Sample taken on ${day(collectedAt ?? before.at)}.`].filter(Boolean),
@@ -1605,7 +1605,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
     if (before && before.sent !== JSON.stringify(body)) return pocProblem(409, 'IDEMPOTENCY_CONFLICT', 'The same key with another body.')
     if (before?.works) {
       // A hand-over sent again: written down once, and looked at again before it is printed again.
-      const refusal = before.works.map(work => labGiveOut(work)[body.form]).find(Boolean) ?? null
+      const refusal = before.works.map((work, at) => labGiveOut(work)[body.form] ?? (labResultOf(work).currentReleasedVersion !== body.results[at].resultVersion ? 'RESULT_CHANGED' : null)).find(Boolean) ?? null
       return [200, { handOverId: before.id, handedOverAt: before.at, replayed: true, refusal, content: refusal ? null : labHandOverContent(made, before.works, body.form, before.id) }]
     }
     if (before) return [200, { ...before.answer, ...(counter[2] === '/contacts' ? { calls: labCallsOf(rows) } : {}), replayed: true }]

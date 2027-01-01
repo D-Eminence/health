@@ -4676,16 +4676,18 @@ coordinator's points on health#460.
 - **"Give the result"** on a released result: "Print and hand over", or "Share the file" ("Save as PDF" where the device has no
   share list). A sheet asks who takes it and for two checks of the person. Nothing is ticked beforehand. Health ID writes down who took it and
   when, and only then does the paper print or the file leave.
-- **Who takes it:** the patient, or the adult named with a child. Somebody who was named to collect it may take ordinary results
-  on paper, never a private one or one that needs a doctor. A private one asks for a talk first. What was asked of one person counts
-  for nobody else: with another receiver, or a request that was corrected, the checks begin again.
+- **Who takes it:** the patient, or the adult named with a child. Somebody who was named to collect it may take an ordinary result
+  on paper, never a private one. They may take an adult's that needs a doctor now, and the patient is called all the same; never a child's.
+  A private one asks for a talk first. What was asked of one person counts for nobody else: with another receiver, or a request that was
+  corrected, the checks begin again.
 - **A file:** are they here, where does it go, and was that read back to them. Where they aren't here it goes only to the number on the
   request. Results that stay on paper still do, by the server's word and by this page's own list.
-- **The paper is what the server answers** and nothing else: the laboratory and its phone number, when the sample was taken,
-  what the patient answered before it, and "Copy" on a second one. It never says that a result is normal.
-- **Several results of one request** fit on one paper.
+- **The paper is what the server answers** and nothing else: the laboratory and its phone number; for each result its sample, who checked
+  and who released it, and its own sentences, such as "Copy". It never says that a result is normal. A file has no medicines, pregnancy or doctor.
+- **Several results of one request** fit on one paper for the patient. Somebody who collects gets one result at a time.
 - **A lost answer** says that we don't know yet. The sheet stays as it was sent, and the same press again is the same hand-over; "Start
-  again" says that the first try may be written down already. "Print it again", after a jam, is the same hand-over too.
+  again" says that an earlier try may be written down already. "Print it again", after a jam, is the same hand-over too. Another sheet,
+  later or for somebody else, is a new one.
 - **If it can't be given out after all** (a newer result, a correction, maybe someone else's sample), the sheet closes, the page
   reads the result again and says why.
 - **"Handed over"** lists what was given out: to whom, when, how and by whom; and a file that went to a wrong number can be written down there.
@@ -4694,7 +4696,7 @@ coordinator's points on health#460.
 - **Not offered yet:** typing in later what was handed over while the internet was down.
 - **Order:** after the calls to make. The laboratory's server doesn't have these routes yet. Real facilities don't see any of it: there a
   result prints as before, and so does a hospital's own order everywhere.
-- **Code:** `laboratory/GiveResult.tsx`, `HandOvers.tsx`, `handOver.ts`, `handOverPaper.tsx` (new), `Results.tsx`, `Tick.tsx`, `stage.ts`,
+- **Code:** `laboratory/GiveResult.tsx`, `HandOvers.tsx`, `handOver.ts`, `handOverTries.ts`, `handOverPaper.tsx` (new), `Results.tsx`, `TakeSample.tsx`, `Tick.tsx`, `stage.ts`,
   `walkInAnswer.ts`, `walkInRequest.ts`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`),
   `docs/POINT_OF_CARE_SPEC.md`, `docs/ARCHITECTURE.md`, the stand-in server.
 - **Tests:** `GiveResult.test.tsx` (written anew), `PointOfCareServed.test.tsx`. Made-up people only.
