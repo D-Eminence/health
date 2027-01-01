@@ -137,6 +137,9 @@ export function wasCriticalWords(result: LabResult, said = false): string | null
     : critical === 'waiting' && result.revisions.some(revision => revision.releaseStatus === 'released') ? 'The waiting correction' : 'This value'} was critical.`
 }
 
+/** The first thing to do about one that was another person's, or from another person's sample. */
+export const FIND_WHOSE_NOW = 'Find out whose sample it was, and phone that patient’s clinician now, or the patient if no doctor asked for it.'
+
 /** Who asked for the test: a walk-in's new request is made by the laboratory itself, and there may be no doctor to phone. */
 export interface AskedBy { readonly walkIn: boolean; /** Null while it isn't known: the request couldn't be read, or not yet. */ readonly doctor: boolean | null
   /** Known to be 18 or older: else there may be an adult to phone for the child. */
@@ -152,7 +155,7 @@ export function criticalSteps(result: LabResult, reasons: readonly WithdrawReaso
   const again = reasons.length === 0 || reasons.some(mayStillBeTrue)
   const [first, ...rest] = [
     reasons.some(reason => reason === 'other_person' || reason === 'sample_mix_up')
-      ? 'Find out whose sample it was, and phone that patient’s clinician now, or the patient if no doctor asked for it.' : '',
+      ? FIND_WHOSE_NOW : '',
     // Nobody else will see a patient no doctor asked for: the laboratory's call is all there is.
     again ? `It may still be true for this patient. ${asked.doctor ? '' : `Phone them${asked.adult ? '' : ', or the adult named for a child,'} now: they should go to a hospital now if they feel unwell. `}${
       asked.walkIn ? 'Make' : 'Ask the doctor for'} a new request now, and take a new sample at once.` : '',
