@@ -1085,11 +1085,6 @@ function pointOfCareExtraRoute(method, path, { body, query } = {}) {
     pocBills.unshift(bill)
     return [201, { workItemIds, bill }]
   }
-  if (/^\/lab\/accessions\/[^/]+\/result-shares$/.test(path)) {
-    if (!body) return NO_BODY()
-    if (!/^\S+@\S+\.\S+$/.test(body.email ?? '')) return pocProblem(400, 'VALIDATION_FAILED', 'Enter an email address.')
-    return [201, { shareId: `share-${Date.now().toString(36)}`, sentTo: body.email, expiresAt: new Date(Date.now() + 14 * 864e5).toISOString() }]
-  }
   return null
 }
 
@@ -1342,14 +1337,6 @@ function labRoute(method, path, { body } = {}) {
     if (method === 'GET' && rest === '/specimens') return [200, { items: accession.specimens }]
     if (method !== 'POST') return null
     if (!body) return NO_BODY()
-    if (rest === '/result-shares') {
-      const channel = body.channel ?? (body.email ? 'email' : null)
-      const to = String(body.to ?? body.email ?? '').trim()
-      if (channel === 'email' && !/^\S+@\S+\.\S+$/.test(to)) return pocProblem(400, 'VALIDATION_FAILED', 'Enter an email address.')
-      if (channel === 'sms' && !/^\+\d{10,15}$/.test(to)) return pocProblem(400, 'VALIDATION_FAILED', 'Enter a phone number.')
-      if (channel !== 'email' && channel !== 'sms') return pocProblem(400, 'VALIDATION_FAILED', 'Send by email or SMS.')
-      return [201, { shareId: `share-${Date.now().toString(36)}`, sentTo: to, expiresAt: new Date(Date.now() + 14 * DAY).toISOString() }]
-    }
     const step = /^\/specimens\/([^/]+)\/(collect|receive|reject)$/.exec(rest)
     if (!step) return null
     const specimen = accession.specimens.find(entry => entry.id === decodeURIComponent(step[1]))

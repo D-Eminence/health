@@ -4519,3 +4519,23 @@ coordinator's points on health#460.
   `labRevisions.tsx`, `HealthIdCard.tsx`.
 - **Tests:** `notPrinted.test.tsx` (new), `printPaper.test.ts`, `print-css.test.ts`, `CardHealthDetails.test.tsx`, and those
   of each page that prints. Fictional data only.
+
+## 2027-01-01: a walk-in's result as a file, at the demo laboratory
+
+- **Owner decision 2026-12-31:** a result goes out as a file, with no link and no code. "Give the result" on a walk-in's
+  released result makes a PDF of it on the laboratory's device and opens that device's own share list, or saves it there
+  ("Save as PDF"). Health ID sends nothing, asks the server nothing for it and keeps no record of it, and the page says so.
+- **Before the file leaves:** two checks of the person (name, age, phone, request number) and the name and number read back,
+  none of them ticked beforehand. The result is read again first, as for Print: one that changed since, or can't be read,
+  isn't shared. Afterwards the page says when the share list was opened, never "sent".
+- **On paper only:** a result that may be critical ("Needs a doctor now: on paper, and call the patient."), a patient under
+  18, every test that isn't on the page's list of everyday ones, and a typed result that names a private one. The laboratory's
+  server will say this itself once its walk-in routes are there; then its answer takes the list's place.
+- **"Tell the patient it's ready"** shares words alone: no name, test, value or link. Without a share list it opens WhatsApp.
+- The file has no Health ID on it. A paper of several tests names the last release.
+- **Gone:** the sheet that was to send a link by SMS or email, with its address, which no server ever had. New request says
+  "The laboratory calls this number about the result."
+- **Where:** the demo facilities, as the rest of the laboratory's counter (`labCounterOpen`). At every other facility only the
+  time on a paper of several tests changes.
+- **Code:** `laboratory/GiveResult.tsx` (new, for `ShareResult.tsx`), `laboratory/Results.tsx`, `print/sharePaper.ts`.
+- **Tests:** `GiveResult.test.tsx` (new), `PointOfCareServed.test.tsx`, `LabLaunch.test.tsx`. Made-up people only.

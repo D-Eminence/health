@@ -68,11 +68,13 @@ const toCollect = { id: 'work-item-1', patientId: 'a0000000-0000-4000-8000-00000
   testName: 'Haemoglobin', accessionId: null, accessionNumber: null, acceptedAt: '2026-10-09T08:00:00.000Z' }
 /** The same request with its result released, and the record the Results page reads for it (fresh answers each time). */
 const released = { ...toCollect, status: 'completed', accessionId: 'accession-1', accessionNumber: 'ACC-2026-000123' }
+/** The same for a walk-in, who came without an order on Health ID. */
+const releasedWalkIn = { ...released, patientId: null, request: { id: 'lr-1', number: 'LR-000121' }, walkIn: { name: 'Ada Example (fictional)', ageYears: 34, sex: 'female', phone: '+2348031234567' } }
 const revision = { version: 1, resultType: 'numeric', numericValue: 13.1, textValue: null, unit: 'g/dL', referenceRange: '12.0-15.5',
   abnormalFlag: null, entrySource: 'manual', verificationStatus: 'verified', releaseStatus: 'released', enteredAt: '2026-10-09T10:00:00.000Z',
   releasedAt: '2026-10-09T12:00:00.000Z', correctionReason: null }
-const releasedRecord = (): Record<string, Answer[]> => ({
-  [LAB_WORK]: [() => json({ items: [released] })],
+const releasedRecord = (work: object = released): Record<string, Answer[]> => ({
+  [LAB_WORK]: [() => json({ items: [work] })],
   [ACCESSION]: [() => json({ id: 'accession-1', accessionNumber: 'ACC-2026-000123', workItemId: 'work-item-1', status: 'open',
     specimens: [{ id: 'specimen-1', accessionId: 'accession-1', specimenIdentifier: 'SPC-000123', specimenType: 'Venous blood', status: 'received', version: 2 }] })],
   [EXECUTIONS]: [() => json({ items: [{ id: 'execution-1', accessionId: 'accession-1', specimenId: 'specimen-1', requestedTestId: 'requested-test-1',
@@ -216,13 +218,13 @@ describe('the live pages that lead into point of care, at a real facility', () =
     expect(sent.map(request => request.route)).not.toContain(CATALOGUE)
   })
 
-  it('shows a released result without offering to send it', async () => {
+  it('shows a released result without offering to share it', async () => {
     const lab = riverside([...LAB, ...SHARE], 'Riverside Laboratory (fictional)')
-    const sent = serve({ [SESSION]: [sessionAt(lab, [lab])], ...releasedRecord() })
+    const sent = serve({ [SESSION]: [sessionAt(lab, [lab])], ...releasedRecord(releasedWalkIn) })
     await openStaffApp('/provider/laboratory/results/work-item-1')
     expect(await screen.findByText('Hemoglobin')).toBeDefined()
     expect(screen.queryByRole('heading', { name: 'Give the result' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Send to/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^(Share|Save|Tell)/ })).toBeNull()
     expect(unserved(sent)).toEqual([])
   })
 })
@@ -277,12 +279,13 @@ describe('at the demo facilities, as before', () => {
     await waitFor(() => expect(sent.map(request => request.route)).toContain(CATALOGUE))
   })
 
-  it('offers to send a released result at Demo Laboratory, as it did', async () => {
+  it('offers a walk-in’s released result as a file at Demo Laboratory, and asks the server nothing for it', async () => {
     const demo = facility(DEMO_LABORATORY, 'Demo Laboratory', [...LAB, ...SHARE], ['lab'])
-    serve({ [SESSION]: [sessionAt(demo, [demo])], ...releasedRecord() })
+    const sent = serve({ [SESSION]: [sessionAt(demo, [demo])], ...releasedRecord(releasedWalkIn) })
     await openStaffApp('/provider/laboratory/results/work-item-1')
     expect(await screen.findByRole('heading', { name: 'Give the result' })).toBeDefined()
-    expect(screen.getByRole('button', { name: 'Send to patient: Haemoglobin' })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Save as PDF' })).toBeDefined()
+    expect(unserved(sent)).toEqual([])
   })
 })
 

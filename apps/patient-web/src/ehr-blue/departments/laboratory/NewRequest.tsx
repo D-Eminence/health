@@ -53,7 +53,7 @@ function checkBasics(basics: Basics): BasicsErrors {
   if (basics.name.trim().length < 2) errors.name = 'Type their name, as for the label.'
   if (!(wholeNumber(basics.age) <= 130)) errors.age = 'Type their age in years, like 34. Under one: 0.'
   if (!basics.sex) errors.sex = 'Choose female or male: results are read against the right ranges.'
-  if (!PHONE.test(normalizePhone(basics.phone))) errors.phone = 'Type a phone number, like 0803 123 4567, to send the result.'
+  if (!PHONE.test(normalizePhone(basics.phone))) errors.phone = 'Type a phone number, like 0803 123 4567, so the laboratory can call about the result.'
   return errors
 }
 
@@ -85,7 +85,7 @@ function StepCard({ anchor, n, title, hint, current, done, summary, onChange, ch
 /**
  * New request at the lab (POINT_OF_CARE_SPEC §4, POST lab/walk-in-requests): the work first, identity optional. Tests
  * from the price list, then the patient's basics (name, age, sex, phone: enough to label the sample, read the result
- * against the right ranges and send it by SMS; their Health ID only if they have one), the referring doctor if any,
+ * against the right ranges and call about it; their Health ID only if they have one), the referring doctor if any,
  * then payment as the facility takes it, the sample collected and labelled, and into the work list. A Health ID is
  * offered after, never before. A 404 says it isn't set up: nothing is pretended saved.
  */
@@ -368,7 +368,7 @@ function BasicsFields({ basics, errors, onChange }: { readonly basics: Basics; r
         {errors.sex ? <p id="lab-new-sex-error" className="m-0 text-xs font-medium text-danger-ink">{errors.sex}</p> : null}
       </div>
     </div>
-    <Field label="Phone" htmlFor="lab-new-phone" error={errors.phone} errorId="lab-new-phone-error" hint="The result is sent here by SMS." hintId="lab-new-phone-hint">
+    <Field label="Phone" htmlFor="lab-new-phone" error={errors.phone} errorId="lab-new-phone-error" hint="The laboratory calls this number about the result." hintId="lab-new-phone-hint">
       <Input {...fieldProps('lab-new-phone', errors.phone)} aria-describedby={errors.phone ? 'lab-new-phone-error' : 'lab-new-phone-hint'}
         type="tel" inputMode="tel" value={basics.phone} maxLength={32} autoComplete="off" className="h-12 text-base tabular" placeholder="0803 123 4567"
         onChange={event => set({ phone: event.target.value })} />
@@ -448,8 +448,8 @@ function DoctorFields({ doctor, emailError, nameMissing, photoUpload, onChange }
       <Field label="Hospital or clinic" htmlFor="lab-new-dr-facility" optional>
         <Input id="lab-new-dr-facility" value={doctor.facility} maxLength={200} autoComplete="off" className="h-11" onChange={event => set({ facility: event.target.value })} />
       </Field>
-      <Field label="Doctor’s email" htmlFor="lab-new-dr-email" optional error={emailError} errorId="lab-new-dr-email-error" hint="To send the result." hintId="lab-new-dr-email-hint">
-        <Input {...fieldProps('lab-new-dr-email', emailError)} aria-describedby={emailError ? 'lab-new-dr-email-error' : 'lab-new-dr-email-hint'}
+      <Field label="Doctor’s email" htmlFor="lab-new-dr-email" optional error={emailError} errorId="lab-new-dr-email-error">
+        <Input {...fieldProps('lab-new-dr-email', emailError)}
           type="email" inputMode="email" value={doctor.email} maxLength={254} autoComplete="off" className="h-11" onChange={event => set({ email: event.target.value })} />
       </Field>
       <Field label="Doctor’s phone" htmlFor="lab-new-dr-phone" optional>

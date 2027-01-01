@@ -1469,6 +1469,8 @@ saved on the device. The PDF is never uploaded, its file name holds the bill's o
 person, and Health ID doesn't learn to whom, or whether, it was sent. The directions are in the page's memory only, never
 in browser storage: the page says that the Medicine list is their only copy, and asks before the next sale and before it is
 left while the list was neither printed, shared nor saved (Sign out doesn't ask).
+A walk-in's laboratory result is shared the same way (`laboratory/GiveResult.tsx`), after two checks of the person, and only
+where it may leave as a file at all: `onPaperOnly` says which results stay on paper.
 
 Every button that prints a paper says so when it wasn't printed, on the page, in the same words (`print/notPrinted.tsx`:
 `useNotPrinted`; prescriptions and letters take the words from there, and the counter keeps its own, as it also shares). The

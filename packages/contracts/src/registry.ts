@@ -1285,10 +1285,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   // `?accessionNumber=` finds one request by its sample number, of any age; a backend without it answers its whole list.
   r('lab.workItems','lab','/api/v1/lab/work-items',G,false,one('GET','lab.work-item.read'),WORK_LISTS_P4C),
   r('lab.workItem','lab','/api/v1/lab/work-items/:workItemId',G,false,one('GET','lab.work-item.read')),
-  // Point of care (docs/POINT_OF_CARE_SPEC.md): walk-in requests and results sent to outside doctors. Proposed; 404 until served.
+  // Point of care (docs/POINT_OF_CARE_SPEC.md): walk-in requests. Proposed; 404 until served.
   proposed(r('lab.walkInRequests','lab','/api/v1/lab/walk-in-requests',P,false,one('POST','lab.walk-in.create'),POINT_OF_CARE)),
-  proposed(r('lab.resultShares','lab','/api/v1/lab/accessions/:accessionId/result-shares',P,false,one('POST','lab.result.share'),
-    `${POINT_OF_CARE} Body { email }; answers { shareId, sentTo, expiresAt }.`)),
   r('lab.imports','lab','/api/v1/lab/imports',P,false,one('POST','lab.import.write')),
   r('lab.import','lab','/api/v1/lab/imports/:importId',G,false,one('GET','lab.import.read')),
   // A patient's imported Lab evidence (hid-system Session B, branch claude/ecstatic-ramanujan-q4i1eo-lab-patient-imports;
