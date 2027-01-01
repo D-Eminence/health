@@ -107,8 +107,8 @@ function minorAmount(typed: string): number | null {
 const minorUnit = (currency: string) => currency === 'NGN' ? 'kobo' : `minor ${currency} units`
 const amountHelp = (currency: string) => currency === 'NGN' ? 'Type the amount in kobo: a whole number with no comma, point or space, like 1250000 for ₦12,500.00.'
   : `Enter the amount as a whole number of minor ${currency} units, with no comma, point or space, like 1250000.`
-/** "₦12,500.00", or for another currency its minor units: "1,250,000 minor USD units". */
-const priceAmount = (amount: number, currency: string) => currency === 'NGN' ? naira(amount) : `${new Intl.NumberFormat('en-NG').format(amount)} ${minorUnit(currency)}`
+/** "₦12,500.00", or for another currency its minor units: "1,250,000 minor USD units". Never "₦0.00" for one that did not come as a number. */
+const priceAmount = (amount: number, currency: string) => !Number.isSafeInteger(amount) ? 'No amount' : currency === 'NGN' ? naira(amount) : `${new Intl.NumberFormat('en-NG').format(amount)} ${minorUnit(currency)}`
 
 /** The amount of a price, typed in kobo, with what that is in naira under it: a hundredfold slip is seen before it is saved. */
 function AmountField({ value, currency, onChange }: { value: string; currency: string; onChange: (value: string) => void }) {
@@ -149,7 +149,7 @@ function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdi
     <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as CommercialPrice['visibility'])}>
       {['fixed', 'starting_from', 'contact_sales', 'custom_quote', 'hidden'].map(value => <option key={value} value={value}>{label(value)}</option>)}
     </select></label>
-    {needsAmount && <AmountField value={amount} currency={price.currency} onChange={setAmount} />}
+    {needsAmount && <AmountField value={amount} currency={price.currency} onChange={value => { setAmount(value); governed.setError(null) }} />}
     <label className="admin-checkbox"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active</label>
     <label>Reason for this change<textarea minLength={8} maxLength={500} required rows={3}
       value={reason} onChange={event => setReason(event.target.value)} /></label>
@@ -201,7 +201,7 @@ function ProposeEditor({ price, onSent }: { price: CommercialPrice; onSent: () =
     <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as CommercialPrice['visibility'])}>
       {['fixed', 'starting_from', 'contact_sales', 'custom_quote', 'hidden'].map(value => <option key={value} value={value}>{label(value)}</option>)}
     </select></label>
-    {needsAmount && <AmountField value={amount} currency={price.currency} onChange={setAmount} />}
+    {needsAmount && <AmountField value={amount} currency={price.currency} onChange={value => { setAmount(value); governed.setError(null) }} />}
     <label className="admin-checkbox"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active</label>
     <label>Why this change<textarea minLength={8} maxLength={500} required rows={3}
       value={reason} onChange={event => setReason(event.target.value)} /></label>

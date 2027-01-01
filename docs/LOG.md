@@ -4370,4 +4370,6 @@ coordinator's points of 29 December.
   the next line, so "check quantity" beside it is never cut off on a phone.
 - **The admin's Pricing** shows naira ("₦12,500.00"), not "minor NGN units". The box asks for the amount in kobo and says under it
   what that is in naira, so a slip of a hundredfold is seen before it is saved. What is sent is the same as before.
+  The refusal of an amount goes once it is typed again, and an amount that didn't come as a number reads "No amount".
+- **A bill's card in Payments** puts how many before the name, as everywhere else: "2 × Strip of 10".
 - **Tests:** `BillingPayments.test.tsx`, `Pricing.test.tsx`.

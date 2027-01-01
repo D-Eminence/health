@@ -55,6 +55,12 @@ describe('Payments', () => {
     expect(document.body.textContent).not.toMatch(/HID-[A-Z0-9]/)
   })
 
+  it('puts how many before the name on a bill’s card, as Take payment does, so a name that ends in a number is read right', async () => {
+    commerceApi.bills = async () => ok({ items: [unpaidBill({ lines: unpaidBill().lines.map(line => line.id === LINE_2 ? { ...line, name: 'Strip of 10', quantity: 2 } : line) })], nextPage: null })
+    renderDept(<Payments />)
+    expect(await screen.findByText('Consultation, 2 × Strip of 10')).toBeTruthy()
+  })
+
   it('narrows by source on the server, and never sends a Health ID or NIN typed in the search', async () => {
     const calls: unknown[] = []
     commerceApi.bills = async (...args: never[]) => { calls.push(args[1]); return ok({ items: [], nextPage: null }) }
@@ -483,12 +489,12 @@ describe('a bill’s actions', () => {
 
 describe('Take payment', () => {
   it('lists how many of each thing are paid for, one of a thing too, and never cuts off that a quantity must be checked', async () => {
-    const lines = unpaidBill().lines.map(line => line.id === LINE_2 ? { ...line, checkQuantity: true } : line)
+    const lines = unpaidBill().lines.map(line => line.id === LINE_1 ? { ...line, checkQuantity: true } : line)
     commerceApi.bill = async () => ok(unpaidBill({ lines }))
     renderDept(<TakePayment open bill={unpaidBill({ lines })} onClose={() => undefined} />)
     await screen.findByRole('radio', { name: /Cash/ })
     const listed = within(screen.getByRole('dialog', { name: /Take payment/ })).getAllByRole('listitem')
-    expect(listed.map(line => line.textContent)).toEqual([`1 × Consultation${naira(500000)}`, `10 × Paracetamol 500 mg tablet · check quantity${naira(150000)}`])
+    expect(listed.map(line => line.textContent)).toEqual([`1 × Consultation · check quantity${naira(500000)}`, `10 × Paracetamol 500 mg tablet${naira(150000)}`])
     for (const line of listed) expect(line.querySelector('.truncate')).toBeNull()
   })
   it('records HMO cover as owed by the HMO, never paid, with no receipt', async () => {

@@ -74,6 +74,29 @@ describe('pricing catalogue', () => {
     expect(said()).toBe('That is ₦125.00.')
     for (const typed of ['', '12,500']) { fireEvent.change(amount, { target: { value: typed } }); expect(said()).toBe('100 kobo is ₦1.00.') }
   })
+
+  it('takes its refusal of an amount away once the amount is typed again', async () => {
+    mocks.api.pricing.mockResolvedValueOnce(catalog([price({ visibility: 'fixed', amount_minor: 1250000 })]))
+    open(MANAGE)
+    await screen.findByText('Edit price')
+    const editor = form('Edit price')
+    fireEvent.change(editor.getByLabelText('Reason for this change'), { target: { value: 'Launch price approved' } })
+    fireEvent.change(editor.getByLabelText('Amount in kobo'), { target: { value: '12,500' } })
+    fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
+    expect(editor.getByRole('alert').textContent).toMatch(/^Type the amount in kobo/)
+    fireEvent.change(editor.getByLabelText('Amount in kobo'), { target: { value: '1250000' } })
+    expect(editor.queryByRole('alert')).toBeNull()
+    expect(editor.getByText('That is ₦12,500.00.')).toBeTruthy()
+  })
+
+  it('never shows a price of nothing for an amount that did not come as a number', async () => {
+    mocks.api.pricing.mockResolvedValueOnce(catalog([undefined, '1250000', 12.5].map((amount, index) =>
+      price({ context: `c-${index}`, visibility: 'fixed', amount_minor: amount as unknown as number }))))
+    open([])
+    expect(await screen.findAllByText('No amount')).toHaveLength(3)
+    expect(screen.queryByText(/₦/)).toBeNull()
+  })
+
   it('names another currency’s amounts as its minor units, as before', async () => {
     mocks.api.pricing.mockResolvedValueOnce(catalog([price({ visibility: 'fixed', amount_minor: 1250000, currency: 'USD' })]))
     open(MANAGE)
