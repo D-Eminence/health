@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { PatientProfile } from '../api'
 import type { HealthProfile } from '../profileParity'
@@ -9,7 +9,10 @@ import { described, heading, json, openSection, press, problem, profile, renderP
 
 const novu = vi.hoisted(() => ({ on: true }))
 vi.mock('../backendContract', () => ({ usesNovuBackend: () => novu.on }))
-afterEach(() => { novu.on = true })
+/** The page's clock: a press that comes too soon after the latest is shown does nothing. */
+const clock = { ahead: 0 }, realNow = performance.now.bind(performance)
+beforeEach(() => { clock.ahead = 0; vi.spyOn(performance, 'now').mockImplementation(() => realNow() + clock.ahead) })
+afterEach(() => { novu.on = true; vi.restoreAllMocks() })
 
 /**
  * "Health information" while a save is on its way, and where the same answers were saved in another place meanwhile (Lane
@@ -28,11 +31,12 @@ const loseFocus = () => { const gone = document.body.appendChild(document.create
 
 /**
  * EHR's one row of health information: a save against an older version is refused. `elsewhere` is a save made in another
- * place, `hold` keeps the next answer back until it is let go, `lose` loses it on its way, and `fail` refuses it.
+ * place, `hold` keeps the next answer back until it is let go, `lose` loses it on its way, `fail` refuses it, and `unsent` is a
+ * save that never gets there. `OLD` is the reading of the hid-1.0 details.
  */
 function ehr(start: Row, old: Record<string, string> | null = null) {
   type Next = (answer: () => Response) => Response | Promise<Response>
-  const next: Record<'GET' | 'PUT', Next[]> = { GET: [], PUT: [] }
+  const next: Record<'GET' | 'PUT' | 'OLD', Next[]> = { GET: [], PUT: [], OLD: [] }
   const at = { row: start, puts: [] as Array<Record<string, unknown>>, keepsFocus: false }
   const put = (body: Record<string, unknown>) => {
     const { expectedVersion, ...fields } = body
@@ -44,7 +48,7 @@ function ehr(start: Row, old: Record<string, string> | null = null) {
   return {
     at,
     elsewhere: (fields: Record<string, string | null>) => { at.row = { ...at.row, ...fields, rowVersion: at.row.rowVersion + 1, updatedAt: '2026-12-29T11:00:00.000Z' } as Row },
-    hold: (method: 'GET' | 'PUT') => {
+    hold: (method: 'GET' | 'PUT' | 'OLD') => {
       let go!: () => void
       const until = new Promise<void>(done => { go = done })
       // EHR has the save, and its answer is on its way.
@@ -53,9 +57,13 @@ function ehr(start: Row, old: Record<string, string> | null = null) {
     },
     lose: (method: 'GET' | 'PUT') => { next[method].push(answer => { answer(); throw new TypeError('Failed to fetch') }) },
     fail: (method: 'GET' | 'PUT', answer: () => Response) => { next[method].push(answer) },
+    unsent: () => { next.PUT.push(() => { throw new TypeError('Failed to fetch') }) },
     handler: async (path: string, method: string, body: unknown): Promise<Response> => {
       if (path === '/identity/me' && method === 'GET') return json(patient)
-      if (path === RECORDS && method === 'GET') return json({ encounters: [], notes: [], importedRecords: [], importedHealthProfile: old && { content: old, updatedAt: null }, limit: 50 })
+      if (path === RECORDS && method === 'GET') {
+        const details = () => json({ encounters: [], notes: [], importedRecords: [], importedHealthProfile: old && { content: old, updatedAt: null }, limit: 50 })
+        return next.OLD.shift()?.(details) ?? details()
+      }
       if (path !== HEALTH || (method !== 'GET' && method !== 'PUT')) return problem(404, 'NOT_FOUND', `${method} ${path}`)
       const answer = () => method === 'GET' ? json(at.row) : put(body as Record<string, unknown>)
       const how = next[method].shift()
@@ -66,15 +74,15 @@ function ehr(start: Row, old: Record<string, string> | null = null) {
 }
 
 const SAVE = 'Save health information'
-async function opened(start: Row, old: Record<string, string> | null = null) {
-  const server = ehr(start, old)
+async function opened(start: Row, old: Record<string, string> | null = null, server = ehr(start, old)) {
   renderPortal(<ProfilePage />, server.handler, {}, { parityB3: true })
   const shown = within(await openSection('Health information'))
   await shown.findByLabelText('Allergies')
   const box = (label: string) => shown.getByLabelText<HTMLTextAreaElement | HTMLSelectElement>(new RegExp(`^${label}( \\(optional\\))?$`))
   return { ...server, shown, box,
     write: (label: string, value: string) => { fireEvent.change(box(label), { target: { value } }) },
-    save: () => press(shown.getByRole('button', { name: SAVE })),
+    /** Once there was time to read what is shown. */
+    save: () => { clock.ahead += 1000; return press(shown.getByRole('button', { name: SAVE })) },
     button: () => shown.getByRole<HTMLButtonElement>('button', { name: /^Sav(e health information|ing…)$/ }),
     /** What the page says at Save. */
     said: () => { const at = document.getElementById('health-error'); return at && shownText(at) } }
@@ -299,24 +307,38 @@ describe('both places wrote the same answer', () => {
     expect(lines()).toEqual([replaces('Penicillin')])
   })
 
-  it('a second press of a double one, or Enter held down, doesn’t replace what was just shown', async () => {
+  it.each([
+    ['a second press of a double one', 2], ['a second tap', 1], ['Enter, pressed a second time', 0],
+  ])('%s doesn’t replace what was just shown', async (_what, detail) => {
     const { write, save, said, button, elsewhere, at } = await opened(saved({ allergies: 'Latex' }))
     write('Allergies', 'Latex, eggs')
     elsewhere({ allergies: 'Penicillin' })
-    const now = vi.spyOn(performance, 'now').mockReturnValue(10_000)
-    try {
-      await save()
-      await waitFor(() => expect(said()).toBe(CONFLICT))
-      const click = async (time: number, detail: number) => { now.mockReturnValue(time); await act(async () => { fireEvent.click(button(), { detail }) }) }
-      await click(10_200, 2)
-      await click(10_300, 1)
-      expect(fireEvent.keyDown(button(), { key: 'Enter', repeat: true })).toBe(false)
-      expect(fireEvent.keyDown(button(), { key: 'Enter' })).toBe(true)
-      expect(at.puts).toHaveLength(1)
-      await click(11_000, 1)
-      expect(at.puts).toHaveLength(2)
-      expect(at.row.allergies).toBe('Latex, eggs')
-    } finally { now.mockRestore() }
+    await save()
+    await waitFor(() => expect(said()).toBe(CONFLICT))
+    const now = vi.spyOn(performance, 'now'), shown = realNow() + clock.ahead
+    const again = async (after: number) => {
+      now.mockReturnValue(shown + after)
+      if (detail === 0) fireEvent.keyDown(button(), { key: 'Enter' })
+      await act(async () => { fireEvent.click(button(), { detail }) })
+    }
+    await again(250)
+    await again(450)
+    expect(at.puts).toHaveLength(1)
+    expect(at.row.allergies).toBe('Penicillin')
+    expect(said()).toBe(CONFLICT)
+    await again(1000)
+    expect(at.puts).toHaveLength(2)
+    expect(at.row.allergies).toBe('Latex, eggs')
+  })
+
+  it('nor does Enter held down', async () => {
+    const { write, save, said, button, elsewhere } = await opened(saved({ allergies: 'Latex' }))
+    write('Allergies', 'Latex, eggs')
+    elsewhere({ allergies: 'Penicillin' })
+    await save()
+    await waitFor(() => expect(said()).toBe(CONFLICT))
+    expect(fireEvent.keyDown(button(), { key: 'Enter', repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(button(), { key: 'Enter' })).toBe(true)
   })
 })
 
@@ -478,6 +500,39 @@ describe('“I have none” here, and an allergy saved in another place', () => 
     expect(at.row.allergies).toBe('Latex, penicillin')
   })
 
+  const NONES = ['I have no allergies', 'I don’t have any allergies', 'None that I know of', 'Nil known', 'No known drug or food allergies', 'I am not allergic to anything']
+  it.each(NONES)('is not said where the other place wrote that there is none: %s', async none => {
+    const { box, write, save, said, elsewhere } = await opened(saved({ allergies: 'Latex' }))
+    write('Allergies', '')
+    elsewhere({ allergies: none })
+    await save()
+    await waitFor(() => expect(said()).toBe(CONFLICT))
+    expect(news()).toBeNull()
+    expect(box('Allergies').value).toBe('')
+    expect(lines()).toEqual([removes(none)])
+  })
+
+  it.each(NONES)('is said where the patient wrote here that there is none: %s', async none => {
+    const { box, write, save, elsewhere, at } = await opened(saved({ allergies: 'Latex' }))
+    write('Allergies', none)
+    elsewhere({ allergies: 'Penicillin' })
+    await save()
+    await waitFor(() => expect(news()).toBe(ALLERGY))
+    expect(box('Allergies').value).toBe('Penicillin')
+    expect(at.row.allergies).toBe('Penicillin')
+  })
+
+  it.each(['No allergies at all', 'No allergies, thank God', 'Don’t know', 'No known allergies but reacts to latex'])(
+    'calls it an answer where it may say that there is none: %s', async other => {
+      const { box, write, save, elsewhere } = await opened(saved({ allergies: 'Latex' }))
+      write('Allergies', '')
+      elsewhere({ allergies: other })
+      await save()
+      await waitFor(() => expect(news()).toBe('An answer about allergies was saved from another place. It is shown now.'))
+      expect(box('Allergies').value).toBe(other)
+      await waitFor(() => expect(document.activeElement).toBe(heading('Health information')))
+    })
+
   it('removes an allergy the patient has seen, and asks nothing of them twice', async () => {
     const { shown, box, write, save, elsewhere, at } = await opened(saved({ allergies: 'Latex' }))
     write('Allergies', '')
@@ -566,6 +621,97 @@ describe('after a save with no answer', () => {
     expect(at.row.allergies).toBeNull()
   })
 
+  it.each([
+    ['the other place saved the old details as they stand', empty, { allergies: 'Penicillin' }, { Allergies: 'Penicillin, latex' }, { allergies: 'Penicillin' }, 'unsent'],
+    ['the other place saved only a part of the same', saved({ allergies: 'Latex' }), null, { Allergies: 'Latex, eggs', 'Notes for my healthcare providers': 'I am deaf in one ear' }, { allergies: 'Latex, eggs' }, 'unsent'],
+    ['the other place took it out again', saved({ allergies: 'Latex' }), null, { Allergies: 'Latex, eggs' }, { allergies: 'Latex' }, 'lose'],
+  ] as const)('doesn’t say that it was saved where %s', async (_what, start, old, wrote, other, how) => {
+    const { box, write, save, said, lose, unsent, elsewhere } = await opened(start, old)
+    for (const [label, text] of Object.entries(wrote)) write(label, text)
+    if (how === 'lose') lose('PUT')
+    else unsent()
+    await save()
+    await waitFor(() => expect(said()).toMatch(/^We couldn’t tell/))
+    elsewhere(other)
+    await save()
+    await waitFor(() => expect(said()).toBe(CONFLICT))
+    for (const [label, text] of Object.entries(wrote)) expect(box(label).value).toBe(text)
+  })
+
+  it.each([
+    ['emptied the box, then put the text back', 'Penicillin', '', 'Penicillin'], ['wrote an allergy, then emptied the box', null, 'Eggs', ''],
+  ])('can be followed by another save where the patient %s', async (_what, before, first, then) => {
+    const { shown, box, write, save, said, button, lose, at } = await opened(saved({ allergies: before }))
+    write('Allergies', first)
+    lose('PUT')
+    await save()
+    await waitFor(() => expect(said()).toMatch(/^We couldn’t tell/))
+    write('Allergies', then)
+    // The box says what the page last read, but something else may be saved by now.
+    expect(button().disabled).toBe(false)
+    await save()
+    await waitFor(() => expect(said()).toBe(EARLIER))
+    expect(box('Allergies').value).toBe(then)
+    expect([...lines(), news()]).toEqual([null])
+    await save()
+    expect(await shown.findByText(SAVED)).toBeTruthy()
+    expect(at.row.allergies).toBe(then || null)
+    expect(button().disabled).toBe(true)
+  })
+
+  it('needs no other save once it is known that nothing was saved', async () => {
+    const { shown, write, save, said, button, unsent, at } = await opened(saved({ allergies: 'Penicillin' }))
+    write('Allergies', '')
+    unsent()
+    await save()
+    await waitFor(() => expect(said()).toMatch(/^We couldn’t tell/))
+    write('Allergies', 'Penicillin')
+    await save()
+    expect(await shown.findByText(SAVED)).toBeTruthy()
+    expect(at.row).toMatchObject({ allergies: 'Penicillin', rowVersion: 5 })
+    expect(button().disabled).toBe(true)
+  })
+
+  it('doesn’t blame another place while the latest isn’t read', async () => {
+    const MAYBE = 'We couldn’t tell if this was saved. '
+    const { shown, write, save, said, lose, fail, hold } = await opened(saved({ allergies: 'Latex' }))
+    write('Allergies', 'Latex, eggs')
+    lose('PUT')
+    await save()
+    await waitFor(() => expect(said()).toMatch(/^We couldn’t tell/))
+    fail('GET', () => problem(400, 'BAD_REQUEST', 'No'))
+    await save()
+    await waitFor(() => expect(said()).toBe(`${MAYBE}What you wrote is still here, but we couldn’t load the latest. Try again.`))
+    const answer = hold('GET')
+    await save()
+    expect(said()).toBe(`${MAYBE}Loading the latest…`)
+    await answer()
+    expect(await shown.findByText(SAVED)).toBeTruthy()
+    expect([said(), news()]).toEqual([null, null])
+  })
+
+  it('doesn’t call the patient’s own “I have none” left empty by another place', async () => {
+    const { shown, box, write, save, said, lose, at } = await opened(empty, { allergies: LONG, current_medications: 'w'.repeat(1001) })
+    fireEvent.click(shown.getByRole('checkbox', { name: TICK }))
+    await save()
+    lose('PUT')
+    clock.ahead += 1000
+    await press(await screen.findByRole('button', { name: 'Yes, I have none' }))
+    clock.ahead += 1000
+    await press(await screen.findByRole('button', { name: 'Yes, I take none' }))
+    await waitFor(() => expect(said()).toMatch(/^We couldn’t tell/))
+    write('Allergies', 'Eggs')
+    write('Current medications', 'Metformin')
+    fireEvent.click(shown.getByRole('checkbox', { name: TICK }))
+    await save()
+    await waitFor(() => expect(said()).toBe(EARLIER))
+    expect(lines()).toEqual([])
+    expect([box('Allergies').value, box('Current medications').value]).toEqual(['Eggs', 'Metformin'])
+    await save()
+    expect(await shown.findByText(SAVED)).toBeTruthy()
+    expect(at.row).toMatchObject({ allergies: 'Eggs', currentMedications: 'Metformin' })
+  })
+
   it('says it of the other place where that changed something after it', async () => {
     const { write, save, said, lose, elsewhere } = await opened(saved({ allergies: 'Latex' }))
     write('Allergies', 'Latex, eggs')
@@ -609,30 +755,210 @@ describe('where nothing of the patient’s is left to save', () => {
 })
 
 describe('a newer reading that no save asked for', () => {
-  function Page({ first, then }: { first: Row; then: Row }) {
-    const [data, setData] = useState<HealthProfile | null>(first)
-    return <><button type="button" onClick={() => setData(then)}>Read again</button>
-      <HealthInformationCard resource={{ data, error: null, loading: false, reload: async () => undefined, replace: () => undefined }} fromHid1={null} /></>
+  function Page({ server }: { server: ReturnType<typeof ehr> }) {
+    const [data, setData] = useState<HealthProfile | null>(server.at.row)
+    const reload = async () => setData(server.at.row)
+    return <><button type="button" onClick={() => void reload()}>Read again</button>
+      <HealthInformationCard resource={{ data, error: null, loading: false, reload, replace: setData }} fromHid1={null} /></>
   }
-  const read = async (first: Row, then: Row, type?: [label: string, value: string]) => {
-    renderPortal(<Page first={first} then={then} />, () => problem(404, 'NOT_FOUND', 'Nothing'), {}, { parityB3: true })
-    if (type) fireEvent.change(screen.getByLabelText(type[0]), { target: { value: type[1] } })
-    await press(screen.getByRole('button', { name: 'Read again' }))
-    return (label: string) => screen.getByLabelText<HTMLTextAreaElement>(label).value
+  const shownFrom = (start: Row) => {
+    const server = ehr(start)
+    renderPortal(<Page server={server} />, server.handler, {}, { parityB3: true })
+    const box = (label: string) => screen.getByLabelText<HTMLTextAreaElement>(label)
+    return { ...server, box,
+      write: (label: string, value: string) => { fireEvent.change(box(label), { target: { value } }) },
+      read: () => press(screen.getByRole('button', { name: 'Read again' })),
+      save: () => press(screen.getByRole('button', { name: SAVE })),
+      said: () => { const at = document.getElementById('health-error'); return at && shownText(at) } }
   }
 
   it('keeps what the patient is typing, and says what stands there now', async () => {
-    const value = await read(saved({ allergies: 'Latex' }), saved({ allergies: 'Penicillin', genotype: 'AS' }, 5), ['Allergies', 'Latex, eggs'])
-    expect([value('Allergies'), value('Genotype')]).toEqual(['Latex, eggs', 'AS'])
+    const { box, write, read, elsewhere } = shownFrom(saved({ allergies: 'Latex' }))
+    write('Allergies', 'Latex, eggs')
+    elsewhere({ allergies: 'Penicillin', genotype: 'AS' })
+    await read()
+    expect([box('Allergies').value, box('Genotype').value]).toEqual(['Latex, eggs', 'AS'])
     expect(lines()).toEqual([replaces('Penicillin')])
   })
 
   it('shows it where nothing was typed, without a word', async () => {
-    const value = await read(saved({ allergies: null }), saved({ allergies: 'Penicillin' }, 5))
-    expect(value('Allergies')).toBe('Penicillin')
+    const { box, write, read, elsewhere } = shownFrom(saved({ allergies: null }))
+    elsewhere({ allergies: 'Penicillin' })
+    await read()
+    expect(box('Allergies').value).toBe('Penicillin')
     expect([...lines(), news()]).toEqual([null])
     // What is typed from then on is a change to what stands there.
-    fireEvent.change(screen.getByLabelText('Allergies'), { target: { value: 'Penicillin, eggs' } })
+    write('Allergies', 'Penicillin, eggs')
     expect(lines()).toEqual([])
+  })
+
+  it('is said at Save before anything is sent over it, as the line may be far above', async () => {
+    const { write, read, save, said, elsewhere, at } = shownFrom(saved({ allergies: 'Latex' }))
+    write('Allergies', 'Latex, eggs')
+    write('Notes for my healthcare providers', 'I wear glasses.')
+    elsewhere({ allergies: 'Penicillin: my throat swells' })
+    await read()
+    expect(said()).toBeNull()
+    await save()
+    expect(said()).toBe(CONFLICT)
+    expect(screen.getByRole('alert')).toBe(document.getElementById('health-error'))
+    expect(screen.queryByText(SAVED)).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: SAVE }))
+    // The second press of a double one doesn't send it either.
+    await save()
+    expect(at.puts).toHaveLength(0)
+    expect(at.row.allergies).toBe('Penicillin: my throat swells')
+    expect(lines()).toEqual([replaces('Penicillin: my throat swells')])
+    clock.ahead += 1000
+    await save()
+    expect(await screen.findByText(SAVED)).toBeTruthy()
+    expect(at.row).toMatchObject({ allergies: 'Latex, eggs', medicalNotes: 'I wear glasses.' })
+  })
+
+  it('is said at Save again once it has another text, and not after what was said still holds', async () => {
+    const { write, read, save, said, elsewhere, at } = shownFrom(saved({ allergies: 'Latex' }))
+    write('Allergies', 'Latex, eggs')
+    elsewhere({ allergies: 'Penicillin' })
+    await save()
+    await waitFor(() => expect(said()).toBe(CONFLICT))
+    // Said already: another answer changed doesn't make it new.
+    elsewhere({ genotype: 'AS' })
+    await read()
+    elsewhere({ allergies: 'Penicillin, bees' })
+    await read()
+    clock.ahead += 1000
+    await save()
+    expect(at.puts).toHaveLength(1)
+    expect(lines()).toEqual([replaces('Penicillin, bees')])
+    elsewhere({ genotype: 'AA' })
+    await read()
+    clock.ahead += 1000
+    await save()
+    await waitFor(() => expect(screen.queryByText(SAVED)).toBeTruthy())
+    expect(at.row).toMatchObject({ allergies: 'Latex, eggs', genotype: 'AA' })
+    // After a good save what was said before says nothing of what comes next.
+    write('Allergies', 'Latex')
+    elsewhere({ allergies: 'Penicillin, bees' })
+    await read()
+    clock.ahead += 1000
+    await save()
+    expect(at.puts).toHaveLength(2)
+    expect(said()).toBe(CONFLICT)
+  })
+
+  it('with an allergy where the patient said none: that is said at the heading, where the focus goes, before the rest is sent', async () => {
+    const { box, write, read, save, said, elsewhere, at } = shownFrom(saved({ allergies: 'Latex' }))
+    write('Allergies', '')
+    write('Notes for my healthcare providers', 'I wear glasses.')
+    elsewhere({ allergies: 'Penicillin' })
+    await read()
+    expect(news()).toBe(ALLERGY)
+    await save()
+    expect(news()).toBe(ALLERGY + CONFLICT)
+    expect(said()).toBe(CONFLICT)
+    await waitFor(() => expect(document.activeElement).toBe(heading('Health information')))
+    expect(at.puts).toHaveLength(0)
+    expect(box('Allergies').value).toBe('Penicillin')
+    clock.ahead += 1000
+    await save()
+    expect(await screen.findByText(SAVED)).toBeTruthy()
+    expect(at.row).toMatchObject({ allergies: 'Penicillin', medicalNotes: 'I wear glasses.' })
+  })
+
+  it('doesn’t hold a save back where no answer of the patient’s would replace it', async () => {
+    const { write, read, save, elsewhere, at } = shownFrom(saved({ allergies: 'Latex' }))
+    write('Notes for my healthcare providers', 'I wear glasses.')
+    elsewhere({ allergies: 'Penicillin' })
+    await read()
+    await save()
+    expect(await screen.findByText(SAVED)).toBeTruthy()
+    expect(at.row).toMatchObject({ allergies: 'Penicillin', medicalNotes: 'I wear glasses.' })
+  })
+
+  it('that finds the save with no answer made says so, and keeps what was put back since', async () => {
+    const { box, write, read, save, said, lose } = shownFrom(saved({ allergies: 'Penicillin' }))
+    write('Allergies', '')
+    lose('PUT')
+    await save()
+    await waitFor(() => expect(said()).toMatch(/^We couldn’t tell/))
+    write('Allergies', 'Penicillin')
+    await read()
+    expect(box('Allergies').value).toBe('Penicillin')
+    expect(said()).toBe('Your earlier changes were saved. Save again to keep what you’ve changed since.')
+    lose('PUT')
+    await save()
+    await waitFor(() => expect(said()).toMatch(/^We couldn’t tell/))
+    await read()
+    expect(screen.getByText(SAVED)).toBeTruthy()
+    expect(said()).toBeNull()
+  })
+})
+
+describe('the old details, where they come after the patient has saved here', () => {
+  const late = async () => {
+    const server = ehr(saved({ allergies: 'Latex' }), { allergies: 'Latex', blood_group: 'A+', current_medications: 'Aspirin' })
+    const come = server.hold('OLD')
+    return { ...await opened(server.at.row, null, server), come }
+  }
+
+  it('leave what was written since the save', async () => {
+    const { shown, box, write, save, button, come, at } = await late()
+    write('Allergies', 'Latex, eggs')
+    await save()
+    expect(await shown.findByText(SAVED)).toBeTruthy()
+    write('Allergies', 'Latex, eggs, penicillin')
+    write('Current medications', 'Warfarin 5 mg every ')
+    await come()
+    expect(await screen.findByText(/old Health ID/)).toBeTruthy()
+    expect([box('Allergies').value, box('Current medications').value, box('Blood group').value]).toEqual(['Latex, eggs, penicillin', 'Warfarin 5 mg every ', ''])
+    expect(button().disabled).toBe(false)
+    await save()
+    await waitFor(() => expect(at.row).toMatchObject({ allergies: 'Latex, eggs, penicillin', currentMedications: 'Warfarin 5 mg every', bloodGroup: null }))
+  })
+
+  it('leave what is said of another place', async () => {
+    const { box, write, save, elsewhere, come } = await late()
+    write('Allergies', '')
+    elsewhere({ allergies: 'Penicillin' })
+    await save()
+    await waitFor(() => expect(news()).toBe(ALLERGY))
+    await come()
+    expect(await screen.findByText(/old Health ID/)).toBeTruthy()
+    expect(news()).toBe(ALLERGY)
+    expect(box('Allergies').value).toBe('Penicillin')
+  })
+})
+
+describe('the heading, where the focus goes', () => {
+  const scrolled = () => {
+    const at: Array<[string | null, unknown, boolean]> = []
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value(this: HTMLElement, how: unknown) { at.push([this.textContent, how, document.activeElement === this]) } })
+    return at
+  }
+  afterEach(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView') })
+
+  it.each([
+    ['a good save', null], ['an allergy saved in another place', 'Penicillin'],
+  ])('is brought onto the screen too after %s: Safari leaves a wide page where it was', async (_what, other) => {
+    const at = scrolled()
+    const { write, save, elsewhere } = await opened(saved({ allergies: 'Latex' }))
+    write('Allergies', '')
+    if (other) elsewhere({ allergies: other })
+    await save()
+    await waitFor(() => expect(document.activeElement).toBe(heading('Health information')))
+    expect(at).toEqual([[heading('Health information').textContent, { block: 'center' }, true]])
+  })
+
+  it('is left where it is once the patient is somewhere else', async () => {
+    const at = scrolled()
+    const { shown, box, write, save, hold } = await opened(saved({ allergies: 'Latex' }))
+    write('Allergies', 'Latex, eggs')
+    const answer = hold('PUT')
+    await save()
+    box('Current medications').focus()
+    await answer()
+    expect(await shown.findByText(SAVED)).toBeTruthy()
+    expect(document.activeElement).toBe(box('Current medications'))
+    expect(at).toEqual([])
   })
 })
