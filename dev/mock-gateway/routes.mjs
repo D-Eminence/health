@@ -1522,6 +1522,9 @@ function labRoute(method, path, { body, query, headers } = {}) {
     if (body.expectedResultVersion !== undefined && body.expectedResultVersion !== result.currentVersion) return labVersionConflict()
     const version = result.currentVersion + 1
     result.revisions.push(labRevision(version, body))
+    // Saved again after the sex or the age was corrected: it is checked and released again, as any other.
+    const again = labWork.find(work => work.walkIn?.checkAgain && labResultOf(work) === result)
+    if (again) again.walkIn.checkAgain = false
     Object.assign(result, { currentVersion: version, status: 'entered_unverified', verificationStatus: 'unverified' })
     return [201, result]
   }
@@ -1534,13 +1537,20 @@ function labRoute(method, path, { body, query, headers } = {}) {
     if (!body) return NO_BODY()
     if (body.expectedResultVersion !== undefined && body.expectedResultVersion !== result.currentVersion) return labVersionConflict()
     const revision = result.revisions.find(entry => entry.version === result.currentVersion)
+    const counter = labWork.find(work => work.walkIn && labResultOf(work) === result)?.walkIn
     if (decision[2] === 'verify') {
       if (result.status !== 'entered_unverified') return pocProblem(409, 'LAB_RESULT_STATE_CONFLICT', 'This result is not waiting to be checked.')
+      // A walk-in's: does it need a doctor now? And checked for the person as they stand on the request.
+      if (counter && typeof body.critical !== 'boolean') return pocProblem(422, 'CRITICAL_ANSWER_NEEDED', 'Say whether it needs a doctor now.')
+      if (counter && body.detailsVersion !== walkIns.get(counter.requestId).detailsVersion) return pocProblem(409, 'DETAILS_CHANGED', 'The details were changed since.')
+      if (counter && body.critical) counter.call = { ...(counter.call?.about === 'critical' ? counter.call : {}), about: 'critical', dueAt: iso(60 * MIN), lateAt: iso(120 * MIN) }
       Object.assign(revision, { verificationStatus: 'verified', releaseStatus: 'verified_not_released' })
       Object.assign(result, { status: 'verified_not_released', verificationStatus: 'verified' })
       return [200, result]
     }
     if (result.status !== 'verified_not_released') return pocProblem(409, 'LAB_RESULT_STATE_CONFLICT', 'Check the result before it is released.')
+    if (counter?.checkAgain) return pocProblem(409, 'CHECK_AGAIN', 'The sex or the age was corrected after it.')
+    if (counter?.swap) return pocProblem(409, 'SWAP_OPEN', 'The sample may be someone else’s.')
     Object.assign(revision, { releaseStatus: 'released', releasedAt: iso() })
     Object.assign(result, { status: 'released', currentReleasedVersion: result.currentVersion })
     return [200, result]

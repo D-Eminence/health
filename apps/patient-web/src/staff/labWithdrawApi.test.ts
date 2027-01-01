@@ -40,6 +40,13 @@ describe('withdrawing a lab result', () => {
     expect(requests[0]!.headers.get('x-facility-id')).toBe('facility-1')
     expect(requests[0]!.headers.get('x-purpose-of-use')).toBe('direct-care')
   })
+
+  it('says of a walk-in’s result that nobody had checked whether it needs a doctor now', async () => {
+    const requests = recordFetch({ alreadyWithdrawn: false })
+    const { staffApi } = await signedInStaffApi()
+    await staffApi.withdrawLabResult('facility-1', { id: 'result-1', currentVersion: 2 }, 'result_not_reliable', 'withdraw-key-00000002', false)
+    expect(requests[0]!.body).toEqual({ expectedResultVersion: 2, reason: 'result_not_reliable', critical: false })
+  })
 })
 
 describe('finding a lab request by its sample number', () => {

@@ -9,6 +9,7 @@ import { criticalSteps, REASON_WORDS, wasCriticalWords, WITHDRAW_REASONS, WITHDR
 import { errorText } from '../parts/errors'
 import { correctionWaiting, LAB_RESULTS_HIDDEN, type LabResultsHiddenReason } from './labText'
 import { ResultValue, type LabSubject } from './labSteps'
+import { NeedsDoctor } from './NeedsDoctor'
 
 /*
  * A laboratory withdraws its own result, at any step (INTERFACE_CONTRACT.md, "Withdrawing a result"): the window that asks
@@ -87,7 +88,7 @@ const NO_LONGER_SHOWN = 'It is no longer shown to anyone who opens it. A page th
  * "Withdraw this result?": the test, its sample and the patient, why (nothing chosen for them), what happens, and Correct it instead
  * where only the number is wrong. Mounted while it is open, so it opens afresh each time. What a press that failed says is beside the buttons, so it is in view on a phone too.
  */
-export function WithdrawWindow({ execution, sample, hidden, subject, asked, problem, busy, checking, canCorrect, onCorrect, onClose, onWithdraw }: {
+export function WithdrawWindow({ execution, sample, hidden, subject, asked, problem, busy, checking, canCorrect, askCritical = false, onCorrect, onClose, onWithdraw }: {
   readonly execution: LabExecution
   readonly sample: string
   /** The results can't be shown just now (their read failed): neither can this one's value. */
@@ -99,13 +100,17 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
   /** The result is being read again after it changed: nothing is withdrawn before it shows. */
   readonly checking: boolean
   readonly canCorrect: boolean
+  /** Of a walk-in, and nobody had checked it: whoever takes it back says whether it needs a doctor now. */
+  readonly askCritical?: boolean
   readonly onCorrect: () => void
   readonly onClose: () => void
-  readonly onWithdraw: (reason: WithdrawReason) => void
+  readonly onWithdraw: (reason: WithdrawReason, critical?: boolean) => void
 }) {
   const id = useId()
   const [reason, setReason] = useState<WithdrawReason | null>(null)
   const [missing, setMissing] = useState(false)
+  const [needsDoctor, setNeedsDoctor] = useState<boolean | null>(null)
+  const [unanswered, setUnanswered] = useState(false)
   const result = execution.result!
   const released = result.currentReleasedVersion != null
   const correction = correctionWaiting(result)
@@ -115,9 +120,10 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
   const close = () => { if (!busy) onClose() }
   function press() {
     if (waiting) return
-    if (reason) return onWithdraw(reason)
-    setMissing(true)
-    document.getElementById(`${id}-${WITHDRAW_REASONS[0]}`)?.focus()
+    const noAnswer = askCritical && needsDoctor === null
+    if (reason && !noAnswer) return askCritical ? onWithdraw(reason, needsDoctor!) : onWithdraw(reason)
+    setMissing(!reason); setUnanswered(noAnswer)
+    document.getElementById(reason ? `${id}-doctor` : `${id}-${WITHDRAW_REASONS[0]}`)?.focus()
   }
   return <Modal open onClose={close} title="Withdraw this result?" footer={<>
     {problem ? <Alert intent="error" size="sm" className="sm:basis-full">{problem.text}</Alert> : null}
@@ -151,6 +157,7 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
             onChange={() => { setReason(value); setMissing(false) }} />{REASON_WORDS[value]}
         </label>)}
       </div>
+      {askCritical ? <NeedsDoctor id={`${id}-doctor`} answer={needsDoctor} wrong={unanswered} result={null} onAnswer={answer => { setNeedsDoctor(answer); setUnanswered(false) }} /> : null}
       <p className="m-0 text-[14px] text-ink-2">{released ? ONCE_WITHDRAWN
         : `${NOT_RELEASED}${asked.doctor ? ' The doctor will see that the lab can’t give this result.' : ''}`} The lab keeps a record.</p>
     </div>
