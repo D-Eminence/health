@@ -4409,6 +4409,27 @@ coordinator's points on health#460.
   `HealthEmergencyLaunch.test.tsx`, `ParityB3Api.test.ts`. Looked at in Chromium
   and WebKit at 320, 390 and 1280 px. Fictional data only.
 
+## 2027-01-01: "Follow-up needed", the clinical lead's later points
+
+- **A save without an answer.** Where a colleague's referral was shown, this person saved theirs over it, no answer came and
+  it never arrived, emptying the box now leaves the colleague's referral, and the page says so. Where it did arrive, it is
+  this person's own to clear. While such a save may still arrive and change what is recorded, the page says "An earlier save
+  had no answer and may still arrive. …", and asks before it is left.
+- **An emptied referral box** never clears a newer referral at once, also where it isn't known whose that is: "This referral
+  stays: …". Emptied again, it is cleared.
+- **Whose it is.** "Someone else recorded: …" is said only where the page can know it. Opened again before a save was answered,
+  opened only minutes ago, saved in another tab (here or at the registration) or from the phone itself: "Health ID now has: …".
+- **Pregnant.** A reactive HIV or hepatitis B test says so in its own block, first, also once the pregnancy's own follow-up
+  is recorded. Syphilis did already.
+- **What needs care today** comes first on a person's page, and the list says to look at the newest ones too.
+- **Words** for someone who doesn't want to hear the result, for a child's result, for how partners are told, and after a
+  refusal ("Keep it on paper. They stay on the “Follow-up needed” list.").
+- **The phone.** Where its storage can't be read, or hasn't answered yet, the list says that it couldn't be checked, and never
+  that no one is waiting.
+- **Code:** `followUpSave.ts`, `followUpOwn.ts`, `followUpWords.tsx`, `FollowUpTests.tsx`, `OutreachFollowUps.tsx`, `sensitiveQueue.ts`.
+- **Tests:** `OutreachFollowUps.test.tsx`, `followUpSave.test.ts` (any order of saves, now with some that arrive late, and
+  with and without knowing whose a referral is), `sensitiveQueue.test.ts`.
+
 ## 2027-01-01: small points of the dialogs
 
 - On the lock screen, Escape no longer closes the dialog hidden behind it: what was typed in it is there after unlocking.
