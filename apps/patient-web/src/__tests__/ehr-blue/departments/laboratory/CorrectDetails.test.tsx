@@ -278,13 +278,24 @@ describe('Correct the details', () => {
     const said = { dateOfBirth: null, age: { value: 42, unit: 'years', saidOn: '2025-11-03' }, ageNow: { value: 43, unit: 'years' } } as const
     await open(said)
     const hint = () => document.getElementById(box('Age in years').getAttribute('aria-describedby') ?? '')?.textContent
-    expect([box('Age in years').value, hint(), document.body.textContent?.includes('43 years')]).toEqual(['42', 'As said on 3 Nov 2025. Today: 43 years.', true])
+    expect([box('Age in years').value, hint(), /No Health ID\s·\s43 years/.test(document.body.textContent ?? '')]).toEqual(['42', 'As said on 3 Nov 2025. Today: 43 years.', true])
     let slip = ''
     vi.spyOn(window, 'print').mockImplementation(() => { slip = document.querySelector('[data-lab-print="request"]')?.textContent ?? '' })
     type('Phone', '0803 999 0000'); await press('Continue'); await press('Print the new slip')
     expect([slip.includes('43 years'), slip.includes('42 years')]).toEqual([true, false])
     await press('Back'); type('Age in years', '44')
     expect(hint()).toBeUndefined()
+  })
+
+  it('has who was a child then, and is 18 by now, sign for themselves, and shows the age of today once it is saved', async () => {
+    await open({ dateOfBirth: null, age: { value: 17, unit: 'years', saidOn: '2025-11-03' }, ageNow: { value: 18, unit: 'years' }, guardian: { name: 'Bola Example', relation: 'Mother' } })
+    let slip = ''
+    vi.spyOn(window, 'print').mockImplementation(() => { slip = document.querySelector('[data-lab-print="request"]')?.textContent ?? '' })
+    type('Phone of the adult or the child', '0803 999 0000'); await press('Continue'); await press('Print the new slip')
+    expect([slip.includes(`Signature or thumbprint of ${ADA}`), slip.includes('Bola Example')]).toEqual([true, false])
+    why('They gave a new phone number'); await press('Save')
+    expect(document.activeElement?.textContent).toContain('are corrected')
+    expect([/No Health ID\s·\s18 years/.test(document.body.textContent ?? ''), document.body.textContent?.includes('17 years')]).toEqual([true, false])
   })
 
   it('has a new slip signed where the doctor may be told now, and says who signs what', async () => {

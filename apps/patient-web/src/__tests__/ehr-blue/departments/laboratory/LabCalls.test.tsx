@@ -2180,6 +2180,8 @@ describe('warning somebody before the check', () => {
     renderDept(<Calls />, { route: '/provider/laboratory/calls/w-1/critical' })
     await waitFor(() => expect(document.body.textContent).toContain('36 days'))
     expect(document.body.textContent).not.toMatch(/\b5 days/)
+    pick('Ada Example (fictional), the patient')
+    expect(screen.getByText('Ada Example (fictional), 36 days')).toBeTruthy()
   })
 
   it('says what comes next once they were warned of a sample that may be someone else’s', async () => {

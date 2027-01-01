@@ -13,6 +13,7 @@ import { NotSaved } from '../commerce/NotSaved'
 import { reasonOf, settles } from '../commerce/stillUnsure'
 import { useDeptAccess } from '../parts/access'
 import { useAskBeforeLeaving } from '../parts/askBeforeLeaving'
+import { wholeYears } from './stage'
 import { StepCard } from '../pharmacy/walkIn'
 import { changesOf, correctionOf, DETAIL_BOXES, detailsProblems, DETAILS_WORDS, draftOf, newPhone, olderNow, onPage, onto, saysSo, signsAgain, type Change } from './correctDetails'
 import { usePrint } from './labPrint'
@@ -194,7 +195,9 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
   const older = olderNow(base, draft)
   const printSlip = () => {
     const { patient, guardian, noAdultReason, agreed } = requestOf(draft)
-    print('request', <RequestSlip corrected facility={facilityName} request={{ patient: older ? { ...patient, age: older.now } : patient, guardian, noAdultReason, agreed, outside: request.outside }}
+    // Who was a child then and is 18 by now signs for themselves.
+    const grown = older !== null && (wholeYears(older.now, null) ?? 0) >= 18
+    print('request', <RequestSlip corrected facility={facilityName} request={{ patient: older ? { ...patient, age: older.now } : patient, guardian: grown ? null : guardian, noAdultReason, agreed, outside: request.outside }}
       made={{ request, bill: base.bill?.number ? { number: base.bill.number } : null, slip: { tests: base.tests.filter(test => !test.ended).map(test => test.testName), tellDoctor: agreed.tellDoctor, collector: agreed.collector } }} />)
   }
   const wrong = (at: Asked) => problem?.at === at ? `lab-details-${at}-wrong` : undefined
@@ -270,8 +273,8 @@ function Changes({ changes }: { readonly changes: readonly Change[] }) {
 }
 
 /** It is saved: what is to be done next because of it, and back to the request. */
-function Corrected({ done: { answer, draft, signed, since }, request: { request, tests, handOvers = [] } }: { readonly done: Done; readonly request: WalkInRequest }) {
-  const { patient } = requestOf(draft)
+function Corrected({ done: { answer, draft, signed, since }, request: read }: { readonly done: Done; readonly request: WalkInRequest }) {
+  const { request, tests, handOvers = [] } = read, { patient } = requestOf(draft)
   type Test = WalkInRequest['tests'][number]
   const checks = (test: Test) => answer ? answer.checkAgain.includes(test.workItemId) : test.checkAgain
   const young = (test: Test) => answer ? answer.notForAge.includes(test.workItemId) : test.notForAge
@@ -284,7 +287,7 @@ function Corrected({ done: { answer, draft, signed, since }, request: { request,
     <CardHeader title={<span id="lab-details-done" tabIndex={-1} className="outline-none">The details of {request.number} are corrected</span>}
       description={answer ? undefined : 'They say so already: an earlier try was saved, or somebody else corrected them.'} />
     <div className="flex flex-col gap-4 p-4 sm:p-5">
-      {since ? <Alert intent="info" live={false}>They were corrected once more since then. The request shows what they say now.</Alert> : requestBanner({ ...patient, guardian: null }, true)}
+      {since ? <Alert intent="info" live={false}>They were corrected once more since then. The request shows what they say now.</Alert> : requestBanner({ ...patient, ageNow: olderNow(read, draft)?.now ?? null, guardian: null }, true)}
       {tested ? <Alert intent="error" live={false} title={`Not for this age: ${tested}`}>Don’t tell anybody the result. Ask the clinical lead.</Alert> : null}
       {untested ? <Alert intent="warning" live={false} title={`Not for this age: ${untested}`}>Cancel it on the request.</Alert> : null}
       {again ? <Alert intent="warning" live={false} title={`Check again: ${again}`}>Sex or age changed. Save and check these results again before you hand them over.</Alert> : null}

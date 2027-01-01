@@ -4,6 +4,7 @@ import { Route, Routes, useLocation } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import type { FoundRequest, SwapAnswerInput, WalkInRequest } from '../../../../staff/labWalkIns'
 import { startStaffSessionGeneration } from '../../../../staff/session'
+import { MaySwapped } from '../../../../ehr-blue/departments/laboratory/MaySwapped'
 import { Requests } from '../../../../ehr-blue/departments/laboratory/Requests'
 import { asBrowsersFocus, Frame } from '../framed'
 import { fakeFacility, renderDept, walkInRequest, walkInTest, type FakeFacility } from '../harness'
@@ -197,8 +198,8 @@ describe('which sample it is about', () => {
     await open({ tests: [FBC, { ...MALARIA, tube: FBC.tube }, walkInTest('w-3', { testName: 'Widal test', sample, tube: 'Red top, 1 tube' })] })
     choose('Yes, it could be')
     const todo = screen.getByRole('region', { name: 'What to do' })
-    expect(todo.textContent).toContain('Malaria parasite test: from the same tube. Mark that as no good first, or withdraw its result. Then answer here.')
-    expect(within(todo).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['Malaria parasite test', '/provider/laboratory/work/w-2']])
+    expect(todo.textContent).toContain('Malaria parasite test: from the same tube. Mark that as no good first, or withdraw its result. Then answer here. The other request isn’t held until then: find it now, and mark its sample as no good too.')
+    expect(within(todo).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['Malaria parasite test', '/provider/laboratory/work/w-2'], ['Find a request', '/provider/laboratory/requests']])
     expect([screen.queryByRole('button', { name: 'Save' }), screen.queryByLabelText(SEARCH)]).toEqual([null, null])
     choose('No, it is theirs')
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy()
@@ -216,7 +217,7 @@ describe('which sample it is about', () => {
     await open()
     expect(document.body.textContent).not.toContain('No longer held')
     choose('Yes, it could be')
-    expect(document.body.textContent).toContain('No longer held once this is savedMalaria parasite test. If that sample could be someone else’s too, mark it as no good first.')
+    expect(document.body.textContent).toContain('No longer held once this is savedMalaria parasite test. If one of these was in the same tube as the sample in doubt, or could be someone else’s too, mark it as no good first.')
     choose('No, it is theirs')
     expect(document.body.textContent).not.toContain('No longer held')
   })
@@ -254,12 +255,12 @@ describe('named by another request', () => {
     expect(kept.map(({ body }) => body.answer)).toEqual(['no'])
   })
 
-  it('leads to the samples still in use, with no yes to send', async () => {
+  it('leads to the samples still in use, with no yes to send, and says when each was drawn', async () => {
     await open({ swap: 'named' })
     choose('Yes, it could be')
     const todo = screen.getByRole('region', { name: 'What to do' })
-    expect(todo.textContent).toContain('Then a new sample is needed here. Open each test, and mark its sample as no good: choose “Something else”, and write what happened. Where it has a result, withdraw that.')
-    expect(within(todo).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['Malaria parasite test', '/provider/laboratory/work/w-2']])
+    expect(todo.textContent).toContain('Then a new sample is needed here. Open each test, and mark its sample as no good: choose “Something else”, and write what happened. Where it has a result, withdraw that. A sample that was taken since can stay.')
+    expect(within(todo).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['Malaria parasite test, drawn 1 Jan 2027, 09:30', '/provider/laboratory/work/w-2']])
     expect([screen.queryByRole('button', { name: 'Save' }), screen.queryByLabelText(SEARCH)]).toEqual([null, null])
   })
 
@@ -437,11 +438,13 @@ describe('where it isn’t saved', () => {
     await waitFor(() => expect(focused()).toContain('The samples changed while this page was open, so nothing was saved.'))
   })
 
-  it('saves also where the samples can’t be read again first', async () => {
+  it('saves nothing where the samples can’t be looked at again first', async () => {
     await open()
     api.labWalkInRequest.mockRejectedValueOnce(lost())
     await no()
-    expect(kept).toHaveLength(1)
+    expect([focused(), api.answerLabSwap.mock.calls.length]).toEqual(['Error: Nothing was saved: the samples couldn’t be looked at again first. Press Save again.', 0])
+    await press('Save')
+    expect([kept.length, focused()]).toEqual([1, 'Saved: the sample is theirs'])
   })
 
   it('says that it is asked again, where another sample was marked before the answer came', async () => {
@@ -462,9 +465,25 @@ describe('where it isn’t saved', () => {
     expect(focused()).toBe('Error: What you chose was not saved. At another request somebody said that its sample may have been mixed up with this one.')
   })
 
+  it('takes no answer over to the other question, where another request named this one', async () => {
+    await open(); choose('No, it is theirs'); type('How do you know?', 'The label is right')
+    atServer = { ...atServer, swap: 'named' }; await press('Save')
+    expect(screen.getByRole('group', { name: 'Could a sample of this request be someone else’s?' })).toBeTruthy()
+    expect([screen.queryAllByRole('radio', { checked: true }), screen.queryByLabelText('How do you know?')]).toEqual([[], null])
+  })
+
+  it.each([['asked', 'Another sample of L-000121 was marked since.'], ['named', 'At another request somebody said since that its sample may have been mixed up with L-000121.']])(
+    'never says that something is no longer held where the request is %s all the same after a yes', async (swap, words) => {
+      await open(); await yes()
+      api.answerLabSwap.mockResolvedValueOnce({ swap })
+      await press('Save')
+      expect(document.body.textContent).toContain(`It is asked again${words} Nothing of the request is given out until that is settled too.`)
+      expect(document.body.textContent).not.toContain('no longer held')
+    })
+
   it('says why, and keeps what was typed, where the request can’t be read again', async () => {
     await open()
-    api.answerLabSwap.mockRejectedValueOnce(refusal(409, 'NOT_ASKED')); api.labWalkInRequest.mockRejectedValueOnce(lost()).mockRejectedValueOnce(lost())
+    api.answerLabSwap.mockRejectedValueOnce(refusal(409, 'NOT_ASKED')); api.labWalkInRequest.mockResolvedValueOnce(atServer).mockRejectedValueOnce(lost())
     await no()
     await waitFor(() => expect(focused()).toBe('Error: This was answered already. What you chose was not saved.'))
     expect(screen.getByLabelText<HTMLTextAreaElement>('How do you know?').value).toBe('The label is right')
@@ -491,6 +510,14 @@ describe('where it isn’t saved', () => {
 })
 
 describe('who may settle it, and when', () => {
+  it('is led to only where the counter is open', () => {
+    session.facility = fakeFacility(ALL, { id: 'facility-of-its-own' })
+    const view = renderDept(<MaySwapped requestId="lr-1" />)
+    expect([document.body.textContent?.includes('until that is settled. Ask a colleague in the laboratory who can.'), screen.queryByRole('link')]).toEqual([true, null])
+    view.unmount(); session.facility = fakeFacility(ALL); renderDept(<MaySwapped requestId="lr-1" />)
+    expect(screen.getByRole('link', { name: 'Whose sample is it?' }).getAttribute('href')).toBe(WHOSE)
+  })
+
   it('is nobody else’s to settle', async () => {
     session.facility = fakeFacility(['lab.work-item.read', 'lab.specimen.reject', 'lab.result.enter']); has()
     const view = site()

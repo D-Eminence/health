@@ -470,7 +470,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
         {counter && (stage === 'testing' || stage === 'enter') && !closed && !record.hidden && granted.includes('lab.specimen.reject') && accession && executions.every(execution => !execution.result)
           ? <div className="flex flex-wrap border-t border-line pt-4"><SampleNoGood facilityId={facilityId} requestId={counter.request.id} tests={counter.tests.filter(other => other.workItemId === item.id)}
             known={counter.tests} subject={subject.banner} onSaved={(ids, swap) => {
-              if (swap) { onListChanged(); toWhoseSample(counter.request.id); return }
+              if (swap && toWhoseSample(counter.request.id)) { onListChanged(); return }
               if (ids.length > 0) setNotice('Marked as no good. A new sample is needed.')
               focus('lab-record-title', true); counterRead.reload(); record.reload(); onListChanged()
             }} /></div> : null}

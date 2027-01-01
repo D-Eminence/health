@@ -414,7 +414,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
           {permissions.includes('lab.specimen.reject') && tests.every(test => !test.resultId) ? <SampleNoGood facilityId={facilityId} requestId={row.requestId} tests={tests} known={request.tests} subject={subject}
             onSaved={(ids, swap) => {
               read.reload(); onChanged(); setRefused('')
-              if (swap) { toWhoseSample(row.requestId); return }
+              if (swap && toWhoseSample(row.requestId)) return
               if (ids.length === 0) { unsure.current = true; return }
               addHere(ids.map(id => [id, 'no good']))
               setNotice({ text: 'Marked as no good. A new sample is needed.' }); focus('lab-record-title')

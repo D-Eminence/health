@@ -27,14 +27,18 @@ export function WhoseSampleLink({ requestId, from, variant, size = 'sm', childre
     ? <Link to={whoseSampleHref(requestId)} state={from ? fromHere(`${pathname}${search}`, from) : undefined} className={buttonClass({ size, variant })}>{WHOSE_SAMPLE}{children}</Link> : null
 }
 
-/** Goes there at once, from a test's page, where that is the next thing to do. */
+/** Goes there at once, from a test's page, where that is the next thing to do: answers false, and goes nowhere, for who can't settle it. */
 export function useWhoseSample() {
-  const { pathname, search } = useLocation(), navigate = useNavigate()
-  return (requestId: string) => navigate(whoseSampleHref(requestId), { state: fromHere(`${pathname}${search}`, 'Back to the test') })
+  const { pathname, search } = useLocation(), navigate = useNavigate(), settles = useSettlesSwaps()
+  return (requestId: string): boolean => {
+    if (settles) void navigate(whoseSampleHref(requestId), { state: fromHere(`${pathname}${search}`, 'Back to the test') })
+    return settles
+  }
 }
 
 /** Said on each page of a request whose sample may be someone else's. */
 export function MaySwapped({ requestId, from }: { readonly requestId: string; readonly from?: string }) {
+  const settles = useSettlesSwaps()
   return <Alert intent="warning" live={false} title="The sample may be someone else’s" action={<WhoseSampleLink requestId={requestId} from={from} />}>
-    Nothing of this request is given out until that is settled.</Alert>
+    Nothing of this request is given out until that is settled.{settles ? '' : ` ${ASK_WHO_SETTLES}`}</Alert>
 }
