@@ -2405,6 +2405,19 @@ describe('the registration offered after Create', () => {
     expect(says.length).toBeGreaterThan(`No Health ID yet${OFFERED}Go back to it`.length + 20)
   })
 
+  it('it is in a browser that can’t set a time limit by itself too', async () => {
+    identity('live', ['Ada'])
+    await PLACES[0]![4]()
+    // Safari before 16.
+    const limit = AbortSignal.timeout
+    Object.defineProperty(AbortSignal, 'timeout', { configurable: true, value: undefined })
+    try {
+      lostWith(504)
+      await start('Ada')
+      await waitFor(() => expect(document.body.textContent).toContain(OFFERED))
+    } finally { Object.defineProperty(AbortSignal, 'timeout', { configurable: true, value: limit }) }
+  })
+
   it('one of another day says which day', async () => {
     identity('live', ['Ada'])
     begun.set(CASE, '2026-01-05T09:15:00Z')

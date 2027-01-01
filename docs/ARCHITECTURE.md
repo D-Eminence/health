@@ -1446,7 +1446,7 @@ device (`print/paperPdf.ts`) and hands it to the device's own share list; where 
 saved on the device. The PDF is never uploaded, its file name holds the bill's or the receipt's number and nothing of a
 person, and Health ID doesn't learn to whom, or whether, it was sent. The directions are in the page's memory only, never
 in browser storage: the page says that the Medicine list is their only copy, and asks before the next sale and before it is
-left while the list was neither printed, shared nor saved.
+left while the list was neither printed, shared nor saved (Sign out doesn't ask).
 
 ## Production requirements
 

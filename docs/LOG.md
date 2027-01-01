@@ -4196,4 +4196,6 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   nor saved.
 - Sell says "Save Payment setup first" until it is saved, with a button for those who may save it, and "Ask your
   administrator to save Payment setup" for the rest. While that isn't known, nothing is said. Sales go on as before.
+  At the payment it says where the sale stays, before the button leads away from it.
+- A registration that was started, though Create got no answer, is offered in Safari before 16 too.
 - **Code:** `printOrShare.tsx`, `Sell.tsx`, `saleAfter.tsx`, `newHealthId.tsx`, `NewRequest.tsx`, `sharePaper.ts`, `printPaper.ts`.

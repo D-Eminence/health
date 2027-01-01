@@ -363,9 +363,10 @@ function WherePaidHere({ settings }: { readonly settings: PaymentSettings }) {
  * Until the facility's payment setup is saved once (version 0): what to do first, with a button there for those who may save
  * it (the administrator), and whom to ask for everyone else, with Check again once it is done. Shown in the basket and at the
  * payment, where it is felt. It holds nothing back: a sale can still be made and paid as the server's own default says.
+ * At the payment the sale is made (`made`): the way to the setup leaves it, so it says where it is found again.
  */
-function SetupFirst({ facilityId, settings, canSave, onRead }: {
-  readonly facilityId: string; readonly settings: PaymentSettings; readonly canSave: boolean; readonly onRead: (settings: PaymentSettings) => void
+function SetupFirst({ facilityId, settings, canSave, made, onRead }: {
+  readonly facilityId: string; readonly settings: PaymentSettings; readonly canSave: boolean; readonly made?: boolean; readonly onRead: (settings: PaymentSettings) => void
 }) {
   const [checking, setChecking] = useState(false)
   const [said, setSaid] = useState('')
@@ -381,7 +382,7 @@ function SetupFirst({ facilityId, settings, canSave, onRead }: {
   const until = settings.wherePaid === 'cashier' ? 'Until then, payment is taken at the cashier, not on this page.' : null
   if (canSave) return <Alert intent="warning" title="Save Payment setup first"
     action={<Button variant="primary" size="sm" icon={Settings2} to="/provider/pharmacy/settings" className="pointer-coarse:h-11">Open Payment setup</Button>}>
-    Choose where people pay and how they can pay. {until}</Alert>
+    Choose where people pay and how they can pay. {until}{made ? ' This sale stays in Sales & receipts. Take payment from there.' : null}</Alert>
   return <Alert intent="warning" title="Ask your administrator to save Payment setup"
     action={<Button size="sm" icon={RotateCcw} aria-busy={checking || undefined} aria-disabled={checking || undefined} className="pointer-coarse:h-11"
       onClick={() => void check()}>{checking ? 'Checking…' : 'Check again'}</Button>}>
@@ -543,7 +544,7 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
   const { ask, sheet } = useAskBeforeNext(next, onlyHere && !list.kept ? DIRECTIONS_ONLY_HERE : '')
   return <div data-layout="column" className="mx-auto flex w-full max-w-2xl flex-col gap-4">
     <PageHeader title={<span id="sell-pay-title" tabIndex={-1} className="outline-none">Pay</span>} description={`${billName(sale)} · Bill ${sale.number}`} />
-    {settings?.version === 0 && stillDue ? <SetupFirst facilityId={facilityId} settings={settings} canSave={permissions.includes('billing.settings.manage')}
+    {settings?.version === 0 && stillDue ? <SetupFirst made facilityId={facilityId} settings={settings} canSave={permissions.includes('billing.settings.manage')}
       onRead={read => { onSettings(read); if (read.version > 0) focus('sell-pay-title', true) }} /> : null}
     <BillSummary bill={sale} />
     {sale.status === 'void' ? <CancelledNote /> : refundedSale(sale) ? <RefundedNote canCancel={permissions.includes('billing.bill.adjust')} /> : settings ? <PaymentStep key={sale.id} facilityId={facilityId} summary={summaryOf(sale)} settings={settings} permissions={permissions}

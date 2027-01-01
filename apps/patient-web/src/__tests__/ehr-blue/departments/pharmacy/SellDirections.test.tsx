@@ -493,6 +493,21 @@ describe('until Payment setup is saved', () => {
     expect(asked.textContent).not.toContain('directions')
   })
 
+  it('at the payment, says where the sale stays before the way to it is taken', async () => {
+    const STAYS = 'This sale stays in Sales & receipts. Take payment from there.'
+    walkIn(order => ok({ workItemIds: [], bill: unpaid(order) }))
+    commerceApi.bill = (async () => ok(unpaid(sent[0]!.order))) as never
+    open(SETS_UP, unsaved)
+    await add('Demozole')
+    // In the basket nothing is made yet, so nothing stays anywhere.
+    expect(document.body.textContent).not.toContain(STAYS)
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: /^Send to cashier/ })[0]!) })
+    expect(await screen.findByRole('heading', { name: 'Pay' })).toBeTruthy()
+    const says = screen.getByText('Save Payment setup first').closest('[data-intent]') as HTMLElement
+    expect(within(says).getByRole('link', { name: 'Open Payment setup' })).toBeTruthy()
+    expect(says.textContent).toContain(STAYS)
+  })
+
   it('says it at the payment too, and takes the payment there once it is saved', async () => {
     walkIn(order => ok({ workItemIds: [], bill: unpaid(order) }))
     commerceApi.bill = (async () => ok(unpaid(sent[0]!.order))) as never

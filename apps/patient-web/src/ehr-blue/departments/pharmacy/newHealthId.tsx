@@ -661,14 +661,17 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     if (!here.current || (!noAnswer(caught) && statusOf(caught) !== 409)) return
     const others = waiting.filter(({ who }) => who.person && alike(who, onForm) && !sameNin(who, onForm)).map(one => one.registration.caseId)
     setOffer({ others })
+    // Not AbortSignal.timeout: Safari has it only since 16.
+    const stop = new AbortController()
+    const limit = setTimeout(() => stop.abort(), 8_000)
     try {
-      const { cases } = await answerOf(readOwnUnfinished(facilityId, AbortSignal.timeout(8_000)))
+      const { cases } = await answerOf(readOwnUnfinished(facilityId, stop.signal))
       const named = cases.filter(one => one.identityEvidence !== 'none' && alike({ name: one.fullName, born: one.dateOfBirth ?? '' }, onForm))
       const theirs = named.find(one => sameNin(typedFor(one.caseId) ?? NOBODY, onForm))
       const [one, another] = theirs ? [theirs] : named.filter(item => !typedFor(item.caseId))
       if (another) setOffer({ several: true, others })
       else if (one) { recall(one); setOffer({ one, theirs: one === theirs, others }) }
-    } catch { /* What went wrong with the Create is said, and nothing of this. */ }
+    } catch { /* What went wrong with the Create is said, and nothing of this. */ } finally { clearTimeout(limit) }
   }
 
   /** An email put right where their Health ID is sent is theirs from then on: on the form too, while that still holds them. */
