@@ -4355,6 +4355,60 @@ coordinator's points of 29 December.
 - A registration that was started, though Create got no answer, is offered in Safari before 16 too.
 - **Code:** `printOrShare.tsx`, `Sell.tsx`, `saleAfter.tsx`, `newHealthId.tsx`, `NewRequest.tsx`, `sharePaper.ts`, `printPaper.ts`.
 
+## 2027-01-01: the Health ID card's sizes on older iPhones
+
+- Every size on the card is a number of `--cq`, a hundredth of the card's width (`index.css`, `hid-card-sizes`). Where the
+  browser has no unit for that (Safari 15.4 to 15.8), it is worked out from the width of the screen. Such a browser has no
+  container rules either, so Home and Profile stand in one column there, and the card is 460 px wide at most.
+- In newer browsers nothing changes: the card's 139 elements have the same place, size and style, compared at 320, 390, 820,
+  1024 and 1280 px.
+- **Tests:** `CardSizes.test.ts`.
+
+## 2027-01-01: the health form shows what was saved in another place before it is replaced
+
+Branch `feature/health-form-two-places`. Website only. Lane D's and the
+coordinator's points on health#460.
+
+- **Changed in two places.** Where the same answer was changed here and
+  somewhere else, the other text stands under the box, whole, with what a save
+  now does to it: "Saved somewhere else: “…”. If you save now, your text
+  replaces it." The line is read with its box and goes once it isn't true any
+  more. A second quick press on Save, by mouse, finger or Enter, and Enter held
+  down replace nothing.
+- **A newer reading that no save asked for** is also said at Save first: where
+  the patient's text would replace what was saved somewhere else, the first
+  press sends nothing and says so, and the next one saves.
+- **"I have none" and an allergy saved somewhere else.** The box shows that
+  allergy, and "An allergy was saved from another place. It is shown now."
+  stands at the heading, where the focus goes. The page is scrolled there too.
+  The common ways to write that there is none ("I have no allergies") count as
+  none. Where the other text may say none in other words, the page says "An
+  answer about allergies was saved from another place. It is shown now."
+- **While a save is on its way** nothing in the form can be changed. After any
+  answer, and after none, it can be again. Where no answer came, the page says
+  that it can't tell if this was saved, and Save stays on until it is known.
+  "Your earlier changes were saved." is said only where what is saved is the
+  whole of such an earlier save.
+- **The same text, once from a save here with no answer and perhaps once from
+  another place,** is named under its box before it goes, for as long as it is
+  saved: "Saved now: “…”. If you save now, it is removed.", or "your text
+  replaces it." It costs no extra press.
+- **The latest is read after a refusal.** The boxes can be written in meanwhile,
+  and what is typed stays. If it can't be read, the page says so. Until
+  it is read, another place is named only where every save of this page had an
+  answer.
+- **The old details** that arrive after the patient has saved change nothing in
+  the form.
+- **The question before a save that replaces an old text by nothing** says what
+  happens to the old list, and **Go back** is the blue button.
+- **The tick "I have written every allergy I have."** has two messages: one for
+  an empty box, one for a box with something in it.
+- An old blood group or genotype that isn't one of the choices ("0+") is said
+  under the choice, and an old text keeps every kind of line break.
+- **Tests:** `HealthFormTwoPlaces.test.tsx` (new), `CardHealthDetails.test.tsx`,
+  `HealthEmergencyLaunch.test.tsx`, `ParityB3Api.test.ts`. Looked at in Chromium
+  and WebKit at 320, 390 and 1280 px. Fictional data only.
+
 ## 2027-01-01: Vital signs, High and Low go by age
 
 - **High, Low, Critical and the BMI go by the patient's age when the reading was taken.** From 18 on they are as before, at
