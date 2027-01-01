@@ -24,6 +24,9 @@ const REGISTRATION_REFUSALS: Readonly<Record<string, string>> = {
   // A name or date of birth that isn't the NIN record's or, for a NIN that is on a Health ID already, not that patient's own there:
   // Identity answers both alike, and never says which, or whose it is.
   NIN_VERIFICATION_FAILED: `${NIN_DETAILS_CHECK} If this NIN is already on a Health ID, type the name and date of birth as they are on it.`,
+  // The NIN service confirmed what was typed, and a Health ID has this NIN with another name or date of birth. Until the desk can
+  // look at both and say whether it is the same person, this is what finds them. What the answer says of the record isn't shown.
+  NIN_RECORD_DIFFERS: 'This NIN is on a Health ID that is written differently. If it is the same person, type the name and date of birth as they are on the Health ID.',
   // The NIN check's own answers (ninCheck.ts); a screen that can say when a held NIN may be checked says that instead.
   NIN_CHECK_IN_PROGRESS: NIN_IN_PROGRESS,
   NIN_CHECK_HELD: NIN_HELD_FEW_MINUTES,

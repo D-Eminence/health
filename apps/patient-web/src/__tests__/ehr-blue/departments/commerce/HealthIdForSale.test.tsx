@@ -543,6 +543,19 @@ it('one person whose mistyped date of birth is put right is asked about once mor
   expect([sent(), added()]).toEqual([['ada@example.test'], []])
 })
 
+it('a NIN that is on a Health ID written differently says how to find them, and the form keeps what was typed', async () => {
+  ada()
+  identity('new', ['Ada'])
+  await PLACES[0]![3]()
+  api.resolveNin.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'NIN_RECORD_DIFFERS', detail: 'Adaeze Example, 1990-04-01' }))
+  await start('Ada')
+  await screen.findByText('This NIN is on a Health ID that is written differently. If it is the same person, type the name and date of birth as they are on the Health ID.')
+  expect(document.body.textContent).not.toMatch(/NIN_RECORD|Adaeze|This couldn’t be done/)
+  expect((screen.getByLabelText(/^First name/) as HTMLInputElement).value).toBe('Ada')
+  expect((screen.getByLabelText(/^NIN/) as HTMLInputElement).value).not.toBe('')
+  expect([sent(), added()]).toEqual([[], []])
+})
+
 it('an accepted decision that answers with another person than the one pressed is shown, and neither sent nor added', async () => {
   identity('new', ['Ada'])
   api.linkExistingRegistration.mockResolvedValue({ caseId: CASE, ...DECISION.X })

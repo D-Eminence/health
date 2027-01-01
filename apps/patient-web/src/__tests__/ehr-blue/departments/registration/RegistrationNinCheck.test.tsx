@@ -224,4 +224,18 @@ describe('a NIN QoreID has no record of, at the desk (owner Q117; hid-system #27
     expect(document.body.textContent).not.toContain(NOT_VERIFIED)
     expect(screen.getByLabelText(/^NIN \(11 digits\)/).getAttribute('aria-invalid')).not.toBe('true')
   })
+
+  it('a NIN on a Health ID that is written differently (409 NIN_RECORD_DIFFERS) says how to find the patient, and what is typed stays', async () => {
+    api.resolveNin.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'NIN_RECORD_DIFFERS', detail: 'Adaeze Example, 1990-04-01' }))
+    await openNew()
+    fill()
+    const typed = (screen.getByLabelText(/^First name/) as HTMLInputElement).value
+    fireEvent.click(verifyButton())
+    await screen.findByText('This NIN is on a Health ID that is written differently. If it is the same person, type the name and date of birth as they are on the Health ID.')
+    expect(document.body.textContent).not.toMatch(/NIN_RECORD|Adaeze|1990/)
+    expect(document.body.textContent).not.toContain(VERIFY_FAILED)
+    expect(typed).not.toBe('')
+    expect((screen.getByLabelText(/^First name/) as HTMLInputElement).value).toBe(typed)
+    expect(verifyButton().disabled).toBe(false)
+  })
 })

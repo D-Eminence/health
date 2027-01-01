@@ -178,4 +178,10 @@ describe('the other desk screens that check a NIN (today’s Registration page, 
     expect(registrationErrorText(new HidApiError(422, 'x', { code: 'NIN_VERIFICATION_FAILED' }), 'NIN verification could not be completed.'))
       .toBe('Those details don’t match the NIN record. Check the NIN, name and date of birth, then try again. If this NIN is already on a Health ID, type the name and date of birth as they are on it.')
   })
+
+  it('say how to find the patient whose Health ID has this NIN but is written differently, and nothing of what it says', () => {
+    const differs = new HidApiError(409, 'x', { code: 'NIN_RECORD_DIFFERS', detail: 'Adaeze Example, 1990-04-01' })
+    for (const words of [undefined, { 409: 'This changed somewhere else.' }]) expect(registrationErrorText(differs, 'NIN verification could not be completed.', words))
+      .toBe('This NIN is on a Health ID that is written differently. If it is the same person, type the name and date of birth as they are on the Health ID.')
+  })
 })
