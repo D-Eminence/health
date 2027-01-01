@@ -1296,6 +1296,10 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${POINT_OF_CARE} The samples of the tests named, taken in one press, also a new one where the last can't be used. All saved or none.`)),
   proposed(r('lab.walkInSampleNoGood','lab','/api/v1/lab/walk-in-requests/:requestId/sample-no-good',P,false,one('POST','lab.specimen.reject'),
     `${POINT_OF_CARE} A sample that was taken can't be used: its tests wait for a new one.`)),
+  proposed(r('lab.criticalCalls','lab','/api/v1/lab/critical-calls',G,false,one('GET','lab.result.enter'),
+    `${POINT_OF_CARE} Whom the laboratory must still call about a test, in the order to work through.`)),
+  proposed(r('lab.walkInContacts','lab','/api/v1/lab/walk-in-requests/:requestId/contacts',P,false,one('POST','lab.result.enter'),
+    `${POINT_OF_CARE} One call, try or message about a request, or a call handed on to a colleague.`)),
   r('lab.imports','lab','/api/v1/lab/imports',P,false,one('POST','lab.import.write')),
   r('lab.import','lab','/api/v1/lab/imports/:importId',G,false,one('GET','lab.import.read')),
   // A patient's imported Lab evidence (hid-system Session B, branch claude/ecstatic-ramanujan-q4i1eo-lab-patient-imports;

@@ -12,7 +12,7 @@ const CALLS: Readonly<Record<string, string>> = {
   correction: 'The result changed. Tell them.', ended: 'The result was taken back. Tell them.', new_sample: 'A new sample is needed. Call the patient.',
 }
 /** A call this page doesn't know is still a call. */
-const callText = ({ about, state }: WalkInCall): string => about === 'critical' ? CRITICAL[state ?? ''] ?? CRITICAL.needed! : CALLS[about] ?? 'Call needed.'
+export const callText = ({ about, state }: WalkInCall): string => about === 'critical' ? CRITICAL[state ?? ''] ?? CRITICAL.needed! : CALLS[about] ?? 'Call needed.'
 
 /** How long a result with no flag waits for its check before it goes up. */
 const UNFLAGGED_MS = 30 * 60_000

@@ -56,6 +56,8 @@ export interface HidApiErrorOptions {
   readonly limit?: string | null
   /** The problem's `rule` member: which of a refusal's rules was broken, as a code. */
   readonly rule?: string | null
+  /** The problem's `allowedAt` member: from when what was refused is possible, an ISO UTC time. */
+  readonly allowedAt?: string | null
   readonly cause?: unknown
 }
 
@@ -128,6 +130,8 @@ export class HidApiError extends Error {
    * when the problem has none.
    */
   readonly rule: string | null
+  /** The problem's `allowedAt` member: from when what was refused is possible (a laboratory's warning before the check), an ISO UTC time; else null. */
+  readonly allowedAt: string | null
 
   constructor(status: number, message: string, options: HidApiErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause })
@@ -147,6 +151,7 @@ export class HidApiError extends Error {
     this.field = options.field ?? null
     this.limit = options.limit ?? null
     this.rule = options.rule ?? null
+    this.allowedAt = options.allowedAt ?? null
   }
 
   /** True when the caller should send the user back through authentication. */
