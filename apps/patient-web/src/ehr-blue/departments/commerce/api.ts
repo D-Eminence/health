@@ -475,7 +475,7 @@ export const BILLING_WORDS: Readonly<Record<string, string>> = {
   BILL_VOID: 'This bill was cancelled.',
   BILL_HAS_PAYMENTS: 'This bill has payments. Cancel them first.',
   LINE_CANCEL_BELOW_PAID: 'More has been paid than the bill would total. Cancel a payment first.',
-  PAYER_LOCKED: 'A payment was recorded on this bill, so who pays it can’t change now.',
+  PAYER_LOCKED: 'A payment or a waiver was recorded on this bill, so who pays it can’t change now.',
   PAYER_NOT_REFERRED: 'The referring facility can’t pay this bill: no test it referred is on it, or two facilities referred tests on it. Ask a billing officer who pays before you take any money.',
   PAYER_DIFFERS: 'This patient’s visit already has a bill, and someone else pays it. A bill has only one payer. Ask a billing officer before you change it.',
   HMO_NOT_FOUND: 'This HMO is not in use here. Choose one of the HMOs in Payment setup.',

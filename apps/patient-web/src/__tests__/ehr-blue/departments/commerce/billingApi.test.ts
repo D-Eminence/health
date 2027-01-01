@@ -340,7 +340,7 @@ describe('who pays a bill (0183)', () => {
 
   it.each([
     ['HMO_NOT_FOUND', 404, 'This HMO is not in use here. Choose one of the HMOs in Payment setup.'],
-    ['PAYER_LOCKED', 409, 'A payment was recorded on this bill, so who pays it can’t change now.'],
+    ['PAYER_LOCKED', 409, 'A payment or a waiver was recorded on this bill, so who pays it can’t change now.'],
     ['PAYER_NOT_REFERRED', 409, 'The referring facility can’t pay this bill: no test it referred is on it, or two facilities referred tests on it. Ask a billing officer who pays before you take any money.'],
     ['PAYER_DIFFERS', 409, 'This patient’s visit already has a bill, and someone else pays it. A bill has only one payer. Ask a billing officer before you change it.'],
     ['REFERRAL_CLOSED', 409, 'The referral for this test has closed, so it can’t be billed here now.'],
