@@ -282,13 +282,13 @@ describe('at the demo facilities, as before', () => {
     await waitFor(() => expect(sent.map(request => request.route)).toContain(CATALOGUE))
   })
 
-  it('offers a walk-in’s released result as a file at Demo Laboratory, and asks the server nothing for it', async () => {
+  it('offers a walk-in’s released result as a file at Demo Laboratory, and asks the server only for their number', async () => {
     const demo = facility(DEMO_LABORATORY, 'Demo Laboratory', [...LAB, ...SHARE], ['lab'])
     const sent = serve({ [SESSION]: [sessionAt(demo, [demo])], ...releasedRecord(releasedWalkIn), [WALK_IN]: [() => json(walkInRequest())] })
     await openStaffApp('/provider/laboratory/results/work-item-1')
     expect(await screen.findByRole('heading', { name: 'Give the result' })).toBeDefined()
     expect(screen.getByRole('button', { name: 'Save as PDF' })).toBeDefined()
-    expect(unserved(sent)).toEqual([])
+    expect(unserved(sent)).toEqual([WALK_IN])
   })
 })
 

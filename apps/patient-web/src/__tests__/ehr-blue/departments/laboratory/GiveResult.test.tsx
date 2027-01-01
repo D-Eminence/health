@@ -74,6 +74,28 @@ beforeEach(() => {
 })
 afterEach(() => { for (const name of ['share', 'canShare']) Reflect.deleteProperty(navigator, name); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
+describe('the number on the request, which the list doesn’t carry', () => {
+  it('shares nothing until it is read, says when it can’t be, and reads it again', async () => {
+    device(async () => {})
+    api.labWalkInRequest.mockRejectedValueOnce(new Error('offline'))
+    await open()
+    expect(await screen.findByText('Couldn’t load the number on the request')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Share the file' })).toBeNull()
+    // The paper needs no number.
+    expect(screen.getByRole('button', { name: 'Print' })).toBeTruthy()
+    await press('Try again')
+    expect(await screen.findByRole('button', { name: 'Share the file' })).toBeTruthy()
+    expect(api.labWalkInRequest).toHaveBeenLastCalledWith(DEMO_LABORATORY_ID, 'lr-1', expect.anything())
+  })
+
+  it('keeps the result of somebody whose age nobody knows on paper', async () => {
+    device(async () => {})
+    await open({ walkIn: walkInRow({ number: 'LR-000121', age: null }) })
+    expect(await screen.findByText('On paper only. Hand it to the patient, in private.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Share the file' })).toBeNull()
+  })
+})
+
 describe('the result as a file', () => {
   it('asks for two checks of the person and the number read back, with nothing ticked before, then opens this device’s share list', async () => {
     const share = device(async () => {})

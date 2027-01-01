@@ -199,8 +199,15 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     }
     if (sent.current) {
       setRefused('We don’t know yet if this was saved. Press the same button again: it can’t be saved twice.')
-      // It may be there already: then the page says so itself.
-      read.reload()
+      // It may be there already: then there is nothing to press again.
+      const found = await walkInAnswer(staffApi.labWalkInRequest(facilityId, row.requestId))
+      if (gone.current || sent.current !== now || !found.ok) return
+      read.replace(found.data)
+      if (found.data.tests.some(test => waitsForSample(test) && now.body.samples.some(({ workItemId }) => workItemId === test.workItemId))) return
+      sent.current = null
+      setRefused(''); setNotice('This was saved. Print the labels now, beside the patient.'); setDraft(EMPTY); setKinds(new Set())
+      onChanged()
+      focus('lab-take-labels')
       return
     }
     if (result.notAvailable) { setRefused('Samples of people who walk in can’t be saved here yet.'); return }

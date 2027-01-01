@@ -631,10 +631,13 @@ describe('a result that was withdrawn', () => {
   })
 
   it('asks to check the other tests of the same request after a mix-up', async () => {
-    const request = { id: 'request-1', number: 'R-1' }
-    await open(gone(released()), [item({ request } as Listed), item({ id: 'work-item-2', testName: 'White cells', accessionId: 'accession-2', request } as Listed)])
+    // Nobody who walked in has a patient here, so the third, another person's, is never taken for theirs.
+    const of = (walkIn = walkInRow()) => ({ walkIn, patientId: null })
+    await open(gone(released()), [item(of()), item({ id: 'work-item-2', testName: 'White cells', accessionId: 'accession-2', ...of() }),
+      item({ id: 'work-item-3', testName: 'Urea', accessionId: 'accession-3', ...of(walkInRow({ requestId: 'lr-2' })) })])
     await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
     expect(screen.getByRole('heading', { name: 'Also on this request' }).closest('section')!.textContent).toContain('These may be wrong too. Check each one.')
+    expect(others('Also on this request')).toEqual([expect.stringMatching(/^White cells/)])
   })
 
   /** A work item as lab-api sends one of this facility's own (lab-work-items.service.ts `project` and `list`): the group's id, and no `request`. */
