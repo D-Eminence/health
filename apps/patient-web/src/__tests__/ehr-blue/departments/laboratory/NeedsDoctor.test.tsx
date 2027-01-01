@@ -187,6 +187,32 @@ describe('whoever checks a walk-in’s result', () => {
     expect([screen.queryByText(/^Critical/)?.textContent ?? null, api.labWorkItems.mock.calls.length]).toEqual([words, lists + 1])
   })
 
+  it('sees nothing of a “Yes” that was refused', async () => {
+    await open()
+    await window_(); answer('Yes'); why('Run again, the same')
+    api.verifyLabResult.mockRejectedValueOnce(refusal(409, 'WORK_ENDED'))
+    await click(CHECK, screen.getByRole('dialog'))
+    expect([text().includes('This test was cancelled or ended.'), screen.queryByText(/^Critical/)]).toEqual([true, null])
+  })
+
+  it.each([
+    ['the value is another one by then', entered({ currentVersion: 2, revisions: [revision(), revision({ version: 2, numericValue: 4.1 })] }), walkInRow()],
+    ['the test was ended by then', entered(), walkInRow({ ended: true })],
+  ] as const)('sees no more of a “Yes” with no answer, where %s', async (_what, now, row) => {
+    await open()
+    await window_(); answer('Yes'); why('Run again, the same')
+    api.verifyLabResult.mockRejectedValueOnce(unreachable()); reads(now); api.labWorkItems.mockResolvedValue({ items: [item(row)] })
+    await click(CHECK, screen.getByRole('dialog'))
+    await waitFor(() => expect(text()).toContain(row.ended ? 'This test was cancelled or ended' : '4.1'))
+    await waitFor(() => expect(screen.queryByText(/^Critical/)).toBeNull())
+  })
+
+  it('hears the words of any check at a hospital, also of a flagged result', async () => {
+    await open(entered({}, { abnormalFlag: 'critical_candidate' }), item(undefined, 'patient-1'))
+    await window_(); why('Run again, the same'); await click(CHECK, screen.getByRole('dialog'))
+    expect(screen.getByText(/version was verified/).textContent).toBe('This exact result version was verified.')
+  })
+
   it('has the answer of the next check, where the first wasn’t saved', async () => {
     await open()
     await window_(); answer('Yes'); why('Run again, the same')
@@ -442,6 +468,8 @@ describe('whoever takes a walk-in’s result back', () => {
     await click(WITHDRAW, sheet)
     expect(steps()[0]).toBe(first)
     expect(text().includes('still needs the test')).toBe(said === 'No')
+    // What is asked of them now is in that list: there is nothing left to check.
+    expect(screen.queryByText(/^Critical/)).toBeNull()
     expect(text()).not.toContain('may not be saved')
   })
 
