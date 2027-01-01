@@ -889,6 +889,17 @@ describe('a press whose answer was lost', () => {
     expect(screen.getByRole('list', { name: 'Handed over' })).toBeTruthy()
   })
 
+  it.each([['isn’t there for a moment', 404, 'API_ROUTE_NOT_FOUND'], ['can’t be read', 503, 'SERVICE_UNAVAILABLE']])('stays where the request %s', async (_what, status, code) => {
+    await lostOne()
+    api.labWalkInRequest.mockRejectedValueOnce(refusal(status, code))
+    await back()
+    expect(screen.getByText('Couldn’t load the request again')).toBeTruthy()
+    expect([ticked(), alertWords().startsWith('We don’t know yet')]).toEqual([['Name: Ada Example (fictional)', 'Age: 34 years'], true])
+    await confirm()
+    expect([papers.length, kept.length, new Set(keys()).size]).toEqual([1, 1, 1])
+    await waitFor(() => expect(screen.queryByText('Couldn’t load the request again')).toBeNull())
+  })
+
   it('of a file is sent once', async () => {
     const share = device(async () => {})
     await open(); await forFile(); loseTheAnswer(); await confirm(FILE)

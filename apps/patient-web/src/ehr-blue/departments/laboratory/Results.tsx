@@ -19,7 +19,7 @@ import type { PrintJob } from '../../../print/printPaper'
 import { useLabRecord } from './labRecord'
 import { ResultSlip, usePrint, type SlipLine } from './labPrint'
 import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
-import { useEveryMinute } from './calls'
+import { useEveryMinute, useLasting } from './calls'
 import { NOT_NOW, whyNot } from './handOver'
 import { HandOvers } from './HandOvers'
 import { useWalkInRequest } from './walkInRequest'
@@ -145,9 +145,10 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   // Walk-ins come with the laboratory's counter, which Health ID doesn't serve yet (commerce/served.ts). A hospital's order has its own pages.
   const walkIn = labCounterOpen(facilityId) ? walkInOf(item) : null
   const gives = permissions.includes('lab.result.share')
-  /** The request itself: how to reach them, who may take it, and what the server says of giving it out. */
-  const request = useWalkInRequest(facilityId, walkIn && gives ? walkIn.requestId : null)
-  const reread = () => { if (walkIn && gives) request.reload() }
+  const requestId = walkIn && gives ? walkIn.requestId : null
+  /** The request itself: how to reach them, who may take it, and what the server says of giving it out. It stays while it can't be read again, and with it a press in doubt. */
+  const request = useLasting(requestId, useWalkInRequest(facilityId, requestId))
+  const reread = () => { if (requestId) request.reload() }
   useTabReturn(reread)
   useEveryMinute(reread)
   const test = request.data?.tests.find(({ workItemId }) => workItemId === item.id) ?? null
@@ -242,6 +243,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         : request.status === 'loading' ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading the request…</p>
           : <Alert intent="warning" title="Couldn’t load the request" action={<Button size="sm" icon={RotateCcw} onClick={request.reload}>Try again</Button>}>
             Nothing can be given out without it.</Alert>}
+    {request.data && request.error ? <Alert intent="warning" title="Couldn’t load the request again" action={<Button size="sm" icon={RotateCcw} onClick={request.reload}>Try again</Button>}>What is shown may be old.</Alert> : null}
     {request.data ? <HandOvers facilityId={facilityId} request={request.data} onReread={request.reload} /> : null}
     {area}
   </FormPage>
