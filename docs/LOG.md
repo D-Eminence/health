@@ -4687,7 +4687,8 @@ coordinator's points on health#460.
 - **Several results of one request** fit on one paper for the patient. Somebody who collects gets one result at a time.
 - **A lost answer** says that we don't know yet. The sheet stays as it was sent, and the same press again is the same hand-over; "Start
   again" says that an earlier try may be written down already. "Print it again", after a jam, is the same hand-over too. Another sheet,
-  later or for somebody else, is a new one.
+  later or for somebody else, is a new one. All of this is remembered as long as the results page is open, also after going back to its
+  list; a paper the browser didn't print counts as not given.
 - **If it can't be given out after all** (a newer result, a correction, maybe someone else's sample), the sheet closes, the page
   reads the result again and says why.
 - **"Handed over"** lists what was given out: to whom, when, how and by whom; and a file that went to a wrong number can be written down there.
