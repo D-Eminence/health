@@ -370,8 +370,13 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
     await resource.reload()
     setRefused(now => now && { ...now, reading: false })
     shownAt.current = performance.now()
-    focusAfter(() => document.getElementById('health-news') ? heading.current
-      : failedAt() ?? document.querySelector<HTMLButtonElement>('#health-save:not(:disabled)') ?? heading.current)
+    focusAfter(() => {
+      const save = document.querySelector<HTMLButtonElement>('#health-save:not(:disabled)')
+      const to = document.getElementById('health-news') ? heading.current : failedAt() ?? save ?? heading.current
+      // Safari keeps the focus on Save while it is off. On again in this render, it would hold it, far below what is said.
+      if (save && to !== save && document.activeElement === save) save.blur()
+      return to
+    })
   }
 
   const save = async (answered: readonly HealthTextField[] = []) => {

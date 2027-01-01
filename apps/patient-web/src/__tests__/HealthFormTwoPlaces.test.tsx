@@ -23,7 +23,7 @@ const empty: Row = { bloodGroup: null, genotype: null, allergies: null, currentM
 const saved = (fields: Record<string, string | null> = {}, rowVersion = 4): Row => ({ ...empty, ...fields, rowVersion, updatedAt: '2026-12-29T10:00:00.000Z' })
 const noHistory = { currentCondition: null, pastMedicalHistory: null, surgicalHistory: null, familyHistory: null, immunizations: null }
 
-/** A browser takes focus off a button that is turned off; jsdom leaves it there. */
+/** Chromium takes focus off a button that is turned off; Safari and jsdom leave it there (`keepsFocus`). */
 const loseFocus = () => { const gone = document.body.appendChild(document.createElement('button')); gone.focus(); gone.remove() }
 
 /**
@@ -33,7 +33,7 @@ const loseFocus = () => { const gone = document.body.appendChild(document.create
 function ehr(start: Row, old: Record<string, string> | null = null) {
   type Next = (answer: () => Response) => Response | Promise<Response>
   const next: Record<'GET' | 'PUT', Next[]> = { GET: [], PUT: [] }
-  const at = { row: start, puts: [] as Array<Record<string, unknown>> }
+  const at = { row: start, puts: [] as Array<Record<string, unknown>>, keepsFocus: false }
   const put = (body: Record<string, unknown>) => {
     const { expectedVersion, ...fields } = body
     at.puts.push(body)
@@ -59,7 +59,7 @@ function ehr(start: Row, old: Record<string, string> | null = null) {
       if (path !== HEALTH || (method !== 'GET' && method !== 'PUT')) return problem(404, 'NOT_FOUND', `${method} ${path}`)
       const answer = () => method === 'GET' ? json(at.row) : put(body as Record<string, unknown>)
       const how = next[method].shift()
-      if (method === 'PUT') loseFocus()
+      if (method === 'PUT' && !at.keepsFocus) loseFocus()
       return how ? how(answer) : answer()
     },
   }
@@ -444,8 +444,11 @@ describe('“I have none” here, and an allergy saved in another place', () => 
     expect(page.at.row.allergies).toBe('Penicillin')
   })
 
-  it('says both where something else of the patient’s is left to save', async () => {
+  it.each([
+    ['', false], [', also in a browser that keeps the focus on Save while it is off', true],
+  ])('says both where something else of the patient’s is left to save%s', async (_where, keepsFocus) => {
     const page = await opened(empty, { allergies: LONG, current_medications: 'Metformin' })
+    page.at.keepsFocus = keepsFocus
     page.write('Blood group', 'O+')
     page.elsewhere({ allergies: 'Penicillin', currentMedications: 'Metformin' })
     await none(page)
