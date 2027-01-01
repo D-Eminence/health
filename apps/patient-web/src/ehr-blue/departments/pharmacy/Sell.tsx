@@ -126,6 +126,7 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
   // The search has focus as the counter opens, before the frame's own page-change focus looks.
   useLayoutEffect(() => { document.getElementById(SEARCH_ID)?.focus() }, [])
 
+  const canSaveSetup = permissions.includes('billing.settings.manage')
   const count = lines.reduce((sum, line) => sum + line.quantity, 0)
   const total = lines.reduce((sum, line) => sum + line.item.prices.cashKobo * line.quantity, 0)
   const cashier = settings?.wherePaid === 'cashier' || !permissions.includes('billing.payment.record')
@@ -233,7 +234,7 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
   const medicines = sale ? medicinesSold(sale, lines) : []
   const list = { medicines, prescription, kept: sale !== null && listKept === sale.id, onKept: () => setListKept(sale?.id ?? null) }
   if (sale && stage === 'pay') return <PayStage facilityId={facilityId} sale={sale} settings={settings} permissions={permissions}
-    paying={paying} onPayingChange={setPaying} list={list} onSale={sameSale} onStartAgain={startAgain}
+    paying={paying} onPayingChange={setPaying} list={list} onSettings={settingsRead.replace} onSale={sameSale} onStartAgain={startAgain}
     onCleared={() => { setStage('handover'); focus('sell-handover-title') }} />
   if (sale && stage === 'handover') return <HandOverStage facilityId={facilityId} sale={sale} lines={lines} permissions={permissions}
     onSale={next => { const bill = newerBill(sale, next); setSale(bill); if (!billCleared(bill)) { setStage('pay'); focus('sell-pay-title') } }} onHandedOver={bill => { setSale(bill); setStage('done'); focus('sell-done-title') }} />
@@ -245,8 +246,8 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
     onClick={() => void makeSale()}>{sending ? 'Making the sale…' : <>{payWord} <span className="tabular">{naira(total)}</span></>}</Button>
 
   return <div className="flex flex-col gap-4">
-    <PageHeader title="Sell" description={settings ? <WherePaidHere settings={settings} /> : undefined} />
-    {settings?.version === 0 ? <SetupFirst facilityId={facilityId} settings={settings} canSave={permissions.includes('billing.settings.manage')}
+    <PageHeader title="Sell" description={settings && settings.version > 0 ? <WherePaidHere settings={settings} /> : undefined} />
+    {settings?.version === 0 ? <SetupFirst facilityId={facilityId} settings={settings} canSave={canSaveSetup}
       onRead={read => { settingsRead.replace(read); if (read.version > 0) focus(SEARCH_ID, true) }} /> : null}
     <div className="grid gap-5 @4xl:grid-cols-[minmax(0,1fr)_21rem] @4xl:items-start @6xl:grid-cols-[minmax(0,1fr)_24rem]">
       <section aria-label="Find items" className="flex min-w-0 flex-col gap-3">
@@ -328,10 +329,10 @@ export const WHERE_PAID_HERE: Readonly<Record<PaymentSettings['wherePaid'], stri
 }
 
 /**
- * The rule in force at the counter, from the payment setup the facility answered (2A): taken here, here or at the
- * cashier, or at the cashier. A facility that has not saved its setup answers the server's own default (version 0), so
- * that is what is said, under what to do first (SetupFirst). Shown only once the setup is read: a 404 or a failed read
- * says nothing and guesses nothing.
+ * The rule in force at the counter, from the payment setup the facility saved (2A): taken here, here or at the cashier,
+ * or at the cashier. A facility that has not saved its setup answers the server's own default (version 0): what to do first
+ * is said then, with that default (SetupFirst). Shown only once the setup is read: a 404 or a failed read says nothing and
+ * guesses nothing.
  */
 function WherePaidHere({ settings }: { readonly settings: PaymentSettings }) {
   return <span className="inline-flex items-center gap-1.5" data-testid="sell-where-paid">
@@ -342,8 +343,8 @@ function WherePaidHere({ settings }: { readonly settings: PaymentSettings }) {
 
 /**
  * Until the facility's payment setup is saved once (version 0): what to do first, with a button there for those who may save
- * it (the administrator), and whom to ask for everyone else, with Check again once it is done. It holds nothing back: a sale
- * can still be made and paid as the server's own default says.
+ * it (the administrator), and whom to ask for everyone else, with Check again once it is done. Shown in the basket and at the
+ * payment, where it is felt. It holds nothing back: a sale can still be made and paid as the server's own default says.
  */
 function SetupFirst({ facilityId, settings, canSave, onRead }: {
   readonly facilityId: string; readonly settings: PaymentSettings; readonly canSave: boolean; readonly onRead: (settings: PaymentSettings) => void
@@ -359,7 +360,7 @@ function SetupFirst({ facilityId, settings, canSave, onRead }: {
     if (result.data.version === 0) setSaid('It is not saved yet.')
     onRead(result.data)
   }
-  const until = settings.wherePaid === 'cashier' ? 'Until then, you can’t take payment on this page.' : null
+  const until = settings.wherePaid === 'cashier' ? 'Until then, payment is taken at the cashier, not on this page.' : null
   if (canSave) return <Alert intent="warning" title="Save Payment setup first"
     action={<Button variant="primary" size="sm" icon={Settings2} to="/provider/pharmacy/settings" className="pointer-coarse:h-11">Open Payment setup</Button>}>
     Choose where people pay and how they can pay. {until}</Alert>
@@ -486,10 +487,10 @@ function PrescriptionForm({ drug, start, photoUpload, onClose, onSave }: {
  * next customer can be served meanwhile, as the sale stays in Sales & receipts. Its directions don't, so the Medicine
  * list can be printed or shared here already.
  */
-function PayStage({ facilityId, sale, settings, permissions, paying, onPayingChange, list, onSale, onCleared, onStartAgain }: {
+function PayStage({ facilityId, sale, settings, permissions, paying, onPayingChange, list, onSettings, onSale, onCleared, onStartAgain }: {
   readonly facilityId: string; readonly sale: Bill; readonly settings: PaymentSettings | null; readonly permissions: readonly string[]
   readonly paying: boolean; readonly onPayingChange: (open: boolean) => void; readonly onSale: (bill: Bill) => void
-  readonly list: SaleList
+  readonly list: SaleList; readonly onSettings: (settings: PaymentSettings) => void
   readonly onCleared: () => void; readonly onStartAgain: () => void
 }) {
   const { facility } = useDeptAccess()
@@ -525,6 +526,8 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
   const { ask, sheet } = useAskBeforeNext(next, onlyHere && !list.kept ? DIRECTIONS_ONLY_HERE : '')
   return <div data-layout="column" className="mx-auto flex w-full max-w-2xl flex-col gap-4">
     <PageHeader title={<span id="sell-pay-title" tabIndex={-1} className="outline-none">Pay</span>} description={`${billName(sale)} · Bill ${sale.number}`} />
+    {settings?.version === 0 && stillDue ? <SetupFirst facilityId={facilityId} settings={settings} canSave={permissions.includes('billing.settings.manage')}
+      onRead={read => { onSettings(read); if (read.version > 0) focus('sell-pay-title', true) }} /> : null}
     <BillSummary bill={sale} />
     {sale.status === 'void' ? <CancelledNote /> : refundedSale(sale) ? <RefundedNote canCancel={permissions.includes('billing.bill.adjust')} /> : settings ? <PaymentStep key={sale.id} facilityId={facilityId} summary={summaryOf(sale)} settings={settings} permissions={permissions}
       subject={null} verb="hand over" headingId="sell-payment" held={sale} onBill={onSale} onCleared={onCleared} counterSale />
