@@ -599,6 +599,12 @@ describe('in any order of saves, lost answers and colleagues', () => {
       theirs.push(health.version())
     }
     const shown = held()
+    /** Sent with no answer, and on its way yet: taken when it arrives, if nobody has saved since. */
+    let onTheWay: { tests: readonly OutreachSensitiveTestInput[]; on: number | null }[] = []
+    const arrive = () => {
+      const first = onTheWay.shift()
+      if (first && first.on === health.version()) change('here', () => health.store(first.tests, first.on))
+    }
     const here = page({
       now: health.now,
       read: vi.fn(async () => {
@@ -610,7 +616,7 @@ describe('in any order of saves, lost answers and colleagues', () => {
       put: vi.fn(async (tests: readonly OutreachSensitiveTestInput[], write: { version: number | null }) => {
         if (roll() < 0.3) colleague()
         const luck = roll()
-        if (luck < 0.2) throw NO_SIGNAL
+        if (luck < 0.2) { if (roll() < 0.6) onTheWay.push({ tests, on: write.version }); throw NO_SIGNAL }
         change('here', () => health.store(tests, write.version), (place, was) => { if (shown[place] !== was) wrong.push(`order ${order}: wrote over ${place}=${String(was)}, never shown`) })
         if (luck < 0.5) throw NO_SIGNAL
         known = whose
@@ -630,6 +636,7 @@ describe('in any order of saves, lost answers and colleagues', () => {
     for (let turn = 0; turn < 12; turn += 1) {
       const what = roll()
       if (what < 0.15) colleague()
+      else if (what < 0.25) arrive()
       else if (what < 0.55) {
         const [code, part] = [pick(CODES), pick(PARTS)]
         here.type(code, { [part]: part === 'referredTo' ? pick(CLINICS) : roll() < 0.5 })
@@ -641,8 +648,18 @@ describe('in any order of saves, lost answers and colleagues', () => {
         for (const code of CODES) for (const part of PARTS) {
           const value = typed[code]?.now[part]
           if (value === undefined || value === typed[code]!.seen[part] || part in (here.typed()[code]?.now ?? {}) || result.uncleared.includes(code)) continue
+          // Theirs stays, and the page says so.
+          if (part === 'referredTo' && result.gave.includes(code)) { if (known[`${code}.${part}`] !== 'colleague') wrong.push(`order ${order}: says a colleague’s ${code}.${part} stays`); continue }
           if (partsOf(here.shown().tests.find(entry => entry.test === code))[part] !== value) wrong.push(`order ${order}: let ${code}.${part} go without a word`)
         }
+        // All settled, by what the page says: then nothing on its way can change what was typed here any more.
+        if (!result.late && !here.unsaved().length) {
+          const before = held()
+          for (const { tests, on } of onTheWay) if (on === health.version()) for (const sent of tests) for (const part of PARTS) {
+            if (part in (typed[sent.test]?.now ?? {}) && partsOf(sent)[part] !== before[`${sent.test}.${part}`]) wrong.push(`order ${order}: says ${sent.test}.${part} is settled, with one on its way`)
+          }
+        }
+        if (result.late && !here.unsaved().length) wrong.push(`order ${order}: one may still arrive, and the page may be left without a word`)
       }
     }
     return wrong

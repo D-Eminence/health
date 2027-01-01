@@ -4,7 +4,7 @@ import {
   staffApi, type OutreachSensitiveTest, type OutreachSensitiveTestCode, type OutreachSensitiveTestInput, type OutreachSensitiveTests,
 } from '../../../staff/api'
 import { refusedNotInTeam } from '../../../outreachProblems'
-import { holdDatabase, request, type WithinStore } from './offlineDb'
+import { holdDatabase, NeverKept, openDatabase, request, type WithinStore } from './offlineDb'
 import { CAMPAIGN_ENDED_CODE, CAMPAIGN_ENDED_REFUSED, SENSITIVE_TEST_OFF } from './screening'
 import { caseMadeFor } from './sentRegistrations'
 import { dateKept } from './tabMemory'
@@ -331,6 +331,26 @@ export function setOutreachSensitiveStore(store: SensitiveStore | null) {
 /** The store to sweep: the page's when open, else IndexedDB only where they were ever kept on this browser. */
 export function sensitiveSweepStore(): Promise<SensitiveStore | null> {
   return shared ?? indexedDbSensitiveStore(globalThis.indexedDB, { existingOnly: true }).catch(() => null)
+}
+
+/**
+ * Whether this browser keeps any of them for this account and group, or null where that can't be read: a page that would
+ * say that no one is waiting asks this first. Never throws, and creates nothing.
+ */
+export async function keepsSensitiveHere(accountId: string, facilityId: string): Promise<boolean | null> {
+  const theirs = (entries: readonly PendingSensitiveTests[]) => entries.some(entry => entry.accountId === accountId && entry.facilityId === facilityId)
+  try {
+    const open = shared ? await shared : null
+    if (open && theirs(await open.list())) return true
+    // The page's own is its memory where the phone's storage couldn't be opened: what was kept there is looked for all the same.
+    if (open?.durable || !globalThis.indexedDB) return false
+    const database = await openDatabase(globalThis.indexedDB, SENSITIVE_DATABASE, SENSITIVE_STORE, 'entryId', true)
+    try {
+      return theirs(asLeft(await request(() => database.transaction(SENSITIVE_STORE, 'readonly').objectStore(SENSITIVE_STORE).getAll() as IDBRequest<PendingSensitiveTests[]>)))
+    } finally { database.close() }
+  } catch (caught) {
+    return caught instanceof NeverKept ? false : null
+  }
 }
 
 /** One key per registration: the case, or the registration still waiting here. */

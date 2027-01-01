@@ -17,7 +17,10 @@ import { endedTest, heldRow, heldRows, SENSITIVE_CLASH_CODES, SENSITIVE_NOT_ALLO
  * - A save with no answer may have been stored. What Health ID holds is read before anything is said or sent again: what
  *   is there already is recorded, never sent twice and never said to have failed.
  * - Where what is there is what such a save sent, a colleague may have recorded the same: nothing Health ID answers tells
- *   one from the other. So the page asks then too, and never says that it was someone else.
+ *   one from the other. So the page asks then too, and never says that it was someone else. Nor does it where this person
+ *   may have saved from elsewhere (`own`, followUpOwn.ts).
+ * - While a save with no answer may still get there, and would change what is recorded now, this isn't settled: it stays
+ *   among what is typed, and the page says so (`late`).
  */
 
 /** The follow-up of one result. */
@@ -42,6 +45,10 @@ export interface Typed {
    * ID holds that one it may still get there. `row`: this result's own version then, which rises only when it is changed.
    */
   readonly sent?: { readonly on: number; readonly row: number | undefined; readonly said: readonly Changes[] }
+  /** The referral that was shown as someone else's in place of this person's. Emptied after that, the box gives way to it. */
+  readonly theirs?: string
+  /** The box gave way: the referral in it is theirs, not typed here. Kept only while one sent before may still take its place. */
+  readonly stays?: boolean
 }
 export type ByTest = Readonly<Partial<Record<OutreachSensitiveTestCode, Typed>>>
 
@@ -62,8 +69,8 @@ const plain = (value: string | boolean | undefined) => (typeof value === 'string
 
 /** One more thing typed for a result (`row`, as Health ID holds it). */
 export function typedInto<K extends keyof Parts>(typed: Typed | undefined, row: OutreachSensitiveTest, part: K, value: Parts[K]): Typed {
-  const before = typed ?? { result: row.result, now: {}, seen: {} }
-  return { ...before, now: { ...before.now, [part]: value }, seen: part in before.now ? before.seen : { ...before.seen, [part]: partsOf(row)[part] } }
+  const { stays, ...before }: Typed = typed ?? { result: row.result, now: {}, seen: {} }
+  return { ...(stays && part !== 'referredTo' ? { stays } : {}), ...before, now: { ...before.now, [part]: value }, seen: part in before.now ? before.seen : { ...before.seen, [part]: partsOf(row)[part] } }
 }
 /** Every value of this part that was sent with no answer. */
 const sentOf = ({ sent }: Typed, part: keyof Parts) => (sent?.said ?? []).flatMap(said => (part in said ? [said[part]] : []))
@@ -76,24 +83,11 @@ const codesOf = (typed: ByTest) => Object.keys(typed) as OutreachSensitiveTestCo
 /** The tests something is typed for that isn't saved. */
 export const unsavedIn = (typed: ByTest): OutreachSensitiveTestCode[] => codesOf(typed).filter(code => PARTS.some(part => stillOpen(typed[code]!, part)))
 
-/**
- * A referral that was emptied once the page had shown a colleague's in its place: theirs stays, and nothing is typed there any
- * more. `gave`: the tests it was so for.
- */
-export function giveWay(typed: ByTest, asks: FollowUpSave['asks']): { readonly typed: ByTest; readonly asks: FollowUpSave['asks']; readonly gave: readonly OutreachSensitiveTestCode[] } {
-  const gave = codesOf(typed).filter(code => asks[code]?.referredTo?.other && stillOpen(typed[code]!, 'referredTo') && !plain(typed[code]!.now.referredTo))
-  if (!gave.length) return { typed, asks, gave }
-  const [left, asked] = [{ ...typed }, { ...asks }]
-  for (const code of gave) {
-    const rest = PARTS.filter(part => part !== 'referredTo')
-    left[code] = { ...typed[code]!, now: only(typed[code]!.now, rest), seen: only(typed[code]!.seen, rest) }
-    asked[code] = only(asks[code]!, rest)
-  }
-  return { typed: left, asks: asked, gave }
-}
-
 /** Whether anything sent has had no answer: what became of it isn't known, so it is never said not to be saved. */
 export const unheard = (typed: ByTest): boolean => codesOf(typed).some(code => typed[code]!.sent !== undefined)
+
+/** The version that one of them waits on, if any has had no answer: as long as Health ID holds it, it may still get there. */
+export const waitsOn = (typed: ByTest): number | undefined => codesOf(typed).map(code => typed[code]!.sent?.on).find(on => on !== undefined)
 
 /** Why nothing (more) was saved. */
 export type FollowUpStop =
@@ -125,6 +119,10 @@ export interface FollowUpSave {
   readonly changed: readonly OutreachSensitiveTestCode[]
   /** A referral only emptied here, where a colleague has just written another: theirs stays. */
   readonly uncleared: readonly OutreachSensitiveTestCode[]
+  /** A referral emptied once the page had shown a colleague's in its place, which is there still: theirs stays. */
+  readonly gave: readonly OutreachSensitiveTestCode[]
+  /** What is there is as typed here, but a save sent before, with no answer, may still get there and change it. */
+  readonly late: boolean
   /** Typed for a test that is switched off here. */
   readonly off: readonly OutreachSensitiveTestCode[]
   /** The campaign has ended, so what was recorded stays as it was. */
@@ -183,12 +181,18 @@ interface Going extends Typed {
   readonly asks: Asks
 }
 type AllGoing = Readonly<Partial<Record<OutreachSensitiveTestCode, Going>>>
+/** Whether this part is there as typed, while another sent before it, with no answer, may still get there and change it. */
+const overtaken = (one: Going, part: keyof Parts) => one.held.includes(part) && stillOpen(one, part)
 
-/** Lays what is typed over what Health ID holds now. */
-function lay(typed: AllGoing, now: OutreachSensitiveTests) {
+/**
+ * Lays what is typed over what Health ID holds now. `closed`: the campaign has ended, so no referral is emptied. `own`:
+ * what is there may be this person's own, saved from elsewhere.
+ */
+function lay(typed: AllGoing, now: OutreachSensitiveTests, closed: boolean, own: boolean) {
   const next: Partial<Record<OutreachSensitiveTestCode, Going>> = {}
   const changed: OutreachSensitiveTestCode[] = []
   const uncleared: OutreachSensitiveTestCode[] = []
+  const gave: OutreachSensitiveTestCode[] = []
   let ours = false
   for (const code of codesOf(typed)) {
     const one = typed[code]!
@@ -202,6 +206,9 @@ function lay(typed: AllGoing, now: OutreachSensitiveTests) {
     const seen: Record<string, unknown> = {}
     const held: (keyof Parts)[] = []
     const asks: Asks = {}
+    // While Health ID still holds the version it was sent on, it may be on its way yet.
+    const waits = one.sent?.on === now.version
+    let marks: Pick<Typed, 'theirs' | 'stays'> = one.theirs === undefined ? {} : { theirs: one.theirs }
     // This result was changed more than once since something of it was sent with no answer: that may have been stored, and
     // taken off by a colleague.
     const undone = one.sent !== undefined && (row.version !== undefined && one.sent.row !== undefined ? row.version - one.sent.row : now.version - one.sent.on) > 1
@@ -214,31 +221,49 @@ function lay(typed: AllGoing, now: OutreachSensitiveTests) {
       const [mine, before, theirs] = [plain(one.now[part]), one.seen[part], there[part]]
       // Put back as it was, and never sent: nothing was typed, and what is there stands.
       if (mine === before && !sent.length && !one.held.includes(part)) continue
+      if (part === 'referredTo') {
+        // Emptied after theirs was shown, and nothing of this person's has got there since: theirs stays.
+        const gives = mine === '' && theirs !== '' && theirs === one.theirs && !perhapsOurs && !closed
+        if (gives) gave.push(code)
+        if (gives || one.stays) marks = {}
+        if (gives || (one.stays && !perhapsOurs)) {
+          // Once one sent before can't get there any more, nothing is open here. Until then, it is asked about if it does.
+          if (!waits || !sent.length) continue
+          left[part] = seen[part] = theirs
+          held.push(part)
+          marks = { stays: true }
+          continue
+        }
+      }
       if (mine === theirs) held.push(part)
       else if (theirs !== before || (undone && sent.length)) {
-        const other = theirs !== before && !perhapsOurs
+        const other = theirs !== before && !perhapsOurs && !own
         // Only the old one was emptied here: someone else's new one is never cleared.
         if (mine === '' && other) { uncleared.push(code); continue }
         asks[part] = { there: theirs, other }
+        if (part === 'referredTo') marks = other ? { theirs: String(theirs) } : {}
       } else if (one.asks[part]) asks[part] = one.asks[part]
       left[part] = one.now[part]
       seen[part] = theirs
     }
-    // While Health ID still holds the version it was sent on, it may be on its way yet.
-    const waits = one.sent?.on === now.version
-    if (Object.keys(left).length || waits) next[code] = { result: one.result, now: left as Changes, seen: seen as Changes, held, asks, ...(waits ? { sent: one.sent } : {}) }
+    if (Object.keys(left).length || waits) {
+      next[code] = { result: one.result, now: left as Changes, seen: seen as Changes, held, asks, ...(waits ? { sent: one.sent } : {}),
+        ...('referredTo' in left ? marks : {}) }
+    }
   }
-  return { typed: next as AllGoing, changed, uncleared, ours }
+  return { typed: next as AllGoing, changed, uncleared, gave, ours }
 }
 
 /** Saves what is typed for one person. Never throws: `stop` says why anything was not saved. */
-export async function saveFollowUps({ typed, saved, offered: known, ended, read, put }: {
+export async function saveFollowUps({ typed, saved, offered: known, ended, own = () => false, read, put }: {
   readonly typed: ByTest
   /** What the page shows, as Health ID last answered it. */
   readonly saved: OutreachSensitiveTests
   readonly offered: readonly string[] | undefined
   /** The campaign has ended, for a membership that may not correct results after it (48.9). */
   readonly ended: boolean
+  /** Whether what Health ID holds may be this person's own, saved from somewhere this page doesn't know of. */
+  readonly own?: () => boolean
   readonly read: () => Promise<{ readonly sensitiveTests: OutreachSensitiveTests | null; readonly offers?: { readonly sensitiveTests?: unknown } }>
   readonly put: (tests: readonly OutreachSensitiveTestInput[], write: { readonly idempotencyKey: string; readonly version: number }) => Promise<{ readonly sensitiveTests: OutreachSensitiveTests }>
 }): Promise<FollowUpSave> {
@@ -250,6 +275,7 @@ export async function saveFollowUps({ typed, saved, offered: known, ended, read,
   let together = false
   const changed = new Set<OutreachSensitiveTestCode>()
   const uncleared = new Set<OutreachSensitiveTestCode>()
+  const gave = new Set<OutreachSensitiveTestCode>()
   const kept = new Set<OutreachSensitiveTestCode>()
   // Refused at the campaign's end for something not typed here: left out of this save.
   const out = new Set<OutreachSensitiveTestCode>()
@@ -257,12 +283,13 @@ export async function saveFollowUps({ typed, saved, offered: known, ended, read,
 
   /** What Health ID holds now, with what is typed laid over it. `answered`: it is the answer to a save from here. */
   const hold = (held: OutreachSensitiveTests, answered = false) => {
-    const laid = lay(work, held)
-    if (!answered && held.version !== now.version && !(laid.ours && held.version === now.version + 1)) together = true
+    const laid = lay(work, held, closed, own())
+    if (!answered && !own() && held.version !== now.version && !(laid.ours && held.version === now.version + 1)) together = true
     now = held
     work = laid.typed
     for (const code of laid.changed) changed.add(code)
     for (const code of laid.uncleared) uncleared.add(code)
+    for (const code of laid.gave) gave.add(code)
   }
   const look = async () => {
     const answer = await read()
@@ -298,6 +325,7 @@ export async function saveFollowUps({ typed, saved, offered: known, ended, read,
   try {
     // One with no answer may be there already, and a test switched off here may be on again.
     if (codesOf(work).some(code => work[code]!.sent) || unsavedIn(work).some(code => !isOn(code))) await look()
+    else hold(saved)
     for (let clashes = 0; ;) {
       if (closed) keepRecorded()
       const sending = toSend()
@@ -348,11 +376,15 @@ export async function saveFollowUps({ typed, saved, offered: known, ended, read,
   const asks: Partial<Record<OutreachSensitiveTestCode, Asks>> = {}
   for (const code of codesOf(work)) {
     const { held, asks: asked, ...one } = work[code]!
-    const rest = PARTS.filter(part => part in one.now && !held.includes(part))
+    // One that is there as typed stays too while another, sent before with no answer, may still take its place.
+    const rest = PARTS.filter(part => part in one.now && (!held.includes(part) || overtaken(work[code]!, part)))
     if (rest.length || one.sent) left[code] = { ...one, now: only(one.now, rest) }
     if (rest.some(part => asked[part])) asks[code] = only(asked, rest)
   }
-  const open = unsavedIn(left)
-  return { saved: now, offered, typed: left, recorded: codesOf(work).filter(code => work[code]!.held.length > 0), asks,
-    changed: [...changed], uncleared: [...uncleared].filter(code => partsOf(heldRow(now, code)).referredTo), off: open.filter(code => !isOn(code)), kept: [...kept], endedNow, together, stop }
+  const going = codesOf(work).map(code => ({ code, one: work[code]! }))
+  const there = (codes: ReadonlySet<OutreachSensitiveTestCode>) => [...codes].filter(code => partsOf(heldRow(now, code)).referredTo)
+  return { saved: now, offered, typed: left, asks, changed: [...changed], uncleared: there(uncleared), gave: there(gave), kept: [...kept], endedNow, together, stop,
+    recorded: going.filter(({ one }) => one.held.some(part => part !== 'referredTo' || !one.stays)).map(({ code }) => code),
+    off: going.filter(({ code, one }) => !isOn(code) && PARTS.some(part => stillOpen(one, part) && !one.held.includes(part))).map(({ code }) => code),
+    late: going.some(({ one }) => PARTS.some(part => overtaken(one, part))) }
 }

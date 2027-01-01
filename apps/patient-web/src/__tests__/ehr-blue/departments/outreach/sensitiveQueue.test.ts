@@ -11,7 +11,7 @@ import {
   useOutreachQueue,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
-  attachSensitive, clashingTests, clearSentSensitive, deliverSensitive, incompleteNamed, indexedDbSensitiveStore, changeSensitive, judgeResult, memorySensitiveStore, outreachSensitiveStore, removeSensitiveEntriesFor, removeSensitiveTests,
+  attachSensitive, clashingTests, clearSentSensitive, deliverSensitive, incompleteNamed, indexedDbSensitiveStore, changeSensitive, judgeResult, keepsSensitiveHere, memorySensitiveStore, outreachSensitiveStore, removeSensitiveEntriesFor, removeSensitiveTests,
   moreResultsText, sameTestResult, sensitiveEntriesLeftFor, sensitiveInputOf, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_INVALID, stopOf,
   SENSITIVE_ORPHANED, SENSITIVE_PREGNANCY_NOT_APPLICABLE, SENSITIVE_REDACTED, testSwitchedOff,
   setOutreachSensitiveStore, type SensitiveChange, type SensitiveStore, type PendingSensitiveTests,
@@ -777,6 +777,48 @@ describe('sensitive results kept on the phone', () => {
     expect(opened[0]).toBe('hid-outreach-offline-sensitive')
     expect(opened).toHaveLength(3)
     expect(new Set(opened).size).toBe(3)
+  })
+})
+
+describe('whether this phone keeps results that were not sent, for a page that would say no one is waiting', () => {
+  const entry = { entryId: 'entry-1', accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, tests: [test('hiv')], idempotencyKey: 'key-kept', baseVersion: null, attempted: false,
+    savedAt: '2026-12-17T09:40:00.000Z', keptAt: '2026-12-17T09:40:00.000Z', state: 'waiting' } as unknown as PendingSensitiveTests
+  /** A phone whose storage fails: on opening it, or as one where nothing was ever kept. */
+  const failing = (never: boolean) => ({ open: () => {
+    const opening = { transaction: { abort: () => undefined }, error: null } as unknown as IDBOpenDBRequest
+    queueMicrotask(() => {
+      if (never) opening.onupgradeneeded?.({ oldVersion: 0 } as IDBVersionChangeEvent)
+      opening.onerror?.(new Event('error'))
+    })
+    return opening
+  } }) as unknown as IDBFactory
+  beforeEach(() => { setOutreachSensitiveStore(null) })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('reads them without the page’s queue, for this account and group only', async () => {
+    const phone = fakeIndexedDb('entryId')
+    vi.stubGlobal('indexedDB', phone.factory)
+    expect(await keepsSensitiveHere(ACCOUNT, FACILITY)).toBe(false)
+    phone.rows.set('entry-1', entry)
+    expect(await keepsSensitiveHere(ACCOUNT, FACILITY)).toBe(true)
+    expect([await keepsSensitiveHere('someone-else', FACILITY), await keepsSensitiveHere(ACCOUNT, 'another-group')]).toEqual([false, false])
+  })
+
+  it('tells a phone that never kept any from one whose storage can’t be opened', async () => {
+    expect(await keepsSensitiveHere(ACCOUNT, FACILITY)).toBe(false)
+    vi.stubGlobal('indexedDB', failing(true))
+    expect(await keepsSensitiveHere(ACCOUNT, FACILITY)).toBe(false)
+    vi.stubGlobal('indexedDB', failing(false))
+    expect(await keepsSensitiveHere(ACCOUNT, FACILITY)).toBeNull()
+  })
+
+  it('never takes the page’s memory for the phone, where the storage couldn’t be opened when the page was', async () => {
+    vi.stubGlobal('indexedDB', failing(false))
+    const held = memorySensitiveStore()
+    setOutreachSensitiveStore(held)
+    expect(await keepsSensitiveHere(ACCOUNT, FACILITY)).toBeNull()
+    await held.change(() => ({ put: [entry], result: undefined }))
+    expect(await keepsSensitiveHere(ACCOUNT, FACILITY)).toBe(true)
   })
 })
 

@@ -4300,3 +4300,21 @@ coordinator's points of 29 December.
 - **Not in it yet:** the note "Follow-up not recorded" in a registration's own sensitive tests.
 - **Code:** `OutreachFollowUps.tsx`, `FollowUpTests.tsx`, `followUpSave.ts`, `followUpWords.tsx`, `outreachServed.ts`.
 - **Tests:** `OutreachFollowUps.test.tsx`, `followUpSave.test.ts`, `outreachFollowUpsWire.test.ts`. Made-up people only.
+
+## 2027-01-01: "Follow-up needed", the clinical lead's later points
+
+- **A save without an answer.** Where a colleague's referral was shown, this person saved theirs over it, no answer came and
+  it never arrived, emptying the box now leaves the colleague's referral, and the page says so. Where it did arrive, it is
+  this person's own to clear. While such a save may still arrive and change what is recorded, the page says "An earlier save
+  had no answer and may still arrive. …", and asks before it is left.
+- **Whose it is.** "Someone else recorded: …" is said only where the page can know it. Opened again, opened only minutes
+  ago, saved in another tab or from the phone itself: "Health ID now has: …".
+- **Pregnant.** A reactive HIV or hepatitis B test says so in its own block, first, also once the pregnancy's own follow-up
+  is recorded. Syphilis did already.
+- **What needs care today** comes first on a person's page, and the list says to look at the newest ones too.
+- **Words** for someone who doesn't want to hear the result, for a child's result, for how partners are told, and after a
+  refusal ("Keep it on paper. They stay on the “Follow-up needed” list.").
+- **The phone.** Where its storage can't be read, or hasn't answered yet, the list says that it couldn't be checked, and never
+  that no one is waiting.
+- **Code:** `followUpSave.ts`, `followUpOwn.ts`, `followUpWords.tsx`, `FollowUpTests.tsx`, `OutreachFollowUps.tsx`, `sensitiveQueue.ts`.
+- **Tests:** `OutreachFollowUps.test.tsx`, `followUpSave.test.ts` (any order of saves, now with some that arrive late), `sensitiveQueue.test.ts`.

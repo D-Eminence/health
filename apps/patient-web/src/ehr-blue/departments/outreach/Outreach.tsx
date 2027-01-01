@@ -21,7 +21,7 @@ import { CaseCard, ShowMore, useOutreachCases, type AgeNow, type CasesRead } fro
 import { OutreachNumbers, useOutreachTotals, type OutreachTotals } from './outreachNumbers'
 import { GetHealthIdNow } from './GetHealthIdNow'
 import { OutreachExport } from './OutreachExport'
-import { FollowUpsLink, OutreachFollowUpPerson, OutreachFollowUpsPage, useFollowUpList } from './OutreachFollowUps'
+import { FollowUpsLink, OutreachFollowUpPerson, OutreachFollowUpsPage, useFollowUpList, usePhoneResults } from './OutreachFollowUps'
 import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachDeviceQueue, type OutreachGroupForm } from './OutreachNew'
 import { isOrganiser, isOutreachGroup, keptChecksProps, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
 import { mayExportRegistrations } from './outreachRoles'
@@ -475,7 +475,10 @@ export function Outreach() {
   const checksByCase = new Map(queue.checks.flatMap(entry => ('caseId' in entry.target ? [[entry.target.caseId, entry.state] as const] : [])))
   const checksWaiting = queue.checks.filter(entry => checksSendable(entry, queue.entries)).length
   // "Follow-up needed" is read as it is opened (OutreachFollowUps.tsx), and let go with it.
-  const followUps = useFollowUpList(facilityId, view.kind === 'followUps' || view.kind === 'followUp', queue.sensitive.length > 0)
+  const followUpsOpen = view.kind === 'followUps' || view.kind === 'followUp'
+  const onThisPhone = usePhoneResults(keepsOnDevice ? actorId : undefined, facilityId, followUpsOpen, queue.sensitive)
+  const unsentHere = queue.sensitive.length > 0 || onThisPhone.held === true
+  const followUps = useFollowUpList(facilityId, followUpsOpen, unsentHere)
   // Each registration's sensitive results kept on this device: "More results waiting to send" on its card, no count, never which or their results.
   const sensitiveByCase = new Map(queue.sensitive.flatMap(entry => ('caseId' in entry.target ? [[entry.target.caseId, entry] as const] : [])))
   // A registration the list already holds (Health ID took it, and its answer was lost or is still on its way) is shown
@@ -606,12 +609,12 @@ export function Outreach() {
     // Outreach shows a campaign's people only to its members: one this membership isn't in is not offered.
     const mine = (campaigns.value ?? []).filter(campaign => campaign.id === followUps.campaignId
       || membersOf(campaign.id)?.items?.some(member => member.membershipId === membershipId) !== false)
-    content = <OutreachFollowUpsPage list={followUps} unsent={queue.sensitive.length > 0} onPhone={sensitiveByCase} campaigns={mine} onBack={() => back('outreach-follow-ups-open')}
+    content = <OutreachFollowUpsPage list={followUps} unsent={unsentHere} unread={onThisPhone.held === null} onRead={onThisPhone.check} onPhone={sensitiveByCase} campaigns={mine} onBack={() => back('outreach-follow-ups-open')}
       onOpen={(item, returnFocus) => open({ kind: 'followUp', item }, undefined, returnFocus)} />
   } else if (view.kind === 'followUp' && canReadSensitive) {
     content = <OutreachFollowUpPerson key={view.item.caseId} facilityId={facilityId} item={view.item} sex={cases.value?.find(item => item.id === view.item.caseId)?.sex}
       campaign={campaignOf(view.item.campaignId ?? undefined)} canWrite={permissions.includes('outreach.sensitive-test.write')}
-      mayCorrectEnded={permissions.includes('outreach.campaign.write')} canOpenRegistration={canReadCases} unsent={sensitiveByCase.has(view.item.caseId)}
+      mayCorrectEnded={permissions.includes('outreach.campaign.write')} canOpenRegistration={canReadCases} unsent={sensitiveByCase.has(view.item.caseId)} unread={onThisPhone.held === null}
       onStanding={standing => followUps.settle(view.item, standing)} onNotAllowed={followUps.refuse} onBack={() => back()} leaveRef={leaveRef} />
   } else if (view.kind === 'newCampaign' && canManage) {
     content = <OutreachCampaignNew facilityId={facilityId} onBack={() => back('outreach-new-campaign')} leaveRef={leaveRef}

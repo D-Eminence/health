@@ -60,15 +60,35 @@ export function FollowUpNote({ missing }: { readonly missing: readonly OutreachF
   )
 }
 
-/** The words that ask for a referral or treatment today: red, and first, as in the sensitive tests (Lane D, 30 December 2026). */
-const TODAY: ReadonlySet<string> = new Set([SENSITIVE_HINTS.hivInfant, SENSITIVE_HINTS.syphilisPregnant])
+/** Said here beside what a saved result means (Lane D, 1 January 2027): her pregnancy's own follow-up may be recorded by now, and then only this page says it. */
+export const FOLLOW_UP_HIV_PREGNANT = 'She is pregnant: refer her today to antenatal care, where the HIV test is confirmed and treatment can start.'
+export const FOLLOW_UP_HBSAG_PREGNANT = 'She is pregnant: refer her to antenatal care, and tell them about this test, so that her baby can be vaccinated within 24 hours of birth.'
+/** In place of SENSITIVE_HINTS.syphilisReactive, which the registration's page still says. */
+export const FOLLOW_UP_PARTNERS = 'Ask them to tell their partners, or to agree how the partners will be told, so that they can be tested and treated.'
+
+/** The words that ask for a referral or treatment today, whatever the other warnings: red, and first (Lane D, 30 Dec 2026). */
+const TODAY: ReadonlySet<string> = new Set([SENSITIVE_HINTS.hivInfant, SENSITIVE_HINTS.syphilisPregnant, FOLLOW_UP_HIV_PREGNANT])
+/** They ask for today too, for a reason less certain or less grave: their results come next on the page. */
+const TODAY_TOO: ReadonlySet<string> = new Set([SENSITIVE_HINTS.havReactive, SENSITIVE_HINTS.syphilisMaybePregnant])
+
+type AdviceContext = SensitivePerson & { readonly pregnant?: boolean; readonly pregnancyResult?: boolean }
 /**
  * What a saved result means for the person (sensitiveHints). Under 18, the safeguarding line is left out: this page says it
  * once, above everything, in words of its own.
  */
-export function ResultAdvice({ code, result, repeated, context }: { readonly code: OutreachSensitiveTestCode; readonly result: string; readonly repeated: boolean
-  readonly context: SensitivePerson & { readonly pregnant?: boolean; readonly pregnancyResult?: boolean } }) {
+function adviceOf(code: OutreachSensitiveTestCode, result: string, repeated: boolean, context: AdviceContext): string[] {
   const hints = sensitiveHints(code, result, repeated, context).filter(hint => hint !== SAFEGUARDING_TEXT)
+    .map(hint => (hint === SENSITIVE_HINTS.syphilisReactive ? FOLLOW_UP_PARTNERS : hint))
+  const pregnant = result === 'reactive' && context.pregnant ? { hiv: FOLLOW_UP_HIV_PREGNANT, hbsag: FOLLOW_UP_HBSAG_PREGNANT }[code as string] : undefined
+  return pregnant ? [pregnant, ...hints] : hints
+}
+/** How soon a saved result asks for care: 0 today, 1 today too (TODAY_TOO), 2 otherwise. */
+export function careRank(row: OutreachSensitiveTest, context: AdviceContext): number {
+  const advice = adviceOf(row.test, row.result, row.repeatedAfterInvalid === true, context)
+  return advice.some(hint => TODAY.has(hint)) ? 0 : advice.some(hint => TODAY_TOO.has(hint)) ? 1 : 2
+}
+export function ResultAdvice({ code, result, repeated, context }: { readonly code: OutreachSensitiveTestCode; readonly result: string; readonly repeated: boolean; readonly context: AdviceContext }) {
+  const hints = adviceOf(code, result, repeated, context)
   const urgent = hints.filter(hint => TODAY.has(hint))
   const others = hints.filter(hint => !TODAY.has(hint))
   const lines = (said: readonly string[]) => <div className="flex flex-col gap-1.5">{said.map(hint => <p key={hint} className="m-0">{hint}</p>)}</div>
