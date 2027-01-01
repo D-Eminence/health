@@ -10,7 +10,7 @@ import { useFocusById } from '../../../staff/focus'
 import { staffSessionGeneration } from '../../../staff/session'
 import { useDeptAccess } from '../parts/access'
 import { commerce, dayTills, isLostAnswer, lineLeftKobo, METHOD_LABEL, SOURCE_LABEL, billName, type Bill, type BillLine, type CatalogueItem, type PaymentInput, type Payment, type PaymentMethod, type PaymentSettings, type ReceiptData, type WorkItemBill } from './api'
-import { naira, parseNaira } from './money'
+import { amountWords, naira, parseNaira } from './money'
 import { useAttemptKey } from './attemptKey'
 import { refundedSale, waitingForCheckKobo } from './billState'
 import { CancelledNote, RefundedNote, WaitingNote } from './ConfirmNote'
@@ -239,13 +239,13 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const errors = {
     line: needsLine && !chosenLine ? openLines.length === 0 ? 'Nothing is left to cover or waive on any line of this bill.' : 'Choose the line this is for.' : null,
     amount: method === 'waiver' ? null
-      : amount === null ? 'Type an amount like 12,500 or 12500.00.'
+      : amount === null ? amountWords(amountText, 'Type an amount like 12,500 or 12500.00.')
         : amount <= 0 ? 'The amount must be more than ₦0.00.'
           : amount > due ? `That is more than the ${naira(due)} due.`
             : amount > LIMITS.paymentKobo ? `One payment is at most ${naira(LIMITS.paymentKobo)}.`
             : method === 'hmo' && chosenLine && amount > lineLeft ? `That is more than is left on this line. Left on this line: ${naira(lineLeft)}.` : null,
     given: method === 'cash' && cashGiven !== null && amount !== null && cashGiven < amount ? `That is ${naira(amount - cashGiven)} short.`
-      : method === 'cash' && givenText.trim() !== '' && cashGiven === null ? 'Type an amount like 5,000.' : null,
+      : method === 'cash' && givenText.trim() !== '' && cashGiven === null ? amountWords(givenText, 'Type an amount like 5,000.') : null,
     reference: method === 'pos' && !/^[A-Za-z0-9]{6,20}$/.test(reference.trim()) ? 'Type the reference (RRN) printed on the POS slip: 6 to 20 letters and digits.'
       : method === 'transfer' && (reference.trim().length < 4 || reference.trim().length > 60) ? 'Type the transfer reference from the bank alert or the patient’s phone (4 to 60 characters).'
         : method === 'hmo' && (reference.trim().length < 3 || reference.trim().length > 60) ? 'Type the approval code the HMO gave (3 to 60 characters).' : null,

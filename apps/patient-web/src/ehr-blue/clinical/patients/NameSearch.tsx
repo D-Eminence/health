@@ -4,6 +4,7 @@ import { useId, useRef, useState, type FormEvent } from 'react'
 import { Button, Card, CardHeader, Field, Input } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
 import type { PatientSearchAnswer, PatientSearchCard } from '../../../staff/patientSearch'
+import { birthDateProblem } from '../../../typedDate'
 import { HID_FORMAT, healthIdProblem } from '../consent/access'
 import { SearchCardFacts } from './SearchCards'
 import { CheckInButton } from '../../departments/waiting/WaitingList'
@@ -68,6 +69,12 @@ export function NameSearchCard({ facilityId, registers, busy, onOpen, checksIn =
     setError('')
     const normalizedHid = normalizeHealthIdInput(healthId)
     const hidGiven = !isBlankHealthIdInput(normalizedHid)
+    const birthProblem = birthDateProblem(`${id}-dateOfBirth`, dateOfBirth)
+    if (birthProblem) {
+      setProblem({ field: 'form', message: birthProblem })
+      document.getElementById(`${id}-dateOfBirth`)?.focus()
+      return
+    }
     if (!firstName.trim() && !lastName.trim() && !dateOfBirth && !phone.trim() && !hidGiven) {
       setProblem({ field: 'form', message: NAME_SEARCH_EMPTY })
       return

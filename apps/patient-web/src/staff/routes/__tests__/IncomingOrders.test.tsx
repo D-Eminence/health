@@ -206,6 +206,10 @@ describe('Incoming at a laboratory', () => {
     fireEvent.click(within(incoming).getByRole('button', { name: 'Accept' }))
     expect(within(incoming).queryByLabelText(/^Order reference/)).toBeNull()
     fireEvent.click(within(incoming).getByRole('radio', { name: 'Date of birth' }))
+    // The browser itself refuses a year typed as "85", so it doesn't cost one of the tries.
+    fireEvent.change(within(incoming).getByLabelText(/^Patient’s date of birth/), { target: { value: '0085-03-21' } })
+    fireEvent.click(within(incoming).getByRole('button', { name: 'Accept order' }))
+    expect(routes.accept).not.toHaveBeenCalled()
     fireEvent.change(within(incoming).getByLabelText(/^Patient’s date of birth/), { target: { value: '1985-03-21' } })
     // Typed from what the patient's app shows: never filled from this card.
     const reference = within(incoming).getByLabelText(/^Order reference from the patient’s app/) as HTMLInputElement

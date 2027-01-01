@@ -15,6 +15,7 @@ import {
 } from '../registrationFlow'
 import { DESK_FIELDS, DESK_HINTS, DESK_LABELS, deskFormFrom, deskProblems, deskValues } from '../../ehr-blue/collected/deskFields'
 import { NIGERIA_STATES } from '../../ehr-blue/collected/places'
+import { birthDateProblem } from '../../typedDate'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const completed = REGISTRATION_COMPLETED
@@ -141,6 +142,8 @@ export function Registration() {
     if (!firstName || !lastName || !dateOfBirth) {
       ninProblems.refuse(!firstName ? 'registration-first' : !lastName ? 'registration-last' : 'registration-dob', 'Enter the patient’s name and date of birth.'); return
     }
+    const birthProblem = birthDateProblem('registration-dob', dateOfBirth)
+    if (birthProblem) { ninProblems.refuse('registration-dob', birthProblem); return }
     // hid-system 0114: the desk's contact and the stated Health ID, required with the NIN check (DeskForm).
     const desk = deskFormFrom(data)
     const deskProblem = deskProblems(desk)[0]

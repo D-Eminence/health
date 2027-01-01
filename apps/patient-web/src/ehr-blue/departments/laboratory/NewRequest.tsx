@@ -8,6 +8,7 @@ import { Alert, Badge, Button, Card, EmptyState, Field, Input, Textarea, cx } fr
 import { isAllowedPatientLookup, staffApi, type LabAccession } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { LAB_WORK, refusedWorkText, type RefusedWork } from '../../../staff/refusedWork'
+import { wholeNumber } from '../../../typedNumber'
 import {
   commerce, type BillPatient, type CatalogueItem, type LabWalkInPatient, type ListPage, type OutsideOrder, type WalkInAnswer, type WalkInLabRequest, type WorkItemBill,
 } from '../commerce/api'
@@ -49,8 +50,7 @@ const EMPTY_DOCTOR: Doctor = { name: '', facility: '', email: '', phone: '', not
 function checkBasics(basics: Basics): BasicsErrors {
   const errors: BasicsErrors = {}
   if (basics.name.trim().length < 2) errors.name = 'Type their name, as for the label.'
-  const age = Number(basics.age)
-  if (basics.age.trim() === '' || !Number.isInteger(age) || age < 0 || age > 130) errors.age = 'Type their age in years, like 34. Under one: 0.'
+  if (!(wholeNumber(basics.age) <= 130)) errors.age = 'Type their age in years, like 34. Under one: 0.'
   if (!basics.sex) errors.sex = 'Choose female or male: results are read against the right ranges.'
   if (!PHONE.test(normalizePhone(basics.phone))) errors.phone = 'Type a phone number, like 0803 123 4567, to send the result.'
   return errors
@@ -153,7 +153,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
   }
 
   const patient: LabWalkInPatient = {
-    name: basics.name.trim(), ageYears: Number(basics.age), sex: basics.sex === 'male' ? 'male' : 'female', phone: normalizePhone(basics.phone),
+    name: basics.name.trim(), ageYears: wholeNumber(basics.age), sex: basics.sex === 'male' ? 'male' : 'female', phone: normalizePhone(basics.phone),
     healthId: basics.healthId,
   }
   const request: WalkInLabRequest = {
@@ -355,7 +355,7 @@ function BasicsFields({ basics, errors, onChange }: { readonly basics: Basics; r
     </Field>
     <div className="grid gap-4 @md:grid-cols-[8rem_minmax(0,1fr)]">
       <Field label="Age (years)" htmlFor="lab-new-age" error={errors.age} errorId="lab-new-age-error">
-        <Input {...fieldProps('lab-new-age', errors.age)} type="number" inputMode="numeric" min={0} max={130} value={basics.age} className="h-12 text-base tabular"
+        <Input {...fieldProps('lab-new-age', errors.age)} inputMode="numeric" autoComplete="off" value={basics.age} className="h-12 text-base tabular"
           onChange={event => set({ age: event.target.value })} />
       </Field>
       <div className="flex flex-col gap-1.5">

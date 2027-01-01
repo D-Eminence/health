@@ -474,6 +474,18 @@ describe('the new record form', () => {
     expect(api.resolveNin).not.toHaveBeenCalled()
   })
 
+  it('sends no date of birth after today, or with half a year: a NIN check is not spent on it', async () => {
+    await openNew()
+    const dob = screen.getByLabelText(/^Date of birth/)
+    for (const [typed, said] of [['2999-01-02', 'The date of birth can’t be after today.'], ['0090-01-02', 'Type the year of birth in full, like 1990.']] as const) {
+      fillNin({ dob: typed })
+      fireEvent.click(screen.getByRole('button', { name: 'Check NIN' }))
+      await waitFor(() => expectRefused(dob, said))
+      expect(document.activeElement).toBe(dob)
+    }
+    expect(api.resolveNin).not.toHaveBeenCalled()
+  })
+
   it('opens afresh: a form left refused is not shown refused when it is opened again, empty', async () => {
     const nin = await openNew()
     fireEvent.click(screen.getByRole('button', { name: 'Check NIN' }))
