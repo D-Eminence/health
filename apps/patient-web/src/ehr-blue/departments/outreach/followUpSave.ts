@@ -53,7 +53,7 @@ export function typedInto<K extends keyof Parts>(typed: Typed | undefined, row: 
   return { ...before, now: { ...before.now, [part]: value }, seen: part in before.now ? before.seen : { ...before.seen, [part]: partsOf(row)[part] } }
 }
 /** Whether this part of it is still to be saved: typed otherwise than it is held, or sent otherwise with no answer. */
-const stillOpen = ({ now, seen, sent }: Typed, part: keyof Parts) => part in now
+export const stillOpen = ({ now, seen, sent }: Typed, part: keyof Parts) => part in now
   && (plain(now[part]) !== seen[part] || (sent !== undefined && part in sent.said && sent.said[part] !== plain(now[part])))
 const codesOf = (typed: ByTest) => Object.keys(typed) as OutreachSensitiveTestCode[]
 /** The tests something is typed for that isn't saved. */
