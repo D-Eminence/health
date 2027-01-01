@@ -2282,7 +2282,7 @@ describe('testing and results', () => {
     expect(api.releaseLabResult).not.toHaveBeenCalled()
   })
 
-  // One-person lab (owner decision 33.3, hid-system 0181): Lab's result reads say whether the facility is a one-person lab
+  // One-person lab (owner decision 33.3, hid-system 0187): Lab's result reads say whether the facility is a one-person lab
   // and whether the reader entered the version. With neither key, the step is today's.
   describe('one-person lab', () => {
     const SELF_HINT = 'You entered this result. Your lab works as a one-person lab, so you can check it yourself. Say why.'
@@ -2346,7 +2346,7 @@ describe('testing and results', () => {
       fireEvent.change(within(sheet).getByRole('textbox', { name: 'Verification reason' }), { target: { value: ' Review ' } })
       await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Verify result version' })) })
       expect(await screen.findByText('This exact result version was verified.')).toBeTruthy()
-      // No self-check is asked: an image before 0181 would refuse the field.
+      // No self-check is asked: an image before 0187 would refuse the field.
       expect(api.verifyLabResult.mock.calls).toEqual([[DEMO_LABORATORY_ID, result, 'Review']])
     })
 
@@ -2415,7 +2415,8 @@ describe('testing and results', () => {
       status: 'verified_not_released', verificationStatus: 'verified', ...(onePersonLab === undefined ? {} : { onePersonLab }),
       revisions: [revision({ verificationStatus: 'verified', releaseStatus: 'verified_not_released', enteredByYou: true, checkedBySamePerson: true,
         selfCheckReason: TYPED, ...overrides })], ...of })
-    const SECOND_RELEASE = 'One-person lab is switched off here. Someone else must release this result, because you entered and checked it.'
+    const SECOND_REFUSED = 'One-person lab is switched off here. Someone else must release this result, because you entered and checked it.'
+    const SECOND_RELEASE = `${SECOND_REFUSED} If you work alone, ask your administrator to turn One-person lab on again.`
     const RELEASE = { name: 'Release result version' }
     const lost = () => new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' })
     /** How often a sentence is on the page. */
@@ -2565,10 +2566,11 @@ describe('testing and results', () => {
         api.labExecutions.mockReturnValue(pending.promise)
         api.releaseLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_SECOND_PERSON_RELEASE_REQUIRED', 'Service words that are never shown'))
         await release()
-        expect(times(SECOND_RELEASE)).toBe(1)
+        expect(times(SECOND_REFUSED)).toBe(1)
         expect(within(card).queryByRole('button', RELEASE)).toBeNull()
         await act(async () => { pending.resolve(read(checkedMyself(false))) })
         await waitFor(() => expect(within(card).queryByText('Reading the result again…')).toBeNull())
+        expect(times(SECOND_REFUSED)).toBe(1)
         expect(times(SECOND_RELEASE)).toBe(1)
         expect(within(card).queryByRole('button', RELEASE)).toBeNull()
         expect(alertsIn(card).join()).not.toContain('Error')

@@ -1,13 +1,14 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
+import type { FacilitySettings } from '../../../../staff/api'
 import { FacilityProfile } from '../../../../ehr-blue/departments/facility/FacilityProfile'
 import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 
 /**
- * One-person lab on the Facility profile (owner decision 33.3, hid-system 0181): the facility administrator reads the
+ * One-person lab on the Facility profile (owner decision 33.3, hid-system 0187): the facility administrator reads the
  * switch and turns it on or off with a typed reason of 10 to 500 characters, confirmed. Offered only to holders of
- * organization.manage, and only where Identity answers the read: a 404 (an image before 0181) shows nothing.
+ * organization.manage, and only where Identity answers the read: a 404 (an image before 0187) shows nothing.
  */
 const session = vi.hoisted(() => ({ facility: undefined as unknown }))
 vi.mock('../../../../staff/App', async () => {
@@ -54,7 +55,7 @@ describe('One-person lab on the Facility profile', () => {
     expect(api.facilitySettings).not.toHaveBeenCalled()
   })
 
-  it('shows nothing when Identity has no such read (404, an image before 0181)', async () => {
+  it('shows nothing when Identity has no such read (404, an image before 0187)', async () => {
     api.facilitySettings.mockRejectedValue(problem(404, 'API_ROUTE_NOT_FOUND'))
     renderDept(<FacilityProfile />)
     await waitFor(() => expect(api.facilitySettings).toHaveBeenCalledWith(DEMO_LABORATORY_ID))
@@ -178,9 +179,13 @@ describe('One-person lab on the Facility profile', () => {
     api.facilitySettings.mockRejectedValueOnce(problem(503, 'FACILITY_SETTINGS_UNAVAILABLE')).mockResolvedValue(off)
     const card = await opened()
     expect(within(card).getByRole('alert').textContent).toBe('Facility settings are unavailable; try again later.')
-    fireEvent.click(within(card).getByRole('button', { name: 'Try again' }))
+    const again = within(card).getByRole('button', { name: 'Try again' })
+    again.focus()
+    fireEvent.click(again)
     // The section is the switch once read; its heading stays where it was.
     expect(await screen.findByText('One-person lab: Off')).toBeTruthy()
+    // The focus goes on to what can be done there, and isn't lost with Try again.
+    await waitFor(() => expect(document.activeElement).toBe(within(section()).getByRole('button', { name: 'Turn on' })))
     expect(within(section()).queryByRole('alert')).toBeNull()
     expect(api.facilitySettings).toHaveBeenCalledTimes(2)
   })
@@ -250,9 +255,21 @@ describe('One-person lab on the Facility profile', () => {
       expect((await within(card).findByRole('alert')).textContent).toBe(UNKNOWN)
       expect(card.textContent).not.toMatch(/One-person lab: O|still o|is now/)
       expect(within(card).queryByRole('button', { name: /^Turn/ })).toBeNull()
-      api.facilitySettings.mockResolvedValue(on)
-      await act(async () => { fireEvent.click(within(card).getByRole('button', { name: 'Try again' })) })
+      let answer!: (value: FacilitySettings) => void
+      api.facilitySettings.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+      const again = within(card).getByRole('button', { name: 'Try again' })
+      again.focus()
+      await act(async () => { fireEvent.click(again) })
+      // While it reads the button stays, busy and with the focus, and a second press does nothing.
+      expect(document.activeElement).toBe(within(section()).getByRole('button', { name: 'Try again' }))
+      expect(again.getAttribute('aria-busy')).toBe('true')
+      expect(within(section()).getByText(READING)).toBeTruthy()
+      const reads = api.facilitySettings.mock.calls.length
+      fireEvent.click(again)
+      expect(api.facilitySettings).toHaveBeenCalledTimes(reads)
+      await act(async () => { answer(on) })
       expect(await within(section()).findByText('One-person lab: On')).toBeTruthy()
+      expect(document.activeElement).toBe(within(section()).getByRole('button', { name: 'Turn off' }))
       expect(within(section()).getByText('One-person lab is now on.')).toBeTruthy()
       expect(within(section()).queryByText(UNKNOWN)).toBeNull()
     })
@@ -268,5 +285,11 @@ describe('One-person lab on the Facility profile', () => {
     expect(await within(card).findByText('One-person lab is now on.')).toBeTruthy()
     expect((await within(card).findByRole('alert')).textContent).toBe('The one-person lab setting could not be loaded. Try again later.')
     expect(within(card).queryByText('One-person lab: Off')).toBeNull()
+    // Read again and refused again, Try again keeps the focus.
+    const again = within(card).getByRole('button', { name: 'Try again' })
+    again.focus()
+    await act(async () => { fireEvent.click(again) })
+    expect(document.activeElement).toBe(within(section()).getByRole('button', { name: 'Try again' }))
+    expect(within(section()).getByRole('alert')).toBeTruthy()
   })
 })

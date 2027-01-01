@@ -7,7 +7,7 @@ import { AUDIT_ACTION_LABELS, LEGACY_ACTION_LABELS, LEGACY_ACTIVITY } from './ac
  * in its main table (two of them rules, not codes: the hid-1.0 catch-all and the request log) and 3 hid-1.0 actions,
  * 63 rows added on #265 for the actions hid-system afec3f75 writes that the spec did not list yet, one for accepting
  * an outreach invitation with a login, 2 for a lab result that the laboratory withdraws, and 3 for "Discussed with the
- * patient" (hid-system 0182, not live), whose words the spec needs too (404 rows, 402 codes);
+ * patient" (hid-system 0188, not live), whose words the spec needs too (404 rows, 402 codes);
  * admin/__tests__/AuditActionOptions.test.ts checks every action the backend writes has one.
  * actionLabels.spec-tables.md holds those two tables' code and label columns as the spec writes them; actionLabels.ts
  * must hold exactly the same labels, none reworded, none missing, none invented.

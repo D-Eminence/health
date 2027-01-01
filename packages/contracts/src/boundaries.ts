@@ -207,7 +207,7 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'identity.facilityStaff', 'identity.facilityAdministratorLicence', 'identity.staffInvitationCreate',
       'identity.staffInvitationResend', 'identity.staffInvitationRevoke', 'identity.facilityStaffEnd',
       'identity.facilityStaffRole', 'identity.staffInvitationSignedInPreview', 'identity.staffInvitationSignedInAccept',
-      // The facility administrator's One-person lab switch on the Facility profile (hid-system 0181; 404 until served).
+      // The facility administrator's One-person lab switch on the Facility profile (hid-system 0187; 404 until served).
       'identity.facilitySettings', 'identity.facilityOnePersonLab',
       // The facility's details, read and saved by Facility setup's administrator (hid-system 0114; Novu only).
       'identity.facilityProfile',

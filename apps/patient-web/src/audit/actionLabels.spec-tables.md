@@ -3,7 +3,7 @@
 The first two columns of the spec's two tables (D-Eminence/health#75), copied as written. actionLabels.test.ts
 checks that actionLabels.ts holds exactly these labels. Change both together when the spec changes. 63 rows were added
 on #265 for actions the backend (hid-system afec3f75) writes that the spec did not list yet, one on 30 December
-2026 (`identity.outreach-invitation.accept-with-login`), and 3 for "Discussed with the patient" (hid-system 0182, not
+2026 (`identity.outreach-invitation.accept-with-login`), and 3 for "Discussed with the patient" (hid-system 0188, not
 live); the spec needs them too.
 
 ## Labels

@@ -4210,12 +4210,16 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 
 ## 2026-12-31: "Discussed with the patient", and the one-person laboratory check
 
-- **Both wait for hid-system#466** (0181, 0182); until it is served the pages are as before. The marks show once their list
+- **Both wait for hid-system#466** (0187, 0188); until it is served the pages are as before. The marks show once their list
   is answered (a 404, 501 or 403 shows nothing), and only to who may make them. The check goes by the fields Lab sends with a
   result (`onePersonLab`, `enteredByYou`, `checkedBySamePerson`), the administrator's switch by its own read.
 - **"Discussed with the patient"** stands under each released lab result of a consultation: the doctor marks the version
   shown, and can withdraw a mark made by mistake. None on a withdrawn result; on one being corrected the mark waits for the
-  corrected result; on a joined record and on a cancelled request the page says what that means for the patient's chat.
+  corrected result; on a joined record, and on a request that was cancelled or marked entered in error, the page says what
+  that means for the patient's chat. The question before a mark names the test and the patient.
+- **If the laboratory withdrew the result while the page was open,** the server refuses the mark. The page then reads the
+  results again by itself, so the value goes, and says so, with where to read what to tell the patient. Where the server
+  has a newer version than the page shows, the page says that too.
 - **At a one-person laboratory** who entered a result checks it with a reason, and releases it only while the switch is on.
   After that somebody else releases it, and the page says so in place of the button. Turning the switch off says that first.
 - **A mark, a withdrawal, a self-check, a release or a switch with no clear answer** is said neither to have worked nor to

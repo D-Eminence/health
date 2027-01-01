@@ -4,7 +4,7 @@ import type { Chart } from '../../parts/chart'
 /*
  * "Discussed with the patient" (owner Q24, 4 Nov): a doctor or clinician with write access marks a released sensitive
  * or critical lab result as discussed, so the patient's chat may then use it, or withdraws that mark with a reason.
- * The server is hid-system #466 (lab-api, migration 0182, not live); the shapes below are read from
+ * The server is hid-system #466 (lab-api, migration 0188, not live); the shapes below are read from
  * its code (result-discussions.service.ts, dto/result-discussion.dto.ts) and its contract (docs/INTERFACE_CONTRACT.md,
  * the section "Discussed with the patient"):
  *   - GET  /api/v1/lab/patients/:patientId/result-discussions?cursor=&limit=: the patient's gated results, each at its
@@ -19,7 +19,7 @@ import type { Chart } from '../../parts/chart'
  * list that is served and can't be read is said (`listFailed`), since a mark, or the button for one, is then missing.
  */
 
-/** The permission to mark or withdraw (doctor and clinician, hid-system 0182). */
+/** The permission to mark or withdraw (doctor and clinician, hid-system 0188). */
 export const DISCUSSED_PERMISSION = 'lab.result.discuss'
 
 /** Why a mark is withdrawn (lab-api WITHDRAWAL_REASON_CODES), each in plain words. */
@@ -182,6 +182,8 @@ const TOLD_FIRST = 'Mark this only after you have told the patient the result an
  * one and for a cancelled request, and the answer doesn't say which. So no words promise that the chat will use the result.
  */
 export const DISCUSSED_WORDS = {
+  reading: 'Reading whether this result was discussed with the patient…',
+  newerVersion: 'This result has a newer version. Refresh the released results.',
   listFailed: 'Which results were discussed with the patient could not be read. Refresh the released results to try again.',
   mark: 'Mark as discussed with the patient',
   markBody: `${TOLD_FIRST} The patient's chat can then use this result.`,
@@ -189,7 +191,8 @@ export const DISCUSSED_WORDS = {
   markBodyNotKnown: `${TOLD_FIRST} The patient's chat may then use this result.`,
   markBodyOtherRecord: `${TOLD_FIRST} This result is from the other record of this patient, so the patient's chat doesn't use it.`,
   markBodyCancelled: `${TOLD_FIRST} This request was cancelled, so the patient's chat doesn't use its results.`,
-  earlierHeld: 'An earlier version of this result was held back. Mark this one only after you have discussed the correction.',
+  markBodyInError: `${TOLD_FIRST} This request was marked entered in error, so the patient's chat doesn't use its results.`,
+  earlierHeld: 'An earlier version of this result was sensitive or critical, and the patient may already know it. Mark this one only after you have discussed the correction.',
   markFailed: 'The result could not be marked as discussed. Try again.',
   markChecking: 'Health ID did not confirm the mark. Reading it again…',
   markUnknown: 'Health ID did not confirm the mark, so this result may or may not be marked as discussed with the patient. You can mark it again: it can\'t be marked twice.',
@@ -197,8 +200,12 @@ export const DISCUSSED_WORDS = {
   markUnconfirmed: (result: number, version: number) => `Result ${result}, version ${version}: Health ID did not confirm the mark, so it isn't known whether it was marked as discussed with the patient.`,
   markNotMade: (result: number, version: number) => `Result ${result}, version ${version}: Health ID did not confirm the mark, and this result is not marked.`,
   markedNow: (result: number, version: number) => `Result ${result}, version ${version}: marked as discussed with the patient.`,
-  withdraw: 'Withdraw',
-  withdrawConfirm: 'Withdraw the mark',
+  /** The laboratory withdrew the result while the page was open, so the mark was refused and the results are read again. */
+  labWithdrew: (result: number, version: number) => `Result ${result}, version ${version}: the laboratory withdrew this result, so it can't be marked. Do not use it.`,
+  labWithdrewBelow: 'See below what to tell the patient.',
+  labWithdrewUnread: 'Refresh the results to see what to tell the patient.',
+  /** The button under a mark and the one that confirms it: never "Withdraw" alone, which reads as withdrawing the result. */
+  withdraw: 'Withdraw the mark',
   withdrawBody: 'Without the mark, the patient\'s chat doesn\'t use this result.',
   withdrawFailed: 'The mark could not be withdrawn. Try again.',
   withdrawChecking: 'Health ID did not confirm the withdrawal. Reading it again…',
@@ -207,15 +214,17 @@ export const DISCUSSED_WORDS = {
   withdrawUnconfirmed: (result: number, version: number) => `Result ${result}, version ${version}: Health ID did not confirm the withdrawal, so it isn't known whether the mark was withdrawn.`,
   withdrawNotMade: (result: number, version: number) => `Result ${result}, version ${version}: Health ID did not confirm the withdrawal, and this result is still marked.`,
   withdrawnNow: (result: number, version: number) => `Result ${result}, version ${version}: the mark was withdrawn.`,
-  reasonCode: 'Why are you withdrawing it?',
+  reasonCode: 'Why are you withdrawing the mark?',
   reasonCodeMissing: 'Choose why you are withdrawing the mark.',
   choose: 'Choose a reason',
-  reason: 'Reason for withdrawing',
+  reason: 'Reason for withdrawing the mark',
   reasonShort: `Give a reason of at least ${WITHDRAW_REASON_MIN} characters.`,
   reasonLong: `Keep the reason to ${WITHDRAW_REASON_MAX} characters or fewer.`,
-  discussedOn: (date: string) => date ? `Discussed with the patient on ${date}` : 'Discussed with the patient',
+  /** The day is the mark's, not the talk's. */
+  discussedOn: (date: string) => `Marked as discussed with the patient${date ? ` on ${date}` : ''}`,
   visitOpen: 'The patient\'s chat doesn\'t use this result. It uses results only from finished consultations, never from cancelled, imported or wrong-patient ones.',
   requestCancelled: 'The patient\'s chat doesn\'t use this result, because the request was cancelled.',
+  requestInError: 'The patient\'s chat doesn\'t use this result, because the request was marked entered in error.',
   otherRecord: 'This result is from the other record of this patient. The patient\'s chat doesn\'t use it.',
   correctingNotMarked: 'You can mark this result once the lab has released the corrected one. If you have already told the patient about it, tell them that the lab is correcting it.',
   correctingMarked: 'Tell the patient that the lab is correcting this result.',
@@ -225,16 +234,22 @@ export const DISCUSSED_WORDS = {
       : `: ${reasonWords(discussion.reasonCode).toLowerCase()}`}.`,
 } as const
 
-/** What else is so of the result on the page: the laboratory is correcting it, or its request was cancelled. */
-export interface ResultNow { readonly correcting: boolean; readonly cancelled: boolean }
+/** A request whose results the patient's chat never uses: cancelled, or marked entered in error. Null for any other. */
+export type RequestEnded = 'cancelled' | 'entered_in_error' | null
+
+/** Which of the two a request's status says. */
+export const requestEnded = (status: string): RequestEnded => status === 'cancelled' || status === 'entered_in_error' ? status : null
+
+/** What else is so of the result on the page: the laboratory is correcting it, or its request has ended so. */
+export interface ResultNow { readonly correcting: boolean; readonly request: RequestEnded }
 
 /**
  * What the question before a mark says. A joined record comes first, as nothing else then decides what the chat uses; a
- * cancelled request next, whatever became of its consultation. The clinical lead's order.
+ * cancelled request, or one marked entered in error, next, whatever became of its consultation. The clinical lead's order.
  */
-export function markQuestion(item: DiscussionItem, { cancelled }: ResultNow): string {
+export function markQuestion(item: DiscussionItem, { request }: ResultNow): string {
   if (item.fromMergedRecord) return DISCUSSED_WORDS.markBodyOtherRecord
-  if (cancelled) return DISCUSSED_WORDS.markBodyCancelled
+  if (request) return request === 'cancelled' ? DISCUSSED_WORDS.markBodyCancelled : DISCUSSED_WORDS.markBodyInError
   if (item.finishedVisit === null) return DISCUSSED_WORDS.markBodyNotKnown
   return item.finishedVisit ? DISCUSSED_WORDS.markBody : DISCUSSED_WORDS.markBodyVisitOpen
 }
@@ -249,10 +264,10 @@ export function withdrawQuestion(item: DiscussionItem, { correcting }: ResultNow
  * can't be known here. Null where it uses it, and while the laboratory is correcting it, when only the correction is said.
  * `visibleToPatient` alone decides: an answer to a mark says it anew, and the consultation is then still as the list had it.
  */
-export function chatWords(item: DiscussionItem, { correcting, cancelled }: ResultNow): string | null {
+export function chatWords(item: DiscussionItem, { correcting, request }: ResultNow): string | null {
   if (item.fromMergedRecord) return DISCUSSED_WORDS.otherRecord
   if (correcting) return null
-  if (cancelled) return DISCUSSED_WORDS.requestCancelled
+  if (request) return request === 'cancelled' ? DISCUSSED_WORDS.requestCancelled : DISCUSSED_WORDS.requestInError
   if (item.visibleToPatient === null) return DISCUSSED_WORDS.notKnownHere
   return item.visibleToPatient ? null : DISCUSSED_WORDS.visitOpen
 }
@@ -268,6 +283,9 @@ export function afterNoAnswer(change: 'mark' | 'withdraw', result: number, versi
   return (item?.resultVersion !== version ? words.withdrawUnconfirmed : marked ? words.withdrawNotMade : words.withdrawnNow)(result, version)
 }
 
+/** Whether a mark was refused because the laboratory has withdrawn the result: a version of it, whichever that is. */
+export const labWithdrewIt = (caught: unknown) => isHidApiError(caught) && caught.status === 409 && caught.code === 'RESULT_ENTERED_IN_ERROR'
+
 /** A refused mark or withdrawal in plain words: never the server's own text or code. */
 export function discussedProblem(caught: unknown, fallback: string): string {
   if (!isHidApiError(caught)) return fallback
@@ -280,7 +298,7 @@ export function discussedProblem(caught: unknown, fallback: string): string {
     switch (caught.code) {
       case 'RESULT_VERSION_CHANGED': return 'This result has a newer version. Refresh the results and check it before you try again.'
       case 'RESULT_NOT_RELEASED': return 'This version of the result is not released. Refresh the results.'
-      case 'RESULT_ENTERED_IN_ERROR': return 'This result was entered in error. Do not use it.'
+      case 'RESULT_ENTERED_IN_ERROR': return 'The laboratory withdrew this result. Do not use it. Refresh the results to see what to tell the patient.'
       case 'RESULT_NOT_DISCUSSED': return 'This result is no longer marked as discussed. Refresh the results.'
       case 'RESULT_DISCUSSION_CHANGED': return 'The mark on this result was changed since this page was read. Refresh the results.'
       default: return 'This could not be saved because the result changed. Refresh the results and try again.'

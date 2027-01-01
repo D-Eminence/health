@@ -409,7 +409,7 @@ function FinishForm({ facilityId, permissions, routed, onDone, onRefused, execut
 
 // --------------------------------------------------------------- results --
 /**
- * One-person lab (owner decision 33.3, hid-system 0181). Lab's result reads say whether the facility works as a
+ * One-person lab (owner decision 33.3, hid-system 0187). Lab's result reads say whether the facility works as a
  * one-person lab (onePersonLab) and, per version, whether the reader entered it (enteredByYou). At a two-person lab the
  * one who entered a result is told before they try that someone else checks it; at a one-person lab they may check it
  * themselves with a typed reason of 10 to 500 characters. A version they checked themselves is theirs to release only while
@@ -420,6 +420,8 @@ const SECOND_PERSON = 'A second person must check this result.'
 const SECOND_PERSON_AFTER_SAVE = 'A second person must check this result after it is saved.'
 const SELF_CHECK_HINT = 'You entered this result. Your lab works as a one-person lab, so you can check it yourself. Say why.'
 const SECOND_PERSON_RELEASES = STEP_REFUSALS.LAB_RESULT_SECOND_PERSON_RELEASE_REQUIRED!
+/** Beside it where the result waits: nobody else may work there, and the switch may be off by mistake. */
+const WORKS_ALONE = 'If you work alone, ask your administrator to turn One-person lab on again.'
 const READING_AGAIN = 'Reading the result again…'
 /** A self-check or a release with no clear answer: said neither to have worked nor to have failed until the result is read again. */
 const UNCONFIRMED = {
@@ -628,7 +630,7 @@ export function ResultValue({ result, version, range = true }: { readonly result
 }
 
 /**
- * The one-person lab's refusals of a verify (owner decision 33.3, hid-system 0181), which classic has no screen for: said
+ * The one-person lab's refusals of a verify (owner decision 33.3, hid-system 0187), which classic has no screen for: said
  * in plain words by their code, which is never shown.
  */
 const SELF_CHECK_REFUSED: Readonly<Record<string, string>> = {
@@ -674,7 +676,7 @@ const DECISIONS = {
  * classic says it. Each is its own request with its own permission and its own typed reason, so the
  * audit says why each was done; one press never does both. Confirmed against the patient first.
  *
- * Where Lab says how the facility works (hid-system 0181), a step it refused or didn't answer is offered again only once the
+ * Where Lab says how the facility works (hid-system 0187), a step it refused or didn't answer is offered again only once the
  * result has been read again (`reads`, how many reads of the record have settled): the switch may have changed since, or
  * somebody else may have done the step.
  */
@@ -737,7 +739,7 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
     } finally { setBusy(false) }
   }
   // Somebody else's step now, as Lab says it: said once, and nothing beside it says that a press failed.
-  const others = secondPerson ? `${SECOND_PERSON} You entered it, so a colleague who can verify results checks it.` : secondRelease ? SECOND_PERSON_RELEASES : ''
+  const others = secondPerson ? `${SECOND_PERSON} You entered it, so a colleague who can verify results checks it.` : secondRelease ? `${SECOND_PERSON_RELEASES} ${WORKS_ALONE}` : ''
   const failed = problem || (unconfirmed && !rereading ? UNCONFIRMED[unconfirmed].still : '')
   return <div className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-inset ring-line">
     <div className="flex flex-wrap items-start justify-between gap-3">

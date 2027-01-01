@@ -7,9 +7,10 @@ import { unanswered } from '../../../../staff/orderRoutes'
 import type { Chart } from '../../parts/chart'
 import { ConfirmAction } from '../../parts/Detail'
 import { formatDate } from '../../parts/format'
+import { patientFacts } from '../../parts/PatientHeader'
 import { Announced, ErrorBox } from '../../parts/Notices'
 import {
-  afterMark, chatWords, DISCUSSED_WORDS as WORDS, discussedProblem, isHeld, markQuestion, mayMarkDiscussed, reasonLength,
+  afterMark, chatWords, DISCUSSED_WORDS as WORDS, discussedProblem, isHeld, labWithdrewIt, markQuestion, mayMarkDiscussed, reasonLength, type RequestEnded,
   WITHDRAW_REASON_MAX, WITHDRAW_REASON_MIN, withdrawQuestion, WITHDRAWAL_REASONS, type DiscussionAnswer, type DiscussionItem, type DiscussionList, type WithdrawalReasonCode,
 } from './discussed'
 import { discussedApi } from './discussedApi'
@@ -95,8 +96,8 @@ export function useDiscussions(chart: Chart | undefined, revision: number): Disc
 /**
  * "Discussed with the patient" on one released result that the patient's chat holds back (owner Q24): a sensitive or
  * critical result, or a corrected one whose earlier version was held back, that the patient does not see. Offered only
- * to a member who may mark (mayMarkDiscussed), and only while the version shown is the one the server holds. A discussed
- * result says when, with Withdraw, which needs a reason code and a reason. Each change is confirmed and re-checks access
+ * to a member who may mark (mayMarkDiscussed), and only while the version shown is the one the server holds: where that is a
+ * newer one, it says so. A marked result says when, with "Withdraw the mark", which needs a reason code and a reason. Each change is confirmed and re-checks access
  * first; a busy button keeps focus. Once a mark is withdrawn the results are read again: a colleague may have marked a
  * newer version, which the patient then still sees.
  *
@@ -107,13 +108,16 @@ export function useDiscussions(chart: Chart | undefined, revision: number): Disc
  * While the laboratory is correcting the result it can't be marked, since the value shown is not the one to discuss; a
  * mark already made stays, with what to tell the patient. Nothing of this is shown on a result that was withdrawn, whose
  * own words say what to tell the patient, nor on a version saved over a withdrawn one, which may only be withdrawn too.
+ * Withdrawn while the page was open, the mark is refused for it: the results are then read again at once (`onLabWithdrew`).
  */
-export function DiscussedWithPatient({ chart, result, item, cancelled = false, onMarked, onReadMarks, onUnconfirmed, onWithdrawn, describedBy }: {
+export function DiscussedWithPatient({ chart, result, item, test, request = null, onMarked, onReadMarks, onUnconfirmed, onWithdrawn, onLabWithdrew, describedBy }: {
   chart: Chart
   result: LabResult
   item: DiscussionItem | null
-  /** The request was cancelled: the patient's chat doesn't use its results. */
-  cancelled?: boolean
+  /** The test as the card names it, for the question before a mark. */
+  test: string
+  /** The request was cancelled, or marked entered in error: the patient's chat doesn't use its results. */
+  request?: RequestEnded
   /** The version was marked: the item as it now is. */
   onMarked: (item: DiscussionItem) => void
   /** Reads the marks again, and gives what was read. */
@@ -122,6 +126,8 @@ export function DiscussedWithPatient({ chart, result, item, cancelled = false, o
   onUnconfirmed: (change: DiscussedChange, version: number) => void
   /** The mark on this version was withdrawn: the results are to be read again. */
   onWithdrawn: (version: number) => void
+  /** The mark was refused because the laboratory has withdrawn the result: the results are to be read again. */
+  onLabWithdrew: (version: number) => void
   /** The id of this result's "Result N" heading, so each button says which result it acts on. */
   describedBy?: string
 }) {
@@ -147,6 +153,7 @@ export function DiscussedWithPatient({ chart, result, item, cancelled = false, o
   const reasonRef = useRef<HTMLTextAreaElement>(null)
   const earlierId = useId()
   const otherRecordId = useId()
+  const markedId = useId()
 
   useLayoutEffect(() => {
     if (!focus) return
@@ -159,13 +166,14 @@ export function DiscussedWithPatient({ chart, result, item, cancelled = false, o
   useEffect(() => { if (correcting) setAsking(open => open === 'mark' ? null : open) }, [correcting])
 
   if (!item || result.status !== 'released' || savedOverWithdrawn(result) || !mayMarkDiscussed(chart)) return null
-  // The mark is for the version the clinician sees: a page older or newer than the server's version offers nothing.
-  if (result.currentReleasedVersion === null || item.resultVersion !== result.currentReleasedVersion) return null
+  // The mark is for the version the clinician sees: a page older than the server's version says so, and a newer one nothing.
+  if (result.currentReleasedVersion === null || item.resultVersion < result.currentReleasedVersion) return null
+  if (item.resultVersion > result.currentReleasedVersion) return <div className="hid-ehr-clinical-orders-discussed"><p>{WORDS.newerVersion}</p></div>
   const discussed = item.discussion?.state === 'discussed'
   if (!discussed && !isHeld(item)) return null
   const current = item
   const version = item.resultVersion
-  const now = { correcting, cancelled }
+  const now = { correcting, request }
 
   /** One change: re-checked access first, then the call; a new mark is shown, else the results are read again. */
   async function change(kind: DiscussedChange, what: string, send: (key: string) => Promise<DiscussionAnswer | null>) {
@@ -188,6 +196,7 @@ export function DiscussedWithPatient({ chart, result, item, cancelled = false, o
         return
       }
     } catch (caught) {
+      if (sent && kind === 'mark' && labWithdrewIt(caught)) { onLabWithdrew(version); return }
       if (!sent || !unanswered(caught)) {
         // This one was not done; whether an earlier one was is still not known.
         setError(discussedProblem(caught, before ? CHANGES[kind].unknown : CHANGES[kind].failed))
@@ -256,7 +265,7 @@ export function DiscussedWithPatient({ chart, result, item, cancelled = false, o
         <>
           {unknown ? null : (
             <>
-              <p>{WORDS.discussedOn(at)}</p>
+              <p id={markedId}>{WORDS.discussedOn(at)}</p>
               {chatWords(item, now) ? <p className="hid-ehr-clinical-orders-muted">{chatWords(item, now)}</p> : null}
             </>
           )}
@@ -273,14 +282,14 @@ export function DiscussedWithPatient({ chart, result, item, cancelled = false, o
                 <EhrTextarea ref={reasonRef} value={reason} rows={2} onChange={event => setReason(event.target.value)} />
               </EhrField>
               <p>
-                <EhrButton ref={withdrawRef} variant="danger" size="sm" busy={waits} aria-describedby={describedBy} onClick={askWithdraw}>{WORDS.withdrawConfirm}</EhrButton>
+                <EhrButton ref={withdrawRef} variant="danger" size="sm" busy={waits} aria-describedby={describedBy} onClick={askWithdraw}>{WORDS.withdraw}</EhrButton>
                 {' '}
                 <EhrButton variant="quiet" size="sm" aria-disabled={waits || undefined} onClick={closeForm}>Cancel</EhrButton>
               </p>
             </div>
           ) : (
             <p>
-              <EhrButton ref={withdrawRef} variant="quiet" size="sm" aria-describedby={describedBy}
+              <EhrButton ref={withdrawRef} variant="quiet" size="sm" aria-describedby={[describedBy, !unknown && markedId].filter(Boolean).join(' ') || undefined}
                 onClick={() => { setWithdrawing(true); setError(''); setFocus('reasonCode') }}>{WORDS.withdraw}</EhrButton>
             </p>
           )}
@@ -303,9 +312,10 @@ export function DiscussedWithPatient({ chart, result, item, cancelled = false, o
       )}
       {checking && unknown ? <Announced><p>{CHANGES[unknown].checking}</p></Announced> : null}
       {error ? <ErrorBox>{error}</ErrorBox> : null}
-      <ConfirmAction open={asking === 'mark' && !correcting} label={WORDS.mark} description={markQuestion(item, now)}
+      <ConfirmAction open={asking === 'mark' && !correcting} label={WORDS.mark}
+        description={<><p><strong>{test}</strong> for {patientFacts(chart.patient).name}</p><p>{markQuestion(item, now)}</p></>}
         onConfirm={mark} onCancel={() => setAsking(null)} />
-      <ConfirmAction open={asking === 'withdraw'} label={WORDS.withdrawConfirm} description={withdrawQuestion(item, now)} onConfirm={withdraw} onCancel={() => setAsking(null)} />
+      <ConfirmAction open={asking === 'withdraw'} label={WORDS.withdraw} description={withdrawQuestion(item, now)} onConfirm={withdraw} onCancel={() => setAsking(null)} />
     </div>
   )
 }

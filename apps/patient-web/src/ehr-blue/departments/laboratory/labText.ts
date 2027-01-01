@@ -162,7 +162,7 @@ export const reasonProblem = (reason: string, missing: string): string =>
 
 /**
  * A 409 that says only that the person who entered a result can't check it: nothing changed, so there is nothing to read
- * again. The others about who may check or release (hid-system 0181) come where the facility's One-person lab switch, or
+ * again. The others about who may check or release (hid-system 0187) come where the facility's One-person lab switch, or
  * who entered the result, isn't as it was read: those are read again.
  */
 const WHO_CHECKS = 'LAB_RESULT_VERIFIER_NOT_INDEPENDENT'

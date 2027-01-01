@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useLayoutEffect, useState, type FormEvent } from 'react'
 import { isHidApiError } from '@hid/http'
 import { EhrButton, EhrDialog, EhrField, EhrTextarea } from '@hid/ui/ehr'
 import { staffApi, type FacilitySettings } from '../../../staff/api'
@@ -10,10 +10,10 @@ import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 
 /*
- * One-person lab (owner decision 33.3, hid-system 0181), for the facility administrator: whether the scientist who
+ * One-person lab (owner decision 33.3, hid-system 0187), for the facility administrator: whether the scientist who
  * entered a lab result may check it themselves, with a typed reason. Off everywhere until the administrator turns it on;
  * every switch is recorded with who, when and why, and Identity decides who may change it. Offered to holders of
- * organization.manage, wherever Identity answers the read: a 404 is an image before 0181, and nothing is shown; nor is it
+ * organization.manage, wherever Identity answers the read: a 404 is an image before 0187, and nothing is shown; nor is it
  * where the answer doesn't say whether it is on. A change with no clear answer is said neither to have worked nor to have
  * failed until the setting is read again, and a setting that can't be read is never shown as it was before.
  */
@@ -58,7 +58,7 @@ export function OnePersonLab({ facilityId, permissions }: { readonly facilityId:
   // Read again after a refused read: the section stays, so Try again keeps its place.
   const [retrying, setRetrying] = useState(false)
   if (!allowed) return null
-  // An image before 0181 has no such read: nothing is shown, as today.
+  // An image before 0187 has no such read: nothing is shown, as today.
   if (isHidApiError(read.caught) && read.caught.status === 404) return null
   if (!read.value) {
     if (!read.caught && !(retrying && read.loading)) return null
@@ -77,13 +77,15 @@ export function OnePersonLab({ facilityId, permissions }: { readonly facilityId:
   }
   // An answer that doesn't say whether it is on is no such setting either.
   if (typeof (read.value as Partial<FacilitySettings>).onePersonLab?.enabled !== 'boolean') return null
-  return <OnePersonLabSwitch facilityId={facilityId} settings={read.value} loading={read.loading} failed={read.caught} onChanged={read.refresh} />
+  return <OnePersonLabSwitch facilityId={facilityId} settings={read.value} loading={read.loading} failed={read.caught} retried={retrying} onChanged={read.refresh} />
 }
 
-function OnePersonLabSwitch({ facilityId, settings, loading, failed, onChanged }: {
+function OnePersonLabSwitch({ facilityId, settings, loading, failed, retried, onChanged }: {
   readonly facilityId: string; readonly settings: FacilitySettings
   /** The setting is being read again; why the last read of it failed: `settings` is what was read before it then. */
   readonly loading: boolean; readonly failed: unknown
+  /** It was read by "Try again", which had the focus and is gone. */
+  readonly retried: boolean
   readonly onChanged: () => Promise<void>
 }) {
   const { enabled, changedAt, changedByName, reason: lastReason } = settings.onePersonLab
@@ -100,10 +102,20 @@ function OnePersonLabSwitch({ facilityId, settings, loading, failed, onChanged }
   const [unsure, setUnsure] = useState<{ readonly target: boolean; readonly said: string | null; readonly read: boolean } | null>(null)
   const reading = loading || unsure?.read === false
   const unread = Boolean(failed) && !loading
+  // "Try again" was pressed: it stays, busy, until the answer, and the focus then goes on to what can be done here.
+  const [again, setAgain] = useState(retried)
+  const rereading = again && loading
   const settled = unsure !== null && !reading && !unread ? unsure : null
   const turn = enabled ? 'Turn off' : 'Turn on'
   const reasonId = `ehr-facility-one-person-reason-${facilityId}`
   const focusReason = useCallback(() => document.getElementById(reasonId)?.focus(), [reasonId])
+
+  const turnId = `ehr-facility-one-person-turn-${facilityId}`
+  useLayoutEffect(() => {
+    if (!again || loading) return
+    setAgain(false)
+    if (!failed && document.activeElement === document.body) (document.getElementById(reasonId) ?? document.getElementById(turnId))?.focus()
+  }, [again, loading, failed, reasonId, turnId])
 
   function start() { setEditing(!enabled); setReason(''); setReasonError(undefined); setProblem(''); setDone(''); setUnsure(null) }
   function cancel() { setEditing(null); setReason(''); setReasonError(undefined) }
@@ -157,14 +169,18 @@ function OnePersonLabSwitch({ facilityId, settings, loading, failed, onChanged }
         { label: 'Last changed', value: changed },
         ...(changedAt && lastReason ? [{ label: 'Reason', value: lastReason }] : []),
       ]} /> : null}
-      {reading && unsure ? <p role="status">Health ID did not confirm the change. Reading the setting again…</p> : null}
+      {reading && (unsure || rereading) ? <p role="status">{unsure ? 'Health ID did not confirm the change. ' : ''}Reading the setting again…</p> : null}
       {saved ? <DeptNotice tone="positive" role="status"><p>{saved}</p></DeptNotice> : null}
       {failure ? <DeptNotice tone="critical" role="alert"><p>{failure}</p></DeptNotice> : null}
-      {unread ? <>
-        <DeptNotice tone="caution" role="alert">
-          <p>{unsure ? 'Health ID did not confirm the change, so it isn’t known whether one-person lab is on or off.' : refusalWords(failed, NOT_LOADED)}</p>
-        </DeptNotice>
-        <div className="hid-ehr-actions"><EhrButton variant="secondary" onClick={() => void onChanged()}>Try again</EhrButton></div>
+      {unread || rereading ? <>
+        {unread ? (
+          <DeptNotice tone="caution" role="alert">
+            <p>{unsure ? 'Health ID did not confirm the change, so it isn’t known whether one-person lab is on or off.' : refusalWords(failed, NOT_LOADED)}</p>
+          </DeptNotice>
+        ) : null}
+        <div className="hid-ehr-actions">
+          <EhrButton variant="secondary" busy={rereading} onClick={() => { if (!rereading) { setAgain(true); void onChanged() } }}>Try again</EhrButton>
+        </div>
       </> : editing === !enabled ? (
         <form noValidate onSubmit={check} aria-label={`${turn} one-person lab`}>
           <EhrField controlId={reasonId} label="Reason" error={reasonError}
@@ -179,7 +195,7 @@ function OnePersonLabSwitch({ facilityId, settings, loading, failed, onChanged }
         </form>
       ) : (
         <div className="hid-ehr-actions">
-          <EhrButton variant="primary" aria-disabled={reading || undefined} onClick={() => { if (!reading) start() }}>{turn}</EhrButton>
+          <EhrButton id={turnId} variant="primary" aria-disabled={reading || undefined} onClick={() => { if (!reading) start() }}>{turn}</EhrButton>
         </div>
       )}
       <EhrDialog open={asking} title={enabled ? 'Turn off one-person lab?' : 'Turn on one-person lab?'} busy={busy}

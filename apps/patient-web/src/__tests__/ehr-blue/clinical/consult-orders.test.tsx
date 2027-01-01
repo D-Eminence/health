@@ -1305,11 +1305,29 @@ describe('A lab request’s page', () => {
       expect(discussed.list).toHaveBeenCalledTimes(2)
     })
 
-    it('says of a cancelled request’s result that the patient’s chat doesn’t use it', async () => {
+    it.each([
+      ['cancelled', /This request was cancelled, so the patient's chat doesn't use its results\.$/],
+      ['entered_in_error', /This request was marked entered in error, so the patient's chat doesn't use its results\.$/],
+    ])('says of a %s request’s result that the patient’s chat doesn’t use it', async (status, words) => {
       discussed.list.mockResolvedValue(held())
-      await openResults({ status: 'cancelled' }, 'lab.result.discuss')
+      await openResults({ status }, 'lab.result.discuss')
       fireEvent.click(screen.getByRole('button', { name: 'Mark as discussed with the patient' }))
-      expect(within(screen.getByRole('alertdialog')).getByText(/This request was cancelled, so the patient's chat doesn't use its results\.$/)).toBeTruthy()
+      expect(within(screen.getByRole('alertdialog')).getByText(words)).toBeTruthy()
+    })
+
+    it('says what to do where the laboratory withdrew the result while the page was open, also once the request is read again for it', async () => {
+      discussed.list.mockResolvedValue(held())
+      await openResults({ status: 'active' }, 'lab.result.discuss')
+      discussed.mark.mockRejectedValue(new HidApiError(409, 'This result was entered in error', { code: 'RESULT_ENTERED_IN_ERROR' }))
+      api.labReleasedResultsForOrder.mockResolvedValue({ ...answer, results: [{ ...answer.results[0]!, status: 'entered_in_error',
+        withdrawal: { at: '2026-10-31T09:00:00.000Z', reason: 'other_person', releasedAt: '2026-10-30T11:30:00.000Z', wasCritical: false } }] })
+      setLists([], [labRequest({ rowVersion: 3, status: 'active', labProgress: 'result_entered_in_error' })])
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as discussed with the patient' }))
+      await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Mark as discussed with the patient' })) })
+      await act(async () => {})
+      expect(screen.getByText('Result 1, version 1: the laboratory withdrew this result, so it can\'t be marked. Do not use it. See below what to tell the patient.')).toBeTruthy()
+      expect(screen.getByText(/If the patient was told this result, tell them it was withdrawn\.$/)).toBeTruthy()
+      expect(screen.queryByText('9.8 g/dL · low')).toBeNull()
     })
 
     it('asks for nothing while the account has no right to mark, as every account before the backend serves it', async () => {

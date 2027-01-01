@@ -261,7 +261,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   /**
    * A step `on` a sample or a test was refused, or its answer never came: the record is read again where that leaves access
    * in doubt, or where the request moved on. One refused because the result was withdrawn meanwhile says that alone: a
-   * value typed for it is not shown again. `then` is what a check or a release asks for besides (hid-system 0181).
+   * value typed for it is not shown again. `then` is what a check or a release asks for besides (hid-system 0187).
    */
   function onRefused(caught: unknown, on: LabStepOn, then: AfterRefusal = {}) {
     setProblem(null); setUnread(then.unread ?? '')

@@ -48,6 +48,7 @@ import {
   askedBeside, askPatientFirst, asksAgain, besideProgress, canBeCancelled, cancelEndText, cancelsHere, canGoToLab, cancelNotTold, labHasCopy, labHasNoCopy, labHoldsThisVersion, labNeedsNewRequest,
   labProgressRead, labResultsReady, labResultWithdrawn, labSampleRejected, labSomeReady, labWithdrewAny, notCancelledText, notReceivedText, onceReceived, ownProgressText, type CancelEnd,
 } from './progress'
+import { requestEnded } from './discussed'
 import { ReleasedResults, type ResultPrint } from './Results'
 import { RouteCard, SendElsewhere } from './Routing'
 import {
@@ -1168,7 +1169,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       </DetailGrid>
       {results && resultsOpen ? (
         <ReleasedResults key={`results-${withdrawals}`} facilityId={chart.facilityId} requestId={record.id} revision={resultsRevision} withdrew={labWithdrewAny(record)} onRefresh={() => setResultsRevision(count => count + 1)}
-          onShown={resultsShown} onFailed={() => setFailedCard(withdrawals)} onPrint={printResult} chart={chart} cancelled={status === 'cancelled'} />
+          onShown={resultsShown} onFailed={() => setFailedCard(withdrawals)} onPrint={printResult} chart={chart} request={requestEnded(status)} />
       ) : null}
       {rights.novu && route ? (
         <RouteCard

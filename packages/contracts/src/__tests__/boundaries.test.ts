@@ -428,7 +428,7 @@ describe('application boundaries', () => {
     }
   })
 
-  it('registers the facility administrator\'s One-person lab read and switch (hid-system 0181) for the provider portal only', () => {
+  it('registers the facility administrator\'s One-person lab read and switch (hid-system 0187) for the provider portal only', () => {
     const routes = [
       ['identity.facilitySettings', 'GET', '/api/v1/identity/facility-settings'],
       ['identity.facilityOnePersonLab', 'POST', '/api/v1/identity/facility-settings/one-person-lab'],

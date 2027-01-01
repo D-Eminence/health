@@ -39,7 +39,7 @@ export type EndpointAuth = { readonly kind: 'public' | 'authenticated' }
  * campaign staff reads (hid-system#222, migration 0111); and Migrate learning's
  * "Reading quality" counts, Session B's per-facility OCR quality summary, on a
  * hid-system branch and not on main yet; and "Discussed with the patient" on
- * held lab results (hid-system #466, migration 0182, not live): callers treat a
+ * held lab results (hid-system #466, migration 0188, not live): callers treat a
  * 404 as "not available yet" and show nothing.
  */
 export type ContractStatus = 'surface-verified' | 'proposed'
@@ -237,10 +237,10 @@ const SELF_SERVICE_SESSION = 'On Novu since P4b each facility that signed itself
 const STAFF_ROUTE = `${STAFF_P4B_NOVU} Staff session with X-Facility-ID (healthcare-operations) and workforce.manage, `
   + 'CSRF on POST; only at a self-signed-up facility (403 STAFF_MANAGEMENT_NOT_AVAILABLE otherwise).'
 /**
- * One-person lab (owner decision 33.3, hid-system 0181): a facility's own settings, read and switched by its
+ * One-person lab (owner decision 33.3, hid-system 0187): a facility's own settings, read and switched by its
  * administrator. Off at every facility until switched on.
  */
-const FACILITY_SETTINGS_ROUTE = 'hid-system 0181 (PR #466); not served by hid-system main (404, '
+const FACILITY_SETTINGS_ROUTE = 'hid-system 0187 (PR #466); not served by hid-system main (404, '
   + 'which the Facility profile takes as "show nothing"). Staff session with X-Facility-ID (healthcare-operations) and '
   + 'organization.manage there; CSRF on POST.'
 const STAFF_INVITATIONS_CLOSED = '423 STAFF_INVITATIONS_UNAVAILABLE while invitations are switched off.'
@@ -760,7 +760,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + '403 PATIENT_SCOPE_DENIED), read as healthcare-operations whatever X-Purpose-Of-Use says. Query membershipIds: up to 100 '
     + 'comma-separated UUIDs (400 VALIDATION_FAILED). 200 { facilityId, staff [{ membershipId, name (null for a deleted '
     + 'login: "Former staff member"), current }], complete }.')),
-  // One-person lab (owner decision 33.3, hid-system 0181): the facility administrator's switch.
+  // One-person lab (owner decision 33.3, hid-system 0187): the facility administrator's switch.
   proposed(r('identity.facilitySettings','identity','/api/v1/identity/facility-settings',G,false,one('GET','organization.manage'),
     `${FACILITY_SETTINGS_ROUTE} 200 { onePersonLab { enabled, changedAt, changedByName, reason } } (null until first `
     + 'changed). 403 PERMISSION_DENIED or FACILITY_SETTING_PERMISSION_DENIED; 503 FACILITY_SETTINGS_UNAVAILABLE.')),
@@ -1310,12 +1310,12 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('lab.results','lab','/api/v1/lab/executions/:executionId/results',P,false,one('POST','lab.result.enter')),
   r('lab.correctResult','lab','/api/v1/lab/executions/:executionId/results/:resultId/corrections',P,false,one('POST','lab.result.correct')),
   r('lab.verifyResult','lab','/api/v1/lab/results/:resultId/verify',P,false,one('POST','lab.result.verify'),
-    'Body { expectedResultVersion, occurredAt, reason }. From hid-system 0181 (One-person lab, not on main yet) also '
+    'Body { expectedResultVersion, occurredAt, reason }. From hid-system 0187 (One-person lab, not on main yet) also '
     + 'selfCheck?: true, sent only when the result read says onePersonLab: true (an older image refuses the field); 409 '
     + 'LAB_RESULT_SECOND_CHECK_REQUIRED, LAB_RESULT_SELF_CHECK_REASON_REQUIRED, LAB_RESULT_SELF_CHECK_NOT_YOURS; 400 '
     + 'LAB_RESULT_SELF_CHECK_REASON_INVALID.'),
   r('lab.releaseResult','lab','/api/v1/lab/results/:resultId/release',P,false,one('POST','lab.result.release'),
-    'From hid-system 0181 also 409 LAB_RESULT_SECOND_PERSON_RELEASE_REQUIRED: whoever entered and checked a version '
+    'From hid-system 0187 also 409 LAB_RESULT_SECOND_PERSON_RELEASE_REQUIRED: whoever entered and checked a version '
     + 'releases it only while One-person lab is on.'),
   // A laboratory withdraws its own result, checked or not, released or not. The permission is an old one; the route is new.
   proposed(r('lab.withdrawResult','lab','/api/v1/lab/results/:resultId/withdraw',P,false,one('POST','lab.result.entered-in-error'),
@@ -1323,8 +1323,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'sample_unusable, result_not_reliable or wrong_test_or_double) only; Idempotency-Key required. 409 LAB_RESULT_WITHDRAWN on '
     + 'entering, correcting, checking or releasing a result after it was withdrawn.')),
   r('lab.resultHistory','lab','/api/v1/lab/results/:resultId/history',G,false,one('GET','lab.result.released.read')),
-  // "Discussed with the patient" (hid-system #466, migration 0182, not live: 404 until served, and the list 503
-  // LAB_SERVICE_UNAVAILABLE before 0182 is applied): a doctor or clinician with write access marks a released sensitive or
+  // "Discussed with the patient" (hid-system #466, migration 0188, not live: 404 until served, and the list 503
+  // LAB_SERVICE_UNAVAILABLE before 0188 is applied): a doctor or clinician with write access marks a released sensitive or
   // critical result as discussed, one result version at a time, or withdraws the mark with a reason. Direct care only
   // (X-Purpose-Of-Use), facility scoped; both commands need an Idempotency-Key.
   proposed(r('lab.resultDiscussions','lab','/api/v1/lab/patients/:patientId/result-discussions',G,false,

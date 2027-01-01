@@ -354,7 +354,7 @@ and shows no number, and no proposal form is offered.
 
 ## Lab results discussed with the patient: the one place without it (31 Dec 2026)
 
-"Discussed with the patient" (hid-system 0182, PR #466) is under a consultation's released lab results, shown only where the
+"Discussed with the patient" (hid-system 0188, PR #466) is under a consultation's released lab results, shown only where the
 backend serves it. **A result sent back by another laboratory has no such control yet.** It is read on the order's own page
 from the route (`OrderPage.tsx`, `RouteCard`), not with this hospital's released results, where the control is. A sensitive or
 critical one therefore stays out of the patient's chat until the page offers the mark there too.
