@@ -3372,10 +3372,11 @@ export const staffApi = {
   labAccession: (facilityId: string, accessionId: string) =>
     client.get<LabAccession>(`/api/v1/lab/accessions/${encodeURIComponent(accessionId)}`,
       { headers: facilityHeaders(facilityId), dedupe: false }),
+  /** One step of a sample. The time goes by Lab's clock, never this device's, which may be wrong: only one somebody typed is sent (`takenAt`). */
   transitionSpecimen: (facilityId: string, accessionId: string, specimen: LabSpecimen, action: 'collect' | 'receive' | 'reject', detail: string, takenAt?: string) =>
     client.post<LabSpecimen>(`/api/v1/lab/accessions/${encodeURIComponent(accessionId)}/specimens/${encodeURIComponent(specimen.id)}/${action}`,
-      action === 'collect' ? { expectedVersion: specimen.version, collectedAt: takenAt ?? new Date().toISOString(), notes: detail } :
-        action === 'receive' ? { expectedVersion: specimen.version, receivedAt: new Date().toISOString(), condition: detail } :
+      action === 'collect' ? { expectedVersion: specimen.version, ...(takenAt ? { collectedAt: takenAt } : {}), notes: detail } :
+        action === 'receive' ? { expectedVersion: specimen.version, condition: detail } :
           { expectedVersion: specimen.version, reason: detail },
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders() } }),
   // Lab result reads are never merged with an identical read already in flight: the

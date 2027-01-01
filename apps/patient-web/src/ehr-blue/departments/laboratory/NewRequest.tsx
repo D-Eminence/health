@@ -5,6 +5,7 @@ import { ArrowRight, Camera, Check, CircleCheck, Droplet, FlaskConical, IdCard, 
 import { Segmented } from '../../../kasuwa/interactive'
 import { ConfirmSheet, FormActions, FormPage, PatientBanner, Step } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Textarea, cx } from '../../../kasuwa/ui'
+import { isHidApiError } from '@hid/http'
 import { isAllowedPatientLookup, staffApi, type LabAccession } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { LAB_WORK, refusedWorkText, type RefusedWork } from '../../../staff/refusedWork'
@@ -28,7 +29,7 @@ import { onOneAlready, OnOneAlready } from '../pharmacy/saleAfter'
 // One Idempotency-Key per request as typed (a resend reuses it); `next()` gives the next request its own.
 import { useAttemptKey, type MadeHealthId } from '../pharmacy/walkIn'
 import { Labels, usePrint, type SampleLabel } from './labPrint'
-import { TakenField, takenMoment, takenProblem } from './labSteps'
+import { TIME_REFUSED, TakenField, takenMoment, takenProblem, timeNotAllowedFor } from './labSteps'
 import { normalizeHealthId, normalizePhone, reasonProblem, stampText } from './labText'
 
 const WORK = '/provider/laboratory/work'
@@ -500,14 +501,18 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
   const rows = created.workItemIds.map((workItemId, index) => ({ workItemId, test: testOf(workItemId, index) }))
   const [types, setTypes] = useState<Record<string, string>>(() => Object.fromEntries(rows.map(row => [row.workItemId, row.test?.packSize ?? ''])))
   const [taken, setTaken] = useState<Record<string, string>>({})
-  const earlier = rows.filter(row => taken[row.workItemId])
+  /** What is recorded already, kept when a later sample fails: no longer typed, asked about or sent again. */
+  const [made, setMade] = useState<ReadonlyMap<string, LabAccession>>(new Map())
+  const toRegister = rows.filter(row => !made.has(row.workItemId))
+  const toTake = rows.filter(row => made.get(row.workItemId)?.specimens.every(specimen => specimen.status !== 'required') !== true)
+  const typeOf = (workItemId: string) => made.get(workItemId)?.specimens[0]?.specimenType ?? types[workItemId]?.trim() ?? ''
+  const earlier = toTake.filter(row => taken[row.workItemId])
   // Lab keeps 500 characters of it; the note can be longer.
   const [reason, setReason] = useState(() => [...(clinicalNote ?? (doctor ? `Asked for by ${doctor}` : 'Walk-in request'))].slice(0, 500).join(''))
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  const made = useRef(new Map<string, LabAccession>())
   const [done, setDone] = useState<readonly LabAccession[] | null>(null)
   const { print, notPrinted, area } = usePrint()
   const can = permissions.includes('lab.accession.create') && permissions.includes('lab.specimen.collect')
@@ -515,12 +520,12 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
   function check(event: FormEvent) {
     event.preventDefault()
     const found: Record<string, string> = {}
-    for (const { workItemId } of rows) {
-      if (!types[workItemId]?.trim()) found[`type-${workItemId}`] = 'Type the sample, like Blood.'
+    for (const { workItemId } of toTake) {
+      if (!typeOf(workItemId)) found[`type-${workItemId}`] = 'Type the sample, like Blood.'
       const wrong = takenProblem(`lab-new-taken-${workItemId}`, taken[workItemId] ?? '')
       if (wrong) found[`taken-${workItemId}`] = wrong
     }
-    const why = reasonProblem(reason, 'Say why the test is done.')
+    const why = toRegister.length > 0 ? reasonProblem(reason, 'Say why the test is done.') : ''
     if (why) found.reason = why
     setErrors(found); setProblem('')
     const first = Object.keys(found)[0]
@@ -530,22 +535,27 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
   async function collect() {
     if (busy) return
     setBusy(true); setProblem('')
+    let test = ''
+    const kept = new Map(made)
     try {
-      for (const row of rows) {
-        let accession = made.current.get(row.workItemId)
-        if (!accession) { accession = await staffApi.createLabAccession(facilityId, row.workItemId, types[row.workItemId]!.trim(), reason.trim()); made.current.set(row.workItemId, accession) }
+      for (const row of toTake) {
+        test = row.test?.name ?? 'the test'
+        let accession = kept.get(row.workItemId)
+        if (!accession) { accession = await staffApi.createLabAccession(facilityId, row.workItemId, typeOf(row.workItemId), reason.trim()); kept.set(row.workItemId, accession) }
         for (const specimen of accession.specimens.filter(entry => entry.status === 'required')) {
           const at = takenMoment(taken[row.workItemId] ?? '')
           const next = await staffApi.transitionSpecimen(facilityId, accession.id, specimen, 'collect', '', ...(at ? [new Date(at).toISOString()] : []))
           accession = { ...accession, specimens: accession.specimens.map(entry => entry.id === next.id ? next : entry) }
-          made.current.set(row.workItemId, accession)
+          kept.set(row.workItemId, accession)
         }
       }
       setAsking(false)
-      setDone([...made.current.values()])
+      setDone(rows.flatMap(row => kept.get(row.workItemId) ?? []))
     } catch (caught) {
       setAsking(false)
-      setProblem(errorText(caught, 'The samples could not be recorded. Try again: nothing is made twice.'))
+      setMade(kept)
+      setProblem(isHidApiError(caught) && caught.code === TIME_REFUSED ? timeNotAllowedFor(test)
+        : errorText(caught, 'The samples could not be recorded. Try again: nothing is made twice.'))
     } finally { setBusy(false) }
   }
   const labels: SampleLabel[] = (done ?? []).flatMap((accession, index) => accession.specimens.map(specimen => ({
@@ -575,27 +585,29 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
         </FormActions>
       </> : <form className="flex flex-col gap-4" noValidate onSubmit={check}>
         {rows.map(row => <Fragment key={row.workItemId}>
-          <Field label={`Sample for ${row.test?.name ?? 'the test'}`} htmlFor={`lab-new-type-${row.workItemId}`}
+          {made.has(row.workItemId) ? <p className="m-0 text-[15px] text-ink-2 break-words">{row.test?.name ?? 'The test'}: <strong className="font-medium text-ink">{typeOf(row.workItemId)}</strong>.
+            {' '}{toTake.includes(row) ? 'The sample is not recorded as taken yet.' : `Recorded as taken ${stampText(made.get(row.workItemId)!.specimens[0]?.collectedAt)}.`}</p>
+            : <Field label={`Sample for ${row.test?.name ?? 'the test'}`} htmlFor={`lab-new-type-${row.workItemId}`}
             error={errors[`type-${row.workItemId}`]} errorId={`lab-new-type-${row.workItemId}-error`}>
             <Input {...fieldProps(`lab-new-type-${row.workItemId}`, errors[`type-${row.workItemId}`])} value={types[row.workItemId] ?? ''} maxLength={240} autoComplete="off" className="h-11"
               placeholder="Blood, urine, swab…" onChange={event => { setTypes(current => ({ ...current, [row.workItemId]: event.target.value })); setErrors({}) }} />
-          </Field>
-          <TakenField id={`lab-new-taken-${row.workItemId}`} label={rows.length > 1 ? `When it was taken: ${row.test?.name ?? 'the test'}` : undefined} value={taken[row.workItemId] ?? ''}
-            error={errors[`taken-${row.workItemId}`]} onChange={value => { setTaken(current => ({ ...current, [row.workItemId]: value })); setErrors({}) }} />
+          </Field>}
+          {toTake.includes(row) ? <TakenField id={`lab-new-taken-${row.workItemId}`} label={rows.length > 1 ? `When it was taken: ${row.test?.name ?? 'the test'}` : undefined} value={taken[row.workItemId] ?? ''}
+            error={errors[`taken-${row.workItemId}`]} onChange={value => { setTaken(current => ({ ...current, [row.workItemId]: value })); setErrors({}) }} /> : null}
         </Fragment>)}
-        <Field label="Why the test" htmlFor="lab-new-reason" error={errors.reason} errorId="lab-new-reason-error">
+        {toRegister.length > 0 ? <Field label="Why the test" htmlFor="lab-new-reason" error={errors.reason} errorId="lab-new-reason-error">
           <Input {...fieldProps('lab-new-reason', errors.reason)} value={reason} maxLength={500} autoComplete="off" className="h-11" onChange={event => { setReason(event.target.value); setErrors({}) }} />
-        </Field>
+        </Field> : null}
         {problem ? <Alert intent="error" size="sm">{problem}</Alert> : null}
         <FormActions sticky={false}>
           <Button onClick={onLater}>Collect later</Button>
-          <Button type="submit" variant="primary" size="lg" icon={Droplet}>{rows.length > 1 ? 'Collect samples' : 'Collect sample'}</Button>
+          <Button type="submit" variant="primary" size="lg" icon={Droplet}>{toTake.length > 1 ? 'Collect samples' : 'Collect sample'}</Button>
         </FormActions>
         <ConfirmSheet open={asking} onClose={() => setAsking(false)} title="Collect the sample" subject={banner} busy={busy}
-          effect={<>{earlier.length === rows.length ? 'Use' : 'Collect'} {rows.length > 1 ? `${rows.length} samples` : 'the sample'} {earlier.length === rows.length ? 'for' : 'from'} <strong>{patient.name}</strong>?
-            {earlier.map(row => <span key={row.workItemId} className="block">{row.test?.name ?? 'Lab test'} ({types[row.workItemId]}): taken {formatDateTime(takenMoment(taken[row.workItemId]!))}</span>)}</>}
-          undo={[earlier.length < rows.length && 'Check the name with the person before you take it.',
-            earlier.length > 0 && 'Use a sample taken earlier only if you are sure that it is this person’s.'].filter(Boolean).join(' ')} confirmLabel={rows.length > 1 ? 'Collect samples' : 'Collect sample'} onConfirm={() => void collect()} />
+          effect={<>{earlier.length === toTake.length ? 'Use' : 'Collect'} {toTake.length > 1 ? `${toTake.length} samples` : 'the sample'} {earlier.length === toTake.length ? 'for' : 'from'} <strong>{patient.name}</strong>?
+            {earlier.map(row => <span key={row.workItemId} className="block">{row.test?.name ?? 'Lab test'} ({typeOf(row.workItemId)}): taken {formatDateTime(takenMoment(taken[row.workItemId]!))}</span>)}</>}
+          undo={[earlier.length < toTake.length && 'Check the name with the person before you take it.',
+            earlier.length > 0 && 'Use a sample taken earlier only if you are sure that it is this person’s.'].filter(Boolean).join(' ')} confirmLabel={toTake.length > 1 ? 'Collect samples' : 'Collect sample'} onConfirm={() => void collect()} />
       </form>}
     </div>
     {area}

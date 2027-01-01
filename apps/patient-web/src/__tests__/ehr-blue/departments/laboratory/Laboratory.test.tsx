@@ -755,7 +755,7 @@ describe('sample custody', () => {
     const taken = screen.getByLabelText(/^When it was taken/)
     fireEvent.change(taken, { target: { value: '2999-01-01T09:00' } })
     fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
-    expect(screen.getByText('This time is still to come. Enter when the sample was taken.')).toBeTruthy()
+    expect(screen.getByText('This time is still to come. Enter when the sample was taken. If it is right, check the date and time of this computer.')).toBeTruthy()
     expect(document.activeElement).toBe(taken)
     expect(screen.queryByRole('dialog')).toBeNull()
     // A year of five digits is no time, and a half-filled field reads as empty: neither may go as the time of the press.
@@ -796,6 +796,20 @@ describe('sample custody', () => {
     await screen.findByRole('dialog', { name: 'Collect the sample' })
     await answerSheet('Collect the sample', 'Mark collected')
     await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', required, 'collect', '', '2026-11-30T09:00:00.000Z'))
+  })
+
+  it('says what to check where Lab finds that the time typed can’t be right, and keeps it in its box', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:00:00.000Z') })
+    const required = specimen('required')
+    await openAccession(CUSTODY, accession([required]))
+    fireEvent.change(screen.getByLabelText(/^When it was taken/), { target: { value: '2026-12-29T09:10' } })
+    api.transitionSpecimen.mockRejectedValueOnce(problem(422, 'SAMPLE_TIME_NOT_ALLOWED', 'A sample cannot be collected in the future.'))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
+    const said = await screen.findByText('The time of this sample can’t be right, so nothing was saved. Check the date you typed, and the date and time of this computer.')
+    expect(said.closest('[role="alert"]')).toBeTruthy()
+    expect((screen.getByLabelText(/^When it was taken/) as HTMLInputElement).value).toBe('2026-12-29T09:10')
+    expect(within(stageCard()).getByRole('button', { name: 'Mark collected' })).toBeTruthy()
   })
 
   it('refuses a year typed with two digits, or the wrong one', async () => {
