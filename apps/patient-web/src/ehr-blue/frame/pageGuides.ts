@@ -1,3 +1,5 @@
+import { CHILD_RANGES_SIGNED } from '../clinical/triage/childRanges'
+
 /**
  * What each page of the Hospital EHR is for and how to use it, in the words its screens use. Written from a walk through
  * every page on 18 Nov 2026: each step names a button or field that is on that page. The Guide button in the top bar
@@ -85,7 +87,9 @@ export const PAGE_GUIDES: Readonly<Record<string, PageGuide>> = {
     purpose: 'Record and review vitals for the open patient: blood pressure, pulse, temperature, breathing, oxygen, weight and height.',
     steps: [
       'Open the patient first (Find a patient), or select Record vitals on their page or in a consultation.',
-      'Choose the visit, then enter the readings. Values outside the normal adult range are flagged High or Low as you type, and BMI is worked out from weight and height.',
+      CHILD_RANGES_SIGNED
+        ? 'Choose the visit, then enter the readings. Values outside the range for the patient’s age are flagged High, Low or Critical as you type. For patients of 18 and over, BMI is worked out from weight and height. If the age isn’t known, readings are marked as for an adult.'
+        : 'Choose the visit, then enter the readings. For patients of 18 and over, values outside the normal adult range are flagged High, Low or Critical as you type, and BMI is worked out from weight and height. For a child only temperature and SpO₂ are marked. If the age isn’t known, readings are marked as for an adult.',
       'Select Save record. After saving, Back to consultation returns you to the visit.',
       'Select a reading in the list to see it, or to correct it with a reason.',
     ],
