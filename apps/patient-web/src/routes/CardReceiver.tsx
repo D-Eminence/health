@@ -437,7 +437,10 @@ function StopForm({ api, stopToken, headingRef }: { api: CardReceiverApi; stopTo
   </Panel>
 }
 
-/** /card/stop#<stopToken>: the "Stop these emails" link in the card emails. Dormant while switched off. */
+/**
+ * /card/stop#<stopToken>: the "Stop these emails" link in the emails. It opens wherever this build has the page, and asks nothing
+ * first: the same link stands in the emails of a share of records, so it must work while the backend serves no card links.
+ */
 export function CardStopPage(props: LinkPageProps) {
   if (!cardSharesEnabled()) return <SharedCardPage />
   return <StopPage {...props} />
@@ -447,67 +450,42 @@ function StopPage({ api: given }: LinkPageProps) {
   useDocumentTitle('Stop these emails · Health ID')
   const api = useMemo(() => given ?? browserCardReceiverApi(), [given])
   const links = useLinksRead()
-  const [phase, setPhase] = useState<'checking' | 'dormant' | 'unreachable' | 'bad-link' | 'form'>('checking')
-  const heading = useHeadingFocus(phase)
-  useEffect(() => {
-    if (links === 0) return
-    const controller = new AbortController()
-    setPhase('checking')
-    api.availability(controller.signal).then(() => { if (!controller.signal.aborted) setPhase(isStopToken(cardLinkSecret() ?? '') ? 'form' : 'bad-link') }, (error: unknown) => {
-      if (!controller.signal.aborted) setPhase(isHidApiError(error) && error.status === 404 ? 'dormant' : 'unreachable')
-    })
-    return () => controller.abort()
-  }, [api, links])
-  if (phase === 'dormant') return <SharedCardPage />
-  return <Shell>{phase === 'checking' ? <p role="status" className="m-0 text-sm text-ink-3">Opening…</p>
-    : phase === 'unreachable' ? <Panel heading="We couldn’t reach Health ID" headingRef={heading}><p className="m-0 text-sm text-ink-2">Check your connection, then open the link in your email again.</p></Panel>
-    : phase === 'bad-link' ? <Panel heading="This link isn’t complete" headingRef={heading}><p className="m-0 text-sm text-ink-2">Open it again from your email.</p></Panel>
-    : <StopForm key={links} api={api} stopToken={cardLinkSecret() ?? ''} headingRef={heading} />}</Shell>
+  // Read once for each link: once the emails are stopped the secret is forgotten, and the page stays as it is. Nothing is drawn
+  // before the address has been read (useLinksRead, before the first paint).
+  const phase = useMemo(() => links === 0 ? 'reading' : isStopToken(cardLinkSecret() ?? '') ? 'form' : 'bad-link', [links])
+  const heading = useHeadingFocus(`${phase} ${links}`)
+  return <Shell>{phase === 'bad-link' ? <Panel heading="This link isn’t complete" headingRef={heading}><p className="m-0 text-sm text-ink-2">Open it again from your email.</p></Panel>
+    : phase === 'form' ? <StopForm key={links} api={api} stopToken={cardLinkSecret() ?? ''} headingRef={heading} /> : null}</Shell>
 }
 
 // ----------------------------------------------------------------- privacy --
 
 /**
- * /card/privacy: the short notice for the person a card is sent to, linked from the emails and the card page. How long
- * each part is kept and who handles it are the owner's answers. Like the pages beside it, it waits for the backend: where
- * availability answers 404 card links are not served, and it is the dormant page.
+ * /card/privacy: the short notice for the person a card, or a link to somebody's records, is sent to, linked from the emails and
+ * the card page. How long each part is kept and who handles it are the owner's answers. It asks the backend nothing and opens
+ * wherever this build has it, also while no card links are served: the emails of a share of records lead here too.
  */
-export function CardPrivacyPage({ api }: { api?: CardReceiverApi }) {
+export function CardPrivacyPage() {
   if (!cardSharesEnabled()) return <SharedCardPage />
-  return <PrivacyPage api={api} />
+  return <PrivacyPage />
 }
 
-function PrivacyPage({ api: given }: { api?: CardReceiverApi }) {
+function PrivacyPage() {
   useDocumentTitle('How we use your email address · Health ID')
-  const api = useMemo(() => given ?? browserCardReceiverApi(), [given])
-  const [phase, setPhase] = useState<'checking' | 'dormant' | 'unreachable' | 'notice'>('checking')
-  const [attempt, setAttempt] = useState(0)
-  const heading = useHeadingFocus(phase)
-  useEffect(() => {
-    const controller = new AbortController()
-    setPhase('checking')
-    api.availability(controller.signal).then(() => { if (!controller.signal.aborted) setPhase('notice') }, (error: unknown) => {
-      if (!controller.signal.aborted) setPhase(isHidApiError(error) && error.status === 404 ? 'dormant' : 'unreachable')
-    })
-    return () => controller.abort()
-  }, [api, attempt])
-  if (phase === 'dormant') return <SharedCardPage />
-  if (phase === 'checking') return <Shell><p role="status" className="m-0 text-sm text-ink-3">Opening…</p></Shell>
-  if (phase === 'unreachable') return <Shell><Panel heading="We couldn’t reach Health ID" headingRef={heading}>
-    <p className="m-0 text-sm text-ink-2">Check your connection and try again.</p>
-    <Button variant="primary" onClick={() => setAttempt(value => value + 1)}>Try again</Button></Panel></Shell>
+  const heading = useHeadingFocus('notice')
   const part = (title: string, body: ReactNode) => <section className="flex flex-col gap-1.5"><h2 className="m-0 text-title-3 text-ink">{title}</h2>
     <div className="flex flex-col gap-2 text-sm text-ink-2 [&_p]:m-0">{body}</div></section>
   return <Shell><Card as="div" className="flex flex-col gap-5 p-5">
     <h1 ref={heading} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">How we use your email address</h1>
-    <p className="m-0 text-sm text-ink-2">This is for people who were sent a Health ID card by email. You don’t need a Health ID account.</p>
-    {part('Why we have it', <p>Someone with a Health ID typed your address to share their card with you. We use it to send you the link, to send the codes that open it, and to stop the link being misused.</p>)}
-    {part('What we keep, and for how long', <>
+    <p className="m-0 text-sm text-ink-2">This is for people who were sent a Health ID card, or a link to someone’s records, by email. You don’t need a Health ID account.</p>
+    {part('Why we have it', <p>Someone with a Health ID typed your address to share their card or their records with you. We use it to send you the link, to send the codes that open it, and to stop the link being misused.</p>)}
+    {part('If you were sent a card: what we keep, and for how long', <>
       <p>Your full address is kept encrypted while the link is open, and erased when the link ends.</p>
       <p>We keep a masked version (like a•••@gmail.com) and a scrambled form of the address for 12 months after the link ends, so the person who shared it can see where they sent it, and so we can stop misuse. Then we delete them.</p>
       <p>If you stop these emails, your address is kept in scrambled form for as long as the stop lasts.</p>
       <p>Network details from when a code is asked for, and from when the card is opened, are deleted after 30 days.</p>
       <p>If the person who shared it deletes their Health ID account, what links them to your address is deleted too.</p></>)}
+    {part('If you were sent a link to someone’s records', <p>We keep your address, your name as they typed it, and the codes we sent you, until 90 days after the share ends. Then we delete them.</p>)}
     {part('Who else handles it', <>
       <p>Amazon SES and Brevo send our emails. Link tracking is turned off in these emails.</p>
       <p>Cloudflare Turnstile checks that a real browser asks for a code.</p>

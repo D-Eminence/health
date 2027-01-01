@@ -231,13 +231,13 @@ sends no `X-CSRF-Token`, and never retries.
 
 | Route | Body and answer |
 |---|---|
-| `GET availability` | 204 while on. A 404 keeps the page as it is while switched off. |
+| `GET availability` | 204 while on. A 404 keeps `/card` as it is while switched off. `/card/stop` and `/card/privacy` don't ask it: the emails of a share of records lead there too. |
 | `POST code` | `{ token (43 characters, base64url), turnstileToken }`, Turnstile action **`card-share-code`**. 202 `{ sentTo, expiresInSeconds: 600, resendAfterSeconds: 60 }`, and a cookie that binds the code to this browser. |
 | `POST verify` | `{ token, code }`. 200 `CardView` and the view's cookie, for the browser's session; the backend ends the view after 30 minutes. |
 | `GET view` | `X-Card-View: <viewId>`. 200 `CardView`. The page asks every 30 seconds while the card is open. |
 | `GET records` (ehr-api) | `X-Card-View`. 200, every key present (below). |
 | `POST end-view` | `X-Card-View`, no body. 204, also when it had already ended. The page sends it on **Close**, once the card is off the page, and says so where no answer came, with Try again; and, without a word, where a code opened a view after its page had been left and the browser then brings that page back. |
-| `POST stop` | `{ stopToken }`: the separate stop token of `/card/stop#<stopToken>` (the link's id, a dot, 43 base64url characters), never the card's. 204 for any well-formed token, known or not. The website's `/card/stop` sends it only when the person presses **Stop these emails**. |
+| `POST stop` | `{ stopToken }`: the separate stop token of `/card/stop#<stopToken>` (the link's id, a dot, 43 base64url characters), never the card's. 204 for any well-formed token, known or not, **also while card links are off**, as long as emails that carry the link may still lie in somebody's inbox. The website's `/card/stop` sends it only when the person presses **Stop these emails**. |
 
 `CardView = { viewId, card: { fullName, healthId, ninVerified }, scope, sharedByFirstName, recipientHint, reference,
 expiresAt, viewExpiresAt }`. **No photo**: the card shows initials, on the receiver's page and in the patient's preview alike.

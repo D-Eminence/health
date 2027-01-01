@@ -814,7 +814,7 @@ describe('Stop these emails', () => {
     await waitFor(() => expect(focused()).toBe(heading))
     expect(screen.getByText('We won’t send Health ID card links or codes to this address again, and any card link sent to it ends.')).toBeTruthy()
     // Nothing is sent until the person presses the button: a mail scanner that loads the page stops nothing.
-    expect(seen.map(item => item.path)).toEqual(['/card-share/availability'])
+    expect(seen).toEqual([])
     // The backend's stop takes no security check, so none is shown (and none is sent: it would be refused as an unknown field).
     expect(screen.queryByRole('button', { name: 'Complete check' })).toBeNull()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop these emails' })) })
@@ -830,8 +830,21 @@ describe('Stop these emails', () => {
 
   it('says the link is not complete for a card token or anything else that is not a stop token, and sends nothing for it', async () => {
     const { seen } = open(`/card/stop#${TOKEN}`, served(), 'stop')
-    expect(await screen.findByRole('heading', { level: 1, name: 'This link isn’t complete' })).toBeTruthy()
-    expect(seen.map(item => item.path)).toEqual(['/card-share/availability'])
+    const heading = await screen.findByRole('heading', { level: 1, name: 'This link isn’t complete' })
+    expect([focused(), seen]).toEqual([heading, []])
+  })
+
+  // The emails of a share of records lead here too, and card links may be off then.
+  it('opens and stops the emails where the backend serves no card links', async () => {
+    window.history.replaceState(null, '', `/card/stop#${STOP_TOKEN}`)
+    const { api, seen } = receiverApi(served({ 'GET /card-share/availability': () => problem(404, 'NOT_FOUND', 'Cannot GET') }))
+    const view = render(<CardStopPage api={api} />)
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Stop these emails' })) })
+    expect(await screen.findByRole('heading', { level: 1, name: 'We’ve stopped these emails' })).toBeTruthy()
+    expect(seen.map(item => `${item.method} ${item.path}`)).toEqual(['POST /card-share/stop'])
+    // Drawn again, with the secret forgotten, it still says so.
+    view.rerender(<CardStopPage api={api} />)
+    expect(screen.getByRole('heading', { level: 1, name: 'We’ve stopped these emails' })).toBeTruthy()
   })
 
   it('says so in plain words when the stop is refused, and lets the person try again', async () => {
@@ -853,43 +866,35 @@ describe('Stop these emails', () => {
 })
 
 describe('the privacy notice', () => {
-  const openNotice = (handler: Handler) => {
-    const { api, seen } = receiverApi(handler)
-    render(<CardPrivacyPage api={api} />)
-    return seen
-  }
+  const sent = vi.fn()
+  beforeEach(() => { sent.mockReset(); vi.stubGlobal('fetch', sent) })
+  afterEach(() => vi.unstubAllGlobals())
 
   it('is dormant while switched off, and sends nothing', async () => {
     flag.on = false
-    const seen = openNotice(served())
+    render(<CardPrivacyPage />)
     expect(screen.getByRole('heading', { level: 1, name: 'This link can’t be opened' })).toBeTruthy()
     await new Promise(resolve => setTimeout(resolve, 0))
-    expect(seen).toEqual([])
+    expect(sent).not.toHaveBeenCalled()
     expect(document.title).toBe('Link can’t be opened · Health ID')
   })
 
-  it('stays dormant where the backend does not serve card links', async () => {
-    const seen = openNotice(() => problem(404, 'NOT_FOUND', 'Cannot GET'))
-    expect(screen.queryByRole('heading', { name: 'How we use your email address' })).toBeNull()
-    expect(await screen.findByRole('heading', { level: 1, name: 'This link can’t be opened' })).toBeTruthy()
-    expect(document.body.textContent).not.toContain('How we use your email address')
-    expect(seen.map(item => `${item.method} ${item.path}`)).toEqual(['GET /card-share/availability'])
-  })
-
-  it('says so when Health ID cannot be reached, and opens on Try again', async () => {
-    let reachable = false
-    openNotice(served({ 'GET /card-share/availability': () => reachable ? new Response(null, { status: 204 }) : problem(503, 'UPSTREAM_UNAVAILABLE', 'x') }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'We couldn’t reach Health ID' })).toBeTruthy()
-    reachable = true
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'How we use your email address' })).toBeTruthy()
+  // The emails of a share of records lead here too, and card links may be off then.
+  it('opens without asking whether the backend serves card links', async () => {
+    render(<CardPrivacyPage />)
+    expect(screen.getByRole('heading', { level: 1, name: 'How we use your email address' })).toBeTruthy()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(sent).not.toHaveBeenCalled()
   })
 
   it('says why the address is used, how long it is kept, and how to ask', async () => {
-    openNotice(served())
-    expect(await screen.findByRole('heading', { level: 1, name: 'How we use your email address' })).toBeTruthy()
+    render(<CardPrivacyPage />)
+    const heading = screen.getByRole('heading', { level: 1, name: 'How we use your email address' })
+    expect(focused()).toBe(heading)
     const main = screen.getByRole('main')
-    for (const words of ['Network details from when a code is asked for, and from when the card is opened, are deleted after 30 days.',
+    for (const words of ['a Health ID card, or a link to someone’s records, by email',
+      'We keep your address, your name as they typed it, and the codes we sent you, until 90 days after the share ends. Then we delete them.',
+      'Network details from when a code is asked for, and from when the card is opened, are deleted after 30 days.',
       'If you stop these emails, your address is kept in scrambled form for as long as the stop lasts.',
       'open the address after “To stop getting these emails, go to”', '30 days', '12 months', 'support@healthidentitydirectory.com', 'Cloudflare', 'Amazon SES', 'Brevo', 'Sentry']) {
       expect(main.textContent, words).toContain(words)
@@ -922,7 +927,7 @@ describe('a link followed again in the same tab', () => {
     const { seen } = open('/card/stop', served(), 'stop')
     await screen.findByRole('heading', { level: 1, name: 'This link isn’t complete' })
     await follow('')
-    expect(seen).toHaveLength(1)
+    expect(seen).toEqual([])
     await follow(STOP)
     expect(window.location.hash).toBe('')
     expect(await screen.findByRole('heading', { level: 1, name: 'Stop these emails' })).toBeTruthy()

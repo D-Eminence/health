@@ -156,9 +156,10 @@ describe.each(['production', 'staging'] as const)('config/%s.json', name => {
 describe('with that one value turned to true, here only', () => {
   it.each([['/', /Send my card by email/], ['/notifications', /opened your card 2 times/], ['/access?tab=granted', /Your card, shared by email/], ['/access?tab=activity', /Sent your card to d•••@/],
     ['/access/share', /send your card to anyone by email/], ['/access/share/card', /Send your card by email/], ['/card/preview', /This is what someone you send your card to sees/],
-    ['/card/privacy', /card/], [`/card`, /Open the link in your email again/]])('%s shows it', async (address, words) => {
+    ['/card/privacy', /This is for people who were sent a Health ID card/], [`/card`, /Open the link in your email again/]])('%s shows it', async (address, words) => {
     await open('production', true, address)
     await waitFor(() => expect(page()).toMatch(words))
-    expect(ofCardShares().length).toBeGreaterThan(0)
+    // The privacy notice asks for nothing: its file is what gives it away.
+    expect([...ofCardShares(), ...build.loaded].length).toBeGreaterThan(0)
   })
 })
