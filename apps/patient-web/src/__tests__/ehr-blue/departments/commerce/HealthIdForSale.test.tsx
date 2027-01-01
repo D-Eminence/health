@@ -176,6 +176,17 @@ const PLACES: ReadonlyArray<readonly [string, 'sale' | 'request', string, string
   }],
 ]
 
+/**
+ * What each page says once their Health ID is put on it. A request is on the person's record; a sale isn't: only the pharmacy's
+ * own bill has their name, so nothing here says that it shows in their Health ID.
+ */
+const putOn = (work: string) => work === 'sale'
+  ? 'This sale is under their name at this pharmacy. It doesn’t show in their Health ID yet.' : 'This request is on their Health ID.'
+const cantBeUndone = (work: string) => work === 'sale'
+  ? 'Putting this sale under their name can’t be undone.' : 'Adding this request to their Health ID can’t be undone.'
+/** The button that says it is theirs. */
+const yes = (work: string, hid = '') => work === 'sale' ? 'Yes, put this sale under their name' : `Yes, add this request to ${hid}`
+
 describe.each(PLACES)('someone else’s registration opened by its ID on %s', (_where, work, bill, subject, open) => {
   it.each(['sent', 'not sent'] as const)('their Health ID, %s, is put on it only when staff say it is theirs, and once', async how => {
     await open()
@@ -184,7 +195,7 @@ describe.each(PLACES)('someone else’s registration opened by its ID on %s', (_
     expect(screen.getByText(subject)).toBeTruthy()
     expect(button('Print slip')).toBeTruthy()
     expect(attachPatient).not.toHaveBeenCalled()
-    await act(async () => { fireEvent.click(button(`Yes, add this ${work} to HID-ZDEMAA`)) })
+    await act(async () => { fireEvent.click(button(yes(work, 'HID-ZDEMAA'))) })
     expect(attachPatient).toHaveBeenCalledTimes(1)
     expect(attachPatient.mock.calls[0]?.slice(1, 3)).toEqual([bill, 'HID-ZDEMAA'])
     expect(screen.queryByRole('heading', { name: /^Is this/ })).toBeNull()
@@ -365,10 +376,10 @@ describe('what is emailed, and what goes on the sale, before anything more is pr
     expect(screen.getByText(`Health ID for ${name}`)).toBeTruthy()
     expect(document.querySelector('[data-receipt-print="health-id"]')?.textContent).toContain(`Health ID for${name}${hid}`)
     const why = decided !== 'mine' ? 'Their registration had already been decided' : here ? MORE : BY_ID
-    expect(screen.getByText(`${why}, so nothing has been added yet. ${differs ? `${differs} Ask the approver who decided it first. ` : ''}Adding this sale to their Health ID can’t be undone.`)).toBeTruthy()
+    expect(screen.getByText(`${why}, so nothing has been added yet. ${differs ? `${differs} Ask the approver who decided it first. ` : ''}${cantBeUndone('sale')}`)).toBeTruthy()
     expect(button('Print slip')).toBeTruthy()
     expect(added()).toEqual([])
-    await act(async () => { fireEvent.click(button(`Yes, add this sale to ${hid}`)) })
+    await act(async () => { fireEvent.click(button(yes('sale'))) })
     expect(added()).toEqual([[bill, hid]])
     expect(sent()).toHaveLength(chosen ? 1 : 0)
   })
@@ -439,8 +450,8 @@ describe('the way there, who else was there, and the email: what is called befor
       expect(api.enrollRegistration.mock.calls[0]?.[1]).toMatchObject({ caseId: CASE })
       const why = straight ? (other === 'another’s opened by its ID' ? ALSO : MORE) : way === 'opened by its ID' || colleagues ? BY_ID
         : way === 'gone back to' || email === 'another person’s on the form' ? 'You went back to their registration' : 'You pressed Check again for their registration'
-      expect(screen.getByText(`${why}, so nothing has been added yet. Adding this ${work} to their Health ID can’t be undone.`)).toBeTruthy()
-      await act(async () => { fireEvent.click(button(`Yes, add this ${work} to HID-ZDEMYY`)) })
+      expect(screen.getByText(`${why}, so nothing has been added yet. ${cantBeUndone(work)}`)).toBeTruthy()
+      await act(async () => { fireEvent.click(button(yes(work, 'HID-ZDEMYY'))) })
       expect({ sent: sent(), added: added() }).toEqual({ sent: ['ada@example.test'], added: put })
     })
 })
@@ -562,7 +573,7 @@ it('one person whose mistyped date of birth is put right is asked about once mor
   await start('Ada')
   await decide('This is them: Ada Y Example')
   await heading('Is this sale for Ada Example, born 2 Jan 1990?')
-  expect(screen.getByText(`${MORE}, so nothing has been added yet. Adding this sale to their Health ID can’t be undone.`)).toBeTruthy()
+  expect(screen.getByText(`${MORE}, so nothing has been added yet. ${cantBeUndone('sale')}`)).toBeTruthy()
   expect([sent(), added()]).toEqual([['ada@example.test'], []])
 })
 
@@ -707,15 +718,15 @@ describe('a registration decided meanwhile', () => {
     fireEvent.click(button('Use HID-ZDEMYY without sending'))
     // Nobody is said to be its owner: not in the question, on the panel or on the slip, also once it is added.
     await heading(`Is HID-ZDEMYY this ${work === 'sale' ? 'customer' : 'patient'}’s Health ID?`)
-    expect(screen.getByText(new RegExp(`${LINKED}. We can’t show here whose it is. Ask the approver who decided it first. Adding this ${work}`))).toBeTruthy()
+    expect(screen.getByText(new RegExp(`${LINKED}. We can’t show here whose it is. Ask the approver who decided it first. ${cantBeUndone(work)}`))).toBeTruthy()
     const registered = () => {
       expect(screen.getByText('Registered as Ada Example')).toBeTruthy()
       expect(document.querySelector('[data-receipt-print="health-id"]')?.textContent).toContain('Registered asAda ExampleHID-ZDEMYY')
       expect(document.body.textContent).not.toMatch(/Health ID for ?Ada/)
     }
     registered()
-    await act(async () => { fireEvent.click(button(`Yes, add this ${work} to HID-ZDEMYY`)) })
-    await screen.findByText(`This ${work} is on their Health ID.`)
+    await act(async () => { fireEvent.click(button(yes(work, 'HID-ZDEMYY'))) })
+    await screen.findByText(putOn(work))
     registered()
   })
 
@@ -1468,7 +1479,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
       // The question comes before the Health ID, so a small screen shows it.
       expect(asked.compareDocumentPosition(screen.getByText('Health ID for Ada X Example')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       expect([sent(), added()]).toEqual([['ada@example.test'], []])
-      await act(async () => { fireEvent.click(button(`Yes, add this ${work} to HID-ZDEMXX`)) })
+      await act(async () => { fireEvent.click(button(yes(work, 'HID-ZDEMXX'))) })
       expect(added()).toEqual([[bill, 'HID-ZDEMXX']])
     })
 
@@ -1548,7 +1559,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     await decide('This is them: Ada Y Example')
     await heading(question)
     await settled()
-    expect(screen.getByText(`${other === 'another’s opened by its ID' ? ALSO : MORE}, so nothing has been added yet. Adding this ${work} to their Health ID can’t be undone.`)).toBeTruthy()
+    expect(screen.getByText(`${other === 'another’s opened by its ID' ? ALSO : MORE}, so nothing has been added yet. ${cantBeUndone(work)}`)).toBeTruthy()
     expect([sent(), added()]).toEqual([['ada@example.test'], []])
   })
 
@@ -1755,7 +1766,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     await start('Bola')
     const again = await screen.findByRole('button', { name: 'Try again' })
     // No answer came, so it is not said that it wasn't added.
-    expect(document.body.textContent).not.toContain('Sale not added to their Health ID')
+    expect(document.body.textContent).not.toContain('This sale is not under their name')
     again.focus()
     await act(async () => { fireEvent.click(again) })
     expect(document.activeElement?.textContent).toBe('Health ID for Bola Example')
@@ -1783,8 +1794,8 @@ describe.each(SALE_PLACES)('once it is added, on %s', (where, _work, bill, _subj
     api.resolveNin.mockResolvedValue({ caseId: CASE, status: 'pending_new_identity_approval', version: 1, candidateCount: 0 })
     await open()
     if (how === 'at once') await start('Bola')
-    else { await decideAdas('not sent'); await press('Yes, add this sale to HID-ZDEMAA') }
-    expect(await screen.findByText('This sale is on their Health ID.')).toBeTruthy()
+    else { await decideAdas('not sent'); await press(yes('sale')) }
+    expect(await screen.findByText(putOn('sale'))).toBeTruthy()
     expect(added()).toEqual([[bill, 'HID-ZDEMAA']])
     expect(screen.getByText('HID-ZDEMAA', { selector: 'p.tabular' })).toBeTruthy()
     expect(button('Print slip')).toBeTruthy()
@@ -1812,7 +1823,7 @@ describe('the name and the age on the sale or the request', () => {
     await start('Ada')
     if (!why) { await waitFor(() => expect(added()).toEqual([['bill-of-bola', 'HID-ZDEMAA']])); return }
     await heading('Is this sale for Ada Example, born 2 Jan 1990?')
-    expect(screen.getByText(`${why}, so nothing has been added yet. Adding this sale to their Health ID can’t be undone.`)).toBeTruthy()
+    expect(screen.getByText(`${why}, so nothing has been added yet. ${cantBeUndone('sale')}`)).toBeTruthy()
     expect([sent(), added()]).toEqual([['ada@example.test'], []])
   })
 
@@ -1893,7 +1904,7 @@ describe('a sale left and opened again', () => {
     show()
     await press('Give them a Health ID'); await start('Ada'); await decide('This is them: Ada Y Example')
     await heading('Is this sale for Ada Example, born 2 Jan 1990?')
-    expect(screen.getByText('A Health ID was started on this sale before, so nothing has been added yet. Adding this sale to their Health ID can’t be undone.')).toBeTruthy()
+    expect(screen.getByText(`A Health ID was started on this sale before, so nothing has been added yet. ${cantBeUndone('sale')}`)).toBeTruthy()
     expect(added()).toEqual([])
   })
 
@@ -2047,7 +2058,7 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     const asked = await dialog()
     await waitFor(() => expect(asked.contains(document.activeElement)).toBe(true))
     await act(async () => { answer({ patientId: PATIENT, hid: 'HID-ZDEMAA', contactVerificationRequired: true, replayed: false }) })
-    await screen.findByText(`This ${work} is on their Health ID.`)
+    await screen.findByText(putOn(work))
     expect(asked.contains(document.activeElement)).toBe(true)
     expect(within(asked).getAllByRole('status').map(status => status.textContent)).toContain('Everything here is finished.')
   })
@@ -2060,10 +2071,10 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     await screen.findByText('It couldn’t be added. Try again.')
     fireEvent.click(button(next))
     const asked = await dialog()
-    expect(asked.textContent).toContain(`This ${work} isn’t on their Health ID yet. If you go on now, it may stay without one.`)
+    expect(asked.textContent).toContain(work === 'sale' ? 'This sale isn’t under their name yet. If you go on now, it may stay that way.' : 'This request isn’t on their Health ID yet. If you go on now, it may stay without one.')
     fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }))
     await press('Try again')
-    await screen.findByText(`This ${work} is on their Health ID.`)
+    await screen.findByText(putOn(work))
     fireEvent.click(button(next))
     expect(await screen.findByRole('button', { name: first })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -2077,7 +2088,7 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     await start('Ada'); await decide('This is them: Ada Y Example')
     await waitFor(() => expect(attachPatient).toHaveBeenCalled())
     // Pressed in the same moment as the words appear, before anything else can run.
-    const said = `This ${work} is on their Health ID.`
+    const said = putOn(work)
     const pressed = new Promise<void>(resolve => {
       const seen = new MutationObserver(() => {
         if (!document.body.textContent?.includes(said)) return
@@ -2113,8 +2124,8 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     await open()
     await start('Bola'); await press('Back')
     await start('Ada'); await decide('This is them: Ada Y Example')
-    await press(`Yes, add this ${work} to HID-ZDEMYY`)
-    await screen.findByText(`This ${work} is on their Health ID.`)
+    await press(yes(work, 'HID-ZDEMYY'))
+    await screen.findByText(putOn(work))
     fireEvent.click(button(next))
     const asked = await dialog()
     expect(asked.textContent).toContain(`Bola Example, born 2 Jan 1990Registration ID${IDS.Bola}`)
@@ -2130,7 +2141,7 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     api.resolveNin.mockResolvedValue(pending); api.registrationCase.mockResolvedValue(pending)
     type(/^Phone/, '0803 765 4321')
     await act(async () => { fireEvent.click(button('Create Health ID')) })
-    await screen.findByText(`This ${work} is on their Health ID.`)
+    await screen.findByText(putOn(work))
     fireEvent.click(button(next))
     expect(await screen.findByRole('button', { name: first })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -2139,7 +2150,7 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
   it.each(['nobody started', 'theirs added'] as const)('goes on at once where nothing is left to do (%s)', async how => {
     identity('live', ['Ada'])
     await open()
-    if (how === 'theirs added') { await start('Ada'); await decide('This is them: Ada Y Example'); await screen.findByText(`This ${work} is on their Health ID.`) }
+    if (how === 'theirs added') { await start('Ada'); await decide('This is them: Ada Y Example'); await screen.findByText(putOn(work)) }
     fireEvent.click(button(next))
     expect(await screen.findByRole('button', { name: first })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -2221,7 +2232,7 @@ describe('the next customer', () => {
   it('on Sell, the Health ID left on screen is gone from the next sale, which can have its own', async () => {
     await PLACES[1]![4]()
     await start('Bola')
-    await screen.findByText('This sale is on their Health ID.')
+    await screen.findByText(putOn('sale'))
     await sellToChidi()
     expect(document.body.textContent).not.toContain('HID-ZDEMAA')
     await press('Handed over')
@@ -2293,7 +2304,7 @@ describe.each(PLACES)('the registrations a member started and didn’t finish, o
     type(/^Email/, 'ada@example.test')
     fireEvent.click(button('Send their Health ID'))
     await heading(`Is this ${work} for Ada Example, born 2 Jan 1990?`)
-    expect(screen.getByText(`You opened their registration from the ones you started, so nothing has been added yet. Adding this ${work} to their Health ID can’t be undone.`)).toBeTruthy()
+    expect(screen.getByText(`You opened their registration from the ones you started, so nothing has been added yet. ${cantBeUndone(work)}`)).toBeTruthy()
     expect(api.enrollRegistration.mock.calls[0]?.[3]).toBe(`At the ${work === 'sale' ? 'pharmacy' : 'lab'}: opened again by the member who started it, to send them their Health ID.`)
     expect([sent(), added()]).toEqual([['ada@example.test'], []])
     await press(`No, leave this ${work} as it is`)
@@ -2601,7 +2612,7 @@ describe.each(NEXT)('%s: one opened from the list, and then another person of th
   it(`is still asked about at “${next}” once the other one’s Health ID is sent`, async () => {
     await both()
     await decide('This is them: Ada Y Example')
-    await press(/^Yes, add this/)
+    await press(/^Yes, (add|put) this/)
     await waitFor(() => expect(added()).toEqual([[bill, 'HID-ZDEMYY']]))
     await settled()
     fireEvent.click(button(next))
@@ -2893,7 +2904,7 @@ describe.each([[PLACES[1]!, null], [PLACES[2]!, 'Back to sales'], [PLACES[3]!, '
     identity('live', ['Ada'])
     await open()
     await start('Ada'); await decide('This is them: Ada Y Example')
-    await screen.findByText(`This ${work} is on their Health ID.`)
+    await screen.findByText(putOn(work))
     await go()
     expect(await (there === 'Menu' ? screen.findByRole('heading', { name: there }) : screen.findByText(there))).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -3028,10 +3039,10 @@ describe.each(PLACES)('it already has a Health ID, on %s', (where, work, bill, _
     now({ patient: { patientId: PATIENT, displayName: 'Efe Example', healthIdLast4: '7Q2K' } })
     await add()
     const says = (await screen.findByText(`This ${work} already has a Health ID`)).closest('[data-intent]') as HTMLElement
-    expect(says.textContent).toContain('It is on the record of Efe Example, Health ID ending 7Q2K.')
+    expect(says.textContent).toContain(work === 'sale' ? 'It is under the name of Efe Example, Health ID ending 7Q2K. It doesn’t show in their Health ID yet.' : 'It is on the record of Efe Example, Health ID ending 7Q2K.')
     expect((commerceApi.bill as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[1]).toBe(bill)
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
-    expect(document.body.textContent).not.toContain('is on their Health ID.')
+    expect(document.body.textContent).not.toMatch(/is on their Health ID\.|is under their name at this pharmacy/)
     // Theirs stands, with its slip, until staff close it.
     expect(button('Print slip')).toBeTruthy()
     fireEvent.click(button('Close'))
@@ -3051,7 +3062,7 @@ describe.each(PLACES)('it already has a Health ID, on %s', (where, work, bill, _
     await add()
     await screen.findByText('This isn’t a counter sale.')
     await press('Try again')
-    await screen.findByText(`This ${work} is on their Health ID.`)
+    await screen.findByText(putOn(work))
     expect(attachPatient.mock.calls[1]).toEqual(attachPatient.mock.calls[0])
   })
 })

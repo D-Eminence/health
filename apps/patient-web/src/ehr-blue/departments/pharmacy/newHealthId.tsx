@@ -251,7 +251,7 @@ export function useAskBeforeNext(next = LEAVE, onlyHere = '') {
 }
 
 /** What is asked before the next one while a Health ID that was made isn't on this sale or request yet. */
-export const notOnItYet = (work: 'sale' | 'request') => work === 'sale' ? 'This sale isn’t under their name yet. If you go on now, it may stay without a name.'
+export const notOnItYet = (work: 'sale' | 'request') => work === 'sale' ? 'This sale isn’t under their name yet. If you go on now, it may stay that way.'
   : 'This request isn’t on their Health ID yet. If you go on now, it may stay without one.'
 /** Moves the focus as Health ID answers, but not out of a question that is open over the form meanwhile. */
 export function useFocusAsAnswered() {
@@ -1044,11 +1044,11 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
         ? `Is ${made.hid} this ${customer}’s Health ID?` : `Is this ${work} for ${whose(made.name, born)}?`}</h4>
       <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">This {work}: <span className="font-medium text-ink">{subject}</span></p>
       {phase.started ? <p className="m-0 text-[15px] text-ink-2">Their registration was started {phase.started}.</p> : null}
-      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{asked} Adding this {work} to their Health ID can’t be undone.</p>
+      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{asked} {work === 'sale' ? 'Putting this sale under their name' : 'Adding this request to their Health ID'} can’t be undone.</p>
       {/* Neither is the lesser choice: most often the approver's own customer or patient is someone else. */}
       <FormActions sticky={false}>
         <Button onClick={() => { if (stillOnForm(phase.who)) emptyForm(); toForm() }}>No, leave this {work} as it is</Button>
-        <Button onClick={() => use(made, phase.caseId, phase.who)}>Yes, add this {work} to {made.hid}</Button>
+        <Button onClick={() => use(made, phase.caseId, phase.who)}>{work === 'sale' ? 'Yes, put this sale under their name' : `Yes, add this request to ${made.hid}`}</Button>
       </FormActions>
       <MadeHealthIdPanel idBase={idBase} made={made} />
     </div>
