@@ -162,7 +162,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'ehr.prescription.pharmacy-handoff.eligibility-checked': 'Checked a prescription could go to this facility\'s pharmacy',
   'ehr.prescription.read': 'Opened a prescription',
   'ehr.prescription.update': 'Updated a prescription',
-  'ehr.record.read': 'Viewed the health information a patient entered themself // if resource offline-chart-section: Viewed part of a patient\'s record on a device while offline',
+  'ehr.record.read': 'Viewed the health information a patient entered themself // if resource offline-chart-section: Viewed part of a patient\'s record on a device while offline // if resource outreach-record: Opened what was recorded at an outreach',
   'ehr.staff.chat.context.read': 'Record assistant read the earlier conversation about a patient',
   'ehr.staff.chat.evidence.read': 'Record assistant read the parts of a patient\'s record this staff member may see',
   'ehr.staff.chat.history.bindings.read': 'Record assistant rechecked its sources',
