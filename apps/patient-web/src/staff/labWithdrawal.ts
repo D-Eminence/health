@@ -134,7 +134,7 @@ export function wasCriticalWords(result: LabResult): string | null {
 }
 
 /** Who asked for the test: a walk-in's new request is made by the laboratory itself, and there may be no doctor to phone. */
-export interface AskedBy { readonly walkIn: boolean; readonly doctor: boolean }
+export interface AskedBy { readonly walkIn: boolean; /** Null while it isn't known: the request couldn't be read, or not yet. */ readonly doctor: boolean | null }
 
 /**
  * What a critical value asks of its laboratory once it is withdrawn, first of all and by the reasons given, one line each; none where it wasn't

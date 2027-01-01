@@ -4,6 +4,7 @@ import { ChevronRight, FileText, Printer, RotateCcw, Search } from 'lucide-react
 import { FormPage, PageState, Value } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, EmptyState, Input, PageHeader } from '../../../kasuwa/ui'
 import { staffApi, type LabExecution, type LabResultRevision, type LabWorkItem } from '../../../staff/api'
+import type { WalkInRow } from '../../../staff/labWalkIns'
 import { useFocusById } from '../../../staff/focus'
 import { SAME_SCIENTIST, replacesReleased, sameScientistCheck } from '../../../staff/labRevisions'
 import { isWithdrawn, withdrawnVersion } from '../../../staff/labWithdrawal'
@@ -49,7 +50,7 @@ export function Results() {
   const focus = useFocusById()
   const [search, setSearch] = useState('')
   const id = openId(location.pathname)
-  const items = (read.value?.items ?? []).filter(item => stageOf(item) === 'done' && !withdrawnItem(item))
+  const items = (read.value?.items ?? []).filter(item => stageOf(item) === 'done' && !withdrawnItem(item) && !item.walkIn?.ended)
   // Today's work list sends no stage past the sample, so it can't say which results are released: then this list says so, not "none".
   const listsResults = (read.value?.items ?? []).some(listSaysStage)
   const chosen = id ? read.value?.items.find(item => item.id === id) ?? null : null
@@ -116,6 +117,11 @@ function givenOut(executions: readonly LabExecution[]) {
   const at = released.map(({ revision }) => revision.releasedAt).filter((time): time is string => Boolean(time)).sort((one, other) => Date.parse(other) - Date.parse(one))[0]
   return { released, correcting, givable: released.length > 0 && correcting.length === 0, lines, at }
 }
+/** Why nothing of a walk-in's test may be given out now, in the clinical side's words: the server says so on its row. */
+const heldBack = (row: WalkInRow | null): string[] => !row ? [] : [
+  row.ended ? 'This test was ended.' : '', row.swap ? 'The sample may be someone else’s.' : '',
+  row.notForAge ? 'Not for somebody under 18. Ask the clinical lead.' : '', row.checkAgain ? 'Sex or age changed. Save, check and release it again.' : '',
+].filter(Boolean)
 /** How long Print waits for its read: in Safari the paper's own tab is in front meanwhile, and must not wait for ever. */
 const READ_AGAIN_MS = 15_000
 
@@ -130,7 +136,9 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   const subject = subjectOf(item)
   const record = useLabRecord(facilityId, item.accessionId, permissions.includes('lab.accession.read'), permissions.includes('lab.execution.read'))
   const shown = givenOut(record.executions)
-  const { released, correcting, givable } = shown
+  const { released, correcting } = shown
+  const held = heldBack(labCounterOpen(facilityId) ? walkInOf(item) : null)
+  const givable = shown.givable && held.length === 0
   const withdrawn = record.executions.filter(execution => execution.result && isWithdrawn(execution.result))
   const { print, start, notPrinted: lost, area } = usePrint()
   const focus = useFocusById()
@@ -201,6 +209,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         <div role="status" className="empty:hidden">{checking ? <p className="m-0 text-[14px] text-ink-3">Reading the result again before printing…</p> : null}</div>
         {notGiven ? <Alert intent="warning" title={notGiven.title}>{notGiven.text}</Alert> : null}
         {givable ? lost : null}
+        {held.length > 0 ? <Alert intent="warning" live={false} title="Don’t give this out now">{held.join(' ')}</Alert> : null}
         {correcting.length > 0 ? <Alert intent="warning" title="A correction is waiting to be checked">
           {correcting.map(execution => execution.test.name).join(', ')}: the result below is being corrected. Don’t print or give it out until the
           correction is checked and released.</Alert> : null}

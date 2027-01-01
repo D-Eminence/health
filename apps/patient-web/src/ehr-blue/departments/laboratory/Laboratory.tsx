@@ -59,7 +59,7 @@ function openId(pathname: string): string | null {
   return match ? decodeURIComponent(match[1]!) : null
 }
 
-/** Work items asked for together (one walk-in request) and at the same stage: one card. Those whose result was withdrawn have their own. */
+/** Work items asked for together (one walk-in request) and at the same stage: one card. Those withdrawn, and those ended, have their own. */
 interface Group { readonly key: string; readonly items: readonly LabWorkItem[]; readonly stage: LabStage; readonly withdrawn: boolean }
 
 function groupsOf(items: readonly LabWorkItem[]): Group[] {
@@ -67,7 +67,7 @@ function groupsOf(items: readonly LabWorkItem[]): Group[] {
   for (const item of items) {
     const stage = stageOf(item)
     const withdrawn = withdrawnItem(item)
-    const key = `${requestOf(item)?.id ?? item.id}:${withdrawn ? 'withdrawn' : stage}`
+    const key = `${requestOf(item)?.id ?? item.id}:${withdrawn ? 'withdrawn' : item.walkIn?.ended ? 'ended' : stage}`
     const group = groups.get(key)
     if (group) group.items.push(item)
     else groups.set(key, { items: [item], stage, withdrawn })
@@ -243,7 +243,13 @@ export function Laboratory() {
     {chosen && takesSample ? <TakeSample key={atCounter!.requestId} facilityId={workFacility} item={chosen} permissions={permissions} backTo={listHref}
       bill={billNow(billOf(chosen), taken)} onTakePayment={takes ? returnTo => { const listed = billOf(chosen); if (listed) takePayment(listed, returnTo) } : undefined}
       onChanged={() => { setSampled(chosen.id); void list.refresh() }}
-      onGoOn={() => { setSampled(null); if (stageOf(chosen) === 'collect') void list.refresh(); focus('lab-record-title') }} />
+      onGoOn={taken => {
+        setSampled(null)
+        // The test opened may be the one that can't be taken: on to one that was.
+        if (taken !== chosen.id) { navigate(`/provider/laboratory/work/${encodeURIComponent(taken)}`); return }
+        if (stageOf(chosen) === 'collect') void list.refresh()
+        focus('lab-record-title')
+      }} />
       : chosen ? <LabRequest key={chosen.id} facilityId={workFacility} item={chosen} siblings={askedTogether(chosen, items)} sameDay={sentSameDay(chosen, items)} permissions={permissions} settings={settings}
       taken={taken} onTakePayment={takes ? takePayment : undefined}
       ended={Boolean(chosen.orderRoute && endedByThisPage.has(chosen.orderRoute.id))}

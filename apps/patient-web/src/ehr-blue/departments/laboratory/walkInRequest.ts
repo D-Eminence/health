@@ -36,6 +36,11 @@ export function byTube(tests: readonly WalkInRequestTest[]): Tube[] {
   return [...tubes].map(([key, tube]) => ({ key, ...tube }))
 }
 
+/** The tests in the tube of one of them, without those that are over or wait for a new sample. */
+export const tubeOf = (tests: readonly WalkInRequestTest[], workItemId: string) =>
+  byTube(tests.filter(test => test.sample && !waitsForSample(test) && (!test.ended || test.workItemId === workItemId)))
+    .find(({ tests: inTube }) => inTube.some(test => test.workItemId === workItemId))?.tests ?? []
+
 /** One label for each tube: who, the tests in it, the tube, the request's number and when it was taken. */
 export const tubeLabels = (request: WalkInRequest, person: LabPerson, tests: readonly WalkInRequestTest[]): SampleLabel[] =>
   byTube(tests.filter(test => test.sample && !waitsForSample(test))).map(({ key, tube, tests: inTube }) => ({

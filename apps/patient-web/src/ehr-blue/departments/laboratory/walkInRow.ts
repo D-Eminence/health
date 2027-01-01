@@ -1,6 +1,6 @@
 import type { WalkInCall, WalkInRow } from '../../../staff/labWalkIns'
 import type { Tone } from '../../../kasuwa/ui'
-import { waitedText } from './stage'
+import { ENDED, waitedText } from './stage'
 
 /*
  * What a walk-in's row on the work list asks for, and where it stands: the server says both, and the page works nothing out
@@ -20,23 +20,27 @@ const longUnflagged = ({ flagNotSet, waitingCheckSince }: WalkInRow, now: number
 
 /** Who comes first: a call, then what has to be done again, then a result waiting long with no flag. Three is everybody else, in the list's own order. */
 export function walkInRank(row: WalkInRow | null, now = Date.now()): 0 | 1 | 2 | 3 {
-  if (!row || row.ended) return 3
-  return row.call ? 0 : row.checkAgain || row.swap || row.takeAgain ? 1 : longUnflagged(row, now) ? 2 : 3
+  if (!row) return 3
+  // A test that was ended can still leave somebody to call, and a question to answer.
+  if (row.call) return 0
+  if (row.ended) return row.swap ? 1 : 3
+  return row.checkAgain || row.swap || row.takeAgain ? 1 : longUnflagged(row, now) ? 2 : 3
 }
 
 export interface RowWords { readonly text: string; readonly tone: Extract<Tone, 'danger' | 'warn' | 'neutral'> }
 /** What is said on the row, the most urgent first. */
 export function walkInSays(row: WalkInRow | null, now = Date.now()): RowWords[] {
   if (!row) return []
-  if (row.ended) return [{ text: 'Cancelled or ended', tone: 'neutral' }]
   const waiting = row.flagNotSet ? waitedText(row.waitingCheckSince, now) : null
   const all: (RowWords | false)[] = [
     row.call !== null && { text: callText(row.call), tone: row.call.about === 'critical' ? 'danger' : 'warn' },
     row.swap !== null && { text: 'The sample may be someone else’s.', tone: 'warn' },
-    row.checkAgain && { text: 'Sex or age changed. Save, check and release it again.', tone: 'warn' },
-    row.notForAge && { text: 'Not for this age.', tone: 'warn' },
-    row.takeAgain && row.call?.about !== 'new_sample' && { text: 'A new sample is needed.', tone: 'warn' },
-    row.flagNotSet && { text: `Flag not set. Waiting for a check${waiting && waiting !== 'just now' ? `: ${waiting}` : ''}.`, tone: 'neutral' },
+    ...(row.ended ? [{ text: ENDED, tone: 'neutral' as const }] : [
+      row.checkAgain && { text: 'Sex or age changed. Save, check and release it again.', tone: 'warn' as const },
+      row.notForAge && { text: 'Not for this age.', tone: 'warn' as const },
+      row.takeAgain && row.call?.about !== 'new_sample' && { text: 'A new sample is needed.', tone: 'warn' as const },
+      row.flagNotSet && { text: `Flag not set. Waiting for a check${waiting && waiting !== 'just now' ? `: ${waiting}` : ''}.`, tone: 'neutral' as const },
+    ]),
   ]
   return all.filter((words): words is RowWords => words !== false)
 }

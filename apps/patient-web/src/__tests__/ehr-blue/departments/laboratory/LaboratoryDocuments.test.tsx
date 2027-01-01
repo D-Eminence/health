@@ -239,6 +239,18 @@ describe('served, for a member who reads and attaches lab documents', () => {
     }
   })
 
+  it('comes before Also on this request, where a doctor asked for several tests at once', async () => {
+    const group = { requestGroupId: 'group-1' } as Partial<LabWorkItem>
+    api.labWorkItems.mockResolvedValue(served([workItem(group), workItem({ ...group, id: 'work-item-2', testName: 'Serum ferritin' })]))
+    renderPage()
+    fireEvent.click(await findCard('Haemoglobin'))
+    await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })
+    expect(await within(card()).findByText('full-blood-count.jpg')).toBeTruthy()
+    expect(card().compareDocumentPosition(cardTitled('Also on this request')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Its documents are this work item's, never the other test's.
+    expect(api.workItemDocuments.mock.calls).toEqual([[DEMO_LABORATORY_ID, PATIENT, { kind: 'lab', id: 'work-item-1' }]])
+  })
+
   it('isn’t there for a walk-in, who has no patient record to add a document to', async () => {
     const counter = { patientId: null, walkIn: walkInRow(), accessionId: 'accession-1', accessionNumber: 'ACC-2026-000123', specimenStatuses: ['received'],
       patient: { fullName: 'Ada Example (fictional)', sex: 'female', dateOfBirth: null, healthIdLast4: null } }

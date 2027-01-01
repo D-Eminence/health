@@ -14,6 +14,7 @@ import { billOwing } from '../pharmacy/pocFields'
 import { Labels, usePrint } from './labPrint'
 import { takenMoment } from './labSteps'
 import { personBanner, RequestBill } from './LabRequest'
+import { Refused } from './Refused'
 import { SampleNoGood } from './SampleNoGood'
 import { personOf, walkInOf, waitedText } from './stage'
 import { Tick } from './Tick'
@@ -40,6 +41,8 @@ const EMPTY: Draft = {
 /** The ids of its boxes: `lab-take-<box>`. */
 type Box = 'person' | 'slip' | 'paper' | 'tests' | 'drawer' | 'taken' | 'receivedAt' | 'period' | `kind-${string}`
 interface Problem { readonly box: Box; readonly text: string }
+/** By test: its sample as it was taken here, or that it was marked as no good. */
+interface Here { readonly of: WalkInRequest | null; readonly tests: ReadonlyMap<string, { readonly sample: WalkInSample; readonly tube: string | null } | 'no good'> }
 
 const HOUR = 60 * 60_000
 const DAYS_BACK = 7
@@ -112,8 +115,8 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
   readonly onTakePayment?: (returnTo: string) => void
   /** A sample was taken, or is no good: the work list is read again, and this page stays. */
   readonly onChanged: () => void
-  /** Nothing is left to take: on to the test. */
-  readonly onGoOn: () => void
+  /** Nothing is left to take: on to this test. */
+  readonly onGoOn: (workItemId: string) => void
 }) {
   const row = walkInOf(item)!
   const read = useWalkInRequest(facilityId, row.requestId)
@@ -128,8 +131,8 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
   const [notice, setNotice] = useState('')
   const [late, setLate] = useState(false)
   const [sending, setSending] = useState<'only' | 'received' | null>(null)
-  /** Samples taken here, until the request is read again and says so itself. */
-  const [here, setHere] = useState<ReadonlyMap<string, { readonly sample: WalkInSample; readonly tube: string | null }>>(new Map())
+  /** What was done here to the samples of the request as it was read then: once it is read again it says so itself, and what a colleague did since. */
+  const [here, setHere] = useState<Here>({ of: null, tests: new Map() })
   /** What was sent and got no answer: the same press again goes as it went, with its key and its time. */
   const sent = useRef<{ said: string; key: string; body: TakeSamplesInput } | null>(null)
   const gone = useRef(false)
@@ -137,12 +140,17 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
   // Also where this page takes another's place on the same request: its last sample was no good.
   useLayoutEffect(() => focus('lab-record-title', true), [focus])
 
+  const doneHere = here.of === read.data ? here.tests : undefined
+  const addHere = (more: Here['tests']) => setHere(current => ({ of: read.data, tests: new Map([...(current.of === read.data ? current.tests : []), ...more]) }))
   const request: WalkInRequest | null = read.data && { ...read.data, tests: read.data.tests.map(test => {
-    const taken = here.get(test.workItemId)
-    return taken && waitsForSample(test) && !test.ended ? { ...test, takeAgain: false, sample: taken.sample, tube: taken.tube } : test
+    const done = test.ended ? undefined : doneHere?.get(test.workItemId)
+    return !done ? test : done === 'no good' ? { ...test, takeAgain: true } : { ...test, takeAgain: false, sample: done.sample, tube: done.tube }
   }) }
-  const waiting = request?.tests.filter(waitsForSample) ?? []
-  const ticked = waiting.filter(test => !test.notForAge && !draft.left.includes(test.workItemId))
+  const waits = request?.tests.filter(waitsForSample) ?? []
+  /** Those that can be taken. One that isn't for this age is named, and asks for nothing. */
+  const waiting = waits.filter(test => !test.notForAge)
+  const tooYoung = waits.filter(test => test.notForAge)
+  const ticked = waiting.filter(test => !draft.left.includes(test.workItemId))
   const taken = request?.tests.filter(test => test.sample && !test.ended && !waitsForSample(test)) ?? []
   const again = waiting.filter(test => test.takeAgain)
   const paper = request?.request.outside ?? null
@@ -160,6 +168,13 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     if (wasAsked.current && !asked && request) focus(['lab-take-labels', 'lab-record-title'], true)
     wasAsked.current = asked
   }, [asked, request, focus])
+  // What is read again after a sheet that was closed unsure can take away the button it gave the focus back to.
+  const unsure = useRef(false)
+  useLayoutEffect(() => {
+    if (!unsure.current) return
+    unsure.current = false
+    focus('lab-record-title', true)
+  }, [read.data, focus])
 
   function set(patch: Partial<Draft>) {
     if (sending) return
@@ -187,10 +202,10 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     if (result.ok) {
       const answered = new Map(result.data.tests.map(test => [test.workItemId, test]))
       const { body } = now
-      setHere(current => new Map([...current, ...body.samples.filter(({ workItemId }) => answered.has(workItemId)).map(({ workItemId, tube }) => [workItemId, {
+      addHere(new Map(body.samples.filter(({ workItemId }) => answered.has(workItemId)).map(({ workItemId, tube }) => [workItemId, {
         tube: answered.get(workItemId)!.tube ?? tube ?? request.tests.find(test => test.workItemId === workItemId)?.tube ?? null,
         sample: { collectedAt: body.collectedAt, drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod },
-      }] as const)]))
+      }])))
       setNotice(received ? 'Drawn and received. Print the labels now, beside the patient.' : 'Drawn. Print the labels now, beside the patient.')
       setLate(result.data.lateSample); setDraft(EMPTY); setKinds(new Set())
       read.reload(); onChanged()
@@ -215,13 +230,14 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
       return
     }
     if (result.notAvailable) { setRefused('Samples of people who walk in can’t be saved here yet.'); return }
-    const named = (result.named ?? []).filter(id => waiting.some(test => test.workItemId === id))
-    const list = waiting.filter(test => named.includes(test.workItemId)).map(test => test.testName).join(', ')
+    const named = (result.named ?? []).filter(id => waits.some(test => test.workItemId === id))
+    const list = waits.filter(test => named.includes(test.workItemId)).map(test => test.testName).join(', ')
     const time = result.code === 'SAMPLE_TIME_NOT_ALLOWED' ? TIME_WRONG[result.rule ?? ''] ?? { box: 'taken' as const, text: result.error } : null
-    if (time) { goTo(time); return }
+    // Without a time typed there is no box for the receiving: then it is this device's clock.
+    if (time) { goTo(time.box === 'receivedAt' && !(received && draft.taken) ? { box: 'taken', text: result.error } : time); return }
     if (result.code === 'SPECIMEN_TYPE_NEEDED') {
       const of = named.length > 0 ? named : ticked.map(test => test.workItemId)
-      setKinds(new Set(of)); goTo({ box: `kind-${of[0]!}`, text: result.error })
+      setKinds(current => new Set([...current, ...of])); goTo({ box: `kind-${of[0]!}`, text: result.error })
       return
     }
     setRefused(list ? `${result.error} ${list}.` : result.error)
@@ -239,7 +255,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
   const birth = person.dateOfBirth ? 'date of birth' : 'age'
   const waited = waitedText(item.acceptedAt)
 
-  return <FormPage wide back={{ to: backTo, label: 'Back to the work list' }} title={<span id="lab-record-title" tabIndex={-1} className="outline-none">{asked || !request ? 'Take the sample' : 'Sample taken'}</span>}
+  return <FormPage wide back={{ to: backTo, label: 'Back to the work list' }} title={<span id="lab-record-title" tabIndex={-1} className="outline-none">{asked || taken.length === 0 ? 'Take the sample' : 'Sample taken'}</span>}
     description={[row.number, isUrgent(item.priority) ? 'Urgent' : null, asked && waited ? `waiting ${waited}` : null].filter(Boolean).join(' · ')}>
     {personBanner(person)}
     {row.swap ? <Alert intent="warning">The sample may be someone else’s. Nothing of this request is given out until that is answered.</Alert> : null}
@@ -249,8 +265,9 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{notice}</p> : null}</div>
     {late ? <Alert intent="warning">Drawn more than 24 hours ago. Is the time right?</Alert> : null}
     {again.length > 0 ? <Alert intent="warning" live={false} title="A new sample is needed">
-      {again.map(test => test.testName).join(', ')}: the last sample can’t be used. There is nothing more to pay.{call ? <> If they have gone home, call them: <span className="whitespace-nowrap font-medium tabular">{call}</span>.</> : ' There is no phone number on this request.'}
+      {again.map(test => test.testName).join(', ')}: the last sample can’t be used. The new one costs nothing extra.{call ? <> If they have gone home, call them: <span className="whitespace-nowrap font-medium tabular">{call}</span>.</> : ' There is no phone number on this request.'}
     </Alert> : null}
+    {tooYoung.length > 0 ? <Alert intent="warning" live={false}>{tooYoung.map(test => test.testName).join(', ')}: not taken at the counter at this age.</Alert> : null}
 
     {request && asked && !collects ? <Card><p className="m-0 p-5 text-[15px] text-ink-2">Your role can’t take samples. Ask a colleague who can.</p></Card> : null}
     {request && asked && collects ? <form noValidate className="flex flex-col gap-5" onSubmit={(event: FormEvent) => { event.preventDefault(); void take(receives ? 'received' : 'only') }}>
@@ -274,16 +291,15 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="m-0 text-[15px] font-semibold text-ink">{tube ?? 'No tube is listed for this test'}</p>
                 <Button id={`${box}-open`} size="sm" onClick={() => { const { [listed]: _, ...rest } = draft.tubes; set({ tubes: other === undefined ? { ...rest, [listed]: '' } : rest }); focus(other === undefined ? box : `${box}-open`) }}>
-                  {other === undefined ? 'Another tube' : 'The listed tube'}<span className="sr-only">: {tests.map(test => test.testName).join(', ')}</span></Button>
+                  {other === undefined ? tube ? 'Another tube' : 'Name the tube' : tube ? 'The listed tube' : 'Don’t name it'}<span className="sr-only">: {tests.map(test => test.testName).join(', ')}</span></Button>
               </div>
-              {other !== undefined ? <Field label="Which tube did you use?" htmlFor={box} hint="Leave it empty if it was the listed one." hintId={`${box}-hint`}>
-                <Input id={box} value={other} maxLength={120} autoComplete="off" className="h-11" aria-describedby={`${box}-hint`} onChange={event => set({ tubes: { ...draft.tubes, [listed]: event.target.value } })} />
+              {other !== undefined ? <Field label="Which tube did you use?" htmlFor={box} hint={tube ? 'Leave it empty if it was the listed one.' : undefined} hintId={`${box}-hint`}>
+                <Input id={box} value={other} maxLength={120} autoComplete="off" className="h-11" aria-describedby={tube ? `${box}-hint` : undefined} onChange={event => set({ tubes: { ...draft.tubes, [listed]: event.target.value } })} />
               </Field> : null}
               {tests.map(test => <div key={test.workItemId} className="flex flex-col gap-2">
-                {test.notForAge ? <p className="m-0 text-[15px] text-ink">{test.testName}. <span className="font-medium text-warn-ink">Not taken at the counter at this age.</span></p>
-                  : waiting.length > 1 ? <Tick id={`lab-take-test-${test.workItemId}`} on={!draft.left.includes(test.workItemId)}
+                {waiting.length > 1 ? <Tick id={`lab-take-test-${test.workItemId}`} on={!draft.left.includes(test.workItemId)}
                     onTick={on => set({ left: on ? draft.left.filter(id => id !== test.workItemId) : [...draft.left, test.workItemId] })}>{test.testName}</Tick>
-                    : <p className="m-0 text-[15px] text-ink">{test.testName}</p>}
+                  : <p className="m-0 text-[15px] text-ink">{test.testName}</p>}
                 {kinds.has(test.workItemId) ? <Field label={`Kind of sample for ${test.testName}`} htmlFor={`lab-take-kind-${test.workItemId}`} error={errorAt(`kind-${test.workItemId}`)} errorId={`lab-take-kind-${test.workItemId}-wrong`}>
                   <Input id={`lab-take-kind-${test.workItemId}`} value={draft.kinds[test.workItemId] ?? ''} maxLength={120} autoComplete="off" className="h-11" placeholder="Blood, urine, swab…" {...marked(`kind-${test.workItemId}`)}
                     onChange={event => set({ kinds: { ...draft.kinds, [test.workItemId]: event.target.value } })} />
@@ -326,7 +342,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
         </div>
       </Card>
 
-      {refused ? <Alert intent="error">{refused}</Alert> : null}
+      {refused ? <Refused text={refused} /> : null}
       <FormActions>
         {receives ? <Button size="lg" icon={Droplet} aria-busy={sending === 'only' || undefined} aria-disabled={sending !== null || undefined} onClick={() => void take('only')}>{sending === 'only' ? 'Saving…' : 'Drawn, not received yet'}</Button> : null}
         <Button type="submit" variant="primary" size="lg" icon={receives ? PackageCheck : Droplet} aria-busy={(sending !== null && sending !== (receives ? 'only' : null)) || undefined} aria-disabled={sending !== null || undefined}>
@@ -334,7 +350,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
       </FormActions>
     </form> : null}
     {/* The form is gone with its words: what was refused is still said. */}
-    {refused && !(asked && collects) ? <Alert intent="error">{refused}</Alert> : null}
+    {refused && !(asked && collects) ? <Refused text={refused} /> : null}
 
     {request && taken.length > 0 ? <Card>
       <CardHeader as="h2" title="Taken" actions={<Button id="lab-take-labels" icon={Printer} onClick={() => print('label', <Labels labels={tubeLabels(request, person, taken)} />)}>
@@ -347,12 +363,17 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
             <p className="m-0 text-[14px] text-ink-2 break-words">{[tube, `drawn ${formatDateTime(tests[0]!.sample!.collectedAt)}${tests[0]!.sample!.drawnBy ? ` by ${tests[0]!.sample!.drawnBy}` : ''}`].filter(Boolean).join(' · ')}</p>
           </div>
           {permissions.includes('lab.specimen.reject') && tests.every(test => !test.resultId) ? <SampleNoGood facilityId={facilityId} requestId={row.requestId} tests={tests} known={request.tests} subject={subject}
-            onSaved={ids => { setHere(current => new Map([...current].filter(([id]) => !ids.includes(id)))); setNotice(''); setLate(false); read.reload(); onChanged(); focus('lab-record-title') }} /> : null}
+            onSaved={ids => {
+              read.reload(); onChanged(); setRefused(''); setLate(false)
+              if (ids.length === 0) { unsure.current = true; return }
+              addHere(new Map(ids.map(id => [id, 'no good'])))
+              setNotice('Marked as no good. A new sample is needed.'); focus('lab-record-title')
+            }} /> : null}
         </div>)}
       </div>
       {!asked ? <div className="border-t border-line p-5"><FormActions sticky={false}>
         <Button to={backTo}>Back to the work list</Button>
-        <Button variant="primary" iconRight={ArrowRight} onClick={onGoOn}>Go on to the test</Button>
+        <Button variant="primary" iconRight={ArrowRight} onClick={() => onGoOn((taken.find(test => test.workItemId === item.id) ?? taken[0]!).workItemId)}>Go on to the test</Button>
       </FormActions></div> : null}
     </Card> : null}
 
