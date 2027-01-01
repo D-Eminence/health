@@ -4270,14 +4270,26 @@ and health#442, this piece alone.
   shown, loaded or asked for, and `/card`, `/card/preview`, `/card/privacy` and
   `/access/share/card` lead where they led before. Its pages and the patient's
   list are files of their own. What everybody still loads is the switch, its
-  routes, and the words of its buttons, notices, Activity lines and guide.
+  routes, and the words of its buttons, notices, Activity lines and guide: 5 KB
+  compressed.
+- **What every page loads at the start** is now five files instead of 18 on the
+  sites the portal serves, and no more than before (395 KB compressed, 398
+  before): what `index.html` needs stays together (`vite.config.ts`,
+  `codeSplitting`), where each page loaded only when it is opened would split it
+  further. The launch build check refuses more than eight.
+- At the edge, `/card`, `/card/stop` and `/card/privacy` can't be framed and
+  send no Referer, also while it is off. `/card/preview`, the patient's own
+  page, keeps the headers of every other page.
 - **The page a link opens** (`CardReceiver.tsx`, `CardShareView.tsx`): the
   link's secret stands after the `#`, is taken out of the address first of all,
   and is sent only in the body of a request. A code by email comes first. Then
   the card is shown, read only, with who shared it, what it shows and until
   when in Lagos time. **Close** ends the view at the server too. After five
   minutes without use the page is covered, and a reload needs a new code. A link
-  that can't be opened now says one thing, whatever the reason.
+  that can't be opened now says one thing, whatever the reason. Leaving the page
+  clears the card; left while a code is being checked, the page needs the link
+  again whatever the answer is, and a view the code still opened is ended when
+  the browser brings the page back (without that, by itself within 30 minutes).
 - The card has the front of the patient's own, and its allergies open the same
   list with the whole text.
 - **The patient's side:** send the card by email, the list of links with **End
@@ -4286,5 +4298,8 @@ and health#442, this piece alone.
   has to be there before it is switched on.
 - **Tests:** `CardSharesOff.test.tsx` (the value as both configs have it, on
   each portal's host), `CardReceiver.test.tsx`, `CardShares.test.tsx`,
-  `CardView.test.ts`. Looked at with the value on, in a local build, in Chromium
-  and WebKit at 320, 390 and 1280 px. Fictional data only.
+  `CardView.test.ts`, `launchBuildShell.test.ts`, the worker's own. Looked at
+  with the value on, in a local build, in Chromium and WebKit at 320, 390 and
+  1280 px. With it off, 74 addresses of the patient, provider and administrator
+  sites compared with the build before it: they show and ask for the same, the
+  headers above aside. Fictional data only.
