@@ -996,6 +996,39 @@ describe('a press whose answer was lost', () => {
     expect([papers.length, kept.length]).toEqual([2, 2])
   })
 
+  it('has no doubt of one that was refused before they left', async () => {
+    await open(); await forPaper()
+    refuseOnce(422, 'TWO_CHECKS_NEEDED'); await confirm()
+    await press('Cancel', sheet()); await backAndOpen()
+    expect(said()).toBe('')
+  })
+
+  it('has no doubt of a paper that was being printed again as they left', async () => {
+    await open(); await forPaper(); await confirm()
+    const go = hold()
+    await press('Print it again'); await backAndOpen()
+    expect(said()).toBe('')
+    await go()
+    expect([papers.length, said()]).toEqual([1, ''])
+  })
+
+  it('leaves what stands on the list of one result alone while another is given out', async () => {
+    const SECOND = { id: 'work-item-2', testName: 'Malaria parasite test' }
+    request({}, [ready(), ready('work-item-2', { testName: SECOND.testName })])
+    device(fails('AbortError'))
+    await open({}, [item(SECOND)]); await forFile(); await confirm(FILE)
+    await within(sheet()).findByText('Nothing was shared. Press Share the file to try again.')
+    await press('Cancel', sheet())
+    await backAndOpen(SECOND.testName)
+    expect(said()).not.toContain(NEVER_SENT)
+    for (let times = 0; times < 2; times += 1) { await forPaper(); await confirm() }
+    expect(papers).toHaveLength(2)
+    await backAndOpen()
+    expect(said()).toContain(NEVER_SENT)
+    await press(PAPER)
+    expect(alertWords()).toBe(NEVER_SENT)
+  })
+
   it('says it on their return where they left while the answer was on its way', async () => {
     await open(); await forPaper()
     let answer = () => {}
@@ -1293,6 +1326,15 @@ describe('what the page says afterwards', () => {
     closes(); await go()
     await waitFor(() => expect(alertWords()).toBe(NEVER_PRINTED))
     expect(shownText(/^Not printed/)).toBe(false)
+  })
+
+  it('counts a paper as printed where the page prints itself because its PDF couldn’t be made', async () => {
+    safari(); paperPdf.mockRejectedValueOnce(new Error('no PDF'))
+    await open(); await forPaper(); await confirm()
+    await waitFor(() => expect(papers).toHaveLength(1))
+    expect(said()).toContain('Hand the paper over now.')
+    await press(PAPER); await press('Cancel', sheet())
+    expect(said()).not.toContain(NEVER_PRINTED)
   })
 
   it('knows that the first one came out where only printing it again was refused', async () => {
