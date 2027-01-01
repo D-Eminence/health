@@ -2,7 +2,8 @@
  * The names the front of the Health ID card knows: medicines, foods, latex, stings and what touches the skin or is breathed in.
  * The first allergy stands there only where it starts with one of them (firstAllergy.ts), as a list of the words that say
  * "none" can never have them all. Any other word leads to "See list", which costs a tap and hides nothing: so a name may be
- * missing here, and a word that could also say "no" in some language must be (PAS, a medicine, is "pas", French for "not").
+ * missing here, and a word that could also say "no" in some language must be (PAS, a medicine, is "pas", French for "not";
+ * nono, cow's milk, reads like "no, no").
  *
  * Medicines: the national list of essential medicines and the brands checked against the public register, as hid-system's
  * ocr-worker has them (drug-list.ts, brand-names.ts), the short names and classes of its allergy check, and others sold here.
@@ -34,7 +35,7 @@ antimalaria sulfa sulpha sulfur sulphur sulfate sulphate nsaid steroid opioid op
 transfusion tablet capsule syrup suppository ointment cream lotion eyedrop herb herbal herbs agbo agbojedi vitamin mineral supplement magnesium charcoal gluconate methylene protamine ferrous iron folic dextran nitrate benzoyl
 gentian zinc aluminium paraffin senna glucose insulin iodine iodide potassium sodium calcium lithium codeine ascorbic retinol mobic boska procold vicks robb andrews hepatitisb tetanus antitetanus rabies antivenom antisnake
 serum contrast gadolinium dye henna laali haemaccel gelatin gelatine plasma bloodtransfusion seafood fish crayfish stockfish catfish mackerel titus tilapia tuna sardine salmon croaker cod prawn shrimp crab lobster shellfish
-periwinkle oyster squid octopus snail clam mussel calamari banda egg eggyolk eggwhite milk dairy lactose cheese wara yoghurt yogurt butter margarine icecream nono fura kunu whey casein soy soya soybean soyabean soymilk tofu
+periwinkle oyster squid octopus snail clam mussel calamari banda egg eggyolk eggwhite milk dairy lactose cheese wara yoghurt yogurt butter margarine icecream fura kunu whey casein soy soya soybean soyabean soymilk tofu
 awara peanut groundnut nut treenut cashew cashewnut almond walnut hazelnut pistachio pecan macadamia coconut kolanut bitterkola tigernut tigernuts sesame beniseed wheat gluten flour semovita semolina bread biscuit cake noodle
 spaghetti pasta macaroni indomie oat barley rye maize corn millet sorghum guineacorn ogi akamu pap rice beans bean cowpea akara kosai moimoi moinmoin ewa gbegiri lentil chickpea pea yam cocoyam cassava garri gari fufu eba
 amala tuwo pounded plantain potato potatoes okra okro egusi melon ogbono banga afang edikaikong oha onugbu bitterleaf ugu waterleaf spinach efo ewedu vegetable lettuce cabbage carrot cucumber tomato tomatoes onion garlic

@@ -350,13 +350,13 @@ describe('the first allergy on the front of the card', () => {
     'is still printed where those words are only part of another: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
 
   // Each begins like one of those words, or has one of them inside another.
-  it.each(['Nut allergy', 'Nutmeg', 'Nutella', 'Noodles', 'Nono (fresh milk)', 'Nettle', 'Nectarine', 'Neomycin', 'Nystatin', 'Nitrofurantoin', 'Nifedipine', 'Nadolol', 'Nalidixic acid', 'NSAIDs',
+  it.each(['Nut allergy', 'Nutmeg', 'Nutella', 'Noodles', 'Nettle', 'Nectarine', 'Neomycin', 'Nystatin', 'Nitrofurantoin', 'Nifedipine', 'Nadolol', 'Nalidixic acid', 'NSAIDs',
     'N-acetylcysteine', 'X-ray dye', 'X ray dye', 'Nkwobi', 'Nivea cream', 'Nail polish', 'Nonsteroidal drugs', 'Okra soup', 'Okpa', 'Okazi', 'Dundun', 'Wheat flour w/ oil', 'Denim', 'Alligator pepper',
     'Kiwi', 'Mosquito bites', 'Hepatitis B vaccine', 'Listerine', 'Vitamin D', 'Ibuprofen/diclofenac', 'Ẹ̀wà', 'Bathing soap', 'Clothing dye', 'Hay fever', 'Hot pepper', 'Cow dung smoke', 'Fish bone', 'Honey', 'Kola nut', 'Mothballs', 'Goat meat', 'Foods with milk', 'Drugs like penicillin', 'Allergic to penicillin'])(
     'is still printed where it only looks like one of those words: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
 
   // The words above can't be all there are, so only a name from the list is printed (Lane D's advice): one that is missing costs a tap.
-  it.each(['PAS', 'Saisai leaf', 'Sansevieria', 'Gracilaria', 'Gloriosa lily', 'Lordship cream', 'Hales milk', 'Mbanga soup', 'Babul gum', 'Group O plasma', 'Agrimony', 'Stables dust',
+  it.each(['PAS', 'Nono', 'Nono (fresh milk)', 'Saisai leaf', 'Sansevieria', 'Gracilaria', 'Gloriosa lily', 'Lordship cream', 'Hales milk', 'Mbanga soup', 'Babul gum', 'Group O plasma', 'Agrimony', 'Stables dust',
     'Noni juice', 'Neem leaves', 'Nan milk', 'Naan bread', 'Negram', 'N95 mask', 'Absinthe', 'Wonton', 'Cantu cream', 'Bone meal', 'Nose drops', 'Goodies biscuit', 'Wellness tea', 'Clearasil', 'Allegra', 'Dental paste', 'Nasal spray', 'Zerodol'])(
     'is \u201cSee list\u201d where the list doesn\u2019t have the name, though nothing in it says none: %s', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, false]) })
 

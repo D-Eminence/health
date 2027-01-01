@@ -4611,6 +4611,7 @@ coordinator's points on health#460.
   found too. Anything else is "See list", with the whole text behind it, as before. A list of the words that say "none" can't
   have them all, in every language, so until now a word it lacked could stand on the card beside an allergy (Lane D's advice).
 - A name that isn't on the list yet costs a tap and hides nothing. To add one: `knownAllergies.ts`, in one word.
+  "PAS" and "Nono" (cow's milk) stay off it: they read like a "no".
 - **The number** of further allergies isn't guessed where "&", "+", "/", "or", "plus", or "and" in French, Hausa, Yoruba or Igbo may
   join two: "See list" there too. "Artemether/lumefantrine" on one line is still printed.
 - An answer that only says none ("No known allergies") is printed as before.
