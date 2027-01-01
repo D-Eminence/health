@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { patientFacts } from '../../../ehr-blue/clinical/parts/PatientHeader'
+import { CHILD_RANGES_SIGNED } from '../../../ehr-blue/clinical/triage/childRanges'
 import {
   AGE_ESTIMATED, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD, marksNote, vitalFlag, vitalsAge, type VitalsAge,
 } from '../../../ehr-blue/clinical/triage/ranges'
@@ -84,6 +85,17 @@ describe('High, Low and Critical', () => {
   })
 })
 
+it('marks no child at any age while the limits for children are suggested and not signed', () => {
+  // Signed, this changes: vital-ranges-by-age.test.tsx has what every page does then.
+  expect(CHILD_RANGES_SIGNED).toBeNull()
+  const names = [...new Set(ADULT_MARKS.map(([name]) => name))]
+  for (let months = 0; months < 216; months += 1) {
+    const age = vitalsAge({ dateOfBirth: new Date(Date.UTC(2027, -months, 1)).toISOString().slice(0, 10) }, TODAY, TODAY)
+    expect([months, age.group, age.months]).toEqual([months, 'child', months])
+    for (const name of names) for (const value of [0, 1000]) expect([months, name, vitalFlag(name, value, age)]).toEqual([months, name, null])
+  }
+})
+
 it('works the BMI out as before for an adult or an age not known, and not for a child', () => {
   expect([ADULT, NO_AGE, CHILD, AS_A_CHILD].map(age => bodyMassIndex('70.000', '165.00', age))).toEqual(['25.7', '25.7', null, null])
 })
@@ -134,6 +146,7 @@ describe('one rule', () => {
     expect(naming(/\bvitalFlag\b/)).toEqual(chart('patients/ChartSummary.tsx', 'triage/VitalsForm.tsx', 'triage/ranges.ts', 'triage/vitals.ts'))
     expect(naming(/\bbodyMassIndex\b/)).toEqual(chart('patients/ChartSummary.tsx', 'triage/VitalsForm.tsx', 'triage/vitals.ts'))
     expect(naming(/\bADULT_VITAL_RANGES\b/)).toEqual(chart('triage/ranges.ts'))
+    expect(naming(/\bCHILD_VITAL_RANGES\b/)).toEqual(chart('triage/childRanges.ts', 'triage/ranges.ts'))
   })
 
   it('makes the age itself: no page writes one by hand', () => {

@@ -4221,11 +4221,18 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   Low and the BMI are worked out as for an adult. They don't apply to a child."
 - **An estimated age** (a patient registered as unknown; the lookup's `recordKind` says so): the sentence about a child ends
   with "This patient's age is an estimate." For an adult nothing is added.
+- **Limits for children by age are written and off.** `triage/childRanges.ts` has them by completed months (breathing, pulse,
+  blood pressure, temperature, SpO₂), each block with its source. They are suggested, not signed: while
+  `CHILD_RANGES_SIGNED` is null no page reads them. Once the clinical lead has signed them and the constant says so, every
+  page marks a child's reading by them through the same rule, and its sentence, Help and the page's guide say so. Then too no
+  child has a BMI, a value without a limit has no mark, and under 2 years an estimated age gives none. An adult's marks never
+  come from that table. `ageInMonths` in `packages/ui` counts the months, by the rule `ageInYears` has.
 - **Where:** Record vitals with its earlier vitals, the Triage & Vitals list with its quick view and its search, a reading's
   page with its correction and its earlier versions, the Vitals card of a consultation, and the chart summary. All of them
   ask the one rule in `triage/ranges.ts` (`vitalsAge`, `vitalFlag`, `marksNote`). The age has to be handed over, so a page
   that leaves it out doesn't build, and a test lists the files that may mark a value at all. Help and the page's guide say
   whom the marks are for.
 - Outreach's health checks, prints, the patient's own pages and the earlier staff pages are as before.
-- **Tests:** `vital-ranges.test.ts`, `triage.test.tsx`, `consult-vitals.test.tsx`, `chart-summary.test.tsx`,
-  `HelpPage.test.tsx`. Made-up people only.
+- **Tests:** `vital-ranges.test.ts`, `vital-ranges-by-age.test.tsx` (the limits for children, with a made-up signature),
+  `triage.test.tsx`, `consult-vitals.test.tsx`, `chart-summary.test.tsx`, `HelpPage.test.tsx`, `display.test.ts`. Made-up
+  people only.

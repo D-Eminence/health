@@ -1,15 +1,18 @@
-import { ageInYears, type Moment } from '@hid/ui/display'
+import { ageInMonths, ageInYears, type Moment } from '@hid/ui/display'
 import type { FlagLevel } from '../../../kasuwa/parts'
 import type { VitalMeasurement } from '../../../staff/api'
 import type { PatientFacts } from '../parts/PatientHeader'
+import { CHILD_RANGES_SIGNED, CHILD_VITAL_RANGES, ESTIMATED_AGE_FROM_MONTHS } from './childRanges'
 
 /*
  * Common adult reference ranges for vital signs, used only to flag a value for a second look. They are adult defaults,
  * not a diagnosis: pregnancy, athletes and many conditions have other normals, and the clinician decides. They are not
  * used for a child: what is marked goes by the age when the reading was taken (vitalsAge). One table and one rule, so
  * every screen that shows a vital flags it the same way, and says in the same words where it doesn't (marksNote).
+ *
+ * Limits for children by age are in childRanges.ts, suggested and not signed: nothing is marked by them until they are.
  */
-interface Range {
+export interface VitalRange {
   /** At or above: high. */
   readonly highFrom?: number
   /** Above: high (for ranges whose limit is itself normal). */
@@ -20,7 +23,7 @@ interface Range {
   readonly criticalBelow?: number
 }
 
-export const ADULT_VITAL_RANGES: Readonly<Partial<Record<VitalMeasurement, Range>>> = {
+export const ADULT_VITAL_RANGES: Readonly<Partial<Record<VitalMeasurement, VitalRange>>> = {
   systolicMmhg: { highFrom: 140, lowBelow: 90 },
   diastolicMmhg: { highFrom: 90, lowBelow: 60 },
   pulseBpm: { highAbove: 100, lowBelow: 50 },
@@ -40,6 +43,8 @@ export interface VitalsAge {
   readonly adultToday: boolean
   /** The age comes from an estimate, not from a date of birth that someone gave. */
   readonly estimated: boolean
+  /** A child's completed months when the reading was taken, for the limits by age; null for anyone else, or not known. */
+  readonly months: number | null
 }
 
 /**
@@ -49,10 +54,12 @@ export interface VitalsAge {
 export function vitalsAge(facts: Pick<PatientFacts, 'dateOfBirth' | 'dateOfBirthEstimated'>, takenAt: Moment, today: Moment = Date.now()): VitalsAge {
   const now = ageInYears(facts.dateOfBirth, today)
   const then = (takenAt ? ageInYears(facts.dateOfBirth, takenAt) : null) ?? now
+  const group = then === null ? 'unknown' : then < ADULT_FROM_YEARS ? 'child' : 'adult'
   return {
-    group: then === null ? 'unknown' : then < ADULT_FROM_YEARS ? 'child' : 'adult',
+    group,
     adultToday: now !== null && now >= ADULT_FROM_YEARS,
     estimated: then !== null && facts.dateOfBirthEstimated === true,
+    months: group === 'child' && takenAt ? ageInMonths(facts.dateOfBirth, takenAt) : null,
   }
 }
 
@@ -65,12 +72,28 @@ export const MARKS_WITHOUT_AN_AGE = 'This patient’s age isn’t known, so High
 /** Added for a child whose age someone estimated (an unknown patient): they may be older or younger than it says. */
 export const AGE_ESTIMATED = 'This patient’s age is an estimate.'
 
+/** In place of the two about a child, once the limits for children are signed (childRanges.ts). */
+export const MARKS_BY_A_CHILDS_AGE = 'High and Low go by limits for a child’s age, not an adult’s. A value with no limit at that age isn’t marked, and the BMI isn’t worked out.'
+export const MARKS_BEFORE_18_BY_AGE = 'Readings taken before the age of 18 are marked High or Low by limits for a child’s age, not an adult’s. A value with no limit at that age isn’t marked, and their BMI isn’t worked out.'
+/** A young child's estimated age is too rough for limits by the month. */
+export const NO_MARKS_UNDER_2_ESTIMATED = 'High and Low aren’t marked for a child under 2 whose age is an estimate, and the BMI isn’t worked out.'
+export const ESTIMATED_BEFORE_2 = 'This patient’s age is an estimate, so readings from before the age of 2 aren’t marked.'
+
+/** An estimated age under 2 years: no mark by the limits for children either. */
+const tooYoungToEstimate = (age: VitalsAge) => age.estimated && (age.months ?? 0) < ESTIMATED_AGE_FROM_MONTHS
+
 /**
  * What a page or card says once about the marks on one patient's readings, given the age each goes by; null where there
  * is nothing to say: an adult's readings, or none.
  */
 export function marksNote(ages: readonly VitalsAge[]): string | null {
-  const child = ages.find(age => age.group === 'child')
+  const asAChild = ages.filter(age => age.group === 'child')
+  const [child] = asAChild
+  if (child && CHILD_RANGES_SIGNED) {
+    if (!child.adultToday && asAChild.every(tooYoungToEstimate)) return NO_MARKS_UNDER_2_ESTIMATED
+    const said = child.adultToday ? MARKS_BEFORE_18_BY_AGE : MARKS_BY_A_CHILDS_AGE
+    return !child.estimated ? said : `${said} ${asAChild.some(tooYoungToEstimate) ? ESTIMATED_BEFORE_2 : AGE_ESTIMATED}`
+  }
   if (child) {
     const said = child.adultToday ? NO_MARKS_BEFORE_18 : NO_MARKS_FOR_A_CHILD
     return child.estimated ? `${said} ${AGE_ESTIMATED}` : said
@@ -79,12 +102,25 @@ export function marksNote(ages: readonly VitalsAge[]): string | null {
 }
 
 /**
- * The flag for one measurement against the adult range, or null when it is in range, not recorded or not a number, and
- * for a child. Without an age the adult range is used, and the page says so (marksNote).
+ * The range a measurement goes by at an age. An adult's, also without an age, is the adult table's alone. A child's is the
+ * table by completed months, once it is signed; none before, where it has no limit for the age, and under 2 years where
+ * the age is an estimate.
+ */
+function rangeFor(name: VitalMeasurement, age: VitalsAge): VitalRange | undefined {
+  if (age.group !== 'child') return ADULT_VITAL_RANGES[name]
+  const { months } = age
+  if (!CHILD_RANGES_SIGNED || months === null || tooYoungToEstimate(age)) return undefined
+  const bands = (CHILD_VITAL_RANGES[name] ?? []).filter(band => months >= band.fromMonths && months <= band.toMonths)
+  // A low and a high limit of the same age may stand in two bands.
+  return Object.assign({}, ...bands) as VitalRange
+}
+
+/**
+ * The flag for one measurement against the range for the age, or null when it is in range, not recorded or not a number,
+ * and where no range applies (rangeFor). Without an age the adult range is used, and the page says so (marksNote).
  */
 export function vitalFlag(name: VitalMeasurement, value: unknown, age: VitalsAge): FlagLevel | null {
-  if (age.group === 'child') return null
-  const range = ADULT_VITAL_RANGES[name]
+  const range = rangeFor(name, age)
   if (!range || value === null || value === undefined || value === '') return null
   const number = Number(value)
   if (!Number.isFinite(number)) return null

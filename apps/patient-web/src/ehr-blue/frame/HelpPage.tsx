@@ -2,6 +2,7 @@ import { BookOpen, MessageCircle, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { Button, Card, CardHeader, PageHeader } from '../../kasuwa/ui'
 import { useStaff } from '../../staff/App'
+import { CHILD_RANGES_SIGNED } from '../clinical/triage/childRanges'
 import { opensInProduct, productHere, type Product } from './product'
 import { SupportChatDrawer, supportChatOffered } from './support/BlueSupportChat'
 
@@ -59,7 +60,9 @@ export const GUIDES: readonly Guide[] = [
   ], note: 'Use Emergency access only when the patient can’t consent and care can’t wait.', notePage: 'emergency' },
   { id: 'vitals', title: 'Record vitals', permission: 'ehr.vital.write', pages: ['patients', 'triage', 'clinical'], steps: [
     'Open the patient, then select Record vitals.',
-    'Choose the visit, then enter the readings. For patients of 18 and over, values outside the normal adult range are flagged as you type. A child’s readings aren’t marked.',
+    CHILD_RANGES_SIGNED
+      ? 'Choose the visit, then enter the readings. Values outside the range for the patient’s age are flagged as you type.'
+      : 'Choose the visit, then enter the readings. For patients of 18 and over, values outside the normal adult range are flagged as you type. A child’s readings aren’t marked.',
     'Select Save record. Back to consultation takes you to the visit.',
   ] },
   { id: 'consult', title: 'Run a consultation', permission: 'ehr.encounter.write', pages: ['patients', 'clinical'], steps: [

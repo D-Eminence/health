@@ -162,13 +162,22 @@ function birthDay(dateOfBirth: string): LagosClock | null {
  * midnight in Lagos ("1991-03-03T23:00:00Z") counts from 4 March, never from the 3rd.
  */
 export function ageInYears(dateOfBirth: string | null | undefined, now: Moment = Date.now()): number | null {
+  const months = ageInMonths(dateOfBirth, now)
+  return months === null ? null : Math.floor(months / 12)
+}
+
+/**
+ * Completed months from a date of birth to the Lagos day of `now`, by the same rule as ageInYears, which is a twelfth of
+ * it. A month is complete on the day of the month someone was born on; where a month has no such day (born on the 31st),
+ * on the first of the next, as a birthday on 29 February is on 1 March.
+ */
+export function ageInMonths(dateOfBirth: string | null | undefined, now: Moment = Date.now()): number | null {
   if (!dateOfBirth) return null
   const born = birthDay(dateOfBirth)
   const today = lagosClock(now)
   if (!born || !today) return null
-  let age = today.year - born.year
-  if (today.month < born.month || (today.month === born.month && today.day < born.day)) age -= 1
-  return age >= 0 && age < 150 ? age : null
+  const months = (today.year - born.year) * 12 + today.month - born.month - (today.day < born.day ? 1 : 0)
+  return months >= 0 && months < 150 * 12 ? months : null
 }
 
 /*
