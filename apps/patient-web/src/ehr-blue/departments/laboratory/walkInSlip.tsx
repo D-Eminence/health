@@ -1,7 +1,8 @@
 import { formatDate, formatDateTime, formatPhone } from '@hid/ui/display'
 import type { ReactNode } from 'react'
 import { PrintHeader } from '../../frame/PrintHeader'
-import type { WalkInMade, WalkInRequestInput } from '../../../staff/labWalkIns'
+import { ageText, type WalkInMade, type WalkInRequestInput } from '../../../staff/labWalkIns'
+import { babysAge } from './walkInForm'
 
 const sexWord = (sex: 'female' | 'male') => sex === 'male' ? 'Male' : 'Female'
 const yesNo = (said: boolean) => said ? 'Yes' : 'No'
@@ -15,10 +16,11 @@ function Row({ label, children }: { readonly label: string; readonly children: R
  * and their signature. The patient takes the second home: the number to bring, and no test's name on it, as anyone at home
  * may read it.
  */
-export function RequestSlip({ facility, made, request: { patient, guardian, noAdultReason, outside, agreed }, age }: {
-  readonly facility: string; readonly made: WalkInMade; readonly request: WalkInRequestInput; readonly age: string
+export function RequestSlip({ facility, made, request: { patient, guardian, noAdultReason, outside, agreed } }: {
+  readonly facility: string; readonly made: WalkInMade; readonly request: WalkInRequestInput
 }) {
   const { request, bill, slip } = made
+  const baby = babysAge(patient.dateOfBirth)
   const signer = guardian ? `${guardian.name} (${guardian.relation})` : patient.name
   return <div className="flex flex-col gap-4 p-4 text-[13px] text-black">
     <section className="flex flex-col gap-2">
@@ -27,7 +29,7 @@ export function RequestSlip({ facility, made, request: { patient, guardian, noAd
       <table className="w-full border-collapse"><tbody>
         <Row label="Patient">{patient.name}</Row>
         <Row label="Sex">{sexWord(patient.sex)}</Row>
-        {patient.dateOfBirth ? <Row label="Date of birth">{formatDate(patient.dateOfBirth)}</Row> : <Row label="Age">{age}</Row>}
+        {patient.dateOfBirth ? <Row label="Date of birth">{formatDate(patient.dateOfBirth)}{baby ? ` (${baby})` : ''}</Row> : <Row label="Age">{patient.age ? ageText(patient.age) : ''}</Row>}
         <Row label="Phone">{patient.phone ? formatPhone(patient.phone) : `None: ${patient.noPhoneReason ?? ''}`}</Row>
         {patient.secondContact ? <Row label="Somebody else to call">{patient.secondContact.name}, {formatPhone(patient.secondContact.phone)}</Row> : null}
         {guardian ? <Row label="Adult">{guardian.name} ({guardian.relation})</Row> : null}

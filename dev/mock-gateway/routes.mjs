@@ -1324,9 +1324,10 @@ const WALK_IN_RULES = {
 }
 const walkInTest = item => ({ catalogueItemId: item.id, name: item.name, cashKobo: item.prices.cashKobo, counterAllowed: true, needsRequest: false, minAgeYears: 0, private: false,
   tube: null, fastingMatters: false, ...WALK_IN_RULES[item.id] })
-/** In years, with a part for a baby; null when it can't be read. */
+/** In whole years by the day in Lagos, or with a part for an age in months or days; null when it can't be read. */
 function ageOfWalkIn({ dateOfBirth, age }) {
-  const years = dateOfBirth ? (now().getTime() - Date.parse(dateOfBirth)) / (365.25 * 24 * 60 * MIN) : Number(age?.value) / ({ years: 1, months: 12, days: 365.25 }[age?.unit] ?? NaN)
+  const today = new Date(now().getTime() + 60 * MIN).toISOString().slice(0, 10)
+  const years = dateOfBirth ? (dateOfBirth > today ? -1 : today.slice(0, 4) - dateOfBirth.slice(0, 4) - (today.slice(5) < dateOfBirth.slice(5) ? 1 : 0)) : Number(age?.value) / ({ years: 1, months: 12, days: 365.25 }[age?.unit] ?? NaN)
   return years >= 0 && years <= 131 ? years : null
 }
 /** The requests already made, by their key: the same press again makes no second one. */

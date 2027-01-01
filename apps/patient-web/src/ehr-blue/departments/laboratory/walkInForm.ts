@@ -1,8 +1,7 @@
-import { ageInYears, lagosDay } from '@hid/ui/display'
+import { ageInMonths, ageInYears, lagosDay } from '@hid/ui/display'
 import { ageText, type AgeUnit, type WalkInRequestInput, type WalkInTest } from '../../../staff/labWalkIns'
 import { typedText, wholeNumber } from '../../../typedNumber'
-import { isDay } from '../pharmacy/walkIn'
-import { normalizePhone } from './labText'
+import { isDay, normalizePhone } from '../pharmacy/walkIn'
 
 /*
  * New request as it is typed, what is still missing from it, and what is sent. Nothing is answered beforehand: not the sex,
@@ -37,7 +36,11 @@ export type Problems = Partial<Record<Box, string>>
 const text = (typed: string) => typedText(typed).replace(/\s+/g, ' ')
 const named = (typed: string) => text(typed).length >= 2
 const PHONE = /^\+[1-9]\d{9,14}$/
-const phoned = (typed: string) => PHONE.test(normalizePhone(typed))
+/** A number with its country code; a Nigerian mobile whole, as one with a digit too few rings nobody. */
+function phoned(typed: string): boolean {
+  const number = normalizePhone(typed)
+  return PHONE.test(number) && (!/^\+234[789][01]/.test(number) || number.length === 14)
+}
 const A_PHONE = 'Type a phone number, like 0803 123 4567.'
 
 /** Under 18, as far as it is typed: then an adult is named, and it is the adult who agrees. */
@@ -45,6 +48,18 @@ export function isChild(draft: Draft, today = lagosDay()): boolean {
   if (draft.by === 'birth') return isDay(draft.born) && draft.born <= today && (ageInYears(draft.born) ?? 18) < 18
   return draft.unit !== 'years' ? typedText(draft.age) !== '' : wholeNumber(draft.age) < 18
 }
+
+/** A child who comes alone, which needs a doctor's paper: then the child answers. */
+export const isAlone = (draft: Draft, today = lagosDay()): boolean => isChild(draft, today) && draft.noAdult && draft.paper === 'yes'
+
+/** The tests that aren't taken at the counter at this age, as far as the age is typed. */
+export function tooYoung(draft: Draft): readonly WalkInTest[] {
+  const typed = wholeNumber(draft.age)
+  const years = draft.by === 'birth' ? (isDay(draft.born) ? ageInYears(draft.born) ?? NaN : NaN)
+    : draft.unit === 'years' ? typed : Math.floor(typed / (draft.unit === 'months' ? 12 : 366))
+  return draft.tests.filter(test => years < test.minAgeYears)
+}
+export const tooYoungFor = (tests: readonly WalkInTest[]) => `Not taken at the counter at this age: ${tests.map(test => test.name).join(', ')}. Go back to take it off.`
 
 /** An age in the unit that says it: a baby's in days or months, so that no newborn is "0 years". */
 function ageProblem({ age, unit }: Draft): string | undefined {
@@ -86,6 +101,8 @@ export function patientProblems(draft: Draft, half: (box: Box) => boolean = () =
   else if (!draft.born) missing.born = 'Type their date of birth, or choose Age.'
   else if (draft.born > today) missing.born = 'The date of birth can’t be after today.'
   else if ((ageInYears(draft.born) ?? 0) > 130) missing.born = 'That is more than 130 years ago. Check the year.'
+  const young = tooYoung(draft)
+  if (young.length > 0) missing[draft.by === 'birth' ? 'born' : 'age'] ??= tooYoungFor(young)
   if (!draft.noPhone && !phoned(draft.phone)) missing.phone = `${A_PHONE} The laboratory calls it about the result.`
   if (draft.noPhone && !named(draft.noPhoneReason)) missing.noPhoneReason = 'Say why there is no phone.'
   // Without a phone somebody else is needed to ring; with one, only what was begun is asked for whole.
@@ -93,7 +110,7 @@ export function patientProblems(draft: Draft, half: (box: Box) => boolean = () =
   if (second && !named(draft.second)) missing.second = 'Type who the laboratory can call instead.'
   if (second && !phoned(draft.secondPhone)) missing.secondPhone = A_PHONE
   if (isChild(draft, today)) {
-    if (draft.noAdult && draft.paper === 'yes') { if (!named(draft.noAdultReason)) missing.noAdultReason = 'Say why there is no adult.' }
+    if (isAlone(draft, today)) { if (!named(draft.noAdultReason)) missing.noAdultReason = 'Say why there is no adult.' }
     else {
       if (!named(draft.adult)) missing.adult = 'Under 18: who is the adult?'
       if (!named(draft.adultIs)) missing.adultIs = 'Type who they are to the child, like Mother.'
@@ -110,12 +127,12 @@ export function patientProblems(draft: Draft, half: (box: Box) => boolean = () =
 }
 
 /**
- * The draft after a change. An answer stands only for what was asked: with other tests, or an adult where the patient
- * answered (or the other way round), they are asked again; with another doctor, whether to tell that one.
+ * The draft after a change. An answer stands only for what was asked, and for who said it: with other tests, another name
+ * for the patient or the adult, or somebody else to answer, they are asked again; with another doctor, whether to tell that one.
  */
 export function changed(draft: Draft, patch: Partial<Draft>): Draft {
   const next = { ...draft, ...patch }
-  const asked = (of: Draft) => JSON.stringify([of.tests.map(test => test.catalogueItemId), isChild(of)])
+  const asked = (of: Draft) => JSON.stringify([of.tests.map(test => test.catalogueItemId), text(of.name), isChild(of) && !isAlone(of) ? [text(of.adult)] : isChild(of)])
   const doctor = (of: Draft) => JSON.stringify([of.paper, text(of.doctor)])
   const again = asked(next) !== asked(draft)
   return {
@@ -126,16 +143,31 @@ export function changed(draft: Draft, patch: Partial<Draft>): Draft {
   }
 }
 
-/** How old they are, in words: "Born" and "6 months" or "34 years" need no working out at the bench. */
-export function ageOfDraft(draft: Draft): string {
-  return draft.by === 'age' ? ageText({ value: wholeNumber(draft.age), unit: draft.unit }) : ''
+/** How old a baby is, by its date of birth: "5 days", "6 months"; null from the first birthday on, when years say it. */
+export function babysAge(born: string | null): string | null {
+  const months = ageInMonths(born)
+  if (born === null || months === null || months >= 12) return null
+  return ageText(months > 0 ? { value: months, unit: 'months' } : { value: Math.round((Date.parse(lagosDay()) - Date.parse(born)) / 86_400_000), unit: 'days' })
+}
+
+/** The box a field of the request is typed in, by the name the server gives it (`patient.phone`); null for one that has none here. */
+const BOX_OF: Readonly<Record<string, Box>> = {
+  tests: 'tests', outside: 'paper', 'outside.prescriberName': 'doctor', 'outside.facilityName': 'doctorAt', 'outside.prescriberPhone': 'doctorPhone',
+  'outside.writtenOn': 'writtenOn', 'outside.paperReference': 'reference', paperTestsNotTaken: 'notTaken',
+  'patient.name': 'name', 'patient.sex': 'sex', 'patient.dateOfBirth': 'born', 'patient.age': 'age', guardian: 'adult', 'guardian.relation': 'adultIs', noAdultReason: 'noAdultReason',
+  'patient.phone': 'phone', 'patient.noPhoneReason': 'noPhoneReason', 'patient.secondContact': 'second', 'patient.secondContact.phone': 'secondPhone',
+  agreed: 'agreed', 'agreed.tellDoctor': 'tellDoctor', 'agreed.collector': 'collector', 'agreed.collector.relation': 'collectorIs',
+}
+export function boxOf(field: string): Box | null {
+  for (let name = field; name; name = name.slice(0, Math.max(0, name.lastIndexOf('.')))) if (Object.hasOwn(BOX_OF, name)) return BOX_OF[name]!
+  return null
 }
 
 const orNull = (typed: string) => text(typed) || null
 
 /** What is sent: only what was asked, so an answer typed and then put aside (a phone, an adult, a paper) never goes along. */
 export function requestOf(draft: Draft): WalkInRequestInput {
-  const paper = draft.paper === 'yes', child = isChild(draft), alone = child && draft.noAdult && paper
+  const paper = draft.paper === 'yes', child = isChild(draft), alone = isAlone(draft)
   const second = draft.noPhone || text(draft.second) !== ''
   return {
     patient: {

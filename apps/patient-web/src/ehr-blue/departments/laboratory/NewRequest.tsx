@@ -1,27 +1,30 @@
-import { formatPhone } from '@hid/ui/display'
+import { formatDate, formatPhone } from '@hid/ui/display'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, Check, CircleCheck, FlaskConical, Plus, Printer, Search, Trash2 } from 'lucide-react'
 import { Segmented } from '../../../kasuwa/interactive'
-import { FormActions, FormPage, PatientBanner } from '../../../kasuwa/parts'
+import { ConfirmSheet, FormActions, FormPage, PatientBanner } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Textarea, cx } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
-import type { AgeUnit, WalkInMade, WalkInTest, WalkInTests } from '../../../staff/labWalkIns'
+import { ageText, type AgeUnit, type WalkInMade, type WalkInRequestInput, type WalkInTest, type WalkInTests } from '../../../staff/labWalkIns'
 import { LAB_WORK, refusedWorkText, type RefusedWork } from '../../../staff/refusedWork'
 import { ITEM_SEARCH_REFUSED, searchTextRefused, type WorkItemBill } from '../commerce/api'
 import { useAttemptKey } from '../commerce/attemptKey'
+import { waitingForCheckKobo } from '../commerce/billState'
 import { naira } from '../commerce/money'
 import { NotSaved } from '../commerce/NotSaved'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
+import { useStillLookedFor } from '../commerce/unanswered'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
-import { billHoldsWork } from '../pharmacy/pocFields'
+import { useAskBeforeLeaving } from '../parts/askBeforeLeaving'
+import { billHoldsWork, summaryOf } from '../pharmacy/pocFields'
 import { PaidLine, PaymentStep, usePaymentSettings } from '../pharmacy/pointOfCare'
 import { StepCard, StepSummary } from '../pharmacy/walkIn'
 import { usePrint } from './labPrint'
 import { walkInAnswer, WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS } from './walkInAnswer'
 import {
-  ageOfDraft, changed, EMPTY_DRAFT, isChild, patientProblems, requestOf, testsProblems, type Box, type Draft, type Problems, type YesNo,
+  babysAge, boxOf, changed, EMPTY_DRAFT, isAlone, isChild, patientProblems, requestOf, testsProblems, tooYoung, tooYoungFor, type Box, type Draft, type Problems, type YesNo,
 } from './walkInForm'
 import { RequestSlip } from './walkInSlip'
 
@@ -34,6 +37,9 @@ const idOf = (box: Box) => `lab-new-${box}`
 const ORDER: readonly Box[] = ['tests', 'testedHere', 'paper', 'doctor', 'doctorAt', 'doctorPhone', 'writtenOn', 'reference', 'notTaken',
   'name', 'sex', 'born', 'age', 'adult', 'adultIs', 'noAdultReason', 'phone', 'noPhoneReason', 'second', 'secondPhone',
   'agreed', 'tellDoctor', 'collect', 'collector', 'collectorIs']
+const FIRST_STEP: readonly Box[] = ORDER.slice(0, ORDER.indexOf('name'))
+/** The box that answers a refusal which names none. */
+const BOX_FOR: Readonly<Record<string, Box>> = { TESTED_ELSEWHERE: 'testedHere', GUARDIAN_NEEDED: 'adult', CONSENT_NEEDED: 'agreed' }
 /** A date typed by half reads as none: only the box itself knows. */
 const half = (box: Box) => document.querySelector<HTMLInputElement>(`input#${idOf(box)}`)?.validity?.badInput === true
 const YES_NO = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] as const
@@ -52,6 +58,8 @@ export function NewRequest() {
   return <RequestForm key={facilityId} facilityId={facilityId} facilityName={facility?.name ?? ''} permissions={permissions} />
 }
 
+/** A request as it was sent, with the answer: what the page and the slip say of it, whatever is typed meanwhile. */
+interface Saved { readonly answer: WalkInMade; readonly request: WalkInRequestInput; /** An earlier one may have been made too. */ readonly twice: boolean }
 interface Form { readonly draft: Draft; readonly missing: Problems; readonly set: (patch: Partial<Draft>) => void }
 
 function RequestForm({ facilityId, facilityName, permissions }: { readonly facilityId: string; readonly facilityName: string; readonly permissions: readonly string[] }) {
@@ -60,8 +68,11 @@ function RequestForm({ facilityId, facilityName, permissions }: { readonly facil
   const [step, setStep] = useState<1 | 2>(1)
   const [missing, setMissing] = useState<Problems>({})
   const [sending, setSending] = useState(false)
-  const [refused, setRefused] = useState<{ readonly text: string; readonly lost: boolean } | null>(null)
-  const [made, setMade] = useState<WalkInMade | null>(null)
+  const [refused, setRefused] = useState<{ readonly text: string; readonly lost: boolean; readonly code?: string } | null>(null)
+  /** The keys of the requests whose answer was lost: each may have been made, until an answer to the same key says. */
+  const [unsure, setUnsure] = useState<readonly string[]>([])
+  const [made, setMade] = useState<Saved | null>(null)
+  const [asking, setAsking] = useState<{ readonly leave: boolean; readonly go: () => void } | null>(null)
   const keyFor = useAttemptKey()
   const stillUnsure = useStillUnsure(WALK_IN_WORDS, WALK_IN_BEFORE_THE_KEY)
 
@@ -76,6 +87,8 @@ function RequestForm({ facilityId, facilityName, permissions }: { readonly facil
   const form: Form = {
     draft, missing,
     set: patch => {
+      // What is being saved stays as it was sent.
+      if (sending) return
       setDraft(current => changed(current, patch))
       setMissing(current => Object.fromEntries(Object.entries(current).filter(([box]) => !Object.hasOwn(patch, box))))
     },
@@ -89,34 +102,53 @@ function RequestForm({ facilityId, facilityName, permissions }: { readonly facil
   }
   function go(next: 1 | 2) { setStep(next); setRefused(null); focus(next === 1 ? SEARCH_ID : idOf('name')) }
 
-  async function save(event: FormEvent) {
+  function save(event: FormEvent) {
     event.preventDefault()
     if (sending || made || !complete(patientProblems(draft, half))) return
+    const request = requestOf(draft), key = keyFor(JSON.stringify([facilityId, request]))
+    // The same request again is made once; a changed one beside a first that may be there is a second.
+    if (unsure.some(other => other !== key)) setAsking({ leave: false, go: () => void send(request, key) })
+    else void send(request, key)
+  }
+  async function send(request: WalkInRequestInput, key: string) {
     setSending(true); setRefused(null)
-    const request = requestOf(draft)
-    const key = keyFor(JSON.stringify([facilityId, request]))
     const result = await walkInAnswer(staffApi.takeLabWalkIn(facilityId, request, key))
     setSending(false)
-    const lost = stillUnsure(key, result)
-    if (result.ok) { setMade(result.data); focus('lab-new-made'); return }
-    if (!result.notAvailable && result.code === 'IDEMPOTENCY_CONFLICT') keyFor.next()
-    const about = result.notAvailable ? [] : draft.tests.filter(test => result.named?.includes(test.catalogueItemId))
-    setRefused({ lost, text: [about.map(test => test.name).join(', '), reasonOf(result)].filter(Boolean).join(': ') })
+    const others = unsure.filter(other => other !== key), lost = stillUnsure(key, result)
+    setUnsure(lost ? [...others, key] : others)
+    if (result.ok) { setAsking(null); setMade({ answer: result.data, request, twice: others.length > 0 }); focus('lab-new-made'); return }
+    const code = result.notAvailable ? undefined : result.code, named = result.notAvailable ? [] : result.named ?? []
+    if (code === 'IDEMPOTENCY_CONFLICT') keyFor.next()
+    const about = draft.tests.filter(test => named.includes(test.catalogueItemId))
+    setRefused({ lost, code, text: [about.map(test => test.name).join(', '), reasonOf(result)].filter(Boolean).join(': ') })
+    if (lost || !code) return
+    // What is wrong is said at its box too, in whichever step it stands.
+    const boxes = Object.hasOwn(BOX_FOR, code) ? [BOX_FOR[code]!] : code === 'VALIDATION_FAILED' ? named.map(boxOf).filter(box => box !== null) : []
+    const first = ORDER.find(box => boxes.includes(box))
+    if (!first) return
+    setMissing(Object.fromEntries(boxes.map(box => [box, code === 'VALIDATION_FAILED' ? 'This wasn’t accepted. Check it.' : WALK_IN_WORDS[code]!])))
+    if (FIRST_STEP.includes(first)) setStep(1)
+    focus(idOf(first))
   }
   function again() {
     keyFor.next()
-    setDraft(EMPTY_DRAFT); setStep(1); setMissing({}); setRefused(null); setMade(null); setQuery('')
+    setDraft(EMPTY_DRAFT); setStep(1); setMissing({}); setRefused(null); setUnsure([]); setMade(null); setQuery('')
     focus(SEARCH_ID)
   }
+  useAskBeforeLeaving((sending || unsure.length > 0) && !made, go => setAsking({ leave: true, go }))
 
   const page = (children: ReactNode, description?: string) =>
     <FormPage title="New request" back={{ to: WORK, label: 'Back to the work list' }} wide description={description}>{children}</FormPage>
-  if (made) return page(<Made facilityId={facilityId} facilityName={facilityName} permissions={permissions} made={made} draft={draft} onAgain={again} />)
+  if (made) return page(<Made facilityId={facilityId} facilityName={facilityName} permissions={permissions} made={made} onAgain={again} />)
   if (read.status === 'off') return page(<EmptyState icon={FlaskConical} title="New requests aren’t open here yet"
     description="This laboratory can’t take people who walk in on Health ID yet. Requests from doctors are in the work list."
     action={<Button to={WORK}>Open the work list</Button>} />)
 
   const child = isChild(draft)
+  // A lost answer is said in both steps until it is known what became of it, and never beside "Nothing was saved".
+  const failed = sending ? null : refused && !refused.lost ? <NotSaved lost={false} title="The request wasn’t made">{refused.text} {unsure.length > 0
+    ? 'We don’t know yet if the one before it was made: look in the work list.' : refused.code === 'IDEMPOTENCY_CONFLICT' ? '' : 'Nothing was saved.'}</NotSaved>
+    : unsure.length > 0 ? <NotSaved lost unknown="We don’t know yet if the request was made">{refused?.text} Save it again as it is: the same request won’t be made twice. If you change something first, look in the work list whether it was made.</NotSaved> : null
   return page(<>
     <StepCard anchor="lab-new-step-1" n={1} title="Tests" hint="Search, then tap to add or remove." current={step === 1} done={step === 2}
       summary={<StepSummary label="Change: Tests" onChange={sending ? undefined : () => go(1)}>{draft.tests.map(test => test.name).join(', ')} · {draft.priority === 'urgent' ? 'Urgent' : 'Routine'} · {draft.paper === 'yes' ? `Paper from ${draft.doctor.trim()}` : 'No doctor’s paper'} · <strong className="tabular">{naira(total)}</strong></StepSummary>}>
@@ -124,22 +156,25 @@ function RequestForm({ facilityId, facilityName, permissions }: { readonly facil
         <TestPicker query={query} onQuery={setQuery} read={read} searching={q !== query.trim()} notAName={notAName} form={form} />
         <ChosenTests form={form} total={total} onRemoved={() => focus(SEARCH_ID)} />
         <PaperFields form={form} />
+        {failed}
         <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" iconRight={ArrowRight}>Continue</Button></FormActions>
       </form>
     </StepCard>
     <StepCard anchor="lab-new-step-2" n={2} title="Patient" current={step === 2} done={false}>
-      <form className="flex flex-col gap-5" noValidate onSubmit={event => void save(event)}>
+      <form className="flex flex-col gap-5" noValidate onSubmit={save}>
         <PatientFields form={form} child={child} />
         <Questions form={form} child={child} />
-        {refused ? <NotSaved lost={refused.lost} title="The request wasn’t made" unknown="We don’t know yet if the request was made">{refused.text} {refused.lost
-          ? 'Press the button again: the same request won’t be made twice. If you change something first, look in the work list whether it was made.'
-          : 'Nothing was saved.'}</NotSaved> : null}
+        {failed}
         <FormActions sticky={false}>
           <Button onClick={() => go(1)} disabled={sending}>Back</Button>
-          <Button type="submit" variant="primary" size="lg" loading={sending}>{sending ? 'Saving…' : 'Save and take payment'}</Button>
+          <Button type="submit" variant="primary" size="lg" aria-busy={sending || undefined} aria-disabled={sending || undefined}>{sending ? 'Saving…' : 'Save and take payment'}</Button>
         </FormActions>
       </form>
     </StepCard>
+    <ConfirmSheet open={asking !== null} onClose={() => setAsking(null)} title={asking?.leave === false ? 'Make a second request?' : 'Leave this page?'}
+      confirmLabel={asking?.leave === false ? 'Make a second request' : 'Leave this page'} onConfirm={() => { setAsking(null); asking?.go() }}
+      effect={asking?.leave === false ? 'You changed it after its answer was lost, so the first one may be there too. Look in the work list first.'
+        : 'We don’t know yet if the request was made, and what you typed goes with the page. Cancel and save it again first: the same request won’t be made twice.'} />
   </>, `Step ${step} of 2`)
 }
 
@@ -232,10 +267,12 @@ function ChosenTests({ form: { draft, missing, set }, total, onRemoved }: { read
 // ------------------------------------------------------------ form parts --
 type TextBox = { [K in Box]: Draft[K] extends string ? K : never }[Box]
 
-function TextField({ form: { draft, missing, set }, box, label, hint, optional, className, ...rest }: {
+function TextField({ form: { draft, missing, set }, box, label, hint, optional, problem, className, ...rest }: {
   readonly form: Form; readonly box: TextBox; readonly label: string; readonly hint?: string; readonly optional?: boolean
+  /** What is wrong with it as soon as it is typed, before the step is checked. */
+  readonly problem?: string
 } & Omit<React.ComponentProps<'input'>, 'form' | 'value' | 'onChange' | 'id'>) {
-  const id = idOf(box), error = missing[box]
+  const id = idOf(box), error = missing[box] ?? problem
   return <Field label={label} htmlFor={id} optional={optional} error={error} errorId={`${id}-error`} hint={hint} hintId={`${id}-hint`} className={className}>
     <Input maxLength={200} autoComplete="off" className="h-12 text-base" {...rest} id={id} value={draft[box]} aria-invalid={error ? true : undefined}
       aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined} onChange={event => set({ [box]: event.target.value })} />
@@ -250,9 +287,7 @@ function Choice<T extends string>({ form: { missing }, box, label, value, option
   const id = idOf(box), error = missing[box]
   return <div className="flex flex-col gap-1.5">
     <span className="text-[14px] font-medium text-ink">{label}</span>
-    <div id={id} tabIndex={-1} role="group" aria-label={label} aria-describedby={error ? `${id}-error` : undefined} className="self-start rounded-lg outline-none focus-visible:shadow-[var(--shadow-focus)]">
-      <Segmented<T> ariaLabel={label} value={value} onChange={onChange} options={options} />
-    </div>
+    <Segmented<T> id={id} errorId={error ? `${id}-error` : undefined} ariaLabel={label} value={value} onChange={onChange} options={options} className="self-start" />
     {error ? <p id={`${id}-error`} className="m-0 text-xs font-medium text-danger-ink">{error}</p> : null}
   </div>
 }
@@ -282,6 +317,8 @@ const UNITS = [{ value: 'years', label: 'Years' }, { value: 'months', label: 'Mo
 
 function PatientFields({ form, child }: { readonly form: Form; readonly child: boolean }) {
   const { draft, set } = form
+  // Said before the questions are asked, not after them.
+  const young = tooYoung(draft), notAtThisAge = young.length > 0 ? tooYoungFor(young) : undefined
   const phone = { type: 'tel', inputMode: 'tel', maxLength: 32, placeholder: '0803 123 4567' } as const
   return <div className="flex flex-col gap-4">
     <TextField form={form} box="name" label="Full name" />
@@ -290,15 +327,15 @@ function PatientFields({ form, child }: { readonly form: Form; readonly child: b
     <div className="flex flex-col gap-3">
       <Segmented<Draft['by']> ariaLabel="Date of birth or age" value={draft.by} onChange={by => set({ by })} className="self-start"
         options={[{ value: 'birth', label: 'Date of birth' }, { value: 'age', label: 'Age' }]} />
-      {draft.by === 'birth' ? <TextField form={form} box="born" label="Date of birth" type="date" className="max-w-xs" />
+      {draft.by === 'birth' ? <TextField form={form} box="born" label="Date of birth" type="date" problem={notAtThisAge} className="max-w-xs" />
         : <div className="flex flex-wrap items-end gap-3">
-          <TextField form={form} box="age" label={`Age in ${draft.unit}`} inputMode="numeric" maxLength={4} className="w-36" />
+          <TextField form={form} box="age" label={`Age in ${draft.unit}`} inputMode="numeric" maxLength={4} problem={notAtThisAge} className={notAtThisAge ? 'w-full max-w-xs' : 'w-36'} />
           <Segmented<AgeUnit> ariaLabel="Years, months or days" value={draft.unit} onChange={unit => set({ unit, age: draft.age })} options={UNITS} />
         </div>}
     </div>
     {child ? <div className="flex flex-col gap-4 rounded-lg p-4 ring-1 ring-inset ring-line">
       <p className="m-0 text-[15px] font-medium text-ink">Under 18: who is the adult?</p>
-      {draft.noAdult && draft.paper === 'yes'
+      {isAlone(draft)
         ? <TextField form={form} box="noAdultReason" label="Why is there no adult?" hint="They come with a doctor’s paper, and alone." />
         : <div className="grid gap-4 @md:grid-cols-2">
           <TextField form={form} box="adult" label="Adult’s name" />
@@ -324,7 +361,7 @@ function PatientFields({ form, child }: { readonly form: Form; readonly child: b
 /** The three questions to the patient, or to a child's adult: each is asked aloud and answered with one tap. */
 function Questions({ form, child }: { readonly form: Form; readonly child: boolean }) {
   const { draft, set } = form
-  const who = child && !(draft.noAdult && draft.paper === 'yes') ? 'the adult' : 'the patient'
+  const who = child && !isAlone(draft) ? 'the adult' : 'the patient'
   return <section aria-labelledby="lab-new-ask" className="flex flex-col gap-4 rounded-lg bg-subtle p-4 ring-1 ring-inset ring-line">
     <h4 id="lab-new-ask" className="m-0 text-[15px] font-semibold text-ink">Ask {who}</h4>
     <Choice<YesNo> form={form} box="agreed" label="Do you agree to these tests?" value={draft.agreed} options={YES_NO} onChange={agreed => set({ agreed })} />
@@ -339,20 +376,30 @@ function Questions({ form, child }: { readonly form: Form; readonly child: boole
 }
 
 // ------------------------------------------------------------------ made --
+/** What is still to pay once the payment step is left, as the bill was last read: said beside the request, for whoever takes the sample. */
+function owed(bill: NonNullable<WorkItemBill>): string {
+  const waiting = waitingForCheckKobo(bill)
+  const due = bill.dueKobo > 0 ? bill.status === 'part_paid' ? `Part paid, ${naira(bill.dueKobo)} left.` : `Unpaid: ${naira(bill.dueKobo)}.` : ''
+  return [due, waiting > 0 ? `${naira(waiting)} by transfer isn’t confirmed yet.` : ''].filter(Boolean).join(' ')
+}
+
 /** The request as saved: the slip to sign, the payment (now or later, never in the way of the sample), and what comes next. */
-function Made({ facilityId, facilityName, permissions, made, draft, onAgain }: {
-  readonly facilityId: string; readonly facilityName: string; readonly permissions: readonly string[]; readonly made: WalkInMade; readonly draft: Draft; readonly onAgain: () => void
+function Made({ facilityId, facilityName, permissions, made: { answer, request: sent, twice }, onAgain }: {
+  readonly facilityId: string; readonly facilityName: string; readonly permissions: readonly string[]; readonly made: Saved; readonly onAgain: () => void
 }) {
   const focus = useFocusById()
   const settings = usePaymentSettings(facilityId)
-  const { request, bill } = made
-  const first: NonNullable<WorkItemBill> = { billId: bill.id, status: bill.status, dueKobo: bill.dueKobo }
-  const [cleared, setCleared] = useState<NonNullable<WorkItemBill> | null>(billHoldsWork(first) ? null : first)
+  const { request } = answer
+  // The bill as the payment step last left it: a part may be paid, or a transfer wait for its check.
+  const [bill, setBill] = useState<NonNullable<WorkItemBill>>({ billId: answer.bill.id, status: answer.bill.status, dueKobo: answer.bill.dueKobo })
+  const [cleared, setCleared] = useState<NonNullable<WorkItemBill> | null>(billHoldsWork(bill) ? null : bill)
   const [payLater, setPayLater] = useState(false)
+  const lookedFor = useStillLookedFor(facilityId, bill.billId)
   const { print, notPrinted, area } = usePrint()
-  const sent = requestOf(draft)
-  const born = sent.patient.dateOfBirth
-  const banner = <PatientBanner compact name={sent.patient.name} hid={[request.number, ageOfDraft(draft)].filter(Boolean).join(' · ')} dateOfBirth={born} sex={sent.patient.sex} />
+  const { dateOfBirth, age } = sent.patient
+  const baby = babysAge(dateOfBirth)
+  const old = age ? ageText(age) : baby ? `born ${formatDate(dateOfBirth!)} (${baby})` : ''
+  const banner = <PatientBanner compact name={sent.patient.name} hid={[request.number, old].filter(Boolean).join(' · ')} dateOfBirth={baby ? null : dateOfBirth} sex={sent.patient.sex} />
   const paying = !cleared && !payLater && settings.status !== 'off'
   const later = () => { setPayLater(true); focus('lab-new-next') }
   return <>
@@ -360,15 +407,16 @@ function Made({ facilityId, facilityName, permissions, made, draft, onAgain }: {
       <CardHeader title={<span id="lab-new-made" tabIndex={-1} className="outline-none">Request {request.number} is made</span>} description="Print the slip and let them sign it." />
       <div className="flex flex-col gap-4 p-4 sm:p-5">
         {banner}
+        {twice ? <Alert intent="warning" title="There may be two requests">The answer to an earlier try was lost. Look in the work list whether it was made too.</Alert> : null}
         <Button variant={paying ? 'soft' : 'primary'} icon={Printer} className="self-start"
-          onClick={() => print('request', <RequestSlip facility={facilityName} made={made} request={sent} age={ageOfDraft(draft)} />)}>Print the slip</Button>
+          onClick={() => print('request', <RequestSlip facility={facilityName} made={answer} request={sent} />)}>Print the slip</Button>
         {notPrinted}
         <p className="m-0 text-[14px] text-ink-2">They sign the laboratory’s part, which stays here, and take the other part home. No printer? Write <span className="whitespace-nowrap">{request.number}</span> on a paper slip and let them sign that.</p>
         {sent.patient.phone ? <p className="m-0 text-[14px] text-ink-2">The laboratory calls {formatPhone(sent.patient.phone)} about the result.</p> : null}
       </div>
     </Card>
-    {!paying ? null : settings.data ? <PaymentStep facilityId={facilityId} summary={first} settings={settings.data} permissions={permissions} subject={banner} verb="take the sample"
-      headingId="lab-new-pay" onCleared={summary => { setCleared(summary); focus('lab-new-next') }} onLater={later} />
+    {!paying ? null : settings.data ? <PaymentStep facilityId={facilityId} summary={bill} settings={settings.data} permissions={permissions} subject={banner} verb="take the sample"
+      headingId="lab-new-pay" onBill={next => setBill(summaryOf(next))} onCleared={summary => { setCleared(summary); focus('lab-new-next') }} onLater={later} />
       : settings.status === 'error' ? <Alert intent="error" title="Couldn’t load the payment setup" action={<div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={settings.reload}>Try again</Button><Button size="sm" onClick={later}>Pay later</Button></div>}>{settings.error}</Alert>
         : <p role="status" className="m-0 text-[14px] text-ink-3">Loading the payment…</p>}
@@ -377,7 +425,8 @@ function Made({ facilityId, facilityName, permissions, made, draft, onAgain }: {
       <div className="flex flex-col items-center gap-3 px-5 py-8 text-center">
         <span className="inline-flex size-14 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>
         <h2 id="lab-new-next" tabIndex={-1} className="m-0 text-title-1 text-ink outline-none">Next: take the sample</h2>
-        <p className="m-0 text-body text-ink-2"><span className="whitespace-nowrap">{request.number}</span> is in the work list, waiting for the sample.{cleared ? '' : ` Unpaid: ${naira(bill.dueKobo)}. This doesn’t hold the sample or the result.`}</p>
+        <p className="m-0 text-body text-ink-2"><span className="whitespace-nowrap">{request.number}</span> is in the work list, waiting for the sample.{cleared ? '' : ` ${owed(bill)} This doesn’t hold the sample or the result.`}</p>
+        {!cleared && lookedFor ? <p className="m-0 text-[14px] font-medium text-warn-ink">We don’t know yet if the last payment was saved. Don’t take the money again before the bill is checked.</p> : null}
         <div className="mt-2 flex w-full max-w-sm flex-col gap-2">
           <Button block icon={Plus} onClick={onAgain}>New request</Button>
           <Button variant="primary" size="lg" block iconRight={ArrowRight} to={`${WORK}?stage=collect`}>Open work list</Button>

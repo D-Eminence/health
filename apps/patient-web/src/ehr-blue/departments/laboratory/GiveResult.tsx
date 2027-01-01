@@ -6,7 +6,7 @@ import { Button, Card, CardHeader, cx } from '../../../kasuwa/ui'
 import { canSharePdf, canShareWords, paperFile, shareFile, shareWords, type ShareOutcome } from '../../../print/sharePaper'
 import { CRITICAL_ON_PAPER, onPaperOnly } from './asFile'
 import { LAB_RESULT_PAPER, type SlipLine } from './labPrint'
-import { normalizePhone } from './labText'
+import { normalizePhone } from '../pharmacy/walkIn'
 import type { LabPerson } from './stage'
 
 /*

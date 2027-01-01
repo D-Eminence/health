@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { ageInYears } from '@hid/ui/display'
@@ -228,6 +229,10 @@ describe('step 2, the patient', () => {
     await save()
     expect(said('adult')).toBe('Under 18: who is the adult?')
     type('Adult’s name', 'Patient Two'); type('Who they are to the child', 'Mother')
+    // The answers were given before it was known by whom.
+    await save()
+    expect(said('agreed')).toBe('Ask, then press Yes or No.')
+    ask()
     await save()
     expect(sent().patient.age).toEqual({ value: 5, unit: 'days' })
     expect(sent().guardian).toEqual({ name: 'Patient Two', relation: 'Mother' })
@@ -353,6 +358,229 @@ describe('once it is made', () => {
   })
 })
 
+describe('what is saved and what is shown', () => {
+  /** The printed slip's text. */
+  function paper() {
+    const print = { text: '' }
+    vi.spyOn(window, 'print').mockImplementation(() => { print.text = document.querySelector('[data-lab-print="request"]')?.textContent ?? '' })
+    return print
+  }
+
+  it('holds the form while it is saved, and shows and prints only what was sent', async () => {
+    let answerNow: (made: WalkInMade) => void = () => {}
+    api.takeLabWalkIn.mockReturnValue(new Promise(done => { answerNow = done }))
+    const slip = paper()
+    await toPatient(); patient(); ask(); await save()
+    expect(screen.getByRole('button', { name: 'Saving…' }).getAttribute('aria-disabled')).toBe('true')
+    type('Full name', 'Patient Two'); type('Phone', '0809 999 9999'); answer('Sex', 'Male'); answer(AGREE, 'No')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Saving…' })) })
+    expect(api.takeLabWalkIn).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('Full name')).toHaveProperty('value', 'Patient One')
+    await act(async () => { answerNow(MADE) })
+    expect(screen.getByRole('region', { name: 'Patient: Patient One' }).textContent).toContain('L-000123 · 34 years')
+    expect(screen.getByText(/^The laboratory calls/).textContent).toBe('The laboratory calls 0803 123 4567 about the result.')
+    press('Print the slip')
+    await waitFor(() => expect(slip.text).toContain('I agree to these testsYes'))
+    expect(slip.text).toContain('PatientPatient OneSexFemaleAge34 years')
+    expect(slip.text).not.toMatch(/Patient Two|0809/)
+  })
+
+  it('sends and prints all of a child’s request: the date of birth, the paper, the adult, who may collect and who else to call', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-04T09:00:00.000Z') })
+    const slip = paper()
+    api.takeLabWalkIn.mockResolvedValue({ ...MADE, slip: { tests: ['Full blood count'], tellDoctor: true, collector: { name: 'Patient Four', relation: 'Aunt' } } })
+    await toPatient(['Full blood count'], 'Yes')
+    press('Change: Tests')
+    fireEvent.click(screen.getByRole('radio', { name: 'Urgent' }))
+    type('Hospital or clinic (optional)', 'Demo Hospital'); type('Number on the paper (optional)', 'P-77'); type('Clinical note (optional)', 'Fever for 3 days')
+    press('Continue')
+    type('Full name', 'Patient One'); answer('Sex', 'Male'); type('Date of birth', '2026-12-31')
+    type('Adult’s name', 'Patient Two'); type('Who they are to the child', 'Mother')
+    type('Phone of the adult or the child', '0803 123 4567'); type('Somebody else to call (optional)', 'Patient Three'); type('Phone of somebody else (optional)', '803 123 4568')
+    answer(AGREE, 'Yes'); answer('May we tell Dr Example about the result?', 'Yes'); answer(COLLECT, 'Yes')
+    type('Who may collect it', 'Patient Four'); type('Who they are to the patient', 'Aunt')
+    await save()
+    expect(sent()).toEqual({
+      patient: { name: 'Patient One', sex: 'male', dateOfBirth: '2026-12-31', age: null, phone: '+2348031234567', noPhoneReason: null, secondContact: { name: 'Patient Three', phone: '+2348031234568' } },
+      guardian: { name: 'Patient Two', relation: 'Mother' }, noAdultReason: null,
+      outside: { prescriberName: 'Dr Example', facilityName: 'Demo Hospital', prescriberPhone: null, writtenOn: null, paperReference: 'P-77' },
+      paperTestsNotTaken: 0, tests: [{ catalogueItemId: 't-fbc', testedHere: true }], priority: 'urgent', clinicalNote: 'Fever for 3 days',
+      agreed: { tests: true, tellDoctor: true, collector: { name: 'Patient Four', relation: 'Aunt' } },
+    })
+    // A newborn is never "0" years old.
+    const banner = screen.getByRole('region', { name: 'Patient: Patient One' }).textContent
+    expect(banner).toContain('L-000123 · born 31 Dec 2026 (4 days)')
+    expect(banner).not.toContain('(0)')
+    press('Print the slip')
+    await waitFor(() => expect(slip.text).not.toBe(''))
+    for (const words of ['Date of birth31 Dec 2026 (4 days)', 'Phone0803 123 4567', 'Somebody else to callPatient Three, 0803 123 4568', 'AdultPatient Two (Mother)', 'Doctor’s paperDr Example, Demo Hospital',
+      'You may tell Dr Example about the resultYes', 'Somebody else may collect the resultYes: Patient Four (Aunt)', 'Signature or thumbprint of Patient Two (Mother)', 'Patient Four may collect it for you.']) expect(slip.text).toContain(words)
+  })
+
+  it('takes no date that is typed by half', async () => {
+    await toPatient(); patient(); ask()
+    fireEvent.click(screen.getByRole('radio', { name: 'Date of birth' }))
+    Object.defineProperty(screen.getByLabelText('Date of birth'), 'validity', { value: { badInput: true } })
+    await save()
+    expect(said('born')).toBe('Type the whole date, with a four-digit year.')
+    expect(api.takeLabWalkIn).not.toHaveBeenCalled()
+  })
+
+  it('starts a new form at another facility', async () => {
+    function Page() {
+      const [, turn] = useState(0)
+      return <><button onClick={() => { session.facility = { ...session.facility!, id: 'another-laboratory' }; turn(1) }}>Another facility</button><NewRequest /></>
+    }
+    renderDept(<Page />, { route: '/provider/laboratory/new' })
+    await add('Full blood count')
+    expect(screen.getByRole('list', { name: 'Tests asked for' })).toBeTruthy()
+    await act(async () => { press('Another facility') })
+    expect(screen.queryByRole('list', { name: 'Tests asked for' })).toBeNull()
+  })
+
+  it('says before the questions that a test isn’t taken at this age', async () => {
+    api.labWalkInTests.mockResolvedValue({ items: [{ ...PREG, minAgeYears: 18 }], nextPage: null, listVersion: 1 })
+    await toPatient(['Pregnancy test'])
+    patient()
+    const words = 'Not taken at the counter at this age: Pregnancy test. Go back to take it off.'
+    expect(said('age')).toBeNull()
+    type('Age in years', '17')
+    expect(said('age')).toBe(words)
+    fireEvent.click(screen.getByRole('radio', { name: 'Months' })); type('Age in months', '30')
+    expect(said('age')).toBe(words)
+    fireEvent.click(screen.getByRole('radio', { name: 'Date of birth' }))
+    expect(said('born')).toBeNull()
+    type('Date of birth', '2020-01-01')
+    expect(said('born')).toBe(words)
+    await save()
+    expect(document.activeElement?.id).toBe('lab-new-born')
+    expect(api.takeLabWalkIn).not.toHaveBeenCalled()
+  })
+})
+
+describe('a request whose answer was lost', () => {
+  const UNSURE = 'We don’t know yet if the request was made'
+  const lose = async () => { api.takeLabWalkIn.mockRejectedValueOnce(lost()); await toPatient(); patient(); ask(); await save() }
+
+  it('says so in both steps, and asks before a changed one is made beside it', async () => {
+    await lose()
+    press('Back')
+    expect(screen.getByText(UNSURE)).toBeTruthy()
+    press('Continue')
+    expect(screen.getByText(UNSURE)).toBeTruthy()
+    type('Full name', 'Patient One B'); ask()
+    await save()
+    expect(api.takeLabWalkIn).toHaveBeenCalledTimes(1)
+    expect(within(screen.getByRole('dialog', { name: 'Make a second request?' })).getByText(/the first one may be there too/)).toBeTruthy()
+    press('Cancel')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // Refused: nothing is said to be unsaved while the first one isn't known.
+    api.takeLabWalkIn.mockRejectedValueOnce(refusal(422, 'TEST_NOT_FOR_AGE', [{ field: 'tests', messages: ['t-fbc'] }]))
+    await save()
+    await act(async () => { press('Make a second request') })
+    const alert = screen.getByText('The request wasn’t made').closest('[role="alert"]')!.textContent
+    expect(alert).toContain('We don’t know yet if the one before it was made: look in the work list.')
+    expect(document.body.textContent).not.toContain('Nothing was saved')
+    await save()
+    await act(async () => { press('Make a second request') })
+    expect(api.takeLabWalkIn.mock.calls[2]![2]).not.toBe(api.takeLabWalkIn.mock.calls[0]![2])
+    expect(screen.getByText('There may be two requests')).toBeTruthy()
+  })
+
+  it('is made once when it is put back as it was, and says nothing of two then', async () => {
+    await lose()
+    type('Full name', 'Patient One B'); type('Full name', 'Patient One'); ask()
+    await save()
+    const calls = api.takeLabWalkIn.mock.calls
+    expect(calls[1]![2]).toBe(calls[0]![2])
+    expect(screen.getByText('Request L-000123 is made')).toBeTruthy()
+    expect(screen.queryByText('There may be two requests')).toBeNull()
+  })
+
+  it('asks before the page is left, until it is known', async () => {
+    await toPatient(); patient(); ask()
+    const back = () => screen.getByRole('link', { name: 'Back to the work list' })
+    api.takeLabWalkIn.mockRejectedValueOnce(lost())
+    await save()
+    fireEvent.click(back())
+    expect(within(screen.getByRole('dialog', { name: 'Leave this page?' })).getByText(/^We don’t know yet if the request was made/)).toBeTruthy()
+    press('Cancel')
+    api.takeLabWalkIn.mockRejectedValueOnce(refusal(422, 'TEST_NOT_AT_COUNTER', [{ field: 'tests', messages: ['t-fbc'] }]))
+    await save()
+    fireEvent.click(back())
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('isn’t settled by a refusal of who may come in, which is given before the key is looked for', async () => {
+    await lose()
+    api.takeLabWalkIn.mockRejectedValueOnce(refusal(403, 'WALK_IN_ACCESS_DENIED'))
+    await save()
+    expect(screen.getByText(UNSURE).closest('[role="alert"]')!.textContent).toContain('You can’t open laboratory walk-ins with this role.')
+  })
+})
+
+describe('a refusal and its box', () => {
+  const refuse = async (...args: Parameters<typeof refusal>) => { api.takeLabWalkIn.mockRejectedValueOnce(refusal(...args)); await toPatient(['Full blood count'], 'Yes'); patient(); ask(); answer(/^May we tell/, 'No'); await save() }
+
+  it.each([['patient.phone', 'phone'], ['patient.age.value', 'age'], ['patient.secondContact.phone', 'secondPhone'], ['agreed.tellDoctor', 'tellDoctor']])('marks the box of %s and goes to it', async (field, box) => {
+    await refuse(400, 'VALIDATION_FAILED', [{ field, messages: ['is wrong'] }])
+    expect(said(box)).toBe('This wasn’t accepted. Check it.')
+    expect(document.activeElement?.id).toBe(`lab-new-${box}`)
+    expect(screen.getByText('The request wasn’t made').closest('[role="alert"]')!.textContent).toMatch(/This wasn’t accepted\. Check what you typed, then try again\. Nothing was saved\.$/)
+  })
+
+  it('goes back to the first step where the box stands there', async () => {
+    await refuse(400, 'VALIDATION_FAILED', [{ field: 'patient.phone', messages: ['is wrong'] }, { field: 'outside.prescriberName', messages: ['is wrong'] }])
+    expect(said('doctor')).toBe('This wasn’t accepted. Check it.')
+    expect(document.activeElement?.id).toBe('lab-new-doctor')
+    expect(screen.getByText('The request wasn’t made')).toBeTruthy()
+  })
+
+  it('goes to the question where the patient hasn’t agreed, and keeps the focus on the button where no box is named', async () => {
+    await refuse(422, 'CONSENT_NEEDED')
+    expect(document.activeElement?.getAttribute('role')).toBe('radiogroup')
+    expect(document.activeElement?.getAttribute('aria-describedby')).toBe('lab-new-agreed-error')
+    api.takeLabWalkIn.mockRejectedValueOnce(refusal(400, 'VALIDATION_FAILED', [{ field: 'other', messages: [] }]))
+    screen.getByRole('button', { name: 'Save and take payment' }).focus()
+    await save()
+    expect(document.activeElement?.textContent).toBe('Save and take payment')
+  })
+
+  it('has one name for a question, not one inside another', async () => {
+    await toPatient()
+    expect(screen.queryByRole('group', { name: 'Sex' })).toBeNull()
+    expect(screen.getAllByRole('radiogroup', { name: 'Sex' })).toHaveLength(1)
+  })
+})
+
+describe('the payment left for later', () => {
+  const leave = async (bill: object) => {
+    await toPatient(); patient(); ask(); await save()
+    await screen.findByRole('button', { name: 'Pay later' })
+    commerceApi.bill = async () => ({ ok: true, data: { ...billOf({ id: 'bill-1', number: 'B-000123', source: 'lab', totalKobo: 500000, payments: [] }), version: 9, ...bill } })
+    await act(async () => { press('Check again') })
+  }
+  const line = () => screen.getByText(/is in the work list/).textContent
+
+  it('says what is left after a part of it was taken', async () => {
+    await leave({ status: 'part_paid', paidKobo: 300000, dueKobo: 200000 })
+    press('Pay later')
+    expect(line()).toBe('L-000123 is in the work list, waiting for the sample. Part paid, ₦2,000.00 left. This doesn’t hold the sample or the result.')
+  })
+
+  it('says that a transfer isn’t confirmed, not that it is unpaid', async () => {
+    await leave({ status: 'paid', paidKobo: 500000, dueKobo: 0, pendingCheckKobo: 500000, payments: [{ ...billOf().payments[0]!, method: 'transfer', amountKobo: 500000, status: 'pending' }] })
+    press('Pay later')
+    expect(line()).toBe('L-000123 is in the work list, waiting for the sample. ₦5,000.00 by transfer isn’t confirmed yet. This doesn’t hold the sample or the result.')
+  })
+
+  it('goes on by itself once it is paid', async () => {
+    await leave({ status: 'paid', paidKobo: 500000, dueKobo: 0, receiptNumber: 'R-000123' })
+    expect(line()).toBe('L-000123 is in the work list, waiting for the sample.')
+    expect(screen.getByText('Paid, receipt R-000123. You can go on.')).toBeTruthy()
+  })
+})
+
 describe('the form’s rules', () => {
   const whole: Draft = { ...EMPTY_DRAFT, tests: [FBC], testedHere: true, paper: 'no', name: 'Patient One', sex: 'male', by: 'age', age: '34', phone: '08031234567', agreed: 'yes', collect: 'no' }
 
@@ -375,6 +603,15 @@ describe('the form’s rules', () => {
     expect(testsProblems({ ...whole, paper: 'yes', doctor: 'Dr Example', writtenOn: '2027-01-06' }).writtenOn).toBe('The date can’t be after today.')
   })
 
+  it.each([['0803 123 4567', '+2348031234567'], ['+234 0803 123 4567', '+2348031234567'], ['803 123 4567', '+2348031234567'], ['00234 803 123 4567', '+2348031234567'], ['09 461 1234', '+23494611234'], ['+44 20 7946 0000', '+442079460000']])(
+    'sends the phone %s as %s', (typed, number) => {
+      expect(requestOf({ ...whole, phone: typed }).patient.phone).toBe(number)
+      expect(patientProblems({ ...whole, phone: typed }).phone).toBeUndefined()
+    })
+  it.each(['0803 123 456', '0803 123 45678', '+234 803 123 456', '12345'])('doesn’t take the phone %s', typed => {
+    expect(patientProblems({ ...whole, phone: typed }).phone).toBe('Type a phone number, like 0803 123 4567. The laboratory calls it about the result.')
+  })
+
   it('takes at most 20 tests, and says what to do with more', () => {
     expect(testsProblems({ ...whole, tests: Array.from({ length: 20 }, (_, n) => test(`t-${n}`, `Test ${n}`)) })).toEqual({})
     expect(testsProblems({ ...whole, tests: Array.from({ length: 21 }, (_, n) => test(`t-${n}`, `Test ${n}`)) }).tests).toBe('At most 20 tests in one request. Make another request for the rest.')
@@ -387,9 +624,19 @@ describe('the form’s rules', () => {
 
   it('asks again only what a change touches', () => {
     const asked: Draft = { ...whole, paper: 'yes', doctor: 'Dr Example', tellDoctor: 'yes' }
-    expect(changed(asked, { name: 'Patient Three' })).toMatchObject({ agreed: 'yes', tellDoctor: 'yes', collect: 'no', testedHere: true })
+    expect(changed(asked, { phone: '08031234568', sex: 'female' })).toMatchObject({ agreed: 'yes', tellDoctor: 'yes', collect: 'no', testedHere: true })
+    // Another name may be another person; the same one with a space more isn't.
+    expect(changed(asked, { name: 'Patient  One ' })).toMatchObject({ agreed: 'yes', tellDoctor: 'yes', collect: 'no' })
+    expect(changed(asked, { name: 'Patient Three' })).toMatchObject({ agreed: '', tellDoctor: '', collect: '', testedHere: true })
     expect(changed(asked, { doctor: 'Dr Other' })).toMatchObject({ agreed: 'yes', tellDoctor: '', collect: 'no' })
     expect(changed(asked, { age: '12' })).toMatchObject({ agreed: '', tellDoctor: '', collect: '' })
     expect(changed(asked, { tests: [FBC, SUGAR] })).toMatchObject({ agreed: '', testedHere: false })
+    const child: Draft = { ...asked, age: '16', adult: 'Patient Two', adultIs: 'Mother' }, again = { agreed: '', tellDoctor: '', collect: '' }
+    expect(changed(child, { adultIs: 'Aunt' })).toMatchObject({ agreed: 'yes' })
+    expect(changed(child, { adult: 'Patient Three' })).toMatchObject(again)
+    expect(changed(child, { noAdult: true })).toMatchObject(again)
+    expect(changed({ ...child, noAdult: true, noAdultReason: 'At school' }, { paper: 'no' })).toMatchObject(again)
+    // Who wrote the paper changes only what is asked about them.
+    expect(changed(asked, { paper: 'no' })).toMatchObject({ agreed: 'yes', tellDoctor: '', collect: 'no' })
   })
 })
