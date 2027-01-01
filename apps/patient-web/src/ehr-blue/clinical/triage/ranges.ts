@@ -80,22 +80,28 @@ export function vitalsAge(facts: BirthFacts, takenAt: Moment, today: Moment = Da
   }
 }
 
-/** In a child's vitals: the marks and the BMI go by adults' ranges, and an unmarked value would read as a normal one. */
-export const NO_MARKS_FOR_A_CHILD = 'High and Low aren’t marked for a child, and the BMI isn’t worked out: the ranges here are for adults.'
+/**
+ * In a child's vitals: the marks and the BMI go by adults' ranges, and an unmarked value would read as a normal one. Every
+ * sentence here names all three marks a value may have.
+ */
+export const NO_MARKS_FOR_A_CHILD = 'High, Low and Critical aren’t marked for a child, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.'
 /** The same for an adult's readings from before they were 18. */
-export const NO_MARKS_BEFORE_18 = 'Readings taken before the age of 18 aren’t marked High or Low, and their BMI isn’t worked out: the ranges here are for adults.'
-/** Without an age the adult marks stay, so an adult who can't say how old they are keeps them; the page says so. */
-export const MARKS_WITHOUT_AN_AGE = 'This patient’s age isn’t known, so High, Low and the BMI are worked out as for an adult. They don’t apply to a child.'
+export const NO_MARKS_BEFORE_18 = 'Readings taken before the age of 18 aren’t marked High, Low or Critical, and their BMI isn’t worked out: the ranges here are for adults. Their values may still be too high or too low.'
+/**
+ * Without an age the adult marks stay, so an adult who can't say how old they are keeps them; the page says so. For a child
+ * some of them may be wrong, not all: it doesn't tell anyone to set a mark aside.
+ */
+export const MARKS_WITHOUT_AN_AGE = 'This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child, some marks may be wrong or missing.'
 /** Added for a child whose age someone estimated (an unknown patient): they may be older or younger than it says. */
 export const AGE_ESTIMATED = 'This patient’s age is an estimate.'
 /** The same for an adult, whose marks stay: at any age, as how far off a guess may be isn't for the page to say. */
 export const MARKS_BY_AN_ESTIMATED_AGE = `${AGE_ESTIMATED} High, Low, Critical and the BMI are worked out as for an adult.`
 
-/** In place of the two about a child, once the limits for children are signed (childRanges.ts). */
-export const MARKS_BY_A_CHILDS_AGE = 'High and Low go by limits for a child’s age, not an adult’s. A value with no limit at that age isn’t marked, and the BMI isn’t worked out.'
-export const MARKS_BEFORE_18_BY_AGE = 'Readings taken before the age of 18 are marked High or Low by limits for a child’s age, not an adult’s. A value with no limit at that age isn’t marked, and their BMI isn’t worked out.'
+/** In place of the two about a child, once the limits for children are signed. They name what childRanges.ts has no limit for. */
+export const MARKS_BY_A_CHILDS_AGE = 'High, Low and Critical go by limits for a child’s age, not an adult’s. Low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.'
+export const MARKS_BEFORE_18_BY_AGE = 'Readings taken before the age of 18 are marked High, Low or Critical by limits for a child’s age, not an adult’s. In them low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.'
 /** A young child's estimated age is too rough for limits by the month. */
-export const NO_MARKS_UNDER_2_ESTIMATED = 'High and Low aren’t marked for a child under 2 whose age is an estimate, and the BMI isn’t worked out.'
+export const NO_MARKS_UNDER_2_ESTIMATED = 'High, Low and Critical aren’t marked for a child under 2 whose age is an estimate, and the BMI isn’t worked out. A value without a mark may still be too high or too low.'
 export const ESTIMATED_BEFORE_2 = 'This patient’s age is an estimate, so readings from before the age of 2 aren’t marked.'
 
 /** An estimated age under 2 years: no mark by the limits for children either. */

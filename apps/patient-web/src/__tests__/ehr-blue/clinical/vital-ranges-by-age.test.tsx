@@ -182,6 +182,18 @@ describe('what a page says once it is signed', () => {
   const before = (years: number, more = {}) => vitalsAge({ dateOfBirth: '2007-07-01', ...more }, `${2007 + years}-08-01T12:00:00.000Z`, TODAY)
   const estimated = { dateOfBirthEstimated: true }
 
+  it('names Critical beside High and Low, and the two measures without a limit, which are the table’s', () => {
+    expect([MARKS_BY_A_CHILDS_AGE, MARKS_BEFORE_18_BY_AGE, NO_MARKS_UNDER_2_ESTIMATED, ESTIMATED_BEFORE_2]).toEqual([
+      'High, Low and Critical go by limits for a child’s age, not an adult’s. Low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.',
+      'Readings taken before the age of 18 are marked High, Low or Critical by limits for a child’s age, not an adult’s. In them low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.',
+      'High, Low and Critical aren’t marked for a child under 2 whose age is an estimate, and the BMI isn’t worked out. A value without a mark may still be too high or too low.',
+      'This patient’s age is an estimate, so readings from before the age of 2 aren’t marked.',
+    ])
+    const unlimited = everyMonth.flatMap(months => (['systolicMmhg', 'diastolicMmhg', 'pulseBpm', 'temperatureC', 'respiratoryRate'] as const).flatMap(name =>
+      [vitalFlag(name, 0, aged(months)) ? '' : `low ${name}`, vitalFlag(name, 1000, aged(months)) ? '' : `high ${name}${months < 12 ? ' under 1 year' : ''}`]))
+    expect([...new Set(unlimited)].filter(Boolean).sort()).toEqual(['high diastolicMmhg under 1 year', 'high systolicMmhg under 1 year', 'low diastolicMmhg'])
+  })
+
   it('is that the marks go by a child’s age, and nothing for an adult', () => {
     expect(marksNote([aged(80), aged(70)])).toBe(MARKS_BY_A_CHILDS_AGE)
     expect(marksNote([ADULT, before(15)])).toBe(MARKS_BEFORE_18_BY_AGE)
@@ -205,7 +217,8 @@ describe('what a page says once it is signed', () => {
     const { GUIDES } = await import('../../../ehr-blue/frame/HelpPage')
     for (const steps of [PAGE_GUIDES.triage!.steps, GUIDES.find(guide => guide.id === 'vitals')!.steps]) {
       expect(steps.some(step => step.includes('A child’s readings aren’t marked.'))).toBe(adultsOnly)
-      expect(steps.some(step => step.includes('Values outside the range for the patient’s age are flagged'))).toBe(!adultsOnly)
+      expect(steps.some(step => step.includes('Values outside the range for the patient’s age are flagged High, Low or Critical as you type.'))).toBe(!adultsOnly)
+      expect(steps.some(step => step.endsWith('If the age isn’t known, readings are marked as for an adult.'))).toBe(true)
     }
   })
 })

@@ -388,9 +388,9 @@ describe('The chart summary on the patient page', () => {
       const vitals = section('Latest vitals').textContent
       expect(vitals).toContain(child ? 'Pulse: 120 bpm18 Nov' : 'Pulse: 120 bpm High')
       expect(vitals?.includes('BMI: ')).toBe(!child)
-      expect(vitals?.includes('High and Low aren’t marked for a child, and the BMI isn’t worked out: the ranges here are for adults.')).toBe(child)
+      expect(vitals?.includes('High, Low and Critical aren’t marked for a child, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.')).toBe(child)
       // Without a date of birth the marks stay, and the summary says so.
-      expect(vitals?.includes('This patient’s age isn’t known, so High, Low and the BMI are worked out as for an adult. They don’t apply to a child.')).toBe(!dateOfBirth)
+      expect(vitals?.includes('This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child, some marks may be wrong or missing.')).toBe(!dateOfBirth)
     })
 
   it('marks each latest value by the age when it was taken: for someone now 18, not the ones from before', async () => {

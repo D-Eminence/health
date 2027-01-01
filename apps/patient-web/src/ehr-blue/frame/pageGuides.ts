@@ -88,8 +88,8 @@ export const PAGE_GUIDES: Readonly<Record<string, PageGuide>> = {
     steps: [
       'Open the patient first (Find a patient), or select Record vitals on their page or in a consultation.',
       CHILD_RANGES_SIGNED
-        ? 'Choose the visit, then enter the readings. Values outside the range for the patient’s age are flagged High or Low as you type. For patients of 18 and over, BMI is worked out from weight and height.'
-        : 'Choose the visit, then enter the readings. For patients of 18 and over, values outside the normal adult range are flagged High or Low as you type, and BMI is worked out from weight and height. A child’s readings aren’t marked.',
+        ? 'Choose the visit, then enter the readings. Values outside the range for the patient’s age are flagged High, Low or Critical as you type. For patients of 18 and over, BMI is worked out from weight and height. If the age isn’t known, readings are marked as for an adult.'
+        : 'Choose the visit, then enter the readings. For patients of 18 and over, values outside the normal adult range are flagged High, Low or Critical as you type, and BMI is worked out from weight and height. A child’s readings aren’t marked. If the age isn’t known, readings are marked as for an adult.',
       'Select Save record. After saving, Back to consultation returns you to the visit.',
       'Select a reading in the list to see it, or to correct it with a reason.',
     ],

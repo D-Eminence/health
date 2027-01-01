@@ -87,9 +87,9 @@ describe('Help, on the site it is open on', () => {
   })
 })
 
-it('says for whom vital signs are marked, and that a child’s aren’t, in Help and in the page’s own guide', () => {
+it('says for whom vital signs are marked, and what happens for a child and without an age, in Help and in the page’s own guide', () => {
   const help = GUIDES.find(guide => guide.id === 'vitals')!.steps.join(' ')
   const page = PAGE_GUIDES.triage!.steps.join(' ')
-  expect(help).toContain('For patients of 18 and over, values outside the normal adult range are flagged as you type. A child’s readings aren’t marked.')
-  expect(page).toContain('For patients of 18 and over, values outside the normal adult range are flagged High or Low as you type, and BMI is worked out from weight and height. A child’s readings aren’t marked.')
+  expect(help).toContain('For patients of 18 and over, values outside the normal adult range are flagged High, Low or Critical as you type. A child’s readings aren’t marked. If the age isn’t known, readings are marked as for an adult.')
+  expect(page).toContain('For patients of 18 and over, values outside the normal adult range are flagged High, Low or Critical as you type, and BMI is worked out from weight and height. A child’s readings aren’t marked. If the age isn’t known, readings are marked as for an adult.')
 })

@@ -110,6 +110,15 @@ it('works the BMI out as before for an adult or an age not known, and not for a 
 })
 
 describe('what a page says about the marks', () => {
+  it('names Critical beside High and Low, and doesn’t let a value without a mark pass for a normal one', () => {
+    expect([NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE, MARKS_BY_AN_ESTIMATED_AGE]).toEqual([
+      'High, Low and Critical aren’t marked for a child, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.',
+      'Readings taken before the age of 18 aren’t marked High, Low or Critical, and their BMI isn’t worked out: the ranges here are for adults. Their values may still be too high or too low.',
+      'This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child, some marks may be wrong or missing.',
+      'This patient’s age is an estimate. High, Low, Critical and the BMI are worked out as for an adult.',
+    ])
+  })
+
   it('is nothing for an adult, or without a reading', () => {
     expect(marksNote([])).toBeNull()
     expect(marksNote([ADULT, ADULT])).toBeNull()
