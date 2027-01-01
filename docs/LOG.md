@@ -4604,6 +4604,31 @@ coordinator's points on health#460.
   routes (`packages/contracts`), a refusal's `rule` (`packages/http`), the stand-in server.
 - **Tests:** `TakeSample.test.tsx` (new), and the neighbours that used the old form of a walk-in. Made-up people only.
 
+## 2027-01-01: the card prints the first allergy only where it knows the name
+
+- **The front of the Health ID card** prints the first allergy only where it starts with a name from a list: medicines, foods,
+  latex, stings, and what touches the skin or is breathed in. "Severe reaction to penicillin", "Ground nuts" and "Penicilin" are
+  found too. Anything else is "See list", with the whole text behind it, as before. A list of the words that say "none" can't
+  have them all, in every language, so until now a word it lacked could stand on the card beside an allergy (Lane D's advice).
+- A name that isn't on the list yet costs a tap and hides nothing. To add one: `knownAllergies.ts`, in one word.
+  "PAS" and "Nono" (cow's milk) stay off it: they read like a "no".
+- **The number** of further allergies isn't guessed where "&", "+", "/", "or", "plus", or "and" in French, Hausa, Yoruba or Igbo may
+  join two: "See list" there too. "Artemether/lumefantrine" on one line is still printed.
+- An answer that only says none ("No known allergies") is printed as before.
+- **Code:** `knownAllergies.ts` (new), `firstAllergy.ts` (new: moved out of `profileParity.ts`, unchanged but for `allergiesOnFront`).
+  **Tests:** `CardHealthDetails.test.tsx`, `ImportedHealthProfile.test.tsx`.
+
+## 2027-01-01: The focus comes into view in Safari too
+
+- **What was wrong:** when a page gets longer or shorter in the same moment as the focus moves, Safari moves the focus and leaves
+  the screen where it was. After a save at the end of a long form, or a refusal at its top, the person looked at the wrong part
+  of the page. A screen reader was always right; the eye wasn't.
+- **Now** the site settles the new layout before each `focus()`, in one place, so the title or the box comes into view. A call
+  that asks for no scrolling is left alone. Chromium did this by itself already. A focus moved before the page is drawn again is as it was.
+- **Measured** with a plain page in Chromium, WebKit 26, 16 and 15.4, with two long forms of the laboratory, and with about 75 pages of the
+  site: 35 places on the pharmacy's prescription pages were off the screen before, none after.
+- **Code:** `apps/patient-web/src/focusInView.ts` (new), started in `main.tsx`. **Tests:** `focusInView.test.ts` (new).
+
 ## 2027-01-01: The laboratory's calls to make (demo facilities only)
 
 - **"Calls to make" stands above the work list,** and before End of day: a critical result, a critical one that isn't checked
@@ -4626,6 +4651,8 @@ coordinator's points on health#460.
 - **A save whose answer is lost** says so. The page stays as it was sent and the same press sends the same call again; whatever
   is changed after it is another call, about what is true by then. A call that a colleague closed meanwhile counts as done.
 - **One of two tests closed, or a new call about the same one:** the page goes on with what is still to be told, and says so.
+- **What the page says stands only for what it was said about:** a refusal goes when the result moves on. A save's answer takes
+  away only the calls it was asked about, so one that came in meanwhile stays on the list.
 - **Order:** nothing before it. The laboratory's server doesn't have these routes yet; until then no list shows. Real
   facilities don't see any of it.
 - **Code:** `laboratory/calls.ts`, `CallsCard.tsx`, `CallPage.tsx` (new), `LabRequest.tsx`, `TakeSample.tsx`, `Laboratory.tsx`,
