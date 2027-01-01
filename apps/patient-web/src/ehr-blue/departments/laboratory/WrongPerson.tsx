@@ -74,8 +74,9 @@ const shownOf = (opened: Opened, test: WalkInRequestTest) => { const result = op
 /** Why it isn't as it stands on the page, or '': nothing is sent about what nobody looked at. */
 function changeIn(was: Opened, now: Opened): string {
   if (standing(was.request) !== standing(now.request)) return LOOK_AGAIN
-  const changes = open(now.request).map(test => [shownOf(was, test), shownOf(now, test)] as const).filter(([before, after]) => before !== after)
-  return changes.length === 0 ? '' : changes.some(([before, after]) => before && after) ? LOOK_AGAIN : changes.some(([, after]) => !after) ? NOT_SHOWN_NOW : NOW_SHOWN
+  const before = (id: string) => was.request.tests.find(test => test.workItemId === id)!
+  const changes = open(now.request).map(test => [shownOf(was, before(test.workItemId)), shownOf(now, test)] as const).filter(([before, after]) => before !== after)
+  return changes.length === 0 ? '' : changes.some(([before, after]) => (before && after) || after === 'none') ? LOOK_AGAIN : changes.some(([, after]) => !after) ? NOT_SHOWN_NOW : NOW_SHOWN
 }
 
 /** Whether the test has a result that is taken back here: not one that was before. */
@@ -87,8 +88,8 @@ const hasResult = ({ results }: Opened, test: WalkInRequestTest) => {
 const askedOf = (opened: Opened, also: readonly string[]) => open(opened.request).filter(test => also.includes(test.workItemId) || (test.resultId
   && (opened.results.has(test.workItemId) ? opened.results.get(test.workItemId)!.status === 'entered_unverified' : test.giveOut?.paper === 'RESULT_NOT_RELEASED' || test.giveOut?.paper === 'CORRECTION_WAITING')))
 /** A result that was given out and stands on the page stays there where it can't be read again just now: nobody is asked about it. */
-function withShown(next: Opened, was: Opened): Opened {
-  const asked = askedOf(next, [])
+function withShown(next: Opened, was: Opened, also: readonly string[]): Opened {
+  const asked = askedOf(next, also)
   const kept = open(next.request).flatMap(test => {
     const result = was.results.get(test.workItemId)
     return result && result.currentReleasedVersion != null && hasResult(next, test) && !asked.includes(test)
@@ -178,7 +179,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
     if (!unsure) {
       const read = await readOpened(facilityId, id)
       if (gone.current) return
-      const next = read.ok ? withShown(read.data, now) : null, why = next ? changeIn(now, next) : NOT_LOOKED_AT
+      const next = read.ok ? withShown(read.data, now, also) : null, why = next ? changeIn(now, next) : NOT_LOOKED_AT
       if (next && !why) take(next)
       else {
         setSending(false); setLeaving(null)

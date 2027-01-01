@@ -381,6 +381,17 @@ describe('a result that can’t be shown', () => {
     expect([kept.length, text().includes(CANT), within(question('Potassium')).queryByRole('radio', { checked: true })]).toEqual([0, true, null])
   })
 
+  it('just now, but was given out and seen: where the server asks about it, the old value isn’t what “No” is said to', async () => {
+    const HELD = { ...POTASSIUM, resultVersion: 1, giveOut: { paper: 'SWAP_OPEN', file: 'SWAP_OPEN' } }
+    results['w-3'] = released('result-3'); await open([HELD]); why(); unread()
+    api.endLabWalkInForWrongPerson.mockImplementationOnce(async (): Promise<never> => {
+      api.labWalkInRequest.mockRejectedValueOnce(lost())
+      throw refusal(422, 'CRITICAL_ANSWER_NEEDED', { details: [{ field: 'tests', messages: ['w-3'] }] })
+    })
+    await press(); say('Potassium', 'No'); await press()
+    expect([kept.length, focused()]).toEqual([0, `Error: ${GONE}`])
+  })
+
   it('and was taken back before isn’t to be looked at once it can be read', async () => {
     unread(); await open([{ ...POTASSIUM, giveOut: { paper: 'RESULT_WITHDRAWN', file: 'RESULT_WITHDRAWN' } }, FBC]); why()
     results['w-3'] = entered('result-3', { status: 'entered_in_error' }); await press()
@@ -435,6 +446,16 @@ describe('a “Yes” about a result that a colleague took back first', () => {
       expect(steps()[0]).toBe(LINE('Potassium'))
       expect(steps()[1]).toMatch(/This result was marked as needing a doctor now\./)
     })
+
+  it.each([['can', true], ['can’t', false]] as const)('isn’t lost where that result couldn’t be shown, and %s be read by now', async (_what, readable) => {
+    results['w-3'] = refusal(503, 'UNAVAILABLE'); await open([POTASSIUM, FBC]); say('Potassium', 'Yes'); why()
+    atServer = { ...atServer, tests: [{ ...POTASSIUM, giveOut: { paper: 'RESULT_WITHDRAWN', file: 'RESULT_WITHDRAWN' } }, FBC] }
+    if (readable) results['w-3'] = entered('result-3', { status: 'entered_in_error' })
+    await press()
+    expect([kept.length, text().includes('The request changed while this page was open'), text().includes(LINE('Potassium'))]).toEqual([0, true, true])
+    answer = { withdrawn: [] }; await press()
+    expect([kept.length, steps()[0]]).toEqual([1, LINE('Potassium')])
+  })
 
   it('counts as well where it was checked first, and then ended', async () => {
     await open([POTASSIUM]); say('Potassium', 'Yes'); why(); results['w-3'] = checked('result-3'); await press(); ended(); await press()
