@@ -88,11 +88,12 @@ export function useTries(workItemId: string) {
     /**
      * A sheet of this `form` opens, and takes up the one nobody knows the fate of that it would send again; `stands` is whether the
      * page would still send a press as it was sent. What is left of the tries before it: all, until one went out since, as then they
-     * were said beside it. After that only one nobody knows the fate of that can still be sent again, until somebody does.
+     * were said beside it. After that only one whose answer is still to come or whose share list is open, and one nobody knows the fate
+     * of that can still be sent again, until somebody does.
      */
     begin: (form: HandOverInput['form'], stands: (press: Press) => boolean): Press | null => {
       const { pressed, sheet: before } = current()
-      const over = pressed.some(press => about(press) && press.out > 0) ? pressed.filter(press => about(press) && !(press.unsure && stands(press))) : []
+      const over = pressed.some(press => about(press) && press.out > 0) ? pressed.filter(press => about(press) && press.awaiting === 0 && press.sharing === 0 && !(press.unsure && stands(press))) : []
       // The page of another test on the same paper was told nothing.
       for (const press of over) press.about = press.about.filter(test => test !== workItemId)
       const still = pressed.filter(press => press.about.length > 0)
