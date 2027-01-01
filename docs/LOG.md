@@ -4283,6 +4283,8 @@ coordinator's points of 29 December.
   After that somebody else releases it, and the page says so in place of the button. Turning the switch off says that first.
 - **A mark, a withdrawal, a self-check, a release or a switch with no clear answer** is said neither to have worked nor to
   have failed: the page reads it again and then says what it is, or that it isn't known.
+- **Dialogs and drawers** take their newest close as they are drawn, not a moment later, so Escape pressed at once closes what is
+  on the screen (`kasuwa/interactive.tsx`, `CloseAtOnce.test.tsx`).
 - **Code:** `orders/discussed.ts`, `Discussed.tsx`, `discussedApi.ts`, `Results.tsx`; `labSteps.tsx`, `LabRequest.tsx`,
   `labText.ts`; `OnePersonLab.tsx`. **Tests:** `consult-discussed.test.tsx`, `consult-discussed-api.test.ts`,
   `consult-orders.test.tsx`, `Laboratory.test.tsx`, `OnePersonLab.test.tsx`. Made-up people only.
