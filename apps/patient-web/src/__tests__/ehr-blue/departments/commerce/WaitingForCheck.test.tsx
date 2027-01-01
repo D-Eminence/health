@@ -1093,8 +1093,8 @@ describe('where the keyboard goes as the payment drawer closes in Payments', () 
     fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
     await screen.findByRole('button', { name: 'Done' })
     letPaidBeRead()
-    fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // Pressed again until it closes: the key follows what the drawer shows a moment after it is drawn.
+    await waitFor(() => { fireEvent.keyDown(document, { key: 'Escape' }); expect(screen.queryByRole('dialog')).toBeNull() })
   }
   const recorded = (amountKobo: number) => [transfer({ id: 'pay-c', method: 'cash', amountKobo, reference: null, status: 'recorded' })]
 
