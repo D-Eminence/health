@@ -335,6 +335,21 @@ describe('one request', () => {
     await waitFor(() => expect([document.getElementById(card), focused()]).toEqual([null, title]))
   })
 
+  it('leaves the list where they moved it to while the card they came back to is still there', async () => {
+    const one = item('w-2', { testName: 'Malaria parasite test', accessionId: 'accession-1', specimenStatuses: ['received'], executionStatuses: ['in_progress'] })
+    api.labWorkItems.mockResolvedValueOnce({ items: [one] })
+    site(`${WORK}/w-2`)
+    await screen.findByRole('heading', { level: 1, name: 'Malaria parasite test' })
+    let answer: (came: { items: LabWorkItem[] }) => void = () => {}
+    api.labWorkItems.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh', hidden: true }))
+    await follow('Back to the work list')
+    // A press beside everything, as with a mouse.
+    act(() => { (document.activeElement as HTMLElement).blur() })
+    await act(async () => { answer({ items: [{ ...one }] }) })
+    expect(document.activeElement).toBe(document.body)
+  })
+
   it('leaves the focus as the browser has it where a test is opened straight from its address', async () => {
     api.labWorkItems.mockResolvedValue({ items: [item('w-2', { testName: 'Malaria parasite test', accessionId: 'accession-1', specimenStatuses: ['received'], executionStatuses: ['in_progress'] })] })
     site(`${WORK}/w-2`)
