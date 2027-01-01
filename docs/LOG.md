@@ -4179,3 +4179,17 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   hour: 429 `PATIENT_SEARCH_HEALTH_ID_LIMITED`. The page says so in its own
   words, and that the Health ID alone still finds a patient who has been there.
 - The pin of identity-api moves to its live commit, 2c7bf2ae.
+
+## 2027-01-01: "Follow-up needed", the people with something still to be recorded after a test
+
+- **Why.** Nothing left empty stops a sensitive result being saved (the owner, 17 December), so its follow-up can be
+  forgotten. Outreach lists those people (hid-system#447), and the page shows them, longest first.
+- **The list** never says which test, the result or how many. It is read only when it is opened or refreshed, and is let
+  go when it is left. While this phone holds results not sent yet it says so, never that no one is waiting.
+- **The person's own page** shows the result and takes the follow-up. It works online only, saves straight to Health ID
+  and writes nothing to the phone. It sends only what was typed there: what a colleague took off or corrected meanwhile
+  stays, and where both changed the same thing the page shows theirs and asks once.
+- Most of its words are the clinical lead's (28 December).
+- **Not in it yet:** the note "Follow-up not recorded" in a registration's own sensitive tests.
+- **Code:** `OutreachFollowUps.tsx`, `FollowUpTests.tsx`, `followUpSave.ts`, `followUpWords.tsx`, `outreachServed.ts`.
+- **Tests:** `OutreachFollowUps.test.tsx`, `followUpSave.test.ts`, `outreachFollowUpsWire.test.ts`. Made-up people only.
