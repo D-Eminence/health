@@ -169,11 +169,12 @@ describe('whoever checks a walk-in’s result', () => {
       expect(screen.getAllByRole('link', { name: /^Call/ }).length).toBeGreaterThan(0)
     })
 
-  it.each([['a check with no answer', CHECK, 'verifyLabResult'], ['a release with no answer', RELEASE, 'releaseLabResult']] as const)('is no longer told so after %s', async (_what, step, call) => {
+  it.each([['a check with no answer', CHECK, 'verifyLabResult', unreachable()], ['a release with no answer', RELEASE, 'releaseLabResult', unreachable()],
+    ['a check of what was withdrawn', CHECK, 'verifyLabResult', refusal(409, 'LAB_RESULT_WITHDRAWN')]] as const)('is no longer told so after %s', async (_what, step, call, came) => {
     api.labWalkInRequest.mockResolvedValue({ ...request(), swap: 'asked' })
     await open(step === CHECK ? entered() : checked(), item(walkInRow({ swap: 'asked' })))
     await waitFor(() => expect(text()).toContain('The sample may be someone else’s.'))
-    await window_(step); if (step === CHECK) answer('No'); why('Run again, the same'); api[call].mockRejectedValueOnce(unreachable())
+    await window_(step); if (step === CHECK) answer('No'); why('Run again, the same'); api[call].mockRejectedValueOnce(came)
     api.labWalkInRequest.mockResolvedValue(request()); reads(step === CHECK ? checked() : released()); api.labWorkItems.mockResolvedValue({ items: [item(walkInRow())] })
     await click(step, screen.getByRole('dialog'))
     await waitFor(() => expect(text()).not.toContain('someone else’s'))
@@ -198,6 +199,15 @@ describe('whoever checks a walk-in’s result', () => {
     reads(checked()); api.labWorkItems.mockResolvedValue({ items: [item(walkInRow({ call: critical('release_first') }))] })
     await click(CHECK, screen.getByRole('dialog'))
     await waitFor(() => expect(screen.getByText(/^This request changed a moment ago/).textContent).toContain('Critical: release now.'))
+  })
+
+  it('has nothing else read out with it', async () => {
+    await open()
+    await window_(); answer('No'); why('Run again, the same'); api.verifyLabResult.mockRejectedValueOnce(unreachable())
+    reads(checked()); api.labWorkItems.mockResolvedValue({ items: [item(walkInRow({ call: { about: 'correction', state: null, dueAt: null, lateAt: null } }))] })
+    await click(CHECK, screen.getByRole('dialog'))
+    await waitFor(() => expect(screen.getByText('The result changed. Tell them.')).toBeTruthy())
+    expect(screen.getByText(/^This request changed a moment ago/).textContent).not.toContain('The result changed. Tell them.')
   })
 
   it('is told that it is critical after a “No” too, where it is flagged so', async () => {
