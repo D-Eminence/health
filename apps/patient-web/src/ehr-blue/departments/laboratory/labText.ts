@@ -227,15 +227,6 @@ export function normalizeHealthId(text: string): string {
   return compact.startsWith('HID') ? `HID-${compact.slice(3)}` : compact
 }
 
-/** A Nigerian phone number with or without +234, as digits with its country code: "0803 123 4567" → "+2348031234567". */
-export function normalizePhone(text: string): string {
-  const digits = text.replace(/[^\d+]/g, '')
-  if (digits.startsWith('+')) return digits
-  if (digits.startsWith('234')) return `+${digits}`
-  if (digits.startsWith('0')) return `+234${digits.slice(1)}`
-  return digits
-}
-
 /** A date and time for a label or slip: "31 Oct 2026, 14:05". */
 export function stampText(iso: string | null | undefined): string {
   return formatDateTime(iso || new Date(), iso ?? '')

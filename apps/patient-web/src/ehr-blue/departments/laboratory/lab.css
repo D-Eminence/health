@@ -1,7 +1,8 @@
 /*
- * The lab's paper: a sample label (about 60 mm wide, for a label printer or cut from a page) and a result slip. Only the
- * paper prints, in black on white whatever the screen's theme; the frame and the page around it are left off. The page
- * has no margin (print.css: so the browser prints no web address round it), so the paper's padding is its margin.
+ * The lab's paper: a sample label (about 60 mm wide, for a label printer or cut from a page), a result slip and the slip
+ * of a walk-in's request. Only the paper prints, in black on white whatever the screen's theme; the frame and the page
+ * around it are left off. The page has no margin (print.css: so the browser prints no web address round it), so the
+ * paper's padding is its margin.
  */
 /* What a result's PDF says where its font lacks a letter: filled by print/paperPdf.ts, and never an empty line before. */
 [data-lab-print] [data-pdf-lost] { display: none; }
@@ -18,7 +19,13 @@
     --color-ink: #000; --color-ink-2: #000; --color-ink-3: #333; --color-line: #999;
   }
   [data-lab-print='label'] { max-width: 60mm !important; padding: 2mm !important; }
-  [data-lab-print='slip'] { max-width: 190mm !important; }
+  [data-lab-print='slip'], [data-lab-print='request'] { max-width: 190mm !important; }
   [data-lab-print] [data-lab-label] { break-inside: avoid; page-break-inside: avoid; }
-  *:has([data-lab-print]) { overflow: visible !important; max-height: none !important; height: auto !important; }
+  /* What holds the paper neither cuts it short nor places it, and nothing beside it takes room, which would come out as empty
+     pages, or as empty labels (as for a receipt: commerce.css). */
+  *:has([data-lab-print]) {
+    overflow: visible !important; max-height: none !important; height: auto !important; min-height: 0 !important;
+    position: static !important; transform: none !important; animation: none !important; container-type: normal !important;
+  }
+  body:has([data-lab-print]) :not(:has([data-lab-print]), [data-lab-print], [data-lab-print] *) { display: none !important; }
 }

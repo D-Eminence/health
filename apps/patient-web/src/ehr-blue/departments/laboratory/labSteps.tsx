@@ -230,7 +230,7 @@ const oldestTaken = () => Date.now() - TAKEN_DAYS_MAX * 24 * 60 * 60 * 1000
 export const takenMoment = (taken: string) => taken && `${taken}:00+01:00`
 
 /** What is wrong with the time typed into the TakenField `id`, or ''. */
-export function takenProblem(id: string, taken: string): string {
+function takenProblem(id: string, taken: string): string {
   const at = Date.parse(takenMoment(taken))
   // A field filled in by half reads as empty, which would send the time of this press.
   if ((document.getElementById(id) as HTMLInputElement | null)?.validity.badInput) return 'Enter the date and the time, or clear both.'
@@ -240,11 +240,8 @@ export function takenProblem(id: string, taken: string): string {
 }
 
 /** Lab refuses a time typed that can't be true by its own clock: met where this device's date is wrong, as takenProblem goes by that. */
-export const TIME_REFUSED = 'SAMPLE_TIME_NOT_ALLOWED'
-const CHECK_THE_TIME = 'Check the date you typed, and the date and time of this computer.'
-export const TIME_NOT_ALLOWED = `The time of this sample can’t be right, so nothing was saved. ${CHECK_THE_TIME}`
-/** The same for a new request: the sample is registered by then, and others may be saved. */
-export const timeNotAllowedFor = (test: string) => `The time of the sample for ${test} can’t be right, so it wasn’t saved. ${CHECK_THE_TIME}`
+const TIME_REFUSED = 'SAMPLE_TIME_NOT_ALLOWED'
+const TIME_NOT_ALLOWED = 'The time of this sample can’t be right, so nothing was saved. Check the date you typed, and the date and time of this computer.'
 
 /** From this many days back the date is asked about, and nobody is stopped: a late entry from paper is true. */
 const TAKEN_DAYS_ASKED = 7
@@ -255,7 +252,7 @@ function takenDaysAgo(taken: string): number | null {
 }
 
 /** When a sample taken before now was taken: one used again for a new request. */
-export function TakenField({ id, label = 'When it was taken', value, error, onChange }: {
+function TakenField({ id, label = 'When it was taken', value, error, onChange }: {
   readonly id: string; readonly label?: string; readonly value: string; readonly error?: string; readonly onChange: (taken: string) => void
 }) {
   const days = takenDaysAgo(value)

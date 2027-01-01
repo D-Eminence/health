@@ -54,6 +54,8 @@ export interface HidApiErrorOptions {
   readonly field?: string | null
   /** The problem's `limit` member: which of a refusal's limits was reached (hid-system#451, `day`). */
   readonly limit?: string | null
+  /** The problem's `rule` member: which of a refusal's rules was broken, as a code. */
+  readonly rule?: string | null
   readonly cause?: unknown
 }
 
@@ -120,6 +122,12 @@ export class HidApiError extends Error {
    * wait for the wrong one. A code only; null when the problem has none.
    */
   readonly limit: string | null
+  /**
+   * The problem's `rule` member: which of a refusal's rules was broken, as a code (a laboratory sample's time, 422
+   * SAMPLE_TIME_NOT_ALLOWED: `future`, `too_old` or `before_collected`), so a page says what to look at. A code only; null
+   * when the problem has none.
+   */
+  readonly rule: string | null
 
   constructor(status: number, message: string, options: HidApiErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause })
@@ -138,6 +146,7 @@ export class HidApiError extends Error {
     this.withdrawnReason = options.withdrawnReason ?? null
     this.field = options.field ?? null
     this.limit = options.limit ?? null
+    this.rule = options.rule ?? null
   }
 
   /** True when the caller should send the user back through authentication. */

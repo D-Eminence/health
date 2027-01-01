@@ -13,11 +13,15 @@ import './lab.css'
  * label, a sticker about 60 mm wide for a sample tube, keeps to who, what and the request number.
  */
 
-type PaperKind = 'label' | 'slip'
+type PaperKind = 'label' | 'slip' | 'request'
 
 /** A label prints as a strip as long as its labels; a result slip on A4. Titles name the facility, never the patient. */
 export const LAB_RESULT_PAPER: PaperPrint = { size: 'A4', kind: 'Lab result' }
-const PAPERS: Readonly<Record<PaperKind, PaperPrint>> = { label: { size: 'slip', kind: 'Sample label' }, slip: LAB_RESULT_PAPER }
+const PAPERS: Readonly<Record<PaperKind, PaperPrint>> = {
+  label: { size: 'slip', kind: 'Sample label' },
+  slip: LAB_RESULT_PAPER,
+  request: { size: 'A4', kind: 'Request slip' },
+}
 
 /** A print begun in the press that asks for it, and where it is said if the paper wasn't printed after all. */
 interface Started extends PrintJob { readonly tell: (what: PdfLost) => void }
@@ -46,6 +50,8 @@ export interface SampleLabel {
   readonly name: string
   readonly ageSex: string | null
   readonly test: string
+  /** The tube, where the laboratory names one: a label is stuck on the right one by it. */
+  readonly tube?: string | null
   readonly requestNumber: string
   readonly date: string
 }
@@ -56,6 +62,7 @@ export function Labels({ labels }: { readonly labels: readonly SampleLabel[] }) 
       <p className="m-0 text-[14px] leading-tight font-semibold">{label.name}</p>
       {label.ageSex ? <p className="m-0 text-[12px] leading-tight">{label.ageSex}</p> : null}
       <p className="m-0 text-[13px] leading-tight font-medium">{label.test}</p>
+      {label.tube ? <p className="m-0 text-[12px] leading-tight">{label.tube}</p> : null}
       <p className="m-0 text-[12px] leading-tight tracking-[.04em]">{label.requestNumber} · {label.date}</p>
     </div>)}
   </div>

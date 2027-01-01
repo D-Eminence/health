@@ -1,15 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { flushSync } from 'react-dom'
-import type * as Router from 'react-router-dom'
 import { BrowserRouter, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
-import { ageInYears } from '@hid/ui/display'
 import { leaveFor, listenForBack } from '../../../../browserBack'
 import { fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { billOf } from './billingFixtures'
-import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewRequest'
 import { formsUsedOn } from '../../../../ehr-blue/departments/pharmacy/newHealthId'
 import { GiveHealthId } from '../../../../ehr-blue/departments/pharmacy/saleAfter'
 import { Sales } from '../../../../ehr-blue/departments/pharmacy/Sales'
@@ -19,11 +16,10 @@ import { AtLocation, useRouteDrawer } from '../../../../ehr-blue/frame/routeDraw
 import { AppShell } from '../../../../kasuwa/AppShell'
 
 /*
- * Whose sale, whose request. "Give them a Health ID" sits on one customer's sale (the pharmacy's Sell, and Sales & receipts)
- * or one patient's request (the lab's New request), and a second approver also opens someone else's registration there, by its
- * Registration ID (hid-system 0177). One rule holds for every way to a Health ID there. It is emailed by itself only on the
- * straight way: Create, and then what staff choose on the screen it opened. It goes on the sale or the request by itself only on
- * that same way, and only where that form has had to do with one person. After every way back to a registration, staff are shown
+ * Whose sale. "Give them a Health ID" sits on one customer's sale (the pharmacy's Sell, and Sales & receipts), and a second
+ * approver also opens someone else's registration there, by its Registration ID (hid-system 0177). One rule holds for every way
+ * to a Health ID there. It is emailed by itself only on the straight way: Create, and then what staff choose on the screen it
+ * opened. It goes on the sale by itself only on that same way, and only where that form has had to do with one person. After every way back to a registration, staff are shown
  * whose it is and the email, and asked: nothing takes it off again. Everyone here is made up: Bola Example is served.
  */
 const session = vi.hoisted(() => ({ facility: undefined as FakeFacility | undefined, rest: '' }))
@@ -42,12 +38,7 @@ const api = vi.hoisted(() => ({
   registrationCapabilities: vi.fn(), resolveNin: vi.fn(), registrationCase: vi.fn(), approveNewRegistration: vi.fn(),
   linkExistingRegistration: vi.fn(), enrollRegistration: vi.fn(), listRegistrationCases: vi.fn(),
 }))
-const nav = vi.hoisted(() => ({ to: vi.fn() }))
-vi.mock('react-router-dom', async importOriginal => {
-  const router = await importOriginal<typeof Router>()
-  return { ...router, useNavigate: () => { const go = router.useNavigate(); return ((...to: [never]) => { nav.to(...to); return go(...to) }) as typeof go } }
-})
-vi.mock('../../../../staff/api', () => ({ staffApi: api, isAllowedPatientLookup: () => false }))
+vi.mock('../../../../staff/api', () => ({ staffApi: api }))
 
 const CASE = 'c0000000-0000-4000-8000-000000000001'
 const PATIENT = 'a0000000-0000-4000-8000-000000000001'
@@ -58,8 +49,8 @@ const ok = <T,>(data: T) => ({ ok: true as const, data })
 const bolas: Bill = billOf({ id: 'bill-of-bola', number: 'B-000600', source: 'pharmacy', status: 'paid', counter: true, patient: null, displayName: 'Bola Example', visit: null,
   dueKobo: 0, hmoCovers: [], hmoCoveredKobo: 0, handedOverAt: '2026-11-26T09:10:00Z' })
 const attachPatient = vi.fn()
-/** Who the sale or the request on screen is for, and their age where it says one. Bola, unless a test says otherwise. */
-const customer = { name: 'Bola Example', born: '1990-01-02' }
+/** Who the sale on screen is for. Bola, unless a test says otherwise. */
+const customer = { name: 'Bola Example' }
 const sale = (over: Partial<Bill> = {}): Bill => ({ ...bolas, displayName: customer.name, ...over })
 const ada = () => { customer.name = 'Ada Example' }
 const WHY = 'Asked for the date of birth and the place they registered.'
@@ -92,13 +83,13 @@ beforeEach(() => {
   begun.clear()
   router.inBrowser = false
   api.listRegistrationCases.mockResolvedValue({ view: 'mine', nextCursor: null, cases: [] })
-  Object.assign(customer, { name: 'Bola Example', born: '1990-01-02' })
+  customer.name = 'Bola Example'
   for (const key of Object.keys(commerceApi)) delete commerceApi[key]
   commerceApi.attachPatient = attachPatient
   attachPatient.mockResolvedValue(ok({ ...bolas, patient: { patientId: PATIENT, displayName: 'Ada Example', healthIdLast4: 'EMAA' }, version: bolas.version + 1 }))
   session.rest = ''
   session.facility = fakeFacility(['identity.registration.write', 'identity.registration.approve', 'billing.bill.read', 'billing.bill.create',
-    'billing.catalogue.read', 'pharmacy.walk-in.create', 'pharmacy.dispensing.create', 'lab.walk-in.create'])
+    'billing.catalogue.read', 'pharmacy.walk-in.create', 'pharmacy.dispensing.create'])
   api.registrationCapabilities.mockResolvedValue({ nin: { enabled: true, state: 'test-only' }, newPatientRegistrationRequiresNin: true })
   api.registrationCase.mockResolvedValue(adas)
   api.approveNewRegistration.mockResolvedValue(made)
@@ -116,7 +107,7 @@ const decide = async (name: string | RegExp) => {
 }
 const heading = (name: string) => screen.findByRole('heading', { name })
 
-/** Ada's registration, opened by its ID on Bola's sale or request, and decided there: her Health ID is shown, and nothing more. */
+/** Ada's registration, opened by its ID on Bola's sale, and decided there: her Health ID is shown, and nothing more. */
 async function decideAdas(how: 'sent' | 'not sent') {
   await press('Open a registration')
   type(/^Registration ID/, CASE)
@@ -127,29 +118,13 @@ async function decideAdas(how: 'sent' | 'not sent') {
   await screen.findByText('Health ID for Ada Example')
 }
 
-/** The lab's request on screen, made for the customer, up to the form. */
-async function makeLabRequest() {
-  await press(/^Add: Full blood count/)
-  fireEvent.click(button('Continue'))
-  fireEvent.change(await screen.findByLabelText(/^Full name/), { target: { value: customer.name } })
-  type(/^Age/, String(ageInYears(customer.born)))
-  fireEvent.click(screen.getByRole('radio', { name: 'Female' }))
-  type(/^Phone/, '0803 123 4567')
-  fireEvent.click(button('Continue'))
-  await press('Skip')
-  const make = await screen.findByRole('button', { name: /^Make request/ })
-  await act(async () => { fireEvent.click(make) })
-  await press('Done')
-  await press('Make a Health ID')
-}
-
 /** Each place that form is, up to the form itself. */
-const PLACES: ReadonlyArray<readonly [string, 'sale' | 'request', string, string, () => Promise<void>]> = [
-  ['the sale just made (GiveHealthId)', 'sale', 'bill-of-bola', 'Bola Example · Bill B-000600', async () => {
+const PLACES: ReadonlyArray<readonly [string, string, string, () => Promise<void>]> = [
+  ['the sale just made (GiveHealthId)', 'bill-of-bola', 'Bola Example · Bill B-000600', async () => {
     show(<GiveHealthId idBase="sale" facilityId="facility-demo" bill={sale()} closeTo="sale-title" onAttached={vi.fn()} />)
     await press('Give them a Health ID')
   }],
-  ['Sell, once the sale is complete', 'sale', 'bill-of-bola', 'Bola Example · Bill B-000600', async () => {
+  ['Sell, once the sale is complete', 'bill-of-bola', 'Bola Example · Bill B-000600', async () => {
     commerceApi.catalogueItems = async () => ok({ items: [{ id: 'cat-ors', kind: 'drug', name: 'Oral rehydration salts', strength: null, form: 'other', prescriptionOnly: false,
       prices: { cashKobo: 0, hmo: [] }, stockKept: false, active: true, version: 1 }], nextPage: null })
     commerceApi.pharmacyWalkIn = async () => ok({ workItemIds: [], bill: sale({ handedOverAt: null }) })
@@ -161,44 +136,32 @@ const PLACES: ReadonlyArray<readonly [string, 'sale' | 'request', string, string
     await screen.findByText('Sale complete')
     await press('Give them a Health ID')
   }],
-  ['a sale opened from Sales & receipts', 'sale', 'bill-of-bola', 'Bola Example · Bill B-000600', async () => {
+  ['a sale opened from Sales & receipts', 'bill-of-bola', 'Bola Example · Bill B-000600', async () => {
     session.rest = 'bill-of-bola'
     commerceApi.bill = async () => ok(sale())
     show(<Sales />)
     await press('Give them a Health ID')
   }],
-  ['the lab’s New request', 'request', 'lab-bill-of-bola', 'Bola Example · Bill B-000123', async () => {
-    commerceApi.catalogueItems = async () => ok({ items: [{ id: 'cat-1', kind: 'lab_test', name: 'Full blood count', prescriptionOnly: false,
-      prices: { cashKobo: 500000 }, active: true, version: 1 }] })
-    commerceApi.labWalkIn = async () => ok({ workItemIds: ['w-new'], bill: sale({ id: 'lab-bill-of-bola', number: 'B-000123', source: 'lab' }) })
-    show(<NewRequest />)
-    await makeLabRequest()
-  }],
 ]
 
-/**
- * What each page says once their Health ID is put on it. A request is on the person's record; a sale isn't: only the pharmacy's
- * own bill has their name, so nothing here says that it shows in their Health ID.
- */
-const putOn = (work: string) => work === 'sale'
-  ? 'This sale is under their name at this pharmacy. It doesn’t show in their Health ID yet.' : 'This request is on their Health ID.'
-const cantBeUndone = (work: string) => work === 'sale'
-  ? 'Putting this sale under their name can’t be undone.' : 'Adding this request to their Health ID can’t be undone.'
+/** What each page says once the sale is under their name. Only the pharmacy's own bill has it, so nothing says that it shows in their Health ID. */
+const PUT_ON = 'This sale is under their name at this pharmacy. It doesn’t show in their Health ID yet.'
+const CANT_BE_UNDONE = 'Putting this sale under their name can’t be undone.'
 /** The button that says it is theirs. */
-const yes = (work: string, hid = '') => work === 'sale' ? 'Yes, put this sale under their name' : `Yes, add this request to ${hid}`
+const YES = 'Yes, put this sale under their name'
 
-describe.each(PLACES)('someone else’s registration opened by its ID on %s', (_where, work, bill, subject, open) => {
+describe.each(PLACES)('someone else’s registration opened by its ID on %s', (_where, bill, subject, open) => {
   it.each(['sent', 'not sent'] as const)('their Health ID, %s, is put on it only when staff say it is theirs, and once', async how => {
     await open()
     await decideAdas(how)
-    expect(await heading(`Is this ${work} for Ada Example, born 2 Jan 1990?`)).toBeTruthy()
+    expect(await heading('Is this sale for Ada Example, born 2 Jan 1990?')).toBeTruthy()
     expect(screen.getByText(subject)).toBeTruthy()
     const print = vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('refused') })
     fireEvent.click(button('Print slip'))
     expect(screen.getByText('Not printed. Print it again.')).toBeTruthy()
     print.mockRestore()
     expect(attachPatient).not.toHaveBeenCalled()
-    await act(async () => { fireEvent.click(button(yes(work, 'HID-ZDEMAA'))) })
+    await act(async () => { fireEvent.click(button(YES)) })
     expect(attachPatient).toHaveBeenCalledTimes(1)
     expect(attachPatient.mock.calls[0]?.slice(1, 3)).toEqual([bill, 'HID-ZDEMAA'])
     expect(screen.queryByRole('heading', { name: /^Is this/ })).toBeNull()
@@ -207,7 +170,7 @@ describe.each(PLACES)('someone else’s registration opened by its ID on %s', (_
   it('left as it is, nothing is put on it, and the form is there again for the person it is for', async () => {
     await open()
     await decideAdas('not sent')
-    await act(async () => { fireEvent.click(button(`No, leave this ${work} as it is`)) })
+    await act(async () => { fireEvent.click(button('No, leave this sale as it is')) })
     expect(await screen.findByLabelText(/^First name/)).toBe(document.activeElement)
     expect(attachPatient).not.toHaveBeenCalled()
     expect(document.body.textContent).not.toContain('HID-ZDEMAA')
@@ -254,7 +217,7 @@ const DECIDED = 'This registration has already been decided. The decision is sho
 const LINKED = 'It was linked to a Health ID that already existed'
 const NEW = 'A new Health ID was made for them.'
 const refusal = (status: number) => new HidApiError(status, 'Identity’s own text', { code: 'CONFLICT' })
-/** The emails a Health ID was sent to, and what was put on the sale or the request. */
+/** The emails a Health ID was sent to, and what was put on the sale. */
 const sent = () => api.enrollRegistration.mock.calls.map(call => call[2])
 const added = () => attachPatient.mock.calls.map(call => call.slice(1, 3))
 const settled = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
@@ -341,7 +304,7 @@ const ROWS: readonly Row[] = (['started here', 'opened by its ID'] as const).fla
 describe('what is emailed, and what goes on the sale, before anything more is pressed', () => {
   beforeEach(ada)
   it.each(ROWS.map(row => [`${row.from}, ${row.people} started here, “${row.press}” pressed, the decision ${row.decided} (${row.answers} answers)`, row] as const))('%s', async (_title, { from, people, press: choice, decided, answers }) => {
-    const [, , bill, , open] = PLACES[0]!
+    const [, bill, , open] = PLACES[0]!
     const here = from === 'started here'
     const before = here ? (people === 2 ? ['Efe'] : []) : people === 2 ? ['Bola', 'Efe'] : ['Bola']
     const decidedByOther = identity(answers, here ? [...before, 'Ada'] : before)
@@ -379,10 +342,10 @@ describe('what is emailed, and what goes on the sale, before anything more is pr
     expect(screen.getByText(`Health ID for ${name}`)).toBeTruthy()
     expect(document.querySelector('[data-receipt-print="health-id"]')?.textContent).toContain(`Health ID for${name}${hid}`)
     const why = decided !== 'mine' ? 'Their registration had already been decided' : here ? MORE : BY_ID
-    expect(screen.getByText(`${why}, so nothing has been added yet. ${differs ? `${differs} Ask the approver who decided it first. ` : ''}${cantBeUndone('sale')}`)).toBeTruthy()
+    expect(screen.getByText(`${why}, so nothing has been added yet. ${differs ? `${differs} Ask the approver who decided it first. ` : ''}${CANT_BE_UNDONE}`)).toBeTruthy()
     expect(button('Print slip')).toBeTruthy()
     expect(added()).toEqual([])
-    await act(async () => { fireEvent.click(button(yes('sale'))) })
+    await act(async () => { fireEvent.click(button(YES)) })
     expect(added()).toEqual([[bill, hid]])
     expect(sent()).toHaveLength(chosen ? 1 : 0)
   })
@@ -412,7 +375,7 @@ describe('the way there, who else was there, and the email: what is called befor
   beforeEach(ada)
   // Every place in turn: the rule is the form's, and each place's own tests of it are below.
   it.each(THERE.map((row, index) => [`${row.way}, ${row.other}, the email ${row.email} (${row.answers} answers), on ${PLACES[index % PLACES.length]![0]}`, row, PLACES[index % PLACES.length]!] as const))(
-    '%s', async (_title, { way, other, email, answers }, [, work, bill, , open]) => {
+    '%s', async (_title, { way, other, email, answers }, [, bill, , open]) => {
       const colleagues = way === 'a colleague’s, opened by its ID'
       identity(answers, colleagues ? ['Ada senior'] : other === 'another’s opened by its ID' ? ['Ada'] : ['Ada', 'Ada senior'])
       const first = email === 'corrected on the form' ? 'ada.old@example.test' : 'ada@example.test'
@@ -448,13 +411,13 @@ describe('the way there, who else was there, and the email: what is called befor
         if (colleagues) type(/^Email/, 'ada@example.test')
         await act(async () => { fireEvent.click(button('Send their Health ID')) })
       }
-      await heading(`Is this ${work} for Ada Example, born 2 Jan 1990?`)
+      await heading('Is this sale for Ada Example, born 2 Jan 1990?')
       expect({ sent: sent(), added: added() }).toEqual({ sent: ['ada@example.test'], added: [] })
       expect(api.enrollRegistration.mock.calls[0]?.[1]).toMatchObject({ caseId: CASE })
       const why = straight ? (other === 'another’s opened by its ID' ? ALSO : MORE) : way === 'opened by its ID' || colleagues ? BY_ID
         : way === 'gone back to' || email === 'another person’s on the form' ? 'You went back to their registration' : 'You pressed Check again for their registration'
-      expect(screen.getByText(`${why}, so nothing has been added yet. ${cantBeUndone(work)}`)).toBeTruthy()
-      await act(async () => { fireEvent.click(button(yes(work, 'HID-ZDEMYY'))) })
+      expect(screen.getByText(`${why}, so nothing has been added yet. ${CANT_BE_UNDONE}`)).toBeTruthy()
+      await act(async () => { fireEvent.click(button(YES)) })
       expect({ sent: sent(), added: added() }).toEqual({ sent: ['ada@example.test'], added: put })
     })
 })
@@ -462,7 +425,7 @@ describe('the way there, who else was there, and the email: what is called befor
 it('a mistyped Registration ID is nobody’s: the one person started after it goes through as before', async () => {
   ada()
   identity('new', ['Ada'])
-  const [, , bill, , open] = PLACES[0]!
+  const [, bill, , open] = PLACES[0]!
   await open()
   api.registrationCase.mockRejectedValueOnce(new HidApiError(404, 'Identity’s own text'))
   await press('Open a registration')
@@ -479,7 +442,7 @@ it('a mistyped Registration ID is nobody’s: the one person started after it go
 it('a registration that couldn’t be opened is nobody’s either: nothing of it was shown', async () => {
   ada()
   identity('new', ['Ada'])
-  const [, , bill, , open] = PLACES[0]!
+  const [, bill, , open] = PLACES[0]!
   await open()
   api.registrationCase.mockRejectedValueOnce(new HidApiError(503, 'Identity’s own text'))
   await press('Open a registration')
@@ -495,7 +458,7 @@ it('a registration that couldn’t be opened is nobody’s either: nothing of it
 
 it('someone started twice, and not sent either time, has one way back: the newer', async () => {
   identity('live', ['Ada'])
-  await PLACES[0]![4]()
+  await PLACES[0]![3]()
   await start('Ada')
   await press('Back')
   // Their address was put right, so Identity made another registration for them.
@@ -510,7 +473,7 @@ it('someone started twice, and not sent either time, has one way back: the newer
 
 it('a registration that was turned down hides no other of theirs', async () => {
   identity('live', ['Ada'])
-  await PLACES[0]![4]()
+  await PLACES[0]![3]()
   await start('Ada')
   await press('Back')
   api.registrationCase.mockImplementation(async (_facility: string, caseId: string) => ({ ...review('Ada', 'live', true), caseId, status: caseId === CASE ? 'rejected' : 'review_required' }))
@@ -527,7 +490,7 @@ it('a registration that was turned down hides no other of theirs', async () => {
 
 it('someone who turns out to have a Health ID already: an older registration of theirs isn’t said to be waiting', async () => {
   identity('live', ['Ada', 'Bola'])
-  await PLACES[0]![4]()
+  await PLACES[0]![3]()
   for (const first of ['Ada', 'Bola']) { await start(first); await press('Back') }
   // Decided meanwhile on another approver's screen, so the NIN check finds them now.
   const has = { ...DECISION.Y, caseId: IDS.Efe, status: 'resolved_existing_identity', version: 1, candidateCount: 0 }
@@ -541,7 +504,7 @@ it('someone who turns out to have a Health ID already: an older registration of 
 
 it('someone turned down twice: neither registration is said to be waiting', async () => {
   identity('live', ['Ada'])
-  await PLACES[0]![4]()
+  await PLACES[0]![3]()
   await start('Ada')
   await press('Back')
   // The first is turned down elsewhere, and so is the second, while it is on the screen.
@@ -557,7 +520,7 @@ it('someone turned down twice: neither registration is said to be waiting', asyn
 
 it('each possible match’s button says their date of birth too, as two can have one name', async () => {
   identity('new', ['Ada'])
-  await PLACES[0]![4]()
+  await PLACES[0]![3]()
   await start('Ada')
   await heading('They may already have a Health ID')
   const said = (name: string) => document.getElementById(button(`This is them: ${name}`).getAttribute('aria-describedby') ?? '')?.textContent
@@ -567,7 +530,7 @@ it('each possible match’s button says their date of birth too, as two can have
 it('one person whose mistyped date of birth is put right is asked about once more, in words that are true', async () => {
   ada()
   identity('new', ['Ada'])
-  await PLACES[0]![4]()
+  await PLACES[0]![3]()
   await fill('Ada')
   type(/^Date of birth/, '1990-01-20')
   api.resolveNin.mockRejectedValueOnce(new HidApiError(422, 'Identity’s own text', { code: 'NIN_VERIFICATION_FAILED' }))
@@ -576,14 +539,14 @@ it('one person whose mistyped date of birth is put right is asked about once mor
   await start('Ada')
   await decide('This is them: Ada Y Example')
   await heading('Is this sale for Ada Example, born 2 Jan 1990?')
-  expect(screen.getByText(`${MORE}, so nothing has been added yet. ${cantBeUndone('sale')}`)).toBeTruthy()
+  expect(screen.getByText(`${MORE}, so nothing has been added yet. ${CANT_BE_UNDONE}`)).toBeTruthy()
   expect([sent(), added()]).toEqual([['ada@example.test'], []])
 })
 
 it('an accepted decision that answers with another person than the one pressed is shown, and neither sent nor added', async () => {
   identity('new', ['Ada'])
   api.linkExistingRegistration.mockResolvedValue({ caseId: CASE, ...DECISION.X })
-  await PLACES[0]![4]()
+  await PLACES[0]![3]()
   await start('Ada')
   await decide('This is them: Ada Y Example')
   await heading('Their Health ID is HID-ZDEMXX')
@@ -595,7 +558,7 @@ it('an accepted decision that answers with another person than the one pressed i
 
 it.each(CHOICES)('a colleague linked someone the matches didn’t list (“%s” pressed): nobody can see whose it is, so it can’t be sent or used here', async choice => {
   ada()
-  const decidedByOther = await toChoice(choice, PLACES[0]![4])
+  const decidedByOther = await toChoice(choice, PLACES[0]![3])
   decidedByOther('Ada', 'unlisted')
   await decide(choice)
   await heading('Their Health ID is HID-ZDEMQQ')
@@ -614,7 +577,7 @@ it.each([['Go back to it', 'X'], ['opened by its ID', 'X'], ['Go back to it', 'u
   'Back from a Health ID that a colleague decided otherwise on, and to it again (%s, %s): still says whose it is, and to ask first', async (way, decision) => {
     ada()
     const decidedByOther = identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada')
     decidedByOther('Ada', decision)
     await decide('This is them: Ada Y Example')
@@ -648,7 +611,7 @@ describe('a registration decided meanwhile', () => {
 
   it.each(ways)('“%s” (%s answers), linked to someone else than the registered name: names them, and to ask that approver first', async (way, answers) => {
     const decidedByOther = identity(answers, ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada')
     await heading('They may already have a Health ID')
     decidedByOther('Ada', 'Y')
@@ -668,7 +631,7 @@ describe('a registration decided meanwhile', () => {
     const decidedByOther = identity(answers, ['Ada'])
     const same = { ...review('Ada', answers, true), candidates: [{ ...Y, fullName: 'ada  Example' }, X] }
     api.registrationCase.mockResolvedValueOnce(same)
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada')
     await heading('They may already have a Health ID')
     decidedByOther('Ada', 'Y')
@@ -682,7 +645,7 @@ describe('a registration decided meanwhile', () => {
 
   it.each(ways)('“%s” (%s answers), a new Health ID made: says so', async (way, answers) => {
     const decidedByOther = identity(answers, ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada')
     await heading('They may already have a Health ID')
     decidedByOther('Ada', 'new')
@@ -696,7 +659,7 @@ describe('a registration decided meanwhile', () => {
   it('linked here just now, not sent, and gone back to: it was staff’s own choice, so nobody else is asked first', async () => {
     identity('new', ['Ada'])
     api.enrollRegistration.mockRejectedValue(refusal(409))
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada')
     await decide('This is them: Ada Y Example')
     await screen.findByText('Health ID not sent')
@@ -708,8 +671,8 @@ describe('a registration decided meanwhile', () => {
     expect(document.body.textContent).not.toContain('Ask the approver')
   })
 
-  it.each(PLACES.flatMap(([where, work, , , open]) => (['new', 'live'] as const).map(answers => [answers, where, work, open] as const)))(
-    'opened by its Registration ID in a new form (%s answers, %s), linked: says that it can’t show whose, and to ask that approver first', async (answers, _where, work, open) => {
+  it.each(PLACES.flatMap(([where, , , open]) => (['new', 'live'] as const).map(answers => [answers, where, open] as const)))(
+    'opened by its Registration ID in a new form (%s answers, %s), linked: says that it can’t show whose, and to ask that approver first', async (answers, _where, open) => {
     identity(answers, [])('Ada', 'Y')
     await open()
     await press('Open a registration'); type(/^Registration ID/, CASE); fireEvent.click(button('Open'))
@@ -720,22 +683,22 @@ describe('a registration decided meanwhile', () => {
     expect((button('Send their Health ID') as HTMLButtonElement).type).toBe('button')
     fireEvent.click(button('Use HID-ZDEMYY without sending'))
     // Nobody is said to be its owner: not in the question, on the panel or on the slip, also once it is added.
-    await heading(`Is HID-ZDEMYY this ${work === 'sale' ? 'customer' : 'patient'}’s Health ID?`)
-    expect(screen.getByText(new RegExp(`${LINKED}. We can’t show here whose it is. Ask the approver who decided it first. ${cantBeUndone(work)}`))).toBeTruthy()
+    await heading('Is HID-ZDEMYY this customer’s Health ID?')
+    expect(screen.getByText(new RegExp(`${LINKED}. We can’t show here whose it is. Ask the approver who decided it first. ${CANT_BE_UNDONE}`))).toBeTruthy()
     const registered = () => {
       expect(screen.getByText('Registered as Ada Example')).toBeTruthy()
       expect(document.querySelector('[data-receipt-print="health-id"]')?.textContent).toContain('Registered asAda ExampleHID-ZDEMYY')
       expect(document.body.textContent).not.toMatch(/Health ID for ?Ada/)
     }
     registered()
-    await act(async () => { fireEvent.click(button(yes(work, 'HID-ZDEMYY'))) })
-    await screen.findByText(putOn(work))
+    await act(async () => { fireEvent.click(button(YES)) })
+    await screen.findByText(PUT_ON)
     registered()
   })
 
   it('opened by its Registration ID in a new form, a new Health ID: says so, and sending is the main button', async () => {
     identity('live', [])('Ada', 'new')
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await press('Open a registration'); type(/^Registration ID/, CASE); fireEvent.click(button('Open'))
     await heading('Their Health ID is HID-ZDENEW')
     expect(screen.getByText(`${DECIDED} ${NEW}`)).toBeTruthy()
@@ -750,7 +713,7 @@ describe('what staff chose, though its answer was lost', () => {
   /** Ada is started, "This is them: Ada Y Example" is pressed, and nothing comes of it that this form hears. */
   async function pressLost(answers: Answers) {
     const decidedByOther = identity(answers, ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada')
     api.linkExistingRegistration.mockRejectedValueOnce(new HidApiError(504, 'lost'))
     await decide('This is them: Ada Y Example')
@@ -771,7 +734,7 @@ describe('what staff chose, though its answer was lost', () => {
 
   it('refused, and it couldn’t be read again just then: what staff chose is remembered all the same', async () => {
     const decidedByOther = identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada')
     decidedByOther('Ada', 'X')
     api.registrationCase.mockRejectedValueOnce(new HidApiError(504, 'lost'))
@@ -837,7 +800,7 @@ describe('the same person started again after a colleague decided', () => {
     ['their name spelt right', () => type(/^First name/, 'Adah')],
   ] as const)('after it was said to be somebody else’s (%s): it is said again', async (_how, change) => {
     const decidedByOther = identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); decidedByOther('Ada', 'X'); await decide('This is them: Ada Y Example')
     await heading('Their Health ID is HID-ZDEMXX')
     await press('Back')
@@ -851,7 +814,7 @@ describe('the same person started again after a colleague decided', () => {
   })
 
   it.each(CHOICES)('after one nobody could see whose it is (“%s” pressed): it still can’t be sent or used', async choice => {
-    const decidedByOther = await toChoice(choice, PLACES[0]![4])
+    const decidedByOther = await toChoice(choice, PLACES[0]![3])
     decidedByOther('Ada', 'unlisted'); await decide(choice)
     await heading('Their Health ID is HID-ZDEMQQ')
     await press('Back')
@@ -866,7 +829,7 @@ describe('the same person started again after a colleague decided', () => {
     const none = { ...review('Ada', 'new', false), identityEvidence: 'none' }, linked = { ...DECISION.Y, caseId: CASE, identityEvidence: 'none' }
     api.registrationCase.mockResolvedValue(none)
     api.linkExistingRegistration.mockImplementation(async () => { api.registrationCase.mockResolvedValue(linked); return linked })
-    await PLACES[2]![4]()
+    await PLACES[2]![3]()
     await press('Open a registration'); type(/^Registration ID/, CASE); fireEvent.click(button('Open'))
     await heading('They may already have a Health ID')
     if (by === 'staff here') { await decide('This is them: Ada Y Example'); await heading('Their Health ID is HID-ZDEMYY'); await press(/^Use HID/); await press(/^No, leave/) } else await press('Back')
@@ -879,7 +842,7 @@ describe('the same person started again after a colleague decided', () => {
 
   it('one opened by its ID and sent from here: typed again, no way back to it is offered', async () => {
     identity('new', [])
-    await PLACES[2]![4]()
+    await PLACES[2]![3]()
     await openById('Ada')
     await decide('This is them: Ada Y Example')
     await heading('Their Health ID is HID-ZDEMYY')
@@ -897,7 +860,7 @@ describe('the same person started again after a colleague decided', () => {
     identity('new', [])
     const waits = { caseId: CASE, status: 'pending_new_identity_approval', version: 1, candidateCount: 0, identityEvidence: 'nin', fullName: 'Ada Example', dateOfBirth: '1990-01-02' }
     api.registrationCase.mockResolvedValue(waits)
-    await PLACES[2]![4]()
+    await PLACES[2]![3]()
     await press('Open a registration'); type(/^Registration ID/, CASE); fireEvent.click(button('Open'))
     await heading('They can have a new Health ID')
     await press('Back')
@@ -908,7 +871,7 @@ describe('the same person started again after a colleague decided', () => {
 
   it('with somebody else typed in between: it is said again', async () => {
     const decidedByOther = identity('live', ['Ada', 'Bola'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); decidedByOther('Ada', 'X'); await decide('This is them: Ada Y Example')
     await heading('Their Health ID is HID-ZDEMXX')
     await press('Back'); await start('Bola'); await press('Back')
@@ -919,7 +882,7 @@ describe('the same person started again after a colleague decided', () => {
 
   it.each(['the answer to what they chose was lost', 'they had only seen the matches'] as const)('and nothing was said of it yet (%s): it is said now', async how => {
     identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada')
     await heading('They may already have a Health ID')
     if (how !== 'they had only seen the matches') {
@@ -935,7 +898,7 @@ describe('the same person started again after a colleague decided', () => {
   })
 
   it.each([[CHOICES[0], 'Y'], [CHOICES[1], 'new']] as const)('and it is what staff chose themselves (%s): nobody else is to be asked', async (choice, decision) => {
-    await toChoice(choice, PLACES[0]![4])
+    await toChoice(choice, PLACES[0]![3])
     api.enrollRegistration.mockRejectedValue(refusal(409))
     await decide(choice)
     if (choice === 'Create Health ID') { await heading('Their Health ID is HID-ZDENEW'); type(/^Email/, 'ada@example.test'); fireEvent.click(button('Send their Health ID')) }
@@ -949,7 +912,7 @@ describe('the same person started again after a colleague decided', () => {
   })
 
   // Each place, and both kinds of answers: what was decided on the first registration is what counts, whatever staff type next.
-  describe.each(PLACES)('on %s', (_where, work, _bill, _subject, open) => {
+  describe.each(PLACES)('on %s', (_where, _bill, _subject, open) => {
     it.each(['live', 'new'] as const)('a colleague made them a new Health ID, after “This is them” was refused (%s answers): it is theirs, and it can be used', async answers => {
       const decidedByOther = identity(answers, ['Ada'])
       await open()
@@ -966,7 +929,7 @@ describe('the same person started again after a colleague decided', () => {
       expect(wayBack()).toEqual(['Ada Example’s registration was decided: Born 2 Jan 1990. Go back to it to see what was decided.'])
       await press(/^Go back to it/)
       fireEvent.click(await screen.findByRole('button', { name: 'Use HID-ZDENEW without sending' }))
-      await heading(`Is this ${work} for Ada Example, born 2 Jan 1990?`)
+      await heading('Is this sale for Ada Example, born 2 Jan 1990?')
       expect([sent(), added()]).toEqual([[], []])
     })
 
@@ -987,7 +950,7 @@ describe('the same person started again after a colleague decided', () => {
 
   it('the first registration can’t be read just then: nobody is said to be somebody else, the approver is asked first, and the way back stays', async () => {
     const decidedByOther = identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada')
     api.linkExistingRegistration.mockRejectedValueOnce(new HidApiError(503, 'busy'))
     await decide('This is them: Ada Y Example')
@@ -1004,7 +967,7 @@ describe('the same person started again after a colleague decided', () => {
 
   it('first opened by its Registration ID, then typed with another spelling: whose Health ID it is stays said', async () => {
     const decidedByOther = identity('live', [])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await openById('Ada'); decidedByOther('Ada', 'X'); await decide('This is them: Ada Y Example')
     await heading('Their Health ID is HID-ZDEMXX')
     await press('Back')
@@ -1017,7 +980,7 @@ describe('the same person started again after a colleague decided', () => {
 
   it('first opened by its Registration ID with nobody seeing whose it is, then typed with another spelling: that is still said', async () => {
     const decidedByOther = identity('live', [])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await openById('Ada'); decidedByOther('Ada', 'unlisted'); await decide('This is them: Ada Y Example')
     await heading('Their Health ID is HID-ZDEMQQ')
     await press('Back')
@@ -1030,7 +993,7 @@ describe('the same person started again after a colleague decided', () => {
 
   it('once theirs is sent, an earlier one of the same NIN with another spelling is not called unfinished', async () => {
     identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await press('Back')
     type(/^First name/, 'Adah')
     const pending = { caseId: ANOTHER, status: 'pending_new_identity_approval', version: 1, candidateCount: 0 }
@@ -1044,7 +1007,7 @@ describe('the same person started again after a colleague decided', () => {
 
   it('another person of the same name and another NIN keeps nothing of it', async () => {
     const decidedByOther = identity('live', ['Ada', 'Ada senior'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); decidedByOther('Ada', 'X'); await decide('This is them: Ada Y Example')
     await heading('Their Health ID is HID-ZDEMXX')
     await press('Back')
@@ -1066,11 +1029,11 @@ describe('somebody else in the form', () => {
   const NOTE = 'The details above changed, so the rest was emptied. Fill it in for this person, and ask if they agree.'
   const change = (label: RegExp, value: string) => { type(label, value); fireEvent.blur(box(label)) }
 
-  it.each(PLACES)('after “No”, the form is empty, on %s', async (_where, work, _bill, _subject, open) => {
+  it.each(PLACES)('after “No”, the form is empty, on %s', async (_where, _bill, _subject, open) => {
     identity('new', ['Ada'])
     await open()
     await start('Ada'); await decide('This is them: Ada Y Example')
-    fireEvent.click(await screen.findByRole('button', { name: `No, leave this ${work} as it is` }))
+    fireEvent.click(await screen.findByRole('button', { name: 'No, leave this sale as it is' }))
     await screen.findByLabelText(/^First name/)
     expect([/^First name/, /^Last name/, /^Date of birth/, /^NIN/].map(label => box(label).value)).toEqual(['', '', '', ''])
     expect(values()).toEqual(EMPTY)
@@ -1084,7 +1047,7 @@ describe('somebody else in the form', () => {
     ['their name and date of birth, then their NIN', [[/^First name/, 'Bola'], [/^Date of birth/, '1988-04-05'], [/^NIN/, '00000000001']]],
   ] as const)('%s changed: the email, phone, address, stated Health ID and consent are asked for again', async (_what, changes) => {
     identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await press('Back')
     expect(values()).toEqual(ADAS)
     for (const [label, value] of changes) change(label, value)
@@ -1097,7 +1060,7 @@ describe('somebody else in the form', () => {
   })
 
   it('details typed and never sent off are asked for again too', async () => {
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await fill('Ada')
     change(/^Last name/, 'Sample'); change(/^NIN/, '00000000001')
     expect(values()).toEqual(EMPTY)
@@ -1110,7 +1073,7 @@ describe('somebody else in the form', () => {
     ['the same name in other letters, and the date put right', [[/^First name/, ' ADA'], [/^Date of birth/, '1990-01-12']]],
   ] as const)('%s: it is the same person, and nothing is asked for again', async (_what, changes) => {
     identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await press('Back')
     for (const [label, value] of changes) change(label, value)
     expect(values()).toEqual(ADAS)
@@ -1126,7 +1089,7 @@ describe('somebody else in the form', () => {
     api.resolveNin.mockResolvedValue(pending)
     api.registrationCase.mockImplementation(async (facility: string, caseId: string) => (caseId === pending.caseId ? pending : read(facility, caseId)))
   }
-  it.each(PLACES.flatMap(([where, , , , open]) => (['new', 'live'] as const).map(answers => [answers, where, open] as const)))(
+  it.each(PLACES.flatMap(([where, , , open]) => (['new', 'live'] as const).map(answers => [answers, where, open] as const)))(
     'once theirs was started, another whole NIN is another person, though the name and the date of birth are the same (%s answers), on %s', async (answers, _where, open) => {
     identity(answers, ['Ada', 'Ada twin'])
     await open()
@@ -1149,7 +1112,7 @@ describe('somebody else in the form', () => {
     expect(screen.queryByText(NOTE)).toBeNull()
   })
 
-  it.each(PLACES.flatMap(([where, , , , open]) => (['new', 'live'] as const).map(answers => [answers, where, open] as const)))(
+  it.each(PLACES.flatMap(([where, , , open]) => (['new', 'live'] as const).map(answers => [answers, where, open] as const)))(
     'the NIN of one that was started, typed back over the next one’s: the form is for the first one again, with nothing of the next one’s (%s answers), on %s', async (answers, _where, open) => {
     const decidedByOther = identity(answers, ['Ada'])
     await open()
@@ -1168,7 +1131,7 @@ describe('somebody else in the form', () => {
     expect(box(/^Email/).value).toBe('ada@example.test')
   })
 
-  it.each(PLACES.flatMap(([where, , , , open]) => (['new', 'live'] as const).map(answers => [answers, where, open] as const)))(
+  it.each(PLACES.flatMap(([where, , , open]) => (['new', 'live'] as const).map(answers => [answers, where, open] as const)))(
     'the first one typed back whole over someone born on another day, and “Go back to it” pressed straight from the last box: their own email is in it (%s answers), on %s', async (answers, _where, open) => {
     const decidedByOther = identity(answers, ['Ada'])
     await open()
@@ -1190,7 +1153,7 @@ describe('somebody else in the form', () => {
     'a Create that %s: that NIN is somebody’s too, so another whole one is another person', async (_how, status) => {
     identity('live', ['Ada', 'Ada twin'])
     api.resolveNin.mockRejectedValueOnce(refusal(status))
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await screen.findByText('No Health ID yet')
     type(/^NIN/, TWINS)
     expect(values()).toEqual(EMPTY)
@@ -1199,7 +1162,7 @@ describe('somebody else in the form', () => {
 
   it('an email of theirs typed once the rest was cleared away goes with another whole NIN too', async () => {
     const decidedByOther = identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await press('Back')
     for (const label of CONTACT) type(label, '')
     fireEvent.click(agreed())
@@ -1215,7 +1178,7 @@ describe('somebody else in the form', () => {
   it('a NIN put right and then started with is theirs: once the next one’s details are typed over, it goes too', async () => {
     identity('live', ['Ada twin'])
     api.resolveNin.mockRejectedValueOnce(refusal(422))
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await screen.findByText('No Health ID yet')
     change(/^NIN/, TWINS)
     expect(values()).toEqual(ADAS)
@@ -1228,7 +1191,7 @@ describe('somebody else in the form', () => {
 
   it('what is typed for the new person stays, whatever else of theirs is typed after it', async () => {
     identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await press('Back')
     change(/^First name/, 'Bola'); change(/^Date of birth/, '1988-04-05'); change(/^NIN/, '00000000001')
     change(/^Email/, 'bola@example.test'); change(/^Phone/, '0803 999 0000')
@@ -1238,7 +1201,7 @@ describe('somebody else in the form', () => {
 
   it('only the name and the date of birth typed over: the NIN of the one before goes too, and is asked for', async () => {
     identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await press('Back')
     change(/^First name/, 'Bola'); change(/^Date of birth/, '1988-04-05')
     expect(values()).toEqual(EMPTY)
@@ -1251,7 +1214,7 @@ describe('somebody else in the form', () => {
 
   it('emptied once: a date of birth put right after it keeps what was given for the new person', async () => {
     identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await press('Back')
     change(/^First name/, 'Bola'); change(/^NIN/, '00000000001')
     expect(values()).toEqual(EMPTY)
@@ -1262,7 +1225,7 @@ describe('somebody else in the form', () => {
     expect(values()).toEqual(EMPTY)
   })
 
-  it.each(PLACES)('a wrong NIN put right after it was refused, with nothing started: nothing is asked for again, and the right one goes, on %s', async (_where, _work, _bill, _subject, open) => {
+  it.each(PLACES)('a wrong NIN put right after it was refused, with nothing started: nothing is asked for again, and the right one goes, on %s', async (_where, _bill, _subject, open) => {
     await open()
     api.resolveNin.mockRejectedValueOnce(refusal(422))
     await start('Ada')
@@ -1280,7 +1243,7 @@ describe('somebody else in the form', () => {
     ['two people with one birthday', [[/^First name/, 'Bola'], [/^NIN/, '00000000001']]],
     ['a father and a son of one name', [[/^Date of birth/, '1965-05-06'], [/^NIN/, '00000000003']]],
   ]
-  it.each(PLACES.flatMap(([where, , , , open]) => HALFWAY.map(([who, boxes]) => [who, where, boxes, open] as const)))(
+  it.each(PLACES.flatMap(([where, , , open]) => HALFWAY.map(([who, boxes]) => [who, where, boxes, open] as const)))(
     'a Create refused halfway to the next person doesn’t make the rest theirs: %s, on %s', async (_who, _where, boxes, open) => {
     identity('live', ['Ada'])
     await open()
@@ -1303,7 +1266,7 @@ describe('somebody else in the form', () => {
   })
 
   it('a wrong NIN refused first, then the name and the date of birth, each with a refused Create: emptied before the NIN', async () => {
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     api.resolveNin.mockRejectedValue(refusal(422))
     await start('Ada'); await screen.findByText('No Health ID yet')
     change(/^First name/, 'Bola')
@@ -1320,7 +1283,7 @@ describe('somebody else in the form', () => {
     identity('live', ['Ada'])
     const found = { ...DECISION.Y, caseId: IDS.Efe, status: 'resolved_existing_identity', version: 1, candidateCount: 0 }
     api.resolveNin.mockResolvedValue(found); api.registrationCase.mockResolvedValue(found)
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await heading('Their Health ID is HID-ZDEMYY'); await press('Back')
     change(/^First name/, 'Bola')
     await act(async () => { fireEvent.click(button('Create Health ID')) })
@@ -1329,11 +1292,11 @@ describe('somebody else in the form', () => {
     expect(values()).toEqual(EMPTY)
   })
 
-  it.each(PLACES)('“No” to someone else’s registration keeps the details of the person on the form, on %s', async (_where, work, _bill, _subject, open) => {
+  it.each(PLACES)('“No” to someone else’s registration keeps the details of the person on the form, on %s', async (_where, _bill, _subject, open) => {
     await open()
     await fill('Bola')
     await decideAdas('not sent')
-    fireEvent.click(await screen.findByRole('button', { name: `No, leave this ${work} as it is` }))
+    fireEvent.click(await screen.findByRole('button', { name: 'No, leave this sale as it is' }))
     await screen.findByLabelText(/^First name/)
     expect([/^First name/, /^Date of birth/, /^NIN/].map(label => box(label).value)).toEqual(['Bola', '1990-01-02', '00000000001'])
     expect(values()).toEqual(['bola@example.test', ...ADAS.slice(1)])
@@ -1341,7 +1304,7 @@ describe('somebody else in the form', () => {
 
   it('“No” with the next one’s name typed over Ada’s, and her NIN still there: the form stays as it is', async () => {
     identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await press('Back')
     change(/^First name/, 'Bola')
     await press(/^Go back to it/); await decide('This is them: Ada Y Example')
@@ -1351,7 +1314,7 @@ describe('somebody else in the form', () => {
 
   it('“No” to another of the same name and birth date, opened by her ID: a form with a NIN typed stays as it is', async () => {
     identity('new', [])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await fill('Ada')
     await openById('Ada'); await decide('This is them: Ada Y Example')
     await press('Use HID-ZDEMYY without sending'); await press(/^No, leave/)
@@ -1360,7 +1323,7 @@ describe('somebody else in the form', () => {
   })
 
   it('their sex goes too, where it is all that was given', async () => {
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await screen.findByLabelText(/^First name/)
     for (const [label, value] of [[/^First name/, 'Ada'], [/^Last name/, 'Example'], [/^Date of birth/, '1990-01-02'], [/^Sex/, 'female'], [/^NIN/, '00000000000']] as const) change(label, value)
     expect(box(/^Sex/).value).toBe('female')
@@ -1371,7 +1334,7 @@ describe('somebody else in the form', () => {
   it('after “No”, the same person typed again and gone back to: the email given with their registration is in the box', async () => {
     identity('live', ['Ada'])
     api.linkExistingRegistration.mockResolvedValue({ caseId: CASE, ...DECISION.Y })
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await press('Back')
     for (const [label, value] of [[/^Email/, ''], [/^Phone/, '']] as const) change(label, value)
     await press(/^Go back to it/)
@@ -1382,7 +1345,7 @@ describe('somebody else in the form', () => {
 
   it('changed and Create pressed at once, with no step out of the box: still asked for, and nothing sent off', async () => {
     identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await press('Back')
     type(/^First name/, 'Bola'); type(/^Date of birth/, '1988-04-05')
     api.resolveNin.mockClear()
@@ -1392,7 +1355,7 @@ describe('somebody else in the form', () => {
   })
 
   // jsdom lays nothing out: that the button stays where it is was seen in a browser. Here: that nothing is drawn until the press is over.
-  it.each(PLACES)('a button pressed straight from the box that was typed in stays where it is: the rest is emptied once the press is over, on %s', async (_where, _work, _bill, _subject, open) => {
+  it.each(PLACES)('a button pressed straight from the box that was typed in stays where it is: the rest is emptied once the press is over, on %s', async (_where, _bill, _subject, open) => {
     identity('live', ['Ada'])
     await open()
     await start('Ada'); await press('Back')
@@ -1417,7 +1380,7 @@ describe('somebody else in the form', () => {
 
   it.each([['they agreed', true], ['nobody was asked yet', false]] as const)(
     '“They agree” pressed straight from the box that was typed in, where %s: the page stays as it is until then, and the tick is the new person’s', async (_when, ticked) => {
-      await PLACES[0]![4]()
+      await PLACES[0]![3]()
       await fill('Ada')
       if (!ticked) fireEvent.click(agreed())
       change(/^First name/, 'Bola'); type(/^Date of birth/, '1988-04-05')
@@ -1445,7 +1408,7 @@ describe('somebody else in the form', () => {
     })
 
   it('a press that is let go somewhere else: the rest is emptied then', async () => {
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await fill('Ada')
     change(/^First name/, 'Bola'); type(/^Date of birth/, '1988-04-05')
     fireEvent.pointerDown(button('Create Health ID'))
@@ -1457,10 +1420,10 @@ describe('somebody else in the form', () => {
   })
 })
 
-describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
+describe.each(PLACES)('on %s', (_where, bill, _subject, open) => {
   beforeEach(ada)
   const bola = () => { customer.name = 'Bola Example' }
-  const question = `Is this ${work} for Ada Example, born 2 Jan 1990?`
+  const question = 'Is this sale for Ada Example, born 2 Jan 1990?'
 
   it.each([[CHOICES[0], 412], [CHOICES[1], 409]] as const)(
     'someone else decided otherwise first (%s): shows whose Health ID it is, and sends and adds nothing until each is pressed', async (choice, status) => {
@@ -1477,12 +1440,12 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
       expect(document.body.textContent).not.toMatch(/(Check|Type) their email(,| to)/)
       if (choice === 'Create Health ID') type(/^Email/, 'ada@example.test')
       fireEvent.click(button('Send their Health ID'))
-      const asked = await heading(`Is this ${work} for Ada X Example, born 3 Jan 1990?`)
+      const asked = await heading('Is this sale for Ada X Example, born 3 Jan 1990?')
       expect(asked).toBe(document.activeElement)
       // The question comes before the Health ID, so a small screen shows it.
       expect(asked.compareDocumentPosition(screen.getByText('Health ID for Ada X Example')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       expect([sent(), added()]).toEqual([['ada@example.test'], []])
-      await act(async () => { fireEvent.click(button(yes(work, 'HID-ZDEMXX'))) })
+      await act(async () => { fireEvent.click(button(YES)) })
       expect(added()).toEqual([[bill, 'HID-ZDEMXX']])
     })
 
@@ -1516,7 +1479,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     expect(screen.queryByText(/by its Registration ID/)).toBeNull()
     expect(sent()).toEqual(['ada@example.test'])
     expect(added()).toEqual([])
-    await act(async () => { fireEvent.click(button(`No, leave this ${work} as it is`)) })
+    await act(async () => { fireEvent.click(button('No, leave this sale as it is')) })
     expect(added()).toEqual([])
     expect(screen.getByRole('button', { name: 'Go back to it: Bola Example, born 2 Jan 1990' })).toBeTruthy()
   })
@@ -1562,7 +1525,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     await decide('This is them: Ada Y Example')
     await heading(question)
     await settled()
-    expect(screen.getByText(`${other === 'another’s opened by its ID' ? ALSO : MORE}, so nothing has been added yet. ${cantBeUndone(work)}`)).toBeTruthy()
+    expect(screen.getByText(`${other === 'another’s opened by its ID' ? ALSO : MORE}, so nothing has been added yet. ${CANT_BE_UNDONE}`)).toBeTruthy()
     expect([sent(), added()]).toEqual([['ada@example.test'], []])
   })
 
@@ -1595,7 +1558,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     fireEvent.click(button('Send their Health ID'))
     await heading(question)
     expect(sent().slice(before)).toEqual(['ada@example.test'])
-    await press(`No, leave this ${work} as it is`)
+    await press('No, leave this sale as it is')
     expect(wayBack()).toEqual([BOLA])
     expect(added()).toEqual([])
   })
@@ -1609,7 +1572,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     await decide('This is them: Ada Y Example')
     await heading('Their Health ID is HID-ZDEMYY')
     await press('Send their Health ID')
-    await press(`No, leave this ${work} as it is`)
+    await press('No, leave this sale as it is')
     if (how === 'Create again') await start('Ada')
     else { await press('Open a registration'); type(/^Registration ID/, CASE); fireEvent.click(button('Open')) }
     await heading('Their Health ID is HID-ZDEMYY')
@@ -1678,7 +1641,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     if (how === 'lost') {
       await screen.findByText('Their Health ID may not have been sent')
       await press('Use HID-ZDENEW without sending')
-      await press(`No, leave this ${work} as it is`)
+      await press('No, leave this sale as it is')
     } else {
       await screen.findByText('Their Health ID is made')
       await press('Back')
@@ -1703,7 +1666,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     expect(screen.getByText('For Ada Example, born 6 May 1965')).toBeTruthy()
     expect((screen.getByLabelText(/^Email/) as HTMLInputElement).value).toBe('ada.senior@example.test')
     fireEvent.click(button('Send their Health ID'))
-    expect(await heading(`Is this ${work} for Ada Example, born 6 May 1965?`)).toBeTruthy()
+    expect(await heading('Is this sale for Ada Example, born 6 May 1965?')).toBeTruthy()
     expect([sent(), added()]).toEqual([['ada.senior@example.test'], []])
   })
 
@@ -1761,7 +1724,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     expect(added()).toEqual([[bill, 'HID-ZDEMYY']])
   })
 
-  it(`the ${work} isn’t added at first: Try again keeps the focus on their Health ID`, async () => {
+  it('the sale isn’t added at first: Try again keeps the focus on their Health ID', async () => {
     nobodyMatches()
     attachPatient.mockResolvedValueOnce({ ok: false, error: 'We couldn’t add it. Try again.' })
     bola()
@@ -1791,14 +1754,14 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
 
 // ---- Once it is added, and when the next customer is there first ----
 const SALE_PLACES = [PLACES[1]!, PLACES[2]!]
-describe.each(SALE_PLACES)('once it is added, on %s', (where, _work, bill, _subject, open) => {
+describe.each(SALE_PLACES)('once it is added, on %s', (where, bill, _subject, open) => {
   it.each(['at once', 'after Yes'] as const)('(%s) the Health ID and its slip stay, with the focus, until staff close them', async how => {
     if (how === 'at once') api.registrationCase.mockResolvedValue({ caseId: CASE, status: 'pending_new_identity_approval', version: 1, candidateCount: 0 })
     api.resolveNin.mockResolvedValue({ caseId: CASE, status: 'pending_new_identity_approval', version: 1, candidateCount: 0 })
     await open()
     if (how === 'at once') await start('Bola')
-    else { await decideAdas('not sent'); await press(yes('sale')) }
-    expect(await screen.findByText(putOn('sale'))).toBeTruthy()
+    else { await decideAdas('not sent'); await press(YES) }
+    expect(await screen.findByText(PUT_ON)).toBeTruthy()
     expect(added()).toEqual([[bill, 'HID-ZDEMAA']])
     expect(screen.getByText('HID-ZDEMAA', { selector: 'p.tabular' })).toBeTruthy()
     expect(button('Print slip')).toBeTruthy()
@@ -1810,8 +1773,8 @@ describe.each(SALE_PLACES)('once it is added, on %s', (where, _work, bill, _subj
   })
 })
 
-// ---- The name and the age on the sale or the request ----
-describe('the name and the age on the sale or the request', () => {
+// ---- The name on the sale ----
+describe('the name on the sale', () => {
   beforeEach(() => {
     const pending = { caseId: CASE, status: 'pending_new_identity_approval', version: 1, candidateCount: 0 }
     api.resolveNin.mockResolvedValue(pending); api.registrationCase.mockResolvedValue(pending)
@@ -1826,24 +1789,13 @@ describe('the name and the age on the sale or the request', () => {
     await start('Ada')
     if (!why) { await waitFor(() => expect(added()).toEqual([['bill-of-bola', 'HID-ZDEMAA']])); return }
     await heading('Is this sale for Ada Example, born 2 Jan 1990?')
-    expect(screen.getByText(`${why}, so nothing has been added yet. ${cantBeUndone('sale')}`)).toBeTruthy()
-    expect([sent(), added()]).toEqual([['ada@example.test'], []])
-  })
-
-  it.each([[0, false], [1, true], [-1, true], [30, true]] as const)('a lab request %s years from their age: asked %s', async (off, asks) => {
-    customer.name = 'Ada Example'; customer.born = `${1990 - off}-01-02`
-    await PLACES[3]![4]()
-    await start('Ada')
-    if (!asks) { await waitFor(() => expect(added()).toEqual([['lab-bill-of-bola', 'HID-ZDEMAA']])); return }
-    await heading('Is this request for Ada Example, born 2 Jan 1990?')
-    const age = ageInYears('1990-01-02')!
-    expect(screen.getByText(`The age on this request is ${age + off}, not ${age}, so nothing has been added yet. Adding this request to their Health ID can’t be undone.`)).toBeTruthy()
+    expect(screen.getByText(`${why}, so nothing has been added yet. ${CANT_BE_UNDONE}`)).toBeTruthy()
     expect([sent(), added()]).toEqual([['ada@example.test'], []])
   })
 })
 
 // ---- The email of each ----
-describe.each(PLACES)('an email put right on the form, on %s', (_where, work, _bill, _subject, open) => {
+describe.each(PLACES)('an email put right on the form, on %s', (_where, _bill, _subject, open) => {
   beforeEach(ada)
   const emailBox = () => (screen.getByLabelText(/^Email/) as HTMLInputElement).value
   const goBack = async () => { await press(/^Go back to it/); await heading('Their Health ID is HID-ZDEMYY') }
@@ -1857,7 +1809,7 @@ describe.each(PLACES)('an email put right on the form, on %s', (_where, work, _b
     await goBack()
     expect(emailBox()).toBe('ada.right@example.test')
     await press('Use HID-ZDEMYY without sending')
-    await press(`No, leave this ${work} as it is`)
+    await press('No, leave this sale as it is')
     await waitFor(() => expect(emailBox()).toBe(''))
     await goBack()
     expect(emailBox()).toBe('ada.right@example.test')
@@ -1871,7 +1823,7 @@ describe('whose email is in the box', () => {
   const box = () => (screen.getByLabelText(/^Email/) as HTMLInputElement).value
   const toBox = async () => { await press(back); await decideOnce(); await heading('Their Health ID is HID-ZDEMYY') }
   const decideOnce = async () => { if (await screen.findByRole('heading', { name: /^(They may already|Their Health ID is)/ }).then(at => at.textContent!.startsWith('They may'))) await decide('This is them: Ada Y Example') }
-  beforeEach(async () => { ada(); identity('live', ['Ada', 'Bola']); await PLACES[0]![4](); await start('Ada', 'ada.old@example.test'); await press('Back') })
+  beforeEach(async () => { ada(); identity('live', ['Ada', 'Bola']); await PLACES[0]![3](); await start('Ada', 'ada.old@example.test'); await press('Back') })
 
   it('one left beside their details on the form isn’t theirs while the box hasn’t shown it', async () => {
     await fill('Ada', 'bola@example.test')
@@ -1907,7 +1859,7 @@ describe('a sale left and opened again', () => {
     show()
     await press('Give them a Health ID'); await start('Ada'); await decide('This is them: Ada Y Example')
     await heading('Is this sale for Ada Example, born 2 Jan 1990?')
-    expect(screen.getByText(`A Health ID was started on this sale before, so nothing has been added yet. ${cantBeUndone('sale')}`)).toBeTruthy()
+    expect(screen.getByText(`A Health ID was started on this sale before, so nothing has been added yet. ${CANT_BE_UNDONE}`)).toBeTruthy()
     expect(added()).toEqual([])
   })
 
@@ -1937,17 +1889,20 @@ describe('a sale left and opened again', () => {
   })
 })
 
-// ---- Before the next sale or request takes the form away ----
-const NEXT = [[PLACES[1]!, 'New sale', /^Add: Oral rehydration salts/], [PLACES[3]!, 'New request', /^Add: Full blood count/]] as const
-describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, first) => {
-  const dialog = () => screen.findByRole('dialog', { name: `${next}?` })
+// ---- Before the next sale takes the form away ----
+/** Sell, once the sale is complete: “New sale” goes on to the next one. */
+const SELL = PLACES[1]!
+describe('Sell: “New sale” asks first', () => {
+  const [, bill, , open] = SELL
+  const first = /^Add: Oral rehydration salts/
+  const dialog = () => screen.findByRole('dialog', { name: 'New sale?' })
   beforeEach(ada)
 
   it('while a registration started here waits: with its Registration ID, and only then goes on', async () => {
     identity('live', ['Ada', 'Bola'])
     await open()
     await start('Ada')
-    fireEvent.click(button(next))
+    fireEvent.click(button('New sale'))
     const asked = await dialog()
     expect(asked.textContent).toContain('This registration isn’t finished. Copy its Registration ID or write it down, to open it again.')
     expect(asked.textContent).toContain(`Ada Example, born 2 Jan 1990Registration ID${CASE}`)
@@ -1956,12 +1911,12 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     await heading('They may already have a Health ID')
     // Back on the form, and with another waiting too: both are there.
     await press('Back'); await start('Bola'); await press('Back')
-    fireEvent.click(button(next))
+    fireEvent.click(button('New sale'))
     const both = await dialog()
     expect(both.textContent).toContain('These registrations aren’t finished. Copy their Registration IDs or write them down, to open them again.')
     expect(within(both).getAllByRole('button', { name: /^Copy the Registration ID of/ }).map(copy => copy.getAttribute('aria-label'))).toEqual([
       'Copy the Registration ID of Ada Example, born 2 Jan 1990', 'Copy the Registration ID of Bola Example, born 2 Jan 1990'])
-    fireEvent.click(within(both).getByRole('button', { name: next }))
+    fireEvent.click(within(both).getByRole('button', { name: 'New sale' }))
     expect(await screen.findByRole('button', { name: first })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -1969,8 +1924,8 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
   it('while “Is this for…?” is not answered', async () => {
     await open()
     await decideAdas('sent')
-    fireEvent.click(button(next))
-    expect((await dialog()).textContent).toContain(`You haven’t said whether this ${work} is for Ada Example, born 2 Jan 1990. If you go on, it stays without a Health ID.`)
+    fireEvent.click(button('New sale'))
+    expect((await dialog()).textContent).toContain('You haven’t said whether this sale is for Ada Example, born 2 Jan 1990. If you go on, it stays without a Health ID.')
     expect(added()).toEqual([])
   })
 
@@ -1979,9 +1934,9 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     await open()
     await press('Open a registration'); type(/^Registration ID/, CASE); fireEvent.click(button('Open'))
     await press('Use HID-ZDEMYY without sending')
-    fireEvent.click(button(next))
+    fireEvent.click(button('New sale'))
     const asked = (await dialog()).textContent
-    expect(asked).toContain(`You haven’t said whether HID-ZDEMYY is this ${work === 'sale' ? 'customer' : 'patient'}’s Health ID. If you go on, this ${work} stays without one.`)
+    expect(asked).toContain('You haven’t said whether HID-ZDEMYY is this customer’s Health ID. If you go on, this sale stays without one.')
     expect(asked).not.toContain('for Ada Example')
     expect(added()).toEqual([])
   })
@@ -1990,7 +1945,7 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     api.resolveNin.mockReturnValue(new Promise(() => {}))
     await open()
     await start('Ada')
-    fireEvent.click(button(next))
+    fireEvent.click(button('New sale'))
     expect((await dialog()).textContent).toContain('Health ID hasn’t answered yet. Wait for the answer first.')
   })
 
@@ -2000,7 +1955,7 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     api.resolveNin.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
     await open()
     await start('Ada')
-    fireEvent.click(button(next))
+    fireEvent.click(button('New sale'))
     const asked = await dialog()
     await waitFor(() => expect(asked.contains(document.activeElement)).toBe(true))
     await act(async () => { answer(review('Ada', 'live', true)) })
@@ -2020,7 +1975,7 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     api.resolveNin.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
     await open()
     await start('Ada')
-    const go = button(next)
+    const go = button('New sale')
     hold(go)
     await act(async () => { answer(review('Ada', 'live', true)) }); await settled()
     expect(screen.queryByText('They may already have a Health ID')).toBeNull()
@@ -2038,9 +1993,9 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     api.enrollRegistration.mockReturnValue(new Promise(resolve => { answer = resolve }))
     await open()
     await start('Ada')
-    fireEvent.click(button(next))
+    fireEvent.click(button('New sale'))
     const asked = await dialog()
-    const go = within(asked).getByRole('button', { name: next })
+    const go = within(asked).getByRole('button', { name: 'New sale' })
     hold(go)
     await act(async () => { answer({ patientId: PATIENT, hid: 'HID-ZDEMAA', contactVerificationRequired: true, replayed: false }) }); await settled()
     expect(asked.textContent).toContain('Health ID hasn’t answered yet. Wait for the answer first.')
@@ -2057,11 +2012,11 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     api.enrollRegistration.mockReturnValue(new Promise(resolve => { answer = resolve }))
     await open()
     await start('Ada')
-    fireEvent.click(button(next))
+    fireEvent.click(button('New sale'))
     const asked = await dialog()
     await waitFor(() => expect(asked.contains(document.activeElement)).toBe(true))
     await act(async () => { answer({ patientId: PATIENT, hid: 'HID-ZDEMAA', contactVerificationRequired: true, replayed: false }) })
-    await screen.findByText(putOn(work))
+    await screen.findByText(PUT_ON)
     expect(asked.contains(document.activeElement)).toBe(true)
     expect(within(asked).getAllByRole('status').map(status => status.textContent)).toContain('Everything here is finished.')
   })
@@ -2072,13 +2027,13 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     await open()
     await start('Ada'); await decide('This is them: Ada Y Example')
     await screen.findByText('It couldn’t be added. Try again.')
-    fireEvent.click(button(next))
+    fireEvent.click(button('New sale'))
     const asked = await dialog()
-    expect(asked.textContent).toContain(work === 'sale' ? 'This sale isn’t under their name yet. If you go on now, it may stay that way.' : 'This request isn’t on their Health ID yet. If you go on now, it may stay without one.')
+    expect(asked.textContent).toContain('This sale isn’t under their name yet. If you go on now, it may stay that way.')
     fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }))
     await press('Try again')
-    await screen.findByText(putOn(work))
-    fireEvent.click(button(next))
+    await screen.findByText(PUT_ON)
+    fireEvent.click(button('New sale'))
     expect(await screen.findByRole('button', { name: first })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -2086,18 +2041,18 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
   it('after the answer to putting it there was lost: never that it isn’t, as it may be, and to press Try again first', async () => {
     identity('live', ['Ada'])
     attachPatient.mockResolvedValueOnce({ ok: false, error: 'Couldn’t reach Health ID. Check the connection and try again.', status: 0 })
-    const unknown = work === 'sale' ? 'We don’t know yet if this sale is under their name' : 'We don’t know yet if this request is on their Health ID'
+    const unknown = 'We don’t know yet if this sale is under their name'
     await open()
     await start('Ada'); await decide('This is them: Ada Y Example')
     expect(await screen.findByText(unknown)).toBeTruthy()
-    fireEvent.click(button(next))
+    fireEvent.click(button('New sale'))
     const asked = await dialog()
     expect(asked.textContent).toContain(`${unknown}. Press Try again first.`)
     expect(asked.textContent).not.toContain('isn’t')
     fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }))
     await press('Try again')
-    await screen.findByText(putOn(work))
-    fireEvent.click(button(next))
+    await screen.findByText(PUT_ON)
+    fireEvent.click(button('New sale'))
     expect(await screen.findByRole('button', { name: first })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -2105,14 +2060,14 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
   it('and it stays unknown after an answer that says nothing of the one before it', async () => {
     identity('live', ['Ada'])
     attachPatient.mockResolvedValueOnce({ ok: false, error: 'x', status: 0 }).mockResolvedValueOnce({ ok: false, notAvailable: true, error: 'Not here.' })
-    const unknown = work === 'sale' ? 'We don’t know yet if this sale is under their name' : 'We don’t know yet if this request is on their Health ID'
+    const unknown = 'We don’t know yet if this sale is under their name'
     await open()
     await start('Ada'); await decide('This is them: Ada Y Example')
     await screen.findByText(unknown)
     await press('Try again')
     await waitFor(() => expect(attachPatient).toHaveBeenCalledTimes(2)); await settled()
     expect(screen.getByText(unknown)).toBeTruthy()
-    fireEvent.click(button(next))
+    fireEvent.click(button('New sale'))
     expect((await dialog()).textContent).toContain(`${unknown}. Press Try again first.`)
   })
 
@@ -2125,7 +2080,7 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     await start('Ada'); await decide('This is them: Ada Y Example')
     if (when !== 'the first time') await press('Try again')
     await waitFor(() => expect(attachPatient).toHaveBeenCalledTimes(when === 'the first time' ? 1 : 2))
-    fireEvent.click(button(next))
+    fireEvent.click(button('New sale'))
     const asked = await dialog()
     expect(asked.textContent).toContain('Health ID hasn’t answered yet. Wait for the answer first.')
     expect(asked.textContent).not.toContain('isn’t')
@@ -2141,11 +2096,11 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     await start('Ada'); await decide('This is them: Ada Y Example')
     await waitFor(() => expect(attachPatient).toHaveBeenCalled())
     // Pressed in the same moment as the words appear, before anything else can run.
-    const said = putOn(work)
+    const said = PUT_ON
     const pressed = new Promise<void>(resolve => {
       const seen = new MutationObserver(() => {
         if (!document.body.textContent?.includes(said)) return
-        seen.disconnect(); fireEvent.click(button(next)); resolve()
+        seen.disconnect(); fireEvent.click(button('New sale')); resolve()
       })
       seen.observe(document.body, { childList: true, subtree: true, characterData: true })
     })
@@ -2160,14 +2115,14 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     if (how === 'can’t be added here') attachPatient.mockResolvedValue({ ok: false, notAvailable: true, error: 'Not here.' })
     await open()
     await start('Ada')
-    if (how === 'can’t be added here') { await decide('This is them: Ada Y Example'); await screen.findByText(/^This sale stays on its receipt only|^This request couldn’t be put on their Health ID here/) }
+    if (how === 'can’t be added here') { await decide('This is them: Ada Y Example'); await screen.findByText(/^This sale stays on its receipt only/) }
     else {
       await press('Back'); await press(/^Go back to it/); await decide('This is them: Ada Y Example')
-      await press('Send their Health ID'); await press(`No, leave this ${work} as it is`)
+      await press('Send their Health ID'); await press('No, leave this sale as it is')
       await start('Ada')
       await heading('Their Health ID is HID-ZDEMYY')
     }
-    fireEvent.click(button(next))
+    fireEvent.click(button('New sale'))
     expect(await screen.findByRole('button', { name: first })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -2177,9 +2132,9 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     await open()
     await start('Bola'); await press('Back')
     await start('Ada'); await decide('This is them: Ada Y Example')
-    await press(yes(work, 'HID-ZDEMYY'))
-    await screen.findByText(putOn(work))
-    fireEvent.click(button(next))
+    await press(YES)
+    await screen.findByText(PUT_ON)
+    fireEvent.click(button('New sale'))
     const asked = await dialog()
     expect(asked.textContent).toContain(`Bola Example, born 2 Jan 1990Registration ID${IDS.Bola}`)
     expect(asked.textContent).not.toContain(CASE)
@@ -2194,8 +2149,8 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
     api.resolveNin.mockResolvedValue(pending); api.registrationCase.mockResolvedValue(pending)
     type(/^Phone/, '0803 765 4321')
     await act(async () => { fireEvent.click(button('Create Health ID')) })
-    await screen.findByText(putOn(work))
-    fireEvent.click(button(next))
+    await screen.findByText(PUT_ON)
+    fireEvent.click(button('New sale'))
     expect(await screen.findByRole('button', { name: first })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -2203,53 +2158,15 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
   it.each(['nobody started', 'theirs added'] as const)('goes on at once where nothing is left to do (%s)', async how => {
     identity('live', ['Ada'])
     await open()
-    if (how === 'theirs added') { await start('Ada'); await decide('This is them: Ada Y Example'); await screen.findByText(putOn(work)) }
-    fireEvent.click(button(next))
+    if (how === 'theirs added') { await start('Ada'); await decide('This is them: Ada Y Example'); await screen.findByText(PUT_ON) }
+    fireEvent.click(button('New sale'))
     expect(await screen.findByRole('button', { name: first })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
 
-it('an answer to the lab’s request before this one goes on that one, and this one’s “New request” still asks about its own', async () => {
-  ada()
-  identity('live', ['Ada', 'Bola'])
-  let answer: () => void = () => {}
-  const late = { caseId: IDS.Ada, status: 'pending_new_identity_approval', version: 1, candidateCount: 0 }
-  api.resolveNin.mockReturnValueOnce(new Promise(resolve => { answer = () => { api.registrationCase.mockResolvedValueOnce(late); resolve(late) } }))
-  await PLACES[3]![4]()
-  await start('Ada')
-  fireEvent.click(button('New request'))
-  fireEvent.click(within(await screen.findByRole('dialog', { name: 'New request?' })).getByRole('button', { name: 'New request' }))
-  customer.name = 'Bola Example'
-  commerceApi.labWalkIn = async () => ok({ workItemIds: ['w-new'], bill: sale({ id: 'lab-bill-two', number: 'B-000124', source: 'lab' }) })
-  await makeLabRequest()
-  await start('Bola'); await press('Back')
-  await act(async () => { answer() })
-  await waitFor(() => expect(added()).toEqual([['lab-bill-of-bola', 'HID-ZDENEW']]))
-  await settled()
-  fireEvent.click(button('New request'))
-  expect((await screen.findByRole('dialog', { name: 'New request?' })).textContent).toContain(`Bola Example, born 2 Jan 1990Registration ID${IDS.Bola}`)
-})
-
-it('the lab’s “Open work list” asks first too, and goes on at once where nothing is left to do', async () => {
-  ada()
-  identity('live', ['Ada'])
-  await PLACES[3]![4]()
-  await start('Ada')
-  fireEvent.click(button('Open work list'))
-  const asked = await screen.findByRole('dialog', { name: 'Open work list?' })
-  expect(asked.textContent).toContain(`Ada Example, born 2 Jan 1990Registration ID${CASE}`)
-  expect(nav.to).not.toHaveBeenCalled()
-  fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }))
-  await decide('This is them: Ada Y Example')
-  await screen.findByText('This request is on their Health ID.')
-  fireEvent.click(button('Open work list'))
-  expect(screen.queryByRole('dialog')).toBeNull()
-  expect(nav.to).toHaveBeenCalledTimes(1)
-})
-
-it('the lab’s form opens with the focus on its own title', async () => {
-  await PLACES[3]![4]()
+it.each(PLACES)('the form opens with the focus on its own title, on %s', async (_where, _bill, _subject, open) => {
+  await open()
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Give them a Health ID' }))
 })
 
@@ -2271,7 +2188,7 @@ describe('the next customer', () => {
   it('on Sell, a Health ID added late goes on its own sale and leaves the one on screen', async () => {
     let answer: (value: object) => void = () => {}
     api.enrollRegistration.mockReturnValue(new Promise(resolve => { answer = resolve }))
-    await PLACES[1]![4]()
+    await PLACES[1]![3]()
     await start('Bola')
     await sellToChidi(true)
     await act(async () => { answer({ patientId: PATIENT, hid: 'HID-ZDEMAA', contactVerificationRequired: true, replayed: false }) })
@@ -2282,10 +2199,29 @@ describe('the next customer', () => {
     expect((commerceApi.handOverSale as ReturnType<typeof vi.fn>).mock.calls[0]?.[1]).toBe('bill-of-chidi')
   })
 
+  it('on Sell, a late answer for the sale before goes on that one, and this one’s “New sale” still asks about its own', async () => {
+    customer.name = 'Ada Example'
+    identity('live', ['Ada', 'Bola'])
+    let answer: () => void = () => {}
+    const late = { caseId: IDS.Ada, status: 'pending_new_identity_approval', version: 1, candidateCount: 0 }
+    api.resolveNin.mockReturnValueOnce(new Promise(resolve => { answer = () => { api.registrationCase.mockResolvedValueOnce(late); resolve(late) } }))
+    await SELL[3]()
+    await start('Ada')
+    await sellToChidi(true)
+    await press('Handed over')
+    await press('Give them a Health ID')
+    await start('Bola'); await press('Back')
+    await act(async () => { answer() })
+    await waitFor(() => expect(added()).toEqual([['bill-of-bola', 'HID-ZDENEW']]))
+    await settled()
+    fireEvent.click(button('New sale'))
+    expect((await screen.findByRole('dialog', { name: 'New sale?' })).textContent).toContain(`Bola Example, born 2 Jan 1990Registration ID${IDS.Bola}`)
+  })
+
   it('on Sell, the Health ID left on screen is gone from the next sale, which can have its own', async () => {
-    await PLACES[1]![4]()
+    await PLACES[1]![3]()
     await start('Bola')
-    await screen.findByText(putOn('sale'))
+    await screen.findByText(PUT_ON)
     await sellToChidi()
     expect(document.body.textContent).not.toContain('HID-ZDEMAA')
     await press('Handed over')
@@ -2329,7 +2265,7 @@ const EARLIER = '2026-01-05T09:15:00Z'
 /** One read for each state they wait in. The first before the second, which it moves to once a match is found. */
 const mineRead = ['pending_new_identity_approval', 'review_required'].map(status => [expect.anything(), { view: 'mine', status, limit: 100 }, expect.anything()])
 
-describe.each(PLACES)('the registrations a member started and didn’t finish, on %s', (_where, work, bill, _subject, open) => {
+describe.each(PLACES)('the registrations a member started and didn’t finish, on %s', (_where, bill, _subject, open) => {
   beforeEach(ada)
   it.each(['new', 'live'] as const)('“Open a registration” lists them, read only then, and opens one as every other way back does (%s answers)', async answers => {
     const decidedByOther = identity(answers, ['Ada', 'Bola', 'Efe'])
@@ -2356,11 +2292,11 @@ describe.each(PLACES)('the registrations a member started and didn’t finish, o
     expect(document.body.textContent).not.toContain('If someone else started this registration')
     type(/^Email/, 'ada@example.test')
     fireEvent.click(button('Send their Health ID'))
-    await heading(`Is this ${work} for Ada Example, born 2 Jan 1990?`)
-    expect(screen.getByText(`You opened their registration from the ones you started, so nothing has been added yet. ${cantBeUndone(work)}`)).toBeTruthy()
-    expect(api.enrollRegistration.mock.calls[0]?.[3]).toBe(`At the ${work === 'sale' ? 'pharmacy' : 'lab'}: opened again by the member who started it, to send them their Health ID.`)
+    await heading('Is this sale for Ada Example, born 2 Jan 1990?')
+    expect(screen.getByText(`You opened their registration from the ones you started, so nothing has been added yet. ${CANT_BE_UNDONE}`)).toBeTruthy()
+    expect(api.enrollRegistration.mock.calls[0]?.[3]).toBe('At the pharmacy: opened again by the member who started it, to send them their Health ID.')
     expect([sent(), added()]).toEqual([['ada@example.test'], []])
-    await press(`No, leave this ${work} as it is`)
+    await press('No, leave this sale as it is')
     // Sent from here: nothing offers it again.
     expect(wayBack()).toEqual([])
   })
@@ -2400,7 +2336,7 @@ describe('the registration offered after Create', () => {
   beforeEach(ada)
   it.each([0, 408, 409, 500, 503])('after %s it is, with what is said today', async status => {
     identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     lostWith(status)
     await start('Ada')
     const says = (await notMade()).textContent!
@@ -2410,7 +2346,7 @@ describe('the registration offered after Create', () => {
 
   it('it is in a browser that can’t set a time limit by itself too', async () => {
     identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     // Safari before 16.
     const limit = AbortSignal.timeout
     Object.defineProperty(AbortSignal, 'timeout', { configurable: true, value: undefined })
@@ -2424,7 +2360,7 @@ describe('the registration offered after Create', () => {
   it('one of another day says which day', async () => {
     identity('live', ['Ada'])
     begun.set(CASE, '2026-01-05T09:15:00Z')
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     api.resolveNin.mockRejectedValueOnce(refusal(409))
     await start('Ada')
     expect((await notMade()).textContent).toContain('You started a registration for someone with this name and date of birth on 5 Jan 2026. Check that it is the same person before you go on.')
@@ -2437,7 +2373,7 @@ describe('the registration offered after Create', () => {
   ])('one %s isn’t: the words stay as they are today', async (_how, item) => {
     identity('live', ['Ada'])
     api.listRegistrationCases.mockImplementation(async (_facility: string, { status }: { status?: string }) => ({ view: 'mine', nextCursor: null, cases: status === item.status ? [item] : [] }))
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     api.resolveNin.mockRejectedValueOnce(new HidApiError(504, 'lost'))
     await start('Ada')
     expect((await notMade()).textContent).not.toMatch(/was started|You started|Go back to it/)
@@ -2447,7 +2383,7 @@ describe('the registration offered after Create', () => {
   it('the list can’t be read: the words stay as they are today, and nothing else is said of it', async () => {
     identity('live', ['Ada'])
     api.listRegistrationCases.mockRejectedValue(new HidApiError(503, 'x'))
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     lostWith(504)
     await start('Ada')
     expect((await notMade()).textContent).not.toMatch(/was started|You started|couldn’t show/)
@@ -2456,7 +2392,7 @@ describe('the registration offered after Create', () => {
 
   it('details that were refused (422): the list isn’t read', async () => {
     identity('live', ['Ada'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     lostWith(422)
     await start('Ada')
     await notMade()
@@ -2465,7 +2401,7 @@ describe('the registration offered after Create', () => {
 
   it('is gone once somebody else’s Create is refused, and Ada’s still waits', async () => {
     identity('live', ['Ada', 'Efe'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     lostWith(504)
     await start('Ada'); await notMade()
     await fill('Efe')
@@ -2476,7 +2412,7 @@ describe('the registration offered after Create', () => {
   })
 })
 
-describe.each(PLACES)('two people of one name and one date of birth, on %s', (_where, work, _bill, _subject, open) => {
+describe.each(PLACES)('two people of one name and one date of birth, on %s', (_where, _bill, _subject, open) => {
   beforeEach(ada)
   const waits = 'Ada Example’s registration isn’t finished: Born 2 Jan 1990. It is waiting for a decision.'
   const emailBox = () => (screen.getByLabelText(/^Email/) as HTMLInputElement).value
@@ -2514,11 +2450,11 @@ describe.each(PLACES)('two people of one name and one date of birth, on %s', (_w
     await press('Back')
     await heading('Their Health ID is HID-ZDEMYY')
     fireEvent.click(button('Send their Health ID'))
-    await heading(`Is this ${work} for Ada Example, born 2 Jan 1990?`)
+    await heading('Is this sale for Ada Example, born 2 Jan 1990?')
     expect(screen.getByText(/^Their registration was started today, \d\d:\d\d\.$/)).toBeTruthy()
     expect([sent(), added()]).toEqual([['ada@example.test', 'ada@example.test'], []])
     // The second one’s details stay on the form.
-    await press(`No, leave this ${work} as it is`)
+    await press('No, leave this sale as it is')
     await waitFor(() => expect(emailBox()).toBe('ada.twin@example.test'))
   })
 
@@ -2560,7 +2496,7 @@ describe('whose registration is offered after Create', () => {
   beforeEach(ada)
   it('the one typed here with the same NIN is theirs, whoever else of that name is listed, and was started when the list says', async () => {
     identity('live', ['Ada', 'Ada twin'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await press('Back')
     begun.set(CASE, EARLIER) // This device's clock isn't Health ID's.
     begun.set(IDS['Ada twin']!, new Date().toISOString())
@@ -2578,7 +2514,7 @@ describe('whose registration is offered after Create', () => {
 
   it('with the first one’s typed here, the only other one listed is offered to the second, to be checked', async () => {
     identity('live', ['Ada', 'Ada twin'])
-    await PLACES[0]![4]()
+    await PLACES[0]![3]()
     await start('Ada'); await press('Back')
     begun.set(IDS['Ada twin']!, new Date().toISOString())
     refusedOnce()
@@ -2596,7 +2532,7 @@ describe('whose registration is offered after Create', () => {
 // ---- When it was started: only what is known of that registration itself ----
 /** Every start on screen, as it is said. */
 const starts = () => document.body.textContent!.match(/[Ss]tarted (?:today|on|\d)[^.]*?\d\d:\d\d/g) ?? []
-describe.each(PLACES)('an earlier registration that Create leads on to, on %s', (_where, work, _bill, _subject, open) => {
+describe.each(PLACES)('an earlier registration that Create leads on to, on %s', (_where, _bill, _subject, open) => {
   beforeEach(ada)
   it.each(['new', 'live'] as const)('is never said to be started when the new one was (%s answers)', async answers => {
     const decidedByOther = identity(answers, [])
@@ -2617,12 +2553,12 @@ describe.each(PLACES)('an earlier registration that Create leads on to, on %s', 
     expect(screen.getByRole('button', { name: 'Go back to it: Ada Example, born 2 Jan 1990' }).closest('[data-intent]')?.textContent).toContain(`Registration ID${CASE}`)
     expect(starts()).toEqual([])
     await press(/^Go back to it/); await press('Use HID-ZDEMYY without sending')
-    await heading(`Is this ${work} for Ada Y Example, born 2 Jan 1990?`)
+    await heading('Is this sale for Ada Y Example, born 2 Jan 1990?')
     expect(starts()).toEqual([])
   })
 })
 
-describe.each(PLACES)('the same Create pressed again later, on %s', (_where, _work, _bill, _subject, open) => {
+describe.each(PLACES)('the same Create pressed again later, on %s', (_where, _bill, _subject, open) => {
   const FIRST = new Date('2026-12-14T21:50:00Z'), AGAIN = new Date('2026-12-14T22:04:00Z')
   beforeEach(() => { ada(); vi.useFakeTimers({ toFake: ['Date'], now: FIRST }) })
   afterEach(() => { vi.useRealTimers() })
@@ -2646,7 +2582,8 @@ describe.each(PLACES)('the same Create pressed again later, on %s', (_where, _wo
 })
 
 // ---- One that wasn’t typed here stays until it is done itself ----
-describe.each(NEXT)('%s: one opened from the list, and then another person of the same name and birth date typed', ([, , bill, , open], next) => {
+describe('Sell: one opened from the list, and then another person of the same name and birth date typed', () => {
+  const [, bill, , open] = SELL
   beforeEach(ada)
   const waits = 'Ada Example’s registration isn’t finished: Born 2 Jan 1990. It is waiting for a decision.'
   async function both() {
@@ -2675,14 +2612,14 @@ describe.each(NEXT)('%s: one opened from the list, and then another person of th
     expect((await notMade()).textContent).toContain('You started a registration for someone with this name and date of birth on 5 Jan 2026.')
   })
 
-  it(`is still asked about at “${next}” once the other one’s Health ID is sent`, async () => {
+  it('is still asked about at “New sale” once the other one’s Health ID is sent', async () => {
     await both()
     await decide('This is them: Ada Y Example')
-    await press(/^Yes, (add|put) this/)
+    await press(YES)
     await waitFor(() => expect(added()).toEqual([[bill, 'HID-ZDEMYY']]))
     await settled()
-    fireEvent.click(button(next))
-    expect((await screen.findByRole('dialog', { name: `${next}?` })).textContent).toContain(`Ada Example, born 2 Jan 1990Registration ID${CASE}`)
+    fireEvent.click(button('New sale'))
+    expect((await screen.findByRole('dialog', { name: 'New sale?' })).textContent).toContain(`Ada Example, born 2 Jan 1990Registration ID${CASE}`)
   })
 
   it('is gone once it is sent itself', async () => {
@@ -2695,13 +2632,13 @@ describe.each(NEXT)('%s: one opened from the list, and then another person of th
     fireEvent.click(button('Send their Health ID'))
     await press(/^No, leave this/)
     expect(wayBack()).toEqual([waits])
-    fireEvent.click(button(next))
-    expect((await screen.findByRole('dialog', { name: `${next}?` })).textContent).toContain(`Registration ID${IDS['Ada twin']}`)
+    fireEvent.click(button('New sale'))
+    expect((await screen.findByRole('dialog', { name: 'New sale?' })).textContent).toContain(`Registration ID${IDS['Ada twin']}`)
   })
 })
 
 // ---- “Go back to it” beside what went wrong ----
-describe.each(PLACES)('“Go back to it” beside what went wrong, on %s', (_where, _work, _bill, _subject, open) => {
+describe.each(PLACES)('“Go back to it” beside what went wrong, on %s', (_where, _bill, _subject, open) => {
   beforeEach(ada)
   it('keeps the focus while the registration is read, and where it can’t be opened, and gives it to the registration once it is', async () => {
     identity('live', ['Ada'])
@@ -2741,7 +2678,7 @@ describe.each(PLACES)('“Go back to it” beside what went wrong, on %s', (_whe
 })
 
 // ---- One registration is one person ----
-it.each(PLACES)('gone back to, and then found by Create itself: one person, so it goes on as any other, on %s', async (_where, work, bill, _subject, open) => {
+it.each(PLACES)('gone back to, and then found by Create itself: one person, so it goes on as any other, on %s', async (_where, bill, _subject, open) => {
   ada()
   identity('live', ['Ada'])
   await open()
@@ -2754,13 +2691,14 @@ it.each(PLACES)('gone back to, and then found by Create itself: one person, so i
   await decide('This is them: Ada Y Example')
   await waitFor(() => expect(added()).toEqual([[bill, 'HID-ZDEMYY']]))
   expect(sent()).toEqual(['ada@example.test'])
-  expect(screen.queryByRole('heading', { name: `Is this ${work} for Ada Example, born 2 Jan 1990?` })).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Is this sale for Ada Example, born 2 Jan 1990?' })).toBeNull()
 })
 
 // ---- A form that was left ----
-describe.each(NEXT)('%s: once “%s” took the form away', ([, , , , open], next) => {
+describe('Sell: once “New sale” took the form away', () => {
+  const [, , , open] = SELL
   beforeEach(ada)
-  const goOn = async () => { fireEvent.click(button(next)); fireEvent.click(within(await screen.findByRole('dialog', { name: `${next}?` })).getByRole('button', { name: next })); await settled() }
+  const goOn = async () => { fireEvent.click(button('New sale')); fireEvent.click(within(await screen.findByRole('dialog', { name: 'New sale?' })).getByRole('button', { name: 'New sale' })); await settled() }
 
   it('a Create that fails then reads no list', async () => {
     identity('live', ['Ada'])
@@ -2791,7 +2729,7 @@ describe.each(NEXT)('%s: once “%s” took the form away', ([, , , , open], nex
 })
 
 describe('the list of the ones they started', () => {
-  const toList = async () => { await PLACES[0]![4](); await press('Open a registration') }
+  const toList = async () => { await PLACES[0]![3](); await press('Open a registration') }
   it('with none waiting says so', async () => {
     identity('new', [])
     await toList()
@@ -2925,20 +2863,21 @@ describe('the list of the ones they started', () => {
   })
 })
 
-describe.each(NEXT)('%s: “%s” asks first for one that was found', ([, , , , open], next) => {
+describe('Sell: “New sale” asks first for one that was found', () => {
+  const [, , , open] = SELL
   beforeEach(ada)
   it.each(['offered after no answer', 'opened from the list'] as const)('%s', async how => {
     identity('live', ['Ada'])
     await open()
     if (how === 'offered after no answer') { lostWith(504); await start('Ada'); await notMade() }
     else { begun.set(CASE, new Date().toISOString()); await press('Open a registration'); await press(OPEN_ADAS); await heading('They may already have a Health ID'); await press('Back') }
-    fireEvent.click(button(next))
-    expect((await screen.findByRole('dialog', { name: `${next}?` })).textContent).toContain(`Ada Example, born 2 Jan 1990Registration ID${CASE}`)
+    fireEvent.click(button('New sale'))
+    expect((await screen.findByRole('dialog', { name: 'New sale?' })).textContent).toContain(`Ada Example, born 2 Jan 1990Registration ID${CASE}`)
   })
 })
 
 // ---- Another page, the page before, and the menu ----
-describe.each([[PLACES[1]!, null], [PLACES[2]!, 'Back to sales'], [PLACES[3]!, 'Back to the work list']] as const)('leaving %s', ([, work, , , open], backLink) => {
+describe.each([[SELL, null], [PLACES[2]!, 'Back to sales']] as const)('leaving %s', ([, , , open], backLink) => {
   beforeEach(() => { ada(); router.inBrowser = true })
   const asked = () => screen.findByRole('dialog', { name: 'Leave this page?' })
   const stay = async () => { fireEvent.click(within(await asked()).getByRole('button', { name: 'Cancel' })); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull()) }
@@ -2970,7 +2909,7 @@ describe.each([[PLACES[1]!, null], [PLACES[2]!, 'Back to sales'], [PLACES[3]!, '
     identity('live', ['Ada'])
     await open()
     await start('Ada'); await decide('This is them: Ada Y Example')
-    await screen.findByText(putOn(work))
+    await screen.findByText(PUT_ON)
     await go()
     expect(await (there === 'Menu' ? screen.findByRole('heading', { name: there }) : screen.findByText(there))).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -3089,8 +3028,8 @@ describe('Sales & receipts, with the sale not found when it is read again', () =
   })
 })
 
-// ---- A sale or a request that already has one ----
-describe.each(PLACES)('it already has a Health ID, on %s', (where, work, bill, _subject, open) => {
+// ---- A sale that already has one ----
+describe.each(PLACES)('it already has a Health ID, on %s', (where, bill, _subject, open) => {
   beforeEach(ada)
   const taken = { ok: false as const, error: 'This isn’t a counter sale.', code: 'BILL_NOT_A_COUNTER_SALE', status: 409 }
   const now = (over: Partial<Bill>) => { commerceApi.bill = vi.fn(async () => ok(sale(over))) as never }
@@ -3104,8 +3043,8 @@ describe.each(PLACES)('it already has a Health ID, on %s', (where, work, bill, _
     await open()
     now({ patient: { patientId: PATIENT, displayName: 'Efe Example', healthIdLast4: '7Q2K' } })
     await add()
-    const says = (await screen.findByText(`This ${work} already has a Health ID`)).closest('[data-intent]') as HTMLElement
-    expect(says.textContent).toContain(work === 'sale' ? 'It is under the name of Efe Example, Health ID ending 7Q2K. It doesn’t show in their Health ID yet.' : 'It is on the record of Efe Example, Health ID ending 7Q2K.')
+    const says = (await screen.findByText('This sale already has a Health ID')).closest('[data-intent]') as HTMLElement
+    expect(says.textContent).toContain('It is under the name of Efe Example, Health ID ending 7Q2K. It doesn’t show in their Health ID yet.')
     expect((commerceApi.bill as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[1]).toBe(bill)
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(document.body.textContent).not.toMatch(/is on their Health ID\.|is under their name at this pharmacy/)
@@ -3114,8 +3053,8 @@ describe.each(PLACES)('it already has a Health ID, on %s', (where, work, bill, _
     fireEvent.click(button('Close'))
     expect(document.body.textContent).not.toContain('HID-ZDEMYY')
     expect(attachPatient).toHaveBeenCalledTimes(1)
-    if (where.startsWith('Sell') || work === 'request') {
-      fireEvent.click(button(work === 'sale' ? 'New sale' : 'New request'))
+    if (where.startsWith('Sell')) {
+      fireEvent.click(button('New sale'))
       expect(screen.queryByRole('dialog')).toBeNull()
     }
   })
@@ -3128,13 +3067,13 @@ describe.each(PLACES)('it already has a Health ID, on %s', (where, work, bill, _
     await add()
     await screen.findByText('This isn’t a counter sale.')
     await press('Try again')
-    await screen.findByText(putOn(work))
+    await screen.findByText(PUT_ON)
     expect(attachPatient.mock.calls[1]).toEqual(attachPatient.mock.calls[0])
   })
 })
 
 // ---- The email in full, and a refusal in view ----
-it.each(PLACES)('the whole email is shown under its box before anything is sent, as it will be used, on %s', async (_where, _work, _bill, _subject, open) => {
+it.each(PLACES)('the whole email is shown under its box before anything is sent, as it will be used, on %s', async (_where, _bill, _subject, open) => {
   ada()
   identity('new', [])
   const long = ` ${'a.long.name.'.repeat(5)}Example@Example.test `, shown = long.trim().toLowerCase()
@@ -3158,7 +3097,7 @@ describe('a refusal is brought into view', () => {
   beforeEach(() => { shown.length = 0; Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.textContent ?? '') } })
   afterEach(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView })
 
-  it.each(PLACES)('each time, on %s', async (_where, _work, _bill, _subject, open) => {
+  it.each(PLACES)('each time, on %s', async (_where, _bill, _subject, open) => {
     ada()
     identity('live', ['Ada'])
     await open()
@@ -3186,7 +3125,7 @@ describe('a refusal is brought into view', () => {
     await waitFor(() => expect(shown.at(-1)).toContain('It couldn’t be added.'))
   })
 
-  it.each(PLACES)('with its own “Go back to it”, once that has an answer, on %s', async (_where, _work, _bill, _subject, open) => {
+  it.each(PLACES)('with its own “Go back to it”, once that has an answer, on %s', async (_where, _bill, _subject, open) => {
     ada()
     identity('live', ['Ada'])
     await open()
@@ -3202,7 +3141,7 @@ describe('a refusal is brought into view', () => {
   })
 
   it('for a Registration ID that isn’t here too', async () => {
-    await PLACES[2]![4]()
+    await PLACES[2]![3]()
     await press('Open a registration')
     api.registrationCase.mockRejectedValueOnce(new HidApiError(404, 'x'))
     type(/^Registration ID/, CASE); fireEvent.click(button('Open'))

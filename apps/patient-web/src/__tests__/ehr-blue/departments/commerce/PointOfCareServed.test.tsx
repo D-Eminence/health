@@ -6,7 +6,7 @@ import {
   DEMO_HOSPITAL, DEMO_LABORATORY, LAB_WORK, PHARMACY_WORK, REAL_FACILITY, SESSION, facility, json, openStaffApp, serve, sessionAt, where,
   type Answer, type Sent,
 } from '../../frame/blueHarness'
-import { DEMO_PHARMACY_ID } from '../harness'
+import { DEMO_PHARMACY_ID, walkInRequest, walkInRow } from '../harness'
 
 /*
  * The point-of-care pages (parity report 3.1 #20: Payments, Price list, End of day, Payment setup, the lab's New request,
@@ -57,6 +57,8 @@ const PHARMACY_COUNTER = ['Sell', 'Sales & receipts', 'Stock', 'Products & price
 const LAB_COUNTER = ['New request', 'Tests & prices', 'Till / End of day', 'Payment setup']
 const FINANCE = ['Payments', 'Price list', 'End of day', 'Payment setup']
 
+/** A walk-in's request, which carries their number. */
+const WALK_IN = 'GET /api/v1/lab/walk-in-requests/lr-1'
 /** The price list read a lab request makes to guess its sample; the reads of a released result's record; sharing a result. */
 const CATALOGUE = 'GET /api/v1/commercial/catalogue-items'
 const ACCESSION = 'GET /api/v1/lab/accessions/accession-1'
@@ -69,7 +71,8 @@ const toCollect = { id: 'work-item-1', patientId: 'a0000000-0000-4000-8000-00000
 /** The same request with its result released, and the record the Results page reads for it (fresh answers each time). */
 const released = { ...toCollect, status: 'completed', accessionId: 'accession-1', accessionNumber: 'ACC-2026-000123' }
 /** The same for a walk-in, who came without an order on Health ID. */
-const releasedWalkIn = { ...released, patientId: null, request: { id: 'lr-1', number: 'LR-000121' }, walkIn: { name: 'Ada Example (fictional)', ageYears: 34, sex: 'female', phone: '+2348031234567' } }
+const releasedWalkIn = { ...released, patientId: null, patient: { fullName: 'Ada Example (fictional)', sex: 'female', dateOfBirth: null, healthIdLast4: null },
+  walkIn: walkInRow({ number: 'LR-000121', age: { value: 34, unit: 'years' } }) }
 const revision = { version: 1, resultType: 'numeric', numericValue: 13.1, textValue: null, unit: 'g/dL', referenceRange: '12.0-15.5',
   abnormalFlag: null, entrySource: 'manual', verificationStatus: 'verified', releaseStatus: 'released', enteredAt: '2026-10-09T10:00:00.000Z',
   releasedAt: '2026-10-09T12:00:00.000Z', correctionReason: null }
@@ -279,13 +282,13 @@ describe('at the demo facilities, as before', () => {
     await waitFor(() => expect(sent.map(request => request.route)).toContain(CATALOGUE))
   })
 
-  it('offers a walk-in’s released result as a file at Demo Laboratory, and asks the server nothing for it', async () => {
+  it('offers a walk-in’s released result as a file at Demo Laboratory, and asks the server only for their number', async () => {
     const demo = facility(DEMO_LABORATORY, 'Demo Laboratory', [...LAB, ...SHARE], ['lab'])
-    const sent = serve({ [SESSION]: [sessionAt(demo, [demo])], ...releasedRecord(releasedWalkIn) })
+    const sent = serve({ [SESSION]: [sessionAt(demo, [demo])], ...releasedRecord(releasedWalkIn), [WALK_IN]: [() => json(walkInRequest())] })
     await openStaffApp('/provider/laboratory/results/work-item-1')
     expect(await screen.findByRole('heading', { name: 'Give the result' })).toBeDefined()
     expect(screen.getByRole('button', { name: 'Save as PDF' })).toBeDefined()
-    expect(unserved(sent)).toEqual([])
+    expect(unserved(sent)).toEqual([WALK_IN])
   })
 })
 

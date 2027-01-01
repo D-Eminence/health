@@ -4550,6 +4550,60 @@ coordinator's points on health#460.
 - **Code:** `laboratory/GiveResult.tsx` and `asFile.ts` (new, for `ShareResult.tsx`), `laboratory/Results.tsx`, `print/sharePaper.ts`.
 - **Tests:** `GiveResult.test.tsx` (new), `PointOfCareServed.test.tsx`, `LabLaunch.test.tsx`. Made-up people only.
 
+## 2027-01-01: New request at the laboratory, in two steps (demo facilities only)
+
+- **The tests, then the patient,** and one save. The tests are the laboratory's own list for its counter: what it doesn't take
+  there can't be added, what needs a doctor's paper goes no further without one, and one tick says that the tests are done here.
+- **An age is a number with its unit,** so a baby is "5 days" and never 0 years. Under 18, the adult is named, or, with a doctor's
+  paper, why none came. Without a phone: why, and whom to call instead.
+- **Three questions, asked aloud:** do they agree to these tests, may the doctor on the paper be told, may somebody else collect
+  the result on paper. None is answered beforehand, and they are asked again when the tests, the patient's or the adult's name, or
+  who answers, change. A test that isn't taken at the counter at this age is said before they are asked.
+- **What is shown and printed is what was sent,** whatever is typed while it is saved. A lost answer is said until it is known what
+  became of it, in both steps: "Nothing was saved" never stands beside it, and a changed request, or leaving the page, asks first.
+  A refusal goes to its box. After "Pay later" the page says what is left to pay, or that a transfer isn't confirmed.
+- **Then the slip:** the laboratory's part is signed and stays; the patient's part has the number and no test's name. The words on
+  it wait for the clinical lead's signature. The payment is taken now or later, and never holds the sample or a result.
+- **Every laboratory paper** (labels, results and this slip) prints without an empty page after it: the page behind it kept its
+  height on the paper.
+- **Gone from this page:** the search for a Health ID, "Give them a Health ID" afterwards (the pharmacy keeps it), the photo of the
+  paper, the doctor's email, and taking the samples in the same form: that is done from the work list.
+- **Order:** nothing to go before it. The laboratory's server doesn't have these routes yet, so the page says "New requests aren't
+  open here yet" before anything is typed. Real facilities don't see the page at all.
+- **Code:** `laboratory/NewRequest.tsx`, `walkInForm.ts`, `walkInSlip.tsx`, `walkInAnswer.ts` (new), `staff/labWalkIns.ts` (new),
+  `pharmacy/pointOfCare.tsx` (`onLater`), `kasuwa/interactive.tsx` (a choice that a form can go to), one reading of phone numbers
+  for the laboratory and the pharmacy (`pharmacy/walkIn.tsx`), `pharmacy/newHealthId.tsx`, `lab.css`, the stand-in server's walk-in routes.
+- **Tests:** `NewRequest.test.tsx` (new), `LabLaunch.test.tsx`, `LostSaves.test.tsx`, `HealthIdForSale.test.tsx`,
+  `print-css.test.ts`. Made-up people only.
+
+## 2027-01-01: Take the sample of somebody who walked in (demo facilities only)
+
+- **On the work list** a walk-in's request has one step for all its samples, "Take the sample", or "Take a new sample". A bill
+  that isn't paid is shown and never comes first. The card says what the server asks for (a call, a new sample, a check again)
+  and those cards stand first; then the urgent, then who has waited longest. A phone number is no longer searched for: the
+  list doesn't carry it.
+- **One page for the request:** who they are, two ticks (they said their name and date of birth; the slip is signed), a third
+  only with a doctor's paper. Nothing is ticked beforehand. The tests stand by the tube they share; one that isn't taken now is
+  unticked and stays in the list. Another tube than the listed one, somebody else who drew it, an earlier time, and the
+  questions (fasting, medicines, pregnant, last period) are there, and none of them holds the sample up.
+- **Then the labels,** one for each tube, before the page goes on to the test. They can be printed again from the same page.
+- **"Sample no good"** says why and for which tests; the other tests of the same tube are asked about next. The test then waits
+  for a new sample, which costs nothing extra, with the number to call. It takes the place of Reject for somebody who walked in.
+- **A test that isn't for this age** is named and not asked for. A test that was cancelled or ended says so, and still shows a
+  call that is open for it.
+- **A result that may not be given out now** (the sample may be someone else's, the sex or age was corrected after it, not for
+  this age, ended) says why, and has no "Print" and no file.
+- **Withdrawing a result** no longer says that no doctor asked for it while the request can't be read.
+- **A save whose answer is lost** is looked up by the page itself. Until it knows, the same press sends the same request again.
+- **The number on a result** ("Give the result") comes from the request, as the list doesn't carry it: nothing is shared before
+  it is read.
+- **Order:** nothing to go before it. The laboratory's server doesn't have these routes yet; the page says so. Real facilities
+  don't see any of it.
+- **Code:** `laboratory/TakeSample.tsx`, `SampleNoGood.tsx`, `Refused.tsx`, `walkInRow.ts`, `walkInRequest.ts`, `Tick.tsx` (new),
+  `Laboratory.tsx`, `LabRequest.tsx`, `GiveResult.tsx`, `Results.tsx`, `WithdrawResult.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of
+  routes (`packages/contracts`), a refusal's `rule` (`packages/http`), the stand-in server.
+- **Tests:** `TakeSample.test.tsx` (new), and the neighbours that used the old form of a walk-in. Made-up people only.
+
 ## 2027-01-01: the card prints the first allergy only where it knows the name
 
 - **The front of the Health ID card** prints the first allergy only where it starts with a name from a list: medicines, foods,

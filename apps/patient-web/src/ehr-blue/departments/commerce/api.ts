@@ -253,18 +253,6 @@ export interface WalkInOrder {
   counter?: boolean
   items: { catalogueItemId: string; quantity: number; dose?: string | null; frequency?: string | null; durationDays?: number | null }[]
 }
-/**
- * Who a lab walk-in is for (owner decision 2026-10-31: work first, identity optional): always the basics, all four
- * required (to label the sample, read results against the right ranges and call about them), and their Health ID
- * when they have one.
- */
-export interface LabWalkInPatient {
-  name: string; ageYears: number; sex: 'female' | 'male'; phone: string; healthId?: string | null
-}
-export interface WalkInLabRequest {
-  patient: LabWalkInPatient; outside?: OutsideOrder | null
-  tests: { catalogueItemId: string }[]; clinicalNote?: string | null; priority: 'routine' | 'urgent'
-}
 export interface WalkInAnswer { workItemIds: string[]; bill: Bill }
 /** A counter sale handed over: when, and the bill as it now stands. */
 export interface SaleHandOver { handedOverAt: string; bill: Bill }
@@ -327,7 +315,11 @@ export type CommerceResult<T> =
   | { ok: false; notAvailable: true }
   | { ok: false; notAvailable?: false; error: string; code?: string; status?: number
     /** The one request field a refusal names (400 VALIDATION_FAILED's `field`), when it names one. */
-    field?: string }
+    field?: string
+    /** The ids of what a laboratory walk-in's refusal is about (laboratory/walkInAnswer.ts). */
+    named?: readonly string[]
+    /** Which of its rules was broken, where a refusal has several (a sample's time: `future`). */
+    rule?: string | null }
 
 /**
  * Whether a write's answer leaves it open if it was saved: no answer at all, a server error, or an answer that can't be
@@ -392,10 +384,15 @@ async function call<T>(method: HttpMethod, path: string, facilityId: string,
     if (billing && isHidApiError(caught) && caught.status >= 400 && caught.status < 500 && Object.hasOwn(BILLING_WORDS, caught.code)) {
       learnBillingServed(facilityId, true)
     } else if (billing) reportProbeFailure('BILLING_PROBE_FAILED', caught)
-    return {
-      ok: false, error: messageOf(caught),
-      ...(isHidApiError(caught) ? { code: caught.code, status: caught.status, ...(caught.field ? { field: caught.field } : {}) } : {}),
-    }
+    return commerceRefusal(caught)
+  }
+}
+
+/** A refusal, in this module's words for it. */
+export function commerceRefusal(caught: unknown): Extract<CommerceResult<never>, { error: string }> {
+  return {
+    ok: false, error: messageOf(caught),
+    ...(isHidApiError(caught) ? { code: caught.code, status: caught.status, ...(caught.field ? { field: caught.field } : {}) } : {}),
   }
 }
 
@@ -695,8 +692,6 @@ export const commerce = {
   handOverSale: (facilityId: string, billId: string, idempotencyKey?: string, expectedVersion?: number) =>
     call<SaleHandOver>('POST', `/api/v1/pharmacy/sales/${id(billId)}/hand-over`, facilityId,
       { body: expectedVersion !== undefined ? { expectedVersion } : {}, idempotencyKey }),
-  labWalkIn: (facilityId: string, request: WalkInLabRequest, idempotencyKey?: string) =>
-    call<WalkInAnswer>('POST', '/api/v1/lab/walk-in-requests', facilityId, { body: request, idempotencyKey }),
   /**
    * A photo of an outside prescription or lab request form (its `fileId` is the walk-in's `photoFileId`). Multipart, one
    * image, at most 10 MB. Proposed: BILL-1 refuses a photo on a counter sale and a picture on the price list until it ships.

@@ -110,13 +110,14 @@ describe('print without a web address', () => {
     expect(css).toContain('[data-receipt-print] [data-pdf-lost] { display: none; }')
   })
 
-  it('prints a receipt once, at the top of the first page, also from an open dialog', () => {
-    // What is fixed, as a dialog is, prints again on every page.
-    expect(read('ehr-blue/departments/commerce/commerce.css'))
-      .toMatch(/\n {2}\*:has\(\[data-receipt-print\]\) \{[^}]*position: static !important; transform: none !important; animation: none !important; container-type: normal !important;/)
-    // Nothing beside it takes room, which would come out as empty pages.
-    expect(read('ehr-blue/departments/commerce/commerce.css'))
-      .toContain('body:has([data-receipt-print]) :not(:has([data-receipt-print]), [data-receipt-print], [data-receipt-print] *) { display: none !important; }')
+  it('prints a receipt, and a laboratory paper, once, at the top of the first page and with no empty page after it, also from an open dialog', () => {
+    for (const [path, name] of [['ehr-blue/departments/laboratory/lab.css', 'lab'], ['ehr-blue/departments/commerce/commerce.css', 'receipt']] as const) {
+      const css = read(path)
+      // What is fixed, as a dialog is, prints again on every page.
+      expect(css, path).toMatch(new RegExp(`\\n {2}\\*:has\\(\\[data-${name}-print\\]\\) \\{[^}]*min-height: 0 !important;\\s+position: static !important; transform: none !important; animation: none !important; container-type: normal !important;`))
+      // Nothing beside it takes room, which would come out as empty pages, or empty labels.
+      expect(css, path).toContain(`body:has([data-${name}-print]) :not(:has([data-${name}-print]), [data-${name}-print], [data-${name}-print] *) { display: none !important; }`)
+    }
   })
 
   it('shows the print-only header in print alone', () => {

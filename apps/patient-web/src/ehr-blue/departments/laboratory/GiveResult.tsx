@@ -2,12 +2,13 @@ import { formatPhone, formatTime } from '@hid/ui/display'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Download, MessageSquare, Share2 } from 'lucide-react'
 import { ConfirmSheet } from '../../../kasuwa/parts'
-import { Button, Card, CardHeader, cx } from '../../../kasuwa/ui'
+import { Button, Card, CardHeader } from '../../../kasuwa/ui'
 import { canSharePdf, canShareWords, paperFile, shareFile, shareWords, type ShareOutcome } from '../../../print/sharePaper'
 import { CRITICAL_ON_PAPER, onPaperOnly } from './asFile'
 import { LAB_RESULT_PAPER, type SlipLine } from './labPrint'
-import { normalizePhone } from './labText'
+import { normalizePhone } from '../pharmacy/walkIn'
 import type { LabPerson } from './stage'
+import { Tick } from './Tick'
 
 /*
  * Giving a walk-in's released result from this device (laboratory/results/:id): the result as a PDF, made on the device and
@@ -28,18 +29,6 @@ const NOT_SHARED: Readonly<Record<Exclude<ShareOutcome, 'shared' | 'saved'>, str
   'press-again': `The file is ready. Press ${SHARE_WORD} again.`,
 }
 
-/** One thing to tick before the file leaves. Nothing is ticked beforehand. */
-function Tick({ id, on, onTick, describedBy, children }: {
-  readonly id: string; readonly on: boolean; readonly onTick: (on: boolean) => void; readonly describedBy?: string; readonly children: ReactNode
-}) {
-  return <label htmlFor={id} className={cx('flex min-h-12 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 ring-1 ring-inset transition-colors',
-    on ? 'bg-success-soft ring-success/40' : 'bg-surface ring-line-strong hover:bg-subtle')}>
-    <input id={id} type="checkbox" checked={on} aria-describedby={describedBy} onChange={event => onTick(event.target.checked)}
-      className="m-0 size-6 shrink-0 cursor-pointer accent-[var(--color-success)]" />
-    <span className="min-w-0 text-[15px] text-ink [overflow-wrap:anywhere]">{children}</span>
-  </label>
-}
-
 // On the page from the start, as an empty line read by nobody: a screen reader says what comes into it.
 const Said = ({ children }: { readonly children: string }) => <div role="status" className={children ? undefined : 'sr-only'}>{children
   ? <p className="m-0 text-[14px] font-medium text-ink">{children}</p> : null}</div>
@@ -49,8 +38,12 @@ const Said = ({ children }: { readonly children: string }) => <div role="status"
  * page what changed: the file is made only where it answers true. `slip` is the paper the file is made from. `changed`: the page
  * shows something else than when the sheet was opened, so the sheet is closed and the page says it.
  */
-export function GiveResult({ laboratory, person, ageYears, requestNumber, fileNumber, lines, released, subject, slip, readAgain, changed }: {
-  readonly laboratory: string; readonly person: LabPerson; readonly ageYears: number
+export function GiveResult({ laboratory, person, phone: given, ageYears, critical = false, requestNumber, fileNumber, lines, released, subject, slip, readAgain, changed }: {
+  readonly laboratory: string; readonly person: LabPerson; readonly ageYears: number | null
+  /** There is a critical call to make about it. */
+  readonly critical?: boolean
+  /** The patient's number on the request. */
+  readonly phone: string | null
   /** The number on the patient's own slip, and the one on the result: the file is named by that. */
   readonly requestNumber: string; readonly fileNumber: string
   readonly lines: readonly SlipLine[]
@@ -82,7 +75,7 @@ export function GiveResult({ laboratory, person, ageYears, requestNumber, fileNu
   const gone = useRef(false)
   useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
   /** What the page shows of the result and the person, now and when the sheet was opened; and which opening it is. */
-  const shown = JSON.stringify([lines, released, person, ageYears, requestNumber, fileNumber])
+  const shown = JSON.stringify([lines, released, person, given, ageYears, critical, requestNumber, fileNumber])
   const now = useRef(shown)
   const asked = useRef({ of: '', turn: 0 })
   useLayoutEffect(() => { now.current = shown })
@@ -95,10 +88,10 @@ export function GiveResult({ laboratory, person, ageYears, requestNumber, fileNu
   })
 
   const button = canShare ? SHARE_WORD : SAVE_WORD
-  const phone = formatPhone(person.phone)
+  const phone = formatPhone(given)
   const words = `Your result from ${laboratory} is ready. Please come with your slip.`
-  const whatsapp = /^\+\d{10,15}$/.test(normalizePhone(person.phone ?? '')) ? normalizePhone(person.phone!).slice(1) : null
-  const onPaper = onPaperOnly(ageYears, lines)
+  const whatsapp = /^\+\d{10,15}$/.test(normalizePhone(given ?? '')) ? normalizePhone(given!).slice(1) : null
+  const onPaper = onPaperOnly(ageYears, lines, critical)
   const checks = [
     { key: 'name', text: `Name: ${person.name}` }, { key: 'age', text: `Age: ${person.age ?? 'not known'}` },
     ...(phone ? [{ key: 'phone', text: `Phone: ${phone}` }] : []), ...(requestNumber ? [{ key: 'number', text: `Request number: ${requestNumber}` }] : []),

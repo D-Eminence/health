@@ -4,13 +4,13 @@ import type { LabExecution, LabResultRevision, LabWorkItem } from '../../../../s
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
 import { onPaperOnly } from '../../../../ehr-blue/departments/laboratory/asFile'
 import type { SlipLine } from '../../../../ehr-blue/departments/laboratory/labPrint'
-import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
+import { DEMO_LABORATORY_ID, fakeFacility, renderDept, walkInRequest, walkInRow, type FakeFacility } from '../harness'
 
 /*
  * "Give the result" for a walk-in (laboratory/results/:id): a PDF made on this device and given to its own share list, or saved,
  * and words that say the result is ready. Nothing is sent by Health ID. Every person, number and facility here is made up.
  */
-const api = vi.hoisted(() => ({ labWorkItems: vi.fn(), labAccession: vi.fn(), labExecutions: vi.fn() }))
+const api = vi.hoisted(() => ({ labWorkItems: vi.fn(), labWalkInRequest: vi.fn(), labAccession: vi.fn(), labExecutions: vi.fn() }))
 const session = vi.hoisted(() => ({ facility: undefined as FakeFacility | undefined }))
 vi.mock('../../../../staff/api', () => ({ staffApi: api, orderRoutesApi: {} }))
 vi.mock('../../../../staff/App', async () => {
@@ -22,10 +22,10 @@ vi.mock('../../../../print/paperPdf', () => ({ paperPdf }))
 
 const REAL_LAB = 'f7000000-0000-4000-8000-0000000000aa'
 const MAY = ['lab.work-item.read', 'lab.accession.read', 'lab.execution.read', 'lab.result.share']
-const walkIn = { name: 'Ada Example (fictional)', ageYears: 34, sex: 'female', phone: '+2348031234567', healthId: 'HID-ZDEMAAA2' }
+const walkIn = walkInRow({ number: 'LR-000121', age: { value: 34, unit: 'years' } })
 const item = (overrides: Record<string, unknown> = {}) => ({ id: 'work-item-1', patientId: null, version: 1, status: 'accepted', testName: 'Full blood count',
   accessionId: 'accession-1', accessionNumber: 'ACC/2026 000123', acceptedAt: '2026-10-09T08:00:00.000Z', specimenStatuses: ['received'],
-  request: { id: 'lr-1', number: 'LR-000121' }, walkIn, ...overrides }) as unknown as LabWorkItem
+  patient: { fullName: 'Ada Example (fictional)', sex: 'female', dateOfBirth: null, healthIdLast4: null }, walkIn, ...overrides }) as unknown as LabWorkItem
 const revision = (overrides: Partial<LabResultRevision> = {}): LabResultRevision => ({ version: 1, resultType: 'numeric', numericValue: 7.1, textValue: null, unit: 'g/dL',
   referenceRange: '12.0-15.5', abnormalFlag: 'low', entrySource: 'manual', verificationStatus: 'verified', releaseStatus: 'released', enteredAt: '2026-10-09T10:00:00.000Z',
   releasedAt: '2026-10-09T12:00:00.000Z', correctionReason: null, ...overrides })
@@ -68,10 +68,33 @@ beforeEach(() => {
   api.labAccession.mockResolvedValue({ id: 'accession-1', accessionNumber: 'ACC/2026 000123', workItemId: 'work-item-1', status: 'open',
     specimens: [{ id: 'specimen-1', accessionId: 'accession-1', specimenIdentifier: 'SPC-000123', specimenType: 'Venous blood', status: 'received', version: 2 }] })
   reads(execution())
+  api.labWalkInRequest.mockResolvedValue(walkInRequest())
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:demo', revokeObjectURL: () => {} }))
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saves.push(this.download) })
 })
 afterEach(() => { for (const name of ['share', 'canShare']) Reflect.deleteProperty(navigator, name); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+describe('the number on the request, which the list doesn’t carry', () => {
+  it('shares nothing until it is read, says when it can’t be, and reads it again', async () => {
+    device(async () => {})
+    api.labWalkInRequest.mockRejectedValueOnce(new Error('offline'))
+    await open()
+    expect(await screen.findByText('Couldn’t load the number on the request')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Share the file' })).toBeNull()
+    // The paper needs no number.
+    expect(screen.getByRole('button', { name: 'Print' })).toBeTruthy()
+    await press('Try again')
+    expect(await screen.findByRole('button', { name: 'Share the file' })).toBeTruthy()
+    expect(api.labWalkInRequest).toHaveBeenLastCalledWith(DEMO_LABORATORY_ID, 'lr-1', expect.anything())
+  })
+
+  it('keeps the result of somebody whose age nobody knows on paper', async () => {
+    device(async () => {})
+    await open({ walkIn: walkInRow({ number: 'LR-000121', age: null }) })
+    expect(await screen.findByText('On paper only. Hand it to the patient, in private.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Share the file' })).toBeNull()
+  })
+})
 
 describe('the result as a file', () => {
   it('asks for two checks of the person and the number read back, with nothing ticked before, then opens this device’s share list', async () => {
@@ -274,7 +297,8 @@ describe('the result as a file', () => {
 
   it('says that the person has to be there where the request has no phone number', async () => {
     device(async () => {})
-    await open({ walkIn: { ...walkIn, phone: '' } })
+    api.labWalkInRequest.mockResolvedValue(walkInRequest({ phone: null }))
+    await open()
     expect(screen.getByText('There is no phone number on this request.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Tell the patient it’s ready' })).toBeNull()
     await press('Share the file')
@@ -320,6 +344,7 @@ describe('what stays on paper', () => {
 
   it('stays on paper for a patient under 18, or of no known age', () => {
     expect(onPaperOnly(18, [line()])).toBeNull()
+    expect(onPaperOnly(null, [line()])).toBe(PRIVATE)
     for (const age of [0, 17, Number.NaN]) expect(onPaperOnly(age, [line()])).toBe('Under 18: on paper only. Hand it to their parent or guardian, in private.')
   })
 
@@ -327,6 +352,14 @@ describe('what stays on paper', () => {
     device(async () => {})
     reads(execution({ abnormalFlag: 'critical_candidate' }))
     await open()
+    expect(screen.getByText('Needs a doctor now: on paper, and call the patient. Their number: 0803 123 4567.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Share the file' })).toBeNull()
+    expect(screen.queryByText('Tell the patient it’s ready')).toBeNull()
+  })
+
+  it('does the same where no value carries the flag, and there is a critical call to make', async () => {
+    device(async () => {})
+    await open({ walkIn: walkInRow({ number: 'LR-000121', age: { value: 34, unit: 'years' }, call: { about: 'critical', state: 'needed' } }) })
     expect(screen.getByText('Needs a doctor now: on paper, and call the patient. Their number: 0803 123 4567.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Share the file' })).toBeNull()
     expect(screen.queryByText('Tell the patient it’s ready')).toBeNull()
@@ -380,6 +413,30 @@ describe('where it isn’t offered', () => {
     reads(result)
     await open(work, facility)
     expect(screen.queryByRole('heading', { name: 'Give the result' })).toBeNull()
+  })
+
+  it.each<[string, Parameters<typeof walkInRow>[0], string]>([
+    ['its sample may be someone else’s', { swap: 'asked' }, 'The sample may be someone else’s.'],
+    ['another request says that this one may be swapped', { swap: 'named' }, 'The sample may be someone else’s.'],
+    ['the sex or the age was corrected after it', { checkAgain: true }, 'Sex or age changed. Save, check and release it again.'],
+    ['it isn’t for this age', { notForAge: true }, 'Not for somebody under 18. Ask the clinical lead.'],
+    ['it was ended', { ended: {} }, 'This test was ended.'],
+  ])('while %s: nor on paper', async (_what, row, words) => {
+    device(async () => {})
+    session.facility = fakeFacility(MAY)
+    api.labWorkItems.mockResolvedValue({ items: [item({ walkIn: walkInRow({ number: 'LR-000121', age: { value: 34, unit: 'years' }, ...row }) })] })
+    renderDept(<Results />, { route: '/provider/laboratory/results/work-item-1' })
+    expect(await screen.findByText('7.1')).toBeTruthy()
+    expect(screen.getByText('Don’t give this out now').closest('[data-intent]')!.textContent).toContain(words)
+    for (const name of ['Print', 'Share the file', /it’s ready/]) expect(screen.queryByRole('button', { name }), String(name)).toBeNull()
+  })
+
+  it('lists no test that was cancelled', async () => {
+    session.facility = fakeFacility(MAY)
+    api.labWorkItems.mockResolvedValue({ items: [item({ id: 'work-item-2', testName: 'Urinalysis', accessionId: null, walkIn: walkInRow({ ended: {} }) }), item({ resultStatuses: ['released'] })] })
+    renderDept(<Results />, { route: '/provider/laboratory/results' })
+    expect(await screen.findByText('Full blood count')).toBeTruthy()
+    expect(screen.queryByText('Urinalysis')).toBeNull()
   })
 
   it('while a correction waits to be checked', async () => {

@@ -243,9 +243,9 @@ describe('whether billing answers at a facility', () => {
     expect(pointOfCareOpen(FACILITY)).toBe(true)
   })
 
-  it('learns from a refusal in BILL-1’s own words, but not from the lab’s proposed routes', async () => {
-    const { commerce, billingServed } = await client(problem('LAB_WALK_IN_X', 409), problem('BILLING_NOT_ALLOWED', 403))
-    await commerce.labWalkIn(FACILITY, { patient: { name: 'Test', ageYears: 30, sex: 'female', phone: '+2348000000000' }, tests: [], priority: 'routine' })
+  it('learns from a refusal in BILL-1’s own words, but not from a route that isn’t billing’s', async () => {
+    const { commerce, billingServed } = await client(problem('FILE_X', 409), problem('BILLING_NOT_ALLOWED', 403))
+    await commerce.uploadOrderPhoto(FACILITY, new Blob(['x']))
     expect(billingServed(FACILITY)).toBe(null)
     await commerce.outstanding(FACILITY)
     expect(billingServed(FACILITY)).toBe(true)

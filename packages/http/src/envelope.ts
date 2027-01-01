@@ -70,6 +70,8 @@ export interface ParsedErrorEnvelope {
   readonly field: string | null
   /** The problem's `limit` member: which of a refusal's limits was reached, as a code (hid-system#451); else null. */
   readonly limit: string | null
+  /** The problem's `rule` member: which of a refusal's rules was broken, as a code (a sample's time: `future`); else null. */
+  readonly rule: string | null
 }
 
 /**
@@ -197,6 +199,7 @@ export function parseErrorEnvelope(
     withdrawnReason: readCode(record?.withdrawnReason),
     field: readField(record?.field),
     limit: readCode(record?.limit),
+    rule: readCode(record?.rule),
   }
 }
 
