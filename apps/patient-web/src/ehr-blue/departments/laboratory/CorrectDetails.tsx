@@ -14,9 +14,10 @@ import { reasonOf, settles } from '../commerce/stillUnsure'
 import { useDeptAccess } from '../parts/access'
 import { useAskBeforeLeaving } from '../parts/askBeforeLeaving'
 import { StepCard } from '../pharmacy/walkIn'
-import { changesOf, correctionOf, DETAIL_BOXES, detailsProblems, DETAILS_WORDS, draftOf, newPhone, onPage, onto, signsAgain, type Change } from './correctDetails'
+import { changesOf, correctionOf, DETAIL_BOXES, detailsProblems, DETAILS_WORDS, draftOf, newPhone, onPage, onto, saysSo, signsAgain, type Change } from './correctDetails'
 import { usePrint } from './labPrint'
 import { requestBanner } from './LabRequest'
+import { useStaysInView } from './listFocus'
 import { LAB_REQUESTS } from './NewRequest'
 import { half, idOf, PatientFields, Questions, TextField, type Form } from './personFields'
 import { Refused } from './Refused'
@@ -31,6 +32,7 @@ const REASONS = ['It was typed wrongly', 'They gave a new phone number', 'They c
 const OTHER = 'other'
 const REASON_MIN = 3
 const REASON_MAX = 500
+const LOOK = 'Look at what changes now, then save again.'
 
 /**
  * Correct the details of a request (laboratory/requests/:id/details): for a mistake about the same person, or when they change what they
@@ -91,6 +93,7 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
   useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
   // This page stands in another place than the one that said it was loading, and the focus went with that one.
   useLayoutEffect(() => focus('lab-details-title', true), [focus])
+  useStaysInView(unsure && !sending)
   useAskBeforeLeaving(sending || unsure, go => setLeaving(() => go))
 
   const { request } = base
@@ -132,7 +135,7 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
     if (sending || !complete(detailsProblems(draft))) return
     // At midnight a child may have turned 18, and the adult goes: that is seen before it is saved.
     if (JSON.stringify(changesOf(before, draft, base.firstTyped)) !== JSON.stringify(changes)) {
-      setSigned(false); setRefused('It is a new day, and their age with it. Look at what changes now, then save again.'); return
+      setSigned(false); setRefused(`It is a new day, and their age with it. ${LOOK}`); return
     }
     const typed = other.trim().replace(/\s+/g, ' ')
     if (mustSign && !signed) return lacks('slip', DETAILS_WORDS.SLIP_NEEDED!, 'lab-details-signed')
@@ -177,13 +180,13 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
       return
     }
     const next = draftOf(now.data), kept = onto(next, before, draft, tried.current), moved = now.data.detailsVersion !== base.detailsVersion
-    lost.current.clear(); setUnsure(false); setLeaving(null)
-    if (moved) tried.current = []
+    // Where it says what it said before, a try that is still on its way may be saved yet.
+    if (moved) { lost.current.clear(); setUnsure(false); setLeaving(null); tried.current = [] }
     setBase(now.data); setDraft(kept); setSigned(false)
-    if (changesOf(next, kept).length > 0) { setStep(2); setProblem(null); setRefused(`${DETAILS_WORDS.VERSION_CONFLICT} Look at what changes now, then save again.`) }
-    else if (mine) { setDone({ answer: null, draft: kept, ...(newPhone(before, draft) ? { signed: null } : {}) }); focus('lab-details-done') }
-    else if (moved) setRefused(`${DETAILS_WORDS.VERSION_CONFLICT} Look at them again.`)
-    else setSame(true)
+    if (changesOf(next, kept).length > 0) { setStep(2); setProblem(null); setRefused(`${DETAILS_WORDS.VERSION_CONFLICT} ${LOOK}`) }
+    else if (mine && saysSo(next, before, draft)) { setDone({ answer: null, draft: kept, ...(newPhone(before, draft) ? { signed: null } : {}) }); focus('lab-details-done') }
+    else if (moved) { setStep(1); setRefused(`${DETAILS_WORDS.VERSION_CONFLICT} Look at them again.`) }
+    else setRefused('The request still says what it said before.')
   }
 
   if (done) return page(<Corrected done={done} request={base} />)
@@ -194,8 +197,10 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
   }
   const wrong = (at: Asked) => problem?.at === at ? `lab-details-${at}-wrong` : undefined
   const lacking = (at: Asked) => problem?.at === at ? <p id={wrong(at)} className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null
-  const failed = sending ? null : unsure ? <NotSaved lost unknown="We don’t know yet if this was saved">{refused} {step === 1 ? 'Press Continue' : 'Press Save again'}: it can’t be saved twice.</NotSaved>
+  const failed = sending ? null : unsure ? <NotSaved lost unknown="We don’t know yet if this was saved">{refused} {step === 2 ? 'Press Save again: it can’t be saved twice.' : changes.length > 0 ? 'Press Continue: it can’t be saved twice.' : 'Press Continue to look at the request again.'}</NotSaved>
     : refused ? <Refused focused text={refused} /> : null
+  /** What is to be looked at is said above it. */
+  const above = step === 2 && !unsure && refused.endsWith(LOOK)
   return page(<>
     {requestBanner(base.details)}
     <StepCard anchor="lab-details-step-1" n={1} title="What is right?" hint="Change only what is wrong." current={step === 1} done={false}>
@@ -211,6 +216,7 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
     </StepCard>
     <StepCard anchor="lab-details-step-2" n={2} title="Check and save" current={step === 2} done={false}>
       <form className="flex flex-col gap-5" noValidate onSubmit={event => void save(event)}>
+        {above ? failed : null}
         <Changes changes={changes} />
         {maySign ? <section aria-labelledby="lab-details-slip" className="flex flex-col gap-3">
           <h4 id="lab-details-slip" className="m-0 text-[15px] font-semibold text-ink">A new slip</h4>
@@ -231,7 +237,7 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
               onChange={event => { setOther(event.target.value); setProblem(null) }} />
           </Field> : null}
         </fieldset>
-        {failed}
+        {above ? null : failed}
         <FormActions sticky={false}>
           <Button onClick={() => { setStep(1); setRefused(''); focus(idOf('name')) }} disabled={sending}>Back</Button>
           <Button type="submit" variant="primary" size="lg" aria-busy={sending || undefined} aria-disabled={sending || undefined}>{sending ? 'Saving…' : 'Save'}</Button>

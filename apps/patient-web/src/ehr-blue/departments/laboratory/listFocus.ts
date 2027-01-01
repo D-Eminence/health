@@ -39,3 +39,8 @@ export function useFocusBack(id: string | null, read: unknown, back: (test: stri
     focus(given.current, !focusLost())
   }, [id, back, focus])
 }
+
+/** Keeps the button that has the focus on the screen where words come in above it (`said`), and push it down. */
+export function useStaysInView(said: boolean) {
+  useLayoutEffect(() => { if (said && !focusLost()) document.activeElement?.scrollIntoView?.({ block: 'nearest' }) }, [said])
+}

@@ -111,9 +111,15 @@ export function newPhone(before: Draft, after: Draft): boolean {
  * name stands beside another person's number. `tried`: sent from here without an answer; what such a try saved is put back where it was.
  */
 export function onto(now: Draft, was: Draft, draft: Draft, tried: readonly Draft[] = []): Draft {
-  const saved = said(now, true), before = said(was, true), here = said(draft), tries = tried.map(of => said(of))
+  const saved = said(now, true), before = said(was), here = said(draft), tries = tried.map(of => said(of))
   const mine = PARTS.filter((_, at) => here[at] !== before[at] || (here[at] !== saved[at] && tries.some(of => of[at] === saved[at])))
   return { ...now, ...Object.fromEntries(mine.flatMap(([, boxes]) => boxes.map(box => [box, draft[box]]))) }
+}
+
+/** Whether all that was changed here (`draft`, on what `was` there) is what is saved by now. */
+export function saysSo(now: Draft, was: Draft, draft: Draft): boolean {
+  const saved = said(now, true), before = said(was), here = said(draft)
+  return PARTS.every((_, at) => here[at] === before[at] || here[at] === saved[at])
 }
 
 /** Whether a box stands on the page, as the details are typed now. */
