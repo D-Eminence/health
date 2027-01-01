@@ -4207,3 +4207,9 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   72 rules, compared file by file (`build.cssTarget` in `vite.config.ts`).
 - `npm run audit:launch-build` refuses a build that has one in the newer form.
 - **Tests:** `launchBuildShell.test.ts`.
+
+## 2027-01-01: the support chat's check answers at once
+
+- The check before a question is sent reads up to eight dates or times joined in one row ("07:00-15:00 / 15:00-23:00"). A longer
+  row counts as a long number (`STAMPS` in `supportPrivacy.ts`). It answers at once for both.
+- **Tests:** `EhrBlueSupportChat.test.tsx`.
