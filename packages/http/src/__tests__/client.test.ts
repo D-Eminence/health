@@ -447,6 +447,18 @@ describe('retryAfterSeconds', () => {
     expect(retryAfterSeconds(error)).toBe(1800)
   })
 
+  it('never waits for the body\'s number before a retry of its own', async () => {
+    const wait = async (body: Record<string, unknown>) => {
+      const waits: number[] = []
+      const { client } = makeClient({ sleep: async ms => { waits.push(ms) } }, [{ status: 503, body: { code: 'X', ...body } }, { status: 503, body: { code: 'X', ...body } }, { body: { ok: true } }])
+      await client.get('/cards', { auth: 'none' })
+      return waits
+    }
+    const usual = await wait({})
+    expect(usual).toHaveLength(2)
+    expect(await wait({ retryAfterSeconds: 60 })).toEqual(usual)
+  })
+
   it('prefers the header to the body, and ignores a body value that is not a whole number of seconds', async () => {
     const { client } = makeClient({}, [
       { status: 429, body: { code: 'X', retryAfterSeconds: 1800 }, headers: { 'Retry-After': '42' } },

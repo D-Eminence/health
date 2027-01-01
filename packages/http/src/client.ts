@@ -195,6 +195,8 @@ interface SharedRead {
  * surface; it is transport bookkeeping, not something a caller should branch on.
  */
 const retryAfterByError = new WeakMap<HidApiError, number | null>()
+/** The wait a refusal's body named, where no header did. For `retryAfterSeconds` only: this client's own retries never wait for it. */
+const bodyWaitByError = new WeakMap<HidApiError, number | null>()
 
 /**
  * The `Retry-After` of a request this client refused, in seconds, or null when
@@ -203,7 +205,7 @@ const retryAfterByError = new WeakMap<HidApiError, number | null>()
  * same value for reads.
  */
 export function retryAfterSeconds(error: unknown): number | null {
-  return error instanceof HidApiError ? retryAfterByError.get(error) ?? null : null
+  return error instanceof HidApiError ? retryAfterByError.get(error) ?? bodyWaitByError.get(error) ?? null : null
 }
 
 /** A problem body's `retryAfterSeconds` member: a whole number of seconds from 0 to 86400, or null. */
@@ -523,9 +525,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       })
 
       // Attach transport hints the retry loop needs without widening HidApiError.
-      // The header first; without one, the problem's own `retryAfterSeconds` member (hid-system's card links name
-      // their waits only there): a whole number of seconds, at most a day, or nothing.
-      retryAfterByError.set(error, parseRetryAfter(response.headers.get('Retry-After')) ?? bodyRetryAfterSeconds(payload))
+      retryAfterByError.set(error, parseRetryAfter(response.headers.get('Retry-After')))
+      // hid-system's card links name their waits only in the problem's own `retryAfterSeconds` member.
+      bodyWaitByError.set(error, bodyRetryAfterSeconds(payload))
 
       logger?.warn('api request failed', {
         method: spec.method,
