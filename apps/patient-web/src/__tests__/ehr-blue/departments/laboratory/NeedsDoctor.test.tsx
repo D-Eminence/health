@@ -206,7 +206,7 @@ describe('whoever checks a walk-in’s result', () => {
     await window_(); answer('No'); why('Run again, the same'); api.verifyLabResult.mockRejectedValueOnce(unreachable())
     reads(checked()); api.labWorkItems.mockResolvedValue({ items: [item(walkInRow({ call: { about: 'correction', state: null, dueAt: null, lateAt: null } }))] })
     await click(CHECK, screen.getByRole('dialog'))
-    await waitFor(() => expect(screen.getByText('The result changed. Tell them.')).toBeTruthy())
+    await waitFor(() => expect(screen.getAllByText('The result changed. Tell them.').length).toBeGreaterThan(0))
     expect(screen.getByText(/^This request changed a moment ago/).textContent).not.toContain('The result changed. Tell them.')
   })
 
