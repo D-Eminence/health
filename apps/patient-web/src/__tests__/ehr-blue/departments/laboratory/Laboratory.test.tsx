@@ -755,7 +755,7 @@ describe('sample custody', () => {
     const taken = screen.getByLabelText(/^When it was taken/)
     fireEvent.change(taken, { target: { value: '2999-01-01T09:00' } })
     fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
-    expect(screen.getByText('This time is still to come. Enter when the sample was taken.')).toBeTruthy()
+    expect(screen.getByText('This time is still to come. Enter when the sample was taken. If it is right, check the date and time of this computer.')).toBeTruthy()
     expect(document.activeElement).toBe(taken)
     expect(screen.queryByRole('dialog')).toBeNull()
     // A year of five digits is no time, and a half-filled field reads as empty: neither may go as the time of the press.

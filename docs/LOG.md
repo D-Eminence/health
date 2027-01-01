@@ -4369,7 +4369,8 @@ coordinator's points of 29 December.
 - The page sends when a sample was taken only where somebody typed it, and no longer sends when one was received. Where
   nothing is typed, the server writes its own time, so a computer whose clock is wrong writes no wrong times.
 - Where the server finds that a time typed can't be right, the page says what to check: the date typed, and the date and
-  time of this computer. With several samples it names the test, as the others may be saved.
+  time of this computer. A new request names the test, as others may be saved. What is saved there is shown as it is
+  recorded, and no longer typed, asked about or sent again.
 - **Order:** needs lab-api at `dc59d774` (live, and in the release pins). Before an undo of that lab-api, this page goes
   back first: the earlier one needs both times.
 - **Tests:** `labApi.test.ts`, `Laboratory.test.tsx`, `LabLaunch.test.tsx`.
