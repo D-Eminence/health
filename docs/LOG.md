@@ -4611,10 +4611,13 @@ coordinator's points on health#460.
   is due and never later than. A list that can't be read says so, and never that there is nobody to call.
 - **One page for a call:** whom (the patient, who came with them, a second contact, the doctor on the paper, a hospital's doctor
   who rings), how, who is speaking, what to say, and what happened. Nothing is chosen or ticked beforehand. The result is said
-  only after they gave their name and date of birth, and only where the test may be told by phone.
+  only after they gave their name and date of birth, and only where the test may be told by phone. Until the request is loaded,
+  nothing to say is shown.
+- **What there is to tell can change while the page is open** (a newer result, another test, another name). The ticks go, the
+  page says so, and the note stays. If it may be someone else's sample, the page turns into the warning, without the value.
 - **Nobody reached:** it stays on the list, with how often and when it was tried. Only a call in which the right person was told
   takes it off, and the server decides that.
-- **Before the check** the patient may be warned. It says so, and the full call is made after the check.
+- **Before the check** the patient may be warned, once the test was repeated. The full call is made after the check.
 - **"Hand on for the night"** writes down who goes on with the calls. They stay on the list until somebody is reached.
 - **A "Call" button** also on the test's own page and where a new sample is needed.
 - **A save whose answer is lost** says so, and the same press sends the same call again. A call that a colleague closed meanwhile counts as done.

@@ -275,7 +275,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{notice}</p> : null}</div>
     {late ? <Alert intent="warning">Drawn more than 24 hours ago. Is the time right?</Alert> : null}
     {again.length > 0 ? <Alert intent="warning" live={false} title="A new sample is needed"
-      action={callNext(row.call, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id })}>Call</Button> : undefined}>
+      action={callNext(row.call, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: row.call!.about })}>Call</Button> : undefined}>
       {again.map(test => test.testName).join(', ')}: the last sample can’t be used. The new one costs nothing extra.{call ? <> If they have gone home, call them: <span className="whitespace-nowrap font-medium tabular">{call}</span>.</> : ' There is no phone number on this request.'}
     </Alert> : null}
     {tooYoung.length > 0 ? <Alert intent="warning" live={false}>{tooYoung.map(test => test.testName).join(', ')}: not taken at the counter at this age.</Alert> : null}

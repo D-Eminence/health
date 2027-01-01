@@ -372,7 +372,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {/* Not announced while the page says the ending this page has just made, with focus on it. */}
     {closed ? <Alert intent="warning" live={!ended}>{walkIn?.ended ? 'This test was cancelled or ended' : 'This order from another facility has ended'}, so nothing more can be recorded on it. You can still read what was recorded.</Alert> : null}
     {walkInSays(walkIn).filter(({ tone }) => tone !== 'neutral').map(({ text, tone }, at) => <Alert key={text} intent={tone === 'danger' ? 'error' : 'warning'} live={false}
-      action={at === 0 && callNext(walkIn?.call, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id })}>Call</Button> : undefined}>{text}</Alert>)}
+      action={at === 0 && callNext(walkIn?.call, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: walkIn!.call!.about })}>Call</Button> : undefined}>{text}</Alert>)}
     <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink">
       <Check className="size-4" aria-hidden />{notice}</p> : null}</div>
     {refused ? <Alert intent="error">{refused}</Alert> : null}

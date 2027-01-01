@@ -1549,7 +1549,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
     const rows = labWork.filter(work => work.walkIn?.requestId === made.request.id)
     const resultOf = labResultOf
     if (method === 'GET' && !counter[2]) {
-      return [200, { ...made, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, tube: work.walkIn.tube, sample: work.sample,
+      return [200, { ...made, swap: rows.find(work => work.walkIn.swap)?.walkIn.swap ?? null, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, tube: work.walkIn.tube, sample: work.sample,
         takeAgain: work.walkIn.takeAgain, checkAgain: work.walkIn.checkAgain, notForAge: work.walkIn.notForAge, ended: work.walkIn.ended, resultId: resultOf(work)?.id ?? null })) }]
     }
     if (method !== 'POST' || !counter[2]) return null
@@ -1569,8 +1569,10 @@ function labRoute(method, path, { body, query, headers } = {}) {
       if (calls.some((call, at) => call.resultVersion !== body.tests[at].resultVersion)) return about(409, 'RESULT_CHANGED', works)
       const handedOn = body.how === 'handed_on'
       if (handedOn ? !body.carriedOnBy || body.person !== null : !body.person) return pocProblem(400, 'VALIDATION_FAILED', 'Say who.')
-      if (warning && calls.some(call => call.state !== 'check_first')) return about(409, 'RESULT_RELEASED', works)
-      if (warning && calls.some(call => Date.now() - Date.parse(call.since) < 30 * MIN)) {
+      const swap = works.some(work => work.walkIn.swap)
+      if (body.about === 'critical' && swap && !handedOn) return about(409, 'SWAP_OPEN', works)
+      if (warning && !swap && calls.some(call => call.state !== 'check_first')) return about(409, 'RESULT_RELEASED', works)
+      if (warning && !swap && calls.some(call => Date.now() - Date.parse(call.since) < 30 * MIN)) {
         return [409, { ...pocProblem(409, 'WARNING_TOO_EARLY', 'Check it first.')[1], allowedAt: new Date(Math.max(...calls.map(call => Date.parse(call.since))) + 30 * MIN).toISOString() }]
       }
       if (warning && body.testRepeated !== true) return pocProblem(422, 'REPEAT_THE_TEST', 'Repeat the test first.')

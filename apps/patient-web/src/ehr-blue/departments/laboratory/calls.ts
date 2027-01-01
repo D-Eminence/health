@@ -15,13 +15,20 @@ import { walkInAnswer } from './walkInAnswer'
 /** What opens and saves the calls: the laboratory's own staff. A nurse, a doctor or an admin reads the work list without it. */
 export const CALLS_PERMISSION = 'lab.result.enter'
 
-/** One call to make: several tests of one request with the same thing to say are one. */
+/**
+ * One row of the list, and one call to make: the tests of a request about which the same is to be said, and was done so far.
+ * What must be checked or released first stands alone: that is done on the test's own page, and each has its own half hour.
+ */
 export interface CallGroup { readonly key: string; readonly first: LabCall; readonly calls: readonly LabCall[] }
+
+/** One thing to tell about one test. */
+export const callId = ({ workItemId, about }: Pick<LabCall, 'workItemId' | 'about'>) => JSON.stringify([workItemId, about])
 
 export function callGroups(calls: readonly LabCall[]): CallGroup[] {
   const groups = new Map<string, LabCall[]>()
   for (const call of calls) {
-    const key = JSON.stringify([call.requestId, call.about, call.state ?? null, call.sensitive])
+    const alone = call.state === 'check_first' || call.state === 'release_first' ? call.workItemId : null
+    const key = JSON.stringify([call.requestId, call.about, call.state ?? null, call.sensitive, call.say, call.warned, call.tries, call.lastTry?.at ?? null, call.carriedOnBy, alone])
     const group = groups.get(key)
     if (group) group.push(call)
     else groups.set(key, [call])
@@ -42,6 +49,17 @@ export function useLabCalls(facilityId: string | null, again?: unknown) {
   }, [again, reload])
   useTabReturn(reload)
   return read
+}
+
+/** Whether something is still waited for after a second: until then nothing is said of it. */
+export function useSlow(waiting: boolean): boolean {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!waiting) return
+    const timer = window.setTimeout(() => setSlow(true), 1000)
+    return () => { window.clearTimeout(timer); setSlow(false) }
+  }, [waiting])
+  return waiting && slow
 }
 
 const MINUTE = 60_000
@@ -89,5 +107,5 @@ export const saidWords = (say: readonly string[], phone: string | null) => say.m
 export const callNext = (call: WalkInCall | null | undefined, permissions: readonly string[]) =>
   call != null && call.state !== 'check_first' && call.state !== 'release_first' && permissions.includes(CALLS_PERMISSION)
 
-/** The address of a call's own page; `warn` before the check. */
-export const callAddress = ({ workItemId }: Pick<LabCall, 'workItemId'>, warn = false) => `/provider/laboratory/calls/${encodeURIComponent(workItemId)}${warn ? '/warn' : ''}`
+/** The address of a call's own page: a test can have two, one about its result and one about a new sample. `warn` before the check. */
+export const callAddress = ({ workItemId, about }: Pick<LabCall, 'workItemId' | 'about'>, warn = false) => `/provider/laboratory/calls/${encodeURIComponent(workItemId)}/${warn ? 'warn' : encodeURIComponent(about)}`
