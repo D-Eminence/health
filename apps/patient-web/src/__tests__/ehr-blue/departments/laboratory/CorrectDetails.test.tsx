@@ -374,7 +374,7 @@ describe('where it isn’t saved', () => {
 
   it('says what is to be done after an earlier try was saved, and that the signature may not be known', async () => {
     const file = { id: 'h-1', at: '2027-01-01T08:50:00.000Z', recordedAt: '2027-01-01T08:50:00.000Z', typedLater: false, by: 'Lab Staff', form: 'file' as const, to: 'patient' as const,
-      way: 'whatsapp' as const, sentTo: { phone: '+2348031234567' }, testNames: ['Malaria parasite test'], wrongAddress: null }
+      way: 'whatsapp' as const, sentTo: 'number_on_request' as const, testNames: ['Malaria parasite test'], wrongAddress: null }
     await open({}, {}, { handOvers: [file] })
     type('Phone', '0803 765 4321'); await press('Continue'); why('They gave a new phone number')
     api.correctLabWalkIn.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => { await serve(...asked); throw lost() })
