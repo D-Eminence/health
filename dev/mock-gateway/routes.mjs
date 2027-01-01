@@ -1348,13 +1348,13 @@ function labCall(work) {
   if (!call) return null
   const { request, details } = walkIns.get(requestId), result = labResultOf(work)
   const state = call.about !== 'critical' ? null : result?.status === 'released' ? 'needed' : result?.status === 'verified_not_released' ? 'release_first' : 'check_first'
-  return { requestId, number, workItemId: work.id, testName: work.testName, about: call.about, state, warned: call.warned ?? false, sensitive,
+  return { requestId, number, workItemId: work.id, testName: work.testName, about: call.about, state, warned: call.warned ?? false, swapOpen: Boolean(work.walkIn.swap), sensitive,
     since: result?.revisions.at(-1).enteredAt ?? null, dueAt: call.dueAt, lateAt: call.lateAt, late: call.lateAt !== null && Date.parse(call.lateAt) < Date.now(), name: details.name,
     resultId: call.about === 'new_sample' ? null : result?.id ?? null, resultVersion: call.about === 'new_sample' ? null : result?.currentVersion ?? null,
     people: [details.guardian ? { person: 'guardian', name: details.guardian.name, phone: details.guardian.phone } : details.phone ? { person: 'patient', name: details.name, phone: details.phone } : null,
       request.outside?.prescriberPhone ? { person: 'outside_doctor', name: request.outside.prescriberName, phone: request.outside.prescriberPhone } : null,
       details.secondContact ? { person: 'second_contact', name: details.secondContact.name, phone: details.secondContact.phone } : null].filter(Boolean),
-    say: LAB_CALL_SAYS[state === 'check_first' ? 'warning' : call.about], tries: call.tries ?? 0, lastTry: call.lastTry ?? null, carriedOnBy: call.carriedOnBy ?? null }
+    say: LAB_CALL_SAYS[state === 'check_first' || (call.about === 'critical' && work.walkIn.swap) ? 'warning' : call.about], tries: call.tries ?? 0, lastTry: call.lastTry ?? null, carriedOnBy: call.carriedOnBy ?? null }
 }
 const LAB_CALL_ORDER = ['critical', 'ended', 'correction', 'new_sample']
 const labCallsOf = works => works.map(work => work.walkIn && labCall(work)).filter(Boolean)
@@ -1570,12 +1570,14 @@ function labRoute(method, path, { body, query, headers } = {}) {
       const handedOn = body.how === 'handed_on'
       if (handedOn ? !body.carriedOnBy || body.person !== null : !body.person) return pocProblem(400, 'VALIDATION_FAILED', 'Say who.')
       const swap = works.some(work => work.walkIn.swap)
-      if (body.about === 'critical' && swap && !handedOn) return about(409, 'SWAP_OPEN', works)
+      if ((body.about === 'critical' || body.about === 'correction') && swap && !handedOn) return about(409, 'SWAP_OPEN', works)
       if (warning && !swap && calls.some(call => call.state !== 'check_first')) return about(409, 'RESULT_RELEASED', works)
-      if (warning && !swap && calls.some(call => Date.now() - Date.parse(call.since) < 30 * MIN)) {
-        return [409, { ...pocProblem(409, 'WARNING_TOO_EARLY', 'Check it first.')[1], allowedAt: new Date(Math.max(...calls.map(call => Date.parse(call.since))) + 30 * MIN).toISOString() }]
+      // One that is released already can be warned of at once; the others wait, and the test is repeated first, a mix-up or not.
+      const open = calls.filter(call => call.state !== 'needed')
+      if (warning && open.some(call => Date.now() - Date.parse(call.since) < 30 * MIN)) {
+        return [409, { ...pocProblem(409, 'WARNING_TOO_EARLY', 'Check it first.')[1], allowedAt: new Date(Math.max(...open.map(call => Date.parse(call.since))) + 30 * MIN).toISOString() }]
       }
-      if (warning && body.testRepeated !== true) return pocProblem(422, 'REPEAT_THE_TEST', 'Repeat the test first.')
+      if (warning && open.length && body.testRepeated !== true) return pocProblem(422, 'REPEAT_THE_TEST', 'Repeat the test first.')
       if (!handedOn && !warning && calls.some(call => call.state && call.state !== 'needed')) return about(409, 'RESULT_NOT_RELEASED', works)
       if (body.reached && body.about === 'critical' && !calls[0].sensitive && !(body.valueSaid && body.readBack)) return pocProblem(422, 'READ_BACK_NEEDED', 'Say the result.')
       if (body.valueSaid && calls[0].sensitive && body.how !== 'in_person') return pocProblem(422, 'VALUE_NOT_BY_PHONE', 'Not by phone.')
@@ -1595,7 +1597,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
       if (works.some(work => work.walkIn.notForAge)) return about(422, 'TEST_NOT_FOR_AGE', works.filter(work => work.walkIn.notForAge))
       const taken = works.filter(work => work.sample && !work.walkIn.takeAgain)
       if (taken.length) return about(409, 'SAMPLE_ALREADY_TAKEN', taken)
-      const drawn = Date.parse(body.collectedAt), got = body.receivedAt ? Date.parse(body.receivedAt) : Date.now()
+      const drawn = body.collectedAt ? Date.parse(body.collectedAt) : Date.now(), got = body.receivedAt ? Date.parse(body.receivedAt) : Date.now()
       const rule = !(drawn <= Date.now() + 2 * MIN) || !(got <= Date.now() + 2 * MIN) ? 'future' : drawn < Date.now() - 7 * DAY ? 'too_old' : body.received && got < drawn - 1000 ? 'before_collected' : null
       if (rule) return [422, { ...pocProblem(422, 'SAMPLE_TIME_NOT_ALLOWED', 'This time is not possible.')[1], rule }]
       const kindless = works.filter((work, index) => !work.walkIn.tube && !body.samples[index].specimenType)
@@ -1603,7 +1605,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
       const tests = works.map((work, index) => {
         const { specimenType, tube } = body.samples[index]
         const accession = labAccession(work.id, specimenType ?? (work.walkIn.tube.startsWith('Urine') ? 'Urine' : 'Blood'), body.received ? 'received' : 'collected')
-        work.sample = { collectedAt: body.collectedAt, drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod }
+        work.sample = { collectedAt: new Date(drawn).toISOString(), drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod }
         Object.assign(work.walkIn, { takeAgain: false, call: null, tube: tube ?? work.walkIn.tube })
         return { workItemId: work.id, accessionId: accession.id, accessionNumber: accession.accessionNumber, specimen: accession.specimens[0].id, tube: work.walkIn.tube }
       })

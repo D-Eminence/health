@@ -25,22 +25,26 @@ export interface WithdrawProblem {
   readonly changed?: true
 }
 
+/** Who asked for the test, and whether the patient is known to be 18 or older: else an adult may be named, who is phoned for the child. */
+interface Asked extends AskedBy { readonly adult: boolean }
+const PATIENT = (adult: boolean) => `phone the patient${adult ? '' : ', or the adult named for a child'}, and tell them not to use the result.`
+const PATIENT_NOW = (adult: boolean) => `phone the patient${adult ? '' : ', or the adult named for a child,'} now. Tell them not to use the result, and to go to a hospital now if they feel unwell.`
+const first = (words: string) => words[0]!.toUpperCase() + words.slice(1)
+
 /** Where the request couldn't be read: whether a doctor asked isn't known, so nobody is told that there was none. */
 const IF_A_PAPER = 'If a doctor asked for this test, phone that doctor now.'
-const ELSE_PATIENT = 'If not, phone the patient, and tell them not to use the result.'
-const ELSE_PATIENT_NOW = 'If not, phone the patient now. Tell them not to use the result, and to go to a hospital now if they feel unwell.'
 
 const DONT_KNOW = 'We don’t know if it was withdrawn. Press again: it can’t be done twice.'
 /** Whom a withdrawal that was refused leaves to be told by phone: of a walk-in that no doctor asked for, whoever has a released result is the patient. */
-const phoneNow = ({ doctor }: AskedBy, released: boolean) => doctor ? 'Phone the doctor and the clinical lead now.'
-  : doctor === null ? `${IF_A_PAPER}${released ? ` ${ELSE_PATIENT}` : ''} Then phone the clinical lead now.`
-  : released ? 'Phone the patient, and tell them not to use the result. Then phone the clinical lead now.' : 'Phone the clinical lead now.'
+const phoneNow = ({ doctor, adult }: Asked, released: boolean) => doctor ? 'Phone the doctor and the clinical lead now.'
+  : doctor === null ? `${IF_A_PAPER}${released ? ` If not, ${PATIENT(adult)}` : ''} Then phone the clinical lead now.`
+  : released ? `${first(PATIENT(adult))} Then phone the clinical lead now.` : 'Phone the clinical lead now.'
 
 /** Whether an error leaves open what became of the request: nothing came back, or the service failed. */
 const noAnswer = (caught: unknown) => !isHidApiError(caught) || caught.status === 0 || caught.status === 408 || caught.status >= 500
 
 /** A refused withdrawal, or one with no answer, in plain words. */
-export function withdrawProblem(caught: unknown, asked: AskedBy, released: boolean): WithdrawProblem {
+export function withdrawProblem(caught: unknown, asked: Asked, released: boolean): WithdrawProblem {
   if (!isHidApiError(caught) || noAnswer(caught)) return { text: DONT_KNOW, unknown: true }
   // A backend without this route answers 404 too, but not with this code: then nobody can do it yet.
   if (caught.status === 404) return { text: caught.code === 'LAB_RESULT_NOT_FOUND' ? `You can’t withdraw this result here. ${phoneNow(asked, released)}`
@@ -56,22 +60,20 @@ export function withdrawProblem(caught: unknown, asked: AskedBy, released: boole
 /** The clinical lead's words (30 Dec 2026). The notices to clinicians are off, so the page has to say it. */
 const PHONE_WHO_ASKED = 'Phone the clinician who asked for the test.'
 const PHONE_WHO_ASKED_NOW = 'Phone the clinician who asked for the test now.'
-/** Of a walk-in that no doctor asked for, whoever has the result is the patient. */
-const PHONE_PATIENT = 'No doctor asked for this test here. Phone the patient, and tell them not to use the result.'
-/** The same of a critical value, which may still be true: nobody else will see this patient. */
-const PHONE_PATIENT_NOW = 'No doctor asked for this test here. Phone the patient now. Tell them not to use the result, and to go to a hospital now if they feel unwell.'
+/** Of a walk-in that no doctor asked for, whoever has the result is the patient; and nobody else will see the patient with a critical value. */
+const NO_DOCTOR = 'No doctor asked for this test here.'
 
-const whomToPhone = ({ doctor }: AskedBy, released: boolean) => doctor ? PHONE_WHO_ASKED
-  : doctor === null ? [IF_A_PAPER, released ? ELSE_PATIENT : ''].filter(Boolean).join(' ') : released ? PHONE_PATIENT : ''
+const whomToPhone = ({ doctor, adult }: Asked, released: boolean) => doctor ? PHONE_WHO_ASKED
+  : doctor === null ? `${IF_A_PAPER}${released ? ` If not, ${PATIENT(adult)}` : ''}` : released ? `${NO_DOCTOR} ${first(PATIENT(adult))}` : ''
 
 /**
  * What a critical value asks for before it is withdrawn, or null: whom to phone now, and nothing of whose sample it was while the reason isn't
  * known. It gives no value away, so it stays also while the results are hidden.
  */
-export function criticalWarning(result: LabResult, asked: AskedBy): string | null {
+export function criticalWarning(result: LabResult, asked: Asked): string | null {
   const critical = wasCriticalWords(result)
   const released = result.currentReleasedVersion != null
-  const whom = asked.doctor ? [PHONE_WHO_ASKED_NOW] : asked.doctor === null ? [IF_A_PAPER, released && ELSE_PATIENT_NOW] : [released && PHONE_PATIENT_NOW]
+  const whom = asked.doctor ? [PHONE_WHO_ASKED_NOW] : asked.doctor === null ? [IF_A_PAPER, released && `If not, ${PATIENT_NOW(asked.adult)}`] : [released && `${NO_DOCTOR} ${first(PATIENT_NOW(asked.adult))}`]
   return critical && [critical, ...whom].filter(Boolean).join(' ')
 }
 
@@ -91,7 +93,7 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
   /** The results can't be shown just now (their read failed): neither can this one's value. */
   readonly hidden: LabResultsHiddenReason | null
   readonly subject: LabSubject
-  readonly asked: AskedBy
+  readonly asked: Asked
   readonly problem: WithdrawProblem | null
   readonly busy: boolean
   /** The result is being read again after it changed: nothing is withdrawn before it shows. */
@@ -172,7 +174,7 @@ const MIXED_UP: ReadonlySet<WithdrawReason | null> = new Set<WithdrawReason | nu
 export const isMixUp = (withdrawal: Pick<LabWithdrawal, 'reason'> | undefined, asked?: WithdrawReason) => MIXED_UP.has(withdrawReason(withdrawal?.reason)) || MIXED_UP.has(asked ?? null)
 
 /** What to do now, one line each. The software tells the doctor nothing, so the first is always to phone. */
-function stepsFor(result: LabResult, reasons: ReadonlySet<WithdrawReason>, released: boolean, asked: AskedBy): string[] {
+function stepsFor(result: LabResult, reasons: ReadonlySet<WithdrawReason>, released: boolean, asked: Asked): string[] {
   const critical = criticalSteps(result, [...reasons], asked)
   const mixed = [...reasons].some(reason => MIXED_UP.has(reason))
   // The sample of another person's result is most likely that person's too.
@@ -211,7 +213,7 @@ export function WithdrawnCard({ execution, here, routed, asked: by }: {
   readonly here?: WithdrawnHere
   /** On an order from another facility, which has its own steps. */
   readonly routed: boolean
-  readonly asked: AskedBy
+  readonly asked: Asked
 }) {
   const id = useId()
   const result = execution.result!

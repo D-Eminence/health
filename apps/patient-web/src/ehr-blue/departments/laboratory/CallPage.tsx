@@ -14,7 +14,7 @@ import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useTabReturn } from '../commerce/useTabReturn'
 import { useDeptAccess } from '../parts/access'
-import { callAddress, callGroups, dueWords, mayWarn, saidWords, triedWords, warnableFrom, useEveryMinute, useLabCalls, useLasting, useNow, whoText, withAnswer, type CallGroup } from './calls'
+import { callAddress, callGroups, dueWords, mayWarn, repeatFirst, saidWords, STEP_WORDS, stepOf, triedWords, warnableFrom, warnAddress, useEveryMinute, useLabCalls, useLasting, useNow, whoText, withAnswer, type CallGroup } from './calls'
 import { CallRow } from './CallsCard'
 import { ResultValue, takenMoment } from './labSteps'
 import { personBanner } from './LabRequest'
@@ -72,9 +72,9 @@ function callOf(draft: Draft, who: Who | undefined, { sensitive, critical, swap 
   return { reached, quiet, saysResult: reached && critical && !quiet, asksDoctor: reached && who?.person === 'outside_doctor' }
 }
 
-function wrongWith(draft: Draft, who: Who | undefined, warn: boolean, call: ReturnType<typeof callOf>): Problem | null {
+function wrongWith(draft: Draft, who: Who | undefined, repeat: boolean, call: ReturnType<typeof callOf>): Problem | null {
   const at = Date.parse(takenMoment(draft.at)), half = (document.getElementById('lab-call-at') as HTMLInputElement | null)?.validity.badInput === true
-  if (warn && !draft.repeated) return { box: 'repeated', text: 'Repeat the test first.' }
+  if (repeat && !draft.repeated) return { box: 'repeated', text: 'Repeat the test first.' }
   if (!who) return { box: 'who', text: 'Choose whom you call.' }
   if (draft.how === 'phone' && !draft.came) return { box: 'came', text: 'Choose what happened.' }
   if (call.reached && !draft.identity) return { box: 'identity', text: 'Ask this first, and tick it.' }
@@ -87,13 +87,13 @@ function wrongWith(draft: Draft, who: Who | undefined, warn: boolean, call: Retu
   return draft.at && at < Date.now() - DAYS_BACK * 24 * 60 * 60_000 ? { box: 'at', text: 'More than 7 days ago.' } : null
 }
 
-function inputOf(draft: Draft, who: Who, { first, calls }: CallGroup, warn: boolean, { reached, saysResult, asksDoctor }: ReturnType<typeof callOf>): LabCallInput {
+function inputOf(draft: Draft, who: Who, { first, calls }: CallGroup, { warn, repeat }: { warn: boolean; repeat: boolean }, { reached, saysResult, asksDoctor }: ReturnType<typeof callOf>): LabCallInput {
   return {
     about: warn ? 'warning' : first.about,
     tests: calls.map(({ workItemId, resultId, resultVersion }) => first.about === 'new_sample' ? { workItemId, resultId: null, resultVersion: null } : { workItemId, resultId, resultVersion }),
     how: draft.how, person: who.person, reached, identityChecked: reached && draft.identity,
     valueSaid: saysResult && draft.said, readBack: saysResult && draft.readBack,
-    doctorIsContactingPatient: asksDoctor ? draft.contacting === 'yes' : null, testRepeated: warn ? draft.repeated : null,
+    doctorIsContactingPatient: asksDoctor ? draft.contacting === 'yes' : null, testRepeated: repeat ? draft.repeated : null,
     carriedOnBy: null, note: words(draft.note) || null, happenedAt: draft.at ? new Date(takenMoment(draft.at)).toISOString() : null,
   }
 }
@@ -107,12 +107,12 @@ interface Sending { readonly said: string; readonly key: string; readonly body: 
 interface Told { readonly id: string; readonly name: string; readonly value: string }
 /**
  * What a call is about. Who is asked for and what is said follow it, so a tick made for one thing says nothing of another.
- * `who` and `swap` are null until the request is read. `people`: those the server names.
+ * `who` is null until the request is read. `people`: those the server names.
  */
-interface Stands { readonly about: string; readonly tests: readonly Told[]; readonly people: readonly string[]; readonly who: string | null; readonly swap: boolean | null }
+interface Stands { readonly about: string; readonly tests: readonly Told[]; readonly people: readonly string[]; readonly who: string | null; readonly swap: boolean }
 const isOther = (was: Stands, now: Stands) => was.about !== now.about || now.tests.some(test => !was.tests.some(({ id, value }) => id === test.id && value === test.value))
   || was.people.some(person => !now.people.includes(person))
-  || (was.who !== null && now.who !== null && was.who !== now.who) || (was.swap !== null && now.swap !== null && was.swap !== now.swap)
+  || (was.who !== null && now.who !== null && was.who !== now.who) || was.swap !== now.swap
 const valueOf = ({ resultId, resultVersion }: LabCall) => `${resultId}:${resultVersion}`
 /** One thing to tell about one test: a newer result is another. */
 const tellOf = (call: LabCall) => JSON.stringify([call.about, call.workItemId, valueOf(call)])
@@ -141,8 +141,8 @@ function OneCall({ facilityId, workItemId, about, early }: {
   const focus = useFocusById()
   const [draft, setDraft] = useState(EMPTY)
   const [problem, setProblem] = useState<Problem | null>(null)
-  /** Why a press came to nothing, and about what (`pressed`): said only while that stands on the page. `until`: from then on it may be pressed again. */
-  const [refused, setRefused] = useState<{ readonly text: string; readonly of: string; readonly until?: number } | null>(null)
+  /** Why a press came to nothing, and about what (`pressed`): said only while that stands on the page. */
+  const [refused, setRefused] = useState<{ readonly text: string; readonly of: string } | null>(null)
   /** What a save did, and what was left to tell then (tellOf). Said as long as it is so. */
   const [notice, setNotice] = useState<{ readonly did: 'over' | 'stays' | 'warned' | 'not warned' | 'newer'; readonly left: readonly string[] } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -179,22 +179,22 @@ function OneCall({ facilityId, workItemId, about, early }: {
   /** What else is to be told about the same patient. */
   const more = listed.filter(of => of !== open && of.first.requestId === (first?.requestId ?? lastRequest))
   // Perhaps somebody else's sample: whatever became of the result, they are warned, and the value isn't said.
-  const swap = first?.about === 'critical' && Boolean(shows.request?.swap)
-  const warn = early || swap
+  const swap = first?.about === 'critical' && first.swapOpen
+  const warn = early || swap, repeat = warn && first !== null && repeatFirst(first), step = first ? stepOf(first) : 'call'
   // Checked or released meanwhile, or not yet, or warned: what is to be done is another thing than this page's.
-  const callable = first !== null && (swap ? !first.warned : early ? mayWarn(first, now) : first.state !== 'check_first' && first.state !== 'release_first')
+  const callable = first !== null && (warn ? mayWarn(first, now) : step === 'call')
   const people = first ? peopleOf(first, shows.request) : []
   const who = people.find(({ key }) => key === draft.who)
   const facts = { sensitive: first?.sensitive === true, critical: first?.about === 'critical', swap }
   const call = callOf(draft, who, facts)
-  const warnFrom = first?.about === 'critical' && first.state === 'check_first' ? warnableFrom(first) : null
+  const warnFrom = first?.about === 'critical' && !first.warned && !mayWarn(first, now) && (step === 'check' || step === 'settle') ? warnableFrom(first) : null
   const due = first && dueWords(first, now), tried = first && triedWords(first, now)
   const born = details?.dateOfBirth ? formatDate(details.dateOfBirth) : details?.age ? ageText(details.age) : null
   const birth = details?.dateOfBirth ? 'date of birth' : details?.age ? 'age' : 'date of birth or age'
 
   const shown = group !== null && callable
   const stands: Stands | null = first ? { about: first.about, tests: group!.calls.map(call => ({ id: call.workItemId, name: call.testName, value: valueOf(call) })),
-    people: first.people.map(({ person, name }) => JSON.stringify([person, name])), who: details && JSON.stringify([first.name, born, details.guardian?.name ?? null]), swap: shows.request && swap } : null
+    people: first.people.map(({ person, name }) => JSON.stringify([person, name])), who: details && JSON.stringify([first.name, born, details.guardian?.name ?? null]), swap } : null
   const standing = stands && JSON.stringify(stands), begun = draft.who !== '' || draft.repeated
   const before = useRef<Stands | null>(null)
   /** The tests with a call, whatever it is about. */
@@ -239,16 +239,16 @@ function OneCall({ facilityId, workItemId, about, early }: {
 
   async function save() {
     if (busy || !group) return
-    const no = (text: string, until?: number) => setRefused({ text, of: pressed(group), until })
+    const no = (text: string) => setRefused({ text, of: pressed(group) })
     setRefused(null); setNotice(null)
     let sending = doubt
     if (!sending) {
-      const wrong = wrongWith(draft, who, warn, call)
+      const wrong = wrongWith(draft, who, repeat, call)
       if (call.reached && !details && wrong?.box !== 'repeated') { no(WHO_FIRST); return }
       if (call.saysResult && draft.identity && !loaded) { no(SAY_FIRST); return }
       if (wrong) { goTo(wrong); return }
       setProblem(null)
-      const body = inputOf(draft, who!, group, warn, call), said = JSON.stringify(body)
+      const body = inputOf(draft, who!, group, { warn, repeat }, call), said = JSON.stringify(body)
       sending = { said, key: keys.current.get(said) ?? crypto.randomUUID(), body, group, request: shows.request }
       setDoubt(sending)
     }
@@ -275,9 +275,9 @@ function OneCall({ facilityId, workItemId, about, early }: {
     setDoubt(null)
     if (result.notAvailable) { no('Calls can’t be saved here yet.'); return }
     if (result.code === 'TIME_NOT_ALLOWED') { goTo({ box: 'at', text: result.error }); return }
-    // The page says so itself, and turns into the warning: by the server's word until the request is read again.
-    if (result.code === 'SWAP_OPEN' && group.first.about === 'critical' && request.data) request.replace({ ...request.data, swap: 'asked' })
-    else if (result.code === 'WARNING_TOO_EARLY' && result.allowedAt) no(`${result.error} A warning is possible from ${formatTimeOrDateTime(result.allowedAt)}.`, Date.parse(result.allowedAt))
+    // The page says so itself, and turns into the warning, or says what comes first: by the server's word until the list is read again.
+    if (result.code === 'SWAP_OPEN') read.replace({ items: items.current.map(of => group.calls.some(mine => tellOf(mine) === tellOf(of)) ? { ...of, swapOpen: true } : of) })
+    else if (result.code === 'WARNING_TOO_EARLY' && result.allowedAt) no(`${result.error} A warning is possible from ${formatTimeOrDateTime(result.allowedAt)}.`)
     else no(result.code === 'CALL_NOT_OPEN' && group.calls.length > 1 ? ONE_CLOSED : result.error)
     // There is a newer result, or a colleague was there first: what is true now is read.
     if (result.status === 404 || result.status === 409) { read.reload(); request.reload() }
@@ -296,7 +296,9 @@ function OneCall({ facilityId, workItemId, about, early }: {
   const talks = who && draft.how !== 'message' && draft.came !== 'else' && draft.came !== 'nobody'
   // What a press or a save said is said only as long as it is so: the list is read again every minute, and others work on it.
   const nothing = WALK_IN_WORDS.CALL_NOT_OPEN!
-  const refusal = !refused || !group || refused.of !== pressed(group) || (refused.until ?? Infinity) <= now || (refused.text === WHO_FIRST && details) || (refused.text === SAY_FIRST && loaded) ? '' : refused.text
+  // Gone for good: should the same call be open again one day, that is another one.
+  if (refused && (!group || (refused.of !== pressed(group) && refused.text !== ONE_CLOSED))) setRefused(null)
+  const refusal = !refused || !group || refused.of !== pressed(group) || (refused.text === WHO_FIRST && details) || (refused.text === SAY_FIRST && loaded) ? '' : refused.text
   const did = notice && (!group || notice.did === 'over' || group.calls.every(of => notice.left.includes(tellOf(of)))) ? notice.did : null
   const said = did === 'over' ? first ? '' : more.length > 0 ? 'Saved. There is more about this patient.' : 'Saved. Nothing more to call about here.'
     : did === 'warned' ? 'The warning is saved.' : !first ? '' : did === 'newer' ? `Saved. ${WALK_IN_WORDS.RESULT_CHANGED}`
@@ -313,26 +315,27 @@ function OneCall({ facilityId, workItemId, about, early }: {
     {read.status === 'loading' && !read.data ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
     <div role="status" aria-live="polite">{did === 'over' && first ? <p className="m-0 text-[15px] font-semibold text-ink">There is a new call about this patient.</p>
       : said ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{said}</p>
-        : closed && first ? <p className="m-0 text-[15px] font-semibold text-ink">{closed}: no call is needed any more.{refused?.text === ONE_CLOSED ? ' Look at what is left, then save again.' : ''}</p> : null}</div>
+        : closed && first ? <p className="m-0 text-[15px] font-semibold text-ink">{closed}: no call is needed any more.{refused?.text === ONE_CLOSED && callable ? ' Look at what is left, then save again.' : ''}</p> : null}</div>
     {first ? <Alert intent={first.about === 'critical' ? 'error' : 'warning'} live={false} title={first.state === 'check_first' ? 'Critical, and not checked yet.' : callText(first)}>
       {[due?.text, tried, first.carriedOnBy ? `${first.carriedOnBy} goes on with this.` : null, first.warned ? 'The patient was warned.' : null].filter(Boolean).join(' ')}</Alert>
       : read.data && !refusal && !said ? <Alert intent="info" live={had}>{more.length > 0 ? NOT_NEEDED : nothing}</Alert> : null}
     {changed.times > 0 && first ? <Refused key={changed.times} focused text={[changed.here || !apart ? 'What there is to tell changed while this page was open.' : '',
-      apart ? `There is something new about ${apart}: see “Also about this patient” below.` : '', callable ? 'Look at it again, then tick what you did.' : ''].filter(Boolean).join(' ')} /> : null}
+      apart ? `${apart}: now under “Also about this patient” below.` : '', callable ? 'Look at it again, then tick what you did.' : ''].filter(Boolean).join(' ')} /> : null}
     {swap && shown ? <Alert intent="warning">It may be someone else’s sample. Warn them without the value.</Alert> : null}
 
     {first && !callable ? <Card><div className="flex flex-col items-start gap-4 p-5">
-      <p className="m-0 text-[15px] text-ink-2">{swap ? 'The patient was warned. Say no value until it is clear whose sample it is.' : first.state === 'release_first' ? 'Release the result first, then call.' : first.about !== 'critical' ? 'There is something else to tell the patient now.' : first.state !== 'check_first' ? 'The result is checked: make the full call.' : first.warned ? 'Check the result as soon as you can, then make the full call.'
-        : `Check the result first.${warnFrom && !mayWarn(first, now) ? ` A warning is possible from ${formatTimeOrDateTime(warnFrom, now)}.` : ''}`}</p>
+      <p className="m-0 text-[15px] text-ink-2">{swap && first.warned ? 'The patient was warned. Say no value until it is clear whose sample it is.'
+        : step === 'check' && first.warned ? 'Check the result as soon as you can, then make the full call.' : step === 'check' ? 'Check the result first.'
+          : step === 'settle' ? 'Settle first whose sample it is.' : step === 'release' ? 'Release the result first, then call.'
+            : first.about !== 'critical' ? 'There is something else to tell the patient now.' : 'The result is checked: make the full call.'}{warnFrom ? ` A warning is possible from ${formatTimeOrDateTime(warnFrom, now)}.` : ''}</p>
       <div className="flex flex-wrap gap-2">
-        {!swap && first.state === 'check_first' && mayWarn(first, now) ? <Button icon={Phone} to={callAddress(first, true)}>Warn the patient</Button> : null}
-        <Button variant="primary" to={swap || first.state === 'check_first' || first.state === 'release_first' ? `${WORK_LIST}/${encodeURIComponent(first.workItemId)}` : callAddress(first)}>
-          {swap ? 'Open the test' : first.state === 'release_first' ? 'Release it' : first.state === 'check_first' ? 'Check it' : 'Go to the call'}</Button>
+        {mayWarn(first, now) ? <Button icon={Phone} to={warnAddress(first)}>Warn the patient</Button> : null}
+        <Button variant="primary" to={step === 'call' ? callAddress(first) : `${WORK_LIST}/${encodeURIComponent(first.workItemId)}`}>{step === 'call' ? 'Go to the call' : STEP_WORDS[step]}</Button>
       </div>
     </div></Card> : null}
 
     {group && first && callable ? <form noValidate className="flex flex-col gap-5" onSubmit={(event: FormEvent) => { event.preventDefault(); void save() }}>
-      {warn ? <Card><div className="flex flex-col gap-2 p-5"><h2 className="m-0 text-title-3 text-ink">Repeat the test first.</h2>{tick('repeated', 'The test was repeated')}</div></Card> : null}
+      {repeat ? <Card><div className="flex flex-col gap-2 p-5"><h2 className="m-0 text-title-3 text-ink">Repeat the test first.</h2>{tick('repeated', 'The test was repeated')}</div></Card> : null}
       <Card>
         <fieldset aria-describedby={error('who') ? 'lab-call-who-wrong' : undefined} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-5">
           <legend className="float-left mb-1 w-full p-0 text-title-3 text-ink">Whom do you call?</legend>

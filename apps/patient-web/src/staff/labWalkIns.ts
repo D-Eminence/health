@@ -118,7 +118,8 @@ export interface WalkInRequest {
 export interface TakeSamplesInput {
   /** `tube` only where another tube was used than the one listed; `specimenType` only where the server asks for it. */
   readonly samples: readonly { readonly workItemId: string; readonly specimenType: string | null; readonly tube: string | null }[]
-  readonly collectedAt: string
+  /** Only a time that somebody typed. Null is now, by the server's clock: never this device's. */
+  readonly collectedAt: string | null
   readonly received: boolean; readonly receivedAt: string | null
   /** Each its own answer. `paperCompared` is null without a doctor's paper. */
   readonly personChecked: boolean; readonly slipSigned: boolean; readonly paperCompared: boolean | null
@@ -154,6 +155,8 @@ export interface LabCall {
   readonly about: string; readonly state?: string | null
   /** The patient was warned before the check. */
   readonly warned: boolean
+  /** The sample may be somebody else's: a critical result is a warning then, and of a changed one nothing is said yet. */
+  readonly swapOpen: boolean
   /** Neither the test nor its result is said by phone. */
   readonly sensitive: boolean
   readonly since: string | null; readonly dueAt: string | null; readonly lateAt: string | null; readonly late: boolean

@@ -6,7 +6,7 @@ import { staffApi } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import type { LabCall } from '../../../staff/labWalkIns'
 import { useStillUnsure } from '../commerce/stillUnsure'
-import { callAddress, callGroups, dueWords, mayWarn, triedWords, useLabCalls, useNow, useSlow, withAnswer, type CallGroup } from './calls'
+import { callAddress, callGroups, dueWords, mayWarn, STEP_WORDS, stepOf, triedWords, useLabCalls, useNow, useSlow, warnAddress, withAnswer, type CallGroup } from './calls'
 import { WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS, walkInAnswer } from './walkInAnswer'
 import { callText } from './walkInRow'
 
@@ -62,7 +62,7 @@ export function CallsCard({ facilityId, again }: {
 
 export function CallRow({ group, now }: { readonly group: CallGroup; readonly now: number }) {
   const { first } = group
-  const due = dueWords(first, now), tried = triedWords(first, now), warn = mayWarn(first, now)
+  const due = dueWords(first, now), tried = triedWords(first, now), warn = mayWarn(first, now), step = stepOf(first)
   const whom = <span className="sr-only">: {first.name}, {testsOf(group)}</span>
   const own = `/provider/laboratory/work/${encodeURIComponent(first.workItemId)}`
   return <li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-5 py-4">
@@ -73,15 +73,14 @@ export function CallRow({ group, now }: { readonly group: CallGroup; readonly no
       {tried ? <p className="m-0 text-[14px] text-ink-2">{tried}</p> : null}
       {first.carriedOnBy ? <p className="m-0 break-words text-[14px] text-ink-2">{first.carriedOnBy} goes on with this.</p> : null}
       {first.warned ? <p className="m-0 text-[14px] text-ink-2">The patient was warned.</p> : null}
-      {warn ? <p className="m-0 text-[14px] font-medium text-ink">Not checked. You may warn the patient.</p> : null}
+      {warn && step === 'check' ? <p className="m-0 text-[14px] font-medium text-ink">Not checked. You may warn the patient.</p> : null}
+      {step === 'settle' ? <p className="m-0 text-[14px] font-medium text-ink">{warn ? WALK_IN_WORDS.SWAP_OPEN : 'Settle first whose sample it is.'}</p> : null}
       {first.about === 'ended' ? <p className="m-0 max-w-prose text-[14px] text-ink-2">Still here? If a new sample can be tested and checked within 30 minutes, do that first and ask them to stay.</p> : null}
     </div>
     <div className="flex flex-wrap gap-2">
-      {first.state === 'check_first' ? <>
-        {warn ? <Button icon={Phone} to={callAddress(first, true)}>Warn the patient{whom}</Button> : null}
-        <Button variant="primary" iconRight={ArrowRight} to={own}>Check it{whom}</Button>
-      </> : first.state === 'release_first' ? <Button variant="primary" iconRight={ArrowRight} to={own}>Release it{whom}</Button>
-        : <Button variant="primary" icon={Phone} to={callAddress(first)}>Call{whom}</Button>}
+      {warn ? <Button icon={Phone} to={warnAddress(first)}>Warn the patient{whom}</Button> : null}
+      {step === 'call' ? <Button variant="primary" icon={Phone} to={callAddress(first)}>Call{whom}</Button>
+        : <Button variant="primary" iconRight={ArrowRight} to={own}>{STEP_WORDS[step]}{whom}</Button>}
     </div>
   </li>
 }
@@ -130,12 +129,13 @@ function HandOn({ facilityId, groups, onOpen, onRead, onAnswers, onDone }: {
     return { result, unsure, again: before !== undefined }
   }
 
-  /** Each of them that isn't handed on yet. Gives back what wasn't saved, and what the server answered. */
+  /** Each of them that isn't handed on yet. Gives back what wasn't saved, what the server answered, and whether `some` are handed on. */
   async function hand(list: readonly CallGroup[]) {
     const not: string[] = [], answers: Answered[] = []
-    let unsure = false, old = false
+    let unsure = false, old = false, some = false
     for (const row of list) {
       const calls = row.calls.filter(call => call.carriedOnBy !== typed || !handed.current.has(keyOf(call))), group = { ...row, calls }
+      if (calls.length < row.calls.length) some = true
       if (calls.length === 0) continue
       const goesOn = (answer: readonly LabCall[]) => answer.filter(call => calls.some(ours => keyOf(ours) === keyOf(call)))
       let came = await handOne(group)
@@ -146,6 +146,7 @@ function HandOn({ facilityId, groups, onOpen, onRead, onAnswers, onDone }: {
       if (result.ok) {
         const now = goesOn(result.data.calls)
         for (const call of now) handed.current.add(keyOf(call))
+        if (now.some(({ carriedOnBy }) => carriedOnBy === typed)) some = true
         if (now.some(({ carriedOnBy }) => carriedOnBy !== typed)) not.push(`${about}: not handed on yet.`)
         answers.push({ sent: calls, calls: result.data.calls })
         continue
@@ -154,7 +155,7 @@ function HandOn({ facilityId, groups, onOpen, onRead, onAnswers, onDone }: {
       else if (!result.notAvailable && (result.status === 404 || result.status === 409)) old = true
       not.push(`${about}: ${came.unsure ? 'we don’t know yet if this was saved.' : result.notAvailable ? 'this can’t be saved here yet.' : result.error}`)
     }
-    return { not, unsure, old, answers, some: answers.some(({ calls }) => calls.some(({ carriedOnBy }) => carriedOnBy === typed)) }
+    return { not, unsure, old, answers, some }
   }
 
   async function save() {

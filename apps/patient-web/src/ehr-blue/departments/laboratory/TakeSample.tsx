@@ -79,7 +79,7 @@ function wrongWith(draft: Draft, { paper, tests, kinds }: { paper: boolean; test
   return draft.period > lagosDay() ? { box: 'period', text: 'The date can’t be after today.' } : null
 }
 
-/** What is sent. A time typed is Nigeria's; without one it is the time of this press. */
+/** What is sent. A time typed is Nigeria's; without one it is now, by the server's clock. */
 function samplesOf(draft: Draft, { paper, tests, kinds, asksPregnancy }: { paper: boolean; tests: readonly WalkInRequestTest[]; kinds: ReadonlySet<string>; asksPregnancy: boolean }, received: boolean): TakeSamplesInput {
   const at = (typed: string) => new Date(takenMoment(typed)).toISOString()
   return {
@@ -87,7 +87,7 @@ function samplesOf(draft: Draft, { paper, tests, kinds, asksPregnancy }: { paper
       workItemId: test.workItemId, specimenType: kinds.has(test.workItemId) ? words(draft.kinds[test.workItemId] ?? '') : null,
       tube: words(draft.tubes[test.tube ?? test.workItemId] ?? '') || null,
     })),
-    collectedAt: draft.taken ? at(draft.taken) : new Date().toISOString(),
+    collectedAt: draft.taken ? at(draft.taken) : null,
     received, receivedAt: received && draft.taken && draft.receivedAt ? at(draft.receivedAt) : null,
     personChecked: draft.person, slipSigned: draft.slip, paperCompared: paper ? draft.paper : null,
     drawnBy: draft.by === 'other' ? words(draft.drawer) : null,
@@ -137,8 +137,8 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
    * colleague did after it; one that was on its way may not know it yet.
    */
   const [here, setHere] = useState<ReadonlyMap<string, { readonly done: Done; readonly at: number }>>(new Map())
-  /** What was sent and got no answer: the same press again goes as it went, with its key and its time. */
-  const sent = useRef<{ said: string; key: string; body: TakeSamplesInput } | null>(null)
+  /** What was sent and got no answer: the same press again goes as it went, with its key. `at` is when, by this device, to show until the request is read again. */
+  const sent = useRef<{ readonly said: string; readonly key: string; readonly body: TakeSamplesInput; readonly at: string } | null>(null)
   const gone = useRef(false)
   useLayoutEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
   // Also where this page takes another's place on the same request: its last sample was no good.
@@ -166,7 +166,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
   const facts = { paper: paper !== null, tests: ticked, kinds, asksPregnancy: mayBePregnant(person.sex, years) }
   const collects = permissions.includes('lab.specimen.collect')
   const receives = permissions.includes('lab.specimen.receive')
-  const call = request && numberToCall(request)
+  const call = request && numberToCall(request), next = callNext(row, permissions)
   const subject = personBanner(person, true)
 
   // Once the last sample is taken the form goes, and the focus with it: on to the labels.
@@ -199,42 +199,36 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     const wrong = wrongWith(draft, facts, received)
     if (wrong) { goTo(wrong); return }
     setProblem(null)
-    const { collectedAt, ...rest } = samplesOf(draft, facts, received)
-    const said = JSON.stringify([rest, draft.taken])
-    const now = sent.current?.said === said ? sent.current : { said, key: crypto.randomUUID(), body: { ...rest, collectedAt } }
-    setSending(how)
-    const result = await walkInAnswer(staffApi.takeLabWalkInSamples(facilityId, row.requestId, now.body, now.key))
-    sent.current = isLostAnswer(result) ? now : null
+    const body = samplesOf(draft, facts, received), said = JSON.stringify(body)
+    const now = sent.current?.said === said ? sent.current : { said, key: crypto.randomUUID(), body, at: new Date().toISOString() }
+    const send = async () => {
+      setSending(how)
+      const answer = await walkInAnswer(staffApi.takeLabWalkInSamples(facilityId, row.requestId, now.body, now.key))
+      sent.current = isLostAnswer(answer) ? now : null
+      if (!gone.current) setSending(null)
+      return answer
+    }
+    let result = await send(), there: WalkInRequest | null = null
     if (gone.current) return
-    setSending(null)
+    if (sent.current) {
+      setRefused('We don’t know yet if this was saved. Press the same button again: it can’t be saved twice.')
+      const found = await readWalkInRequest(facilityId, row.requestId)
+      if (gone.current || sent.current !== now || !found.ok) return
+      if (found.data.tests.some(test => waitsForSample(test) && body.samples.some(({ workItemId }) => workItemId === test.workItemId))) { read.replace(found.data); return }
+      // There are samples, these or a colleague's: the same press again says which, and can't save anything twice.
+      result = await send()
+      if (gone.current || sent.current) return
+      there = found.data
+      setRefused(''); setDraft(EMPTY); setKinds(new Set()); read.replace(there)
+    }
     if (result.ok) {
       const answered = new Map(result.data.tests.map(test => [test.workItemId, test]))
-      const { body } = now
       addHere(body.samples.filter(({ workItemId }) => answered.has(workItemId)).map(({ workItemId, tube }) => [workItemId, {
         tube: answered.get(workItemId)!.tube ?? tube ?? request.tests.find(test => test.workItemId === workItemId)?.tube ?? null,
-        sample: { collectedAt: body.collectedAt, drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod },
+        sample: there?.tests.find(test => test.workItemId === workItemId)?.sample ?? { collectedAt: body.collectedAt ?? now.at, drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod },
       }]))
       setNotice(received ? 'Drawn and received. Print the labels now, beside the patient.' : 'Drawn. Print the labels now, beside the patient.')
       setLate(result.data.lateSample); setDraft(EMPTY); setKinds(new Set())
-      read.reload(); onChanged()
-      focus('lab-take-labels')
-      return
-    }
-    if (sent.current) {
-      setRefused('We don’t know yet if this was saved. Press the same button again: it can’t be saved twice.')
-      // It may be there already: then there is nothing to press again.
-      const found = await readWalkInRequest(facilityId, row.requestId)
-      if (gone.current || sent.current !== now || !found.ok) return
-      read.replace(found.data)
-      const theirs = found.data.tests.filter(test => now.body.samples.some(({ workItemId }) => workItemId === test.workItemId))
-      if (theirs.some(waitsForSample)) return
-      sent.current = null
-      // An earlier read still on its way doesn't know of it.
-      addHere(theirs.flatMap(({ workItemId, sample, tube }) => sample ? [[workItemId, { sample, tube }] as const] : []))
-      // Taken at another time than was sent: it is a colleague's sample that is there, not this one.
-      const others = theirs.filter(test => !test.sample || Date.parse(test.sample.collectedAt) !== Date.parse(now.body.collectedAt))
-      setRefused(others.length > 0 ? `${WALK_IN_WORDS.SAMPLE_ALREADY_TAKEN!} ${others.map(test => test.testName).join(', ')}.` : '')
-      setNotice(others.length > 0 ? '' : 'This was saved. Print the labels now, beside the patient.'); setDraft(EMPTY); setKinds(new Set())
       read.reload(); onChanged()
       focus('lab-take-labels')
       return
@@ -275,7 +269,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{notice}</p> : null}</div>
     {late ? <Alert intent="warning">Drawn more than 24 hours ago. Is the time right?</Alert> : null}
     {again.length > 0 ? <Alert intent="warning" live={false} title="A new sample is needed"
-      action={callNext(row.call, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: row.call!.about })}>Call</Button> : undefined}>
+      action={next ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: next.about })}>Call</Button> : undefined}>
       {again.map(test => test.testName).join(', ')}: the last sample can’t be used. The new one costs nothing extra.{call ? <> If they have gone home, call them: <span className="whitespace-nowrap font-medium tabular">{call}</span>.</> : ' There is no phone number on this request.'}
     </Alert> : null}
     {tooYoung.length > 0 ? <Alert intent="warning" live={false}>{tooYoung.map(test => test.testName).join(', ')}: not taken at the counter at this age.</Alert> : null}
