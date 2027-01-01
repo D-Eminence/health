@@ -5,6 +5,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react'
 import { Moon, Sun, X } from 'lucide-react'
+import { ScreenLayer, useScreenReady } from './screenLayer'
 import { cx } from './ui'
 
 /*
@@ -85,9 +86,10 @@ export function keepTabInside(event: KeyboardEvent, box: HTMLElement | null) {
  */
 const FOOTER = 'flex shrink-0 flex-col gap-2 border-t border-line bg-surface px-4 py-3.5 sm:px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto'
 
-export function Modal({ open, onClose, title, description, children, footer, size = 'md' }: {
+export function Modal({ open: asked, onClose, title, description, children, footer, size = 'md' }: {
   open: boolean; onClose: () => void; title: ReactNode; description?: ReactNode; children?: ReactNode; footer?: ReactNode; size?: 'sm' | 'md' | 'lg'
 }) {
+  const open = useScreenReady() && asked
   const ref = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
   const onTop = useLayer(open)
@@ -109,10 +111,10 @@ export function Modal({ open, onClose, title, description, children, footer, siz
   }, [open])
   if (!open) return null
   const widths = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl' }
-  return <div className="fixed inset-0 z-[var(--z-dialog)] flex items-end justify-center p-0 sm:items-center sm:p-4">
+  return <ScreenLayer className="fixed inset-0 z-[var(--z-dialog)] flex items-end justify-center p-0 sm:items-center sm:p-4">
     <div className="absolute inset-0 animate-fade-in bg-[#101828]/45 backdrop-blur-[2px]" onClick={onClose} />
     <div ref={ref} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}
-      className={cx('relative flex max-h-[92dvh] w-full min-w-0 animate-rise flex-col overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:rounded-2xl', widths[size])}>
+      className={cx('relative flex max-h-[92dvh] w-full min-w-0 animate-rise flex-col break-words overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:rounded-2xl', widths[size])}>
       <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
         <div className="min-w-0"><h2 className="m-0 text-title-2 break-words text-ink">{title}</h2>{description && <p className="m-0 mt-1 text-[13px] text-ink-3">{description}</p>}</div>
         <button type="button" onClick={onClose} aria-label="Close" className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-3 hover:bg-hover hover:text-ink sm:size-9"><X className="size-4" /></button>
@@ -120,7 +122,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
       <div className="@container min-w-0 overflow-y-auto px-4 py-5 sm:px-5">{children}</div>
       {footer && <div className={FOOTER}>{footer}</div>}
     </div>
-  </div>
+  </ScreenLayer>
 }
 
 /**
@@ -130,13 +132,14 @@ export function Modal({ open, onClose, title, description, children, footer, siz
  * Escape and the backdrop close it. Each drawer names itself by its own title (its own id), so a drawer opened over
  * another is not named by the one under it.
  */
-export function Drawer({ open, onClose, title, description, icon, children, footer, size = 'md', titleRef }: {
+export function Drawer({ open: asked, onClose, title, description, icon, children, footer, size = 'md', titleRef }: {
   open: boolean; onClose: () => void; title: ReactNode; description?: ReactNode; icon?: ReactNode; children?: ReactNode; footer?: ReactNode
   /** 'lg' for a whole form or record (frame/routeDrawer.tsx): wider, and almost the full height on a phone. */
   size?: 'md' | 'lg'
   /** This drawer's own title (its h2), for a page that moves focus to it. */
   titleRef?: Ref<HTMLHeadingElement>
 }) {
+  const open = useScreenReady() && asked
   const ref = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const closeRef = useRef(onClose)
@@ -159,10 +162,10 @@ export function Drawer({ open, onClose, title, description, icon, children, foot
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = scroll; if (previous?.isConnected) previous.focus() }
   }, [open])
   if (!open) return null
-  return <div className="fixed inset-0 z-[var(--z-drawer)] flex items-end justify-center sm:items-stretch sm:justify-end">
+  return <ScreenLayer className="fixed inset-0 z-[var(--z-drawer)] flex items-end justify-center sm:items-stretch sm:justify-end">
     <div className="absolute inset-0 animate-fade-in bg-[#101828]/45 backdrop-blur-[2px]" onClick={onClose} />
     <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId}
-      className={cx('hid-drawer relative flex w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:max-h-none sm:rounded-none sm:rounded-l-2xl',
+      className={cx('hid-drawer relative flex w-full flex-col break-words overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:max-h-none sm:rounded-none sm:rounded-l-2xl',
         size === 'lg' ? 'max-h-[96vh] sm:w-[min(760px,100vw_-_2rem)]' : 'max-h-[90vh] sm:w-[min(440px,100vw_-_2rem)]')}>
       <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
       <div className="flex items-start gap-3 border-b border-line px-5 py-4">
@@ -174,7 +177,7 @@ export function Drawer({ open, onClose, title, description, icon, children, foot
       <div className="@container min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-5">{children}</div>
       {footer && <div className={cx(FOOTER, 'pb-[max(14px,env(safe-area-inset-bottom))]')}>{footer}</div>}
     </div>
-  </div>
+  </ScreenLayer>
 }
 
 export function Switch({ checked, onChange, label, description, disabled }: { checked: boolean; onChange: (next: boolean) => void; label: ReactNode; description?: ReactNode; disabled?: boolean }) {

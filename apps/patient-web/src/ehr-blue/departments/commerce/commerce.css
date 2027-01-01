@@ -20,6 +20,11 @@
   body:has([data-receipt-print][data-print-chosen]) [data-receipt-print]:not([data-print-chosen]) { display: none !important; }
   /* Printed with the browser's own Print, no paper chosen: the receipt alone, never the slip over it. */
   body:has([data-receipt-print='']):not(:has([data-print-chosen])) [data-receipt-print='health-id'] { display: none !important; }
-  /* Whatever holds the receipt (a drawer's scrolling body) does not cut it short. */
-  *:has([data-receipt-print]) { overflow: visible !important; max-height: none !important; height: auto !important; }
+  /* Whatever holds the receipt (a drawer's scrolling body) does not cut it short, and doesn't place it: what is fixed, as a
+     drawer is, prints again on every page. Nothing beside it takes room, which would come out as empty pages. */
+  *:has([data-receipt-print]) {
+    overflow: visible !important; max-height: none !important; height: auto !important; min-height: 0 !important;
+    position: static !important; transform: none !important; animation: none !important; container-type: normal !important;
+  }
+  body:has([data-receipt-print]) :not(:has([data-receipt-print]), [data-receipt-print], [data-receipt-print] *) { display: none !important; }
 }

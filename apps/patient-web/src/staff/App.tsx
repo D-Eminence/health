@@ -48,6 +48,7 @@ import {
   clearOutreachSnapshot, clearOutreachSnapshotUnlessFor, forgetOfflineSignOut, OFFLINE_SIGN_OUT_KEY, offlineSignOutPending, offlineStartFacilityIds,
   OUTREACH_SNAPSHOT_KEY, readOutreachSnapshot, rememberOfflineSignOut, touchOutreachSnapshot, type OutreachSnapshot,
 } from '../ehr-blue/departments/outreach/offlineStart'
+import { ScreenLayers } from '../kasuwa/screenLayer'
 import { offeredHere, otherStaffSites, siteElsewhere, siteHref, siteOf, sitesThisLoginOpens, SITE_NAMES, SITE_PRODUCT_NAMES, type Site } from '../productSites'
 import { closePrintTabs } from '../print/printPaper'
 import './style.css'
@@ -1453,7 +1454,8 @@ function Shell() {
     finally { setSigningOut(false) }
   }
 
-  return <div className="staff-app">
+  // .staff-main is a style container: the page's dialogs are drawn beside it, at the end of the shell.
+  return <div className="staff-app"><ScreenLayers>
     <header className="staff-topbar">
       {/* While the facility is being chosen the brand is not a link: no page opens before the choice. */}
       {choiceNeeded
@@ -1496,7 +1498,7 @@ function Shell() {
           : facilitySite ? <FacilityOnAnotherSite facility={currentFacility?.name ?? 'This facility'} site={facilitySite} />
             : <><ReviewBanner /><BillingBanner /><Outlet /></>}</main>
     </div>
-  </div>
+  </ScreenLayers></div>
 }
 
 export function App() {
