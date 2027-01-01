@@ -10,7 +10,7 @@ import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
 import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laboratory'
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
 import { PatientBanner } from '../../../../kasuwa/parts'
-import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
+import { DEMO_LABORATORY_ID, fakeFacility, renderDept, walkInRow, type FakeFacility } from '../harness'
 
 /*
  * Lab launch readiness: the Laboratory's work list, requests and Results as a real facility meets them, over today's
@@ -304,13 +304,18 @@ describe('lab launch: sample custody', () => {
     expect((await findCard('Haemoglobin')).textContent).toMatch(/^Collect sample:/)
   })
 
-  it('checks a walk-in, named at the counter, by name', async () => {
-    const walkIn = { name: 'Ada Example (fictional)', ageYears: 34, sex: 'female', phone: '08031234567' }
-    await openAccession(CUSTODY, accession([specimen('required')]), sampled('required', { walkIn } as unknown as Partial<LabWorkItem>))
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+  it('checks a walk-in, named at the counter, by name, where the counter isn’t open', async () => {
+    session.facility = fakeFacility(CUSTODY, { id: REAL_LAB })
+    api.labWorkItems.mockResolvedValue({ items: [sampled('required', { patientId: null, walkIn: walkInRow(),
+      patient: { fullName: 'Ada Example (fictional)', sex: 'female', dateOfBirth: null, healthIdLast4: null } })] })
+    api.labAccession.mockResolvedValue(accession([specimen('required')]))
+    renderPage()
+    await openRecord()
+    fireEvent.click(await within(stageCard()).findByRole('button', { name: 'Mark collected' }))
     const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
     expect(within(sheet).getByText('Check the name with the person before you take it.')).toBeTruthy()
     expect(sheet.textContent).not.toMatch(/didn’t send this person’s name/)
+    expect(unprovided).toEqual(new Set())
   })
 
   it('names the tube', async () => {

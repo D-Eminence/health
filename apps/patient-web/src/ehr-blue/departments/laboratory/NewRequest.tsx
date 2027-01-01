@@ -393,6 +393,8 @@ function Made({ facilityId, facilityName, permissions, made: { answer, request: 
   const focus = useFocusById()
   const settings = usePaymentSettings(facilityId)
   const { request } = answer
+  /** Any of its tests opens the one page for all of them. */
+  const first = permissions.includes('lab.specimen.collect') ? answer.workItems[0]?.id : undefined
   // The bill as the payment step last left it: a part may be paid, or a transfer wait for its check.
   const [bill, setBill] = useState<NonNullable<WorkItemBill>>({ billId: answer.bill.id, status: answer.bill.status, dueKobo: answer.bill.dueKobo })
   const [cleared, setCleared] = useState<NonNullable<WorkItemBill> | null>(billHoldsWork(bill) ? null : bill)
@@ -432,7 +434,8 @@ function Made({ facilityId, facilityName, permissions, made: { answer, request: 
         {!cleared && lookedFor ? <p className="m-0 text-[14px] font-medium text-warn-ink">We don’t know yet if the last payment was saved. Don’t take the money again before the bill is checked.</p> : null}
         <div className="mt-2 flex w-full max-w-sm flex-col gap-2">
           <Button block icon={Plus} onClick={onAgain}>New request</Button>
-          <Button variant="primary" size="lg" block iconRight={ArrowRight} to={`${WORK}?stage=collect`}>Open work list</Button>
+          <Button variant={first ? 'secondary' : 'primary'} size={first ? 'md' : 'lg'} block iconRight={first ? undefined : ArrowRight} to={`${WORK}?stage=collect`}>Open work list</Button>
+          {first ? <Button variant="primary" size="lg" block iconRight={ArrowRight} to={`${WORK}/${encodeURIComponent(first)}`}>Take the sample now</Button> : null}
         </div>
       </div>
     </Card> : null}

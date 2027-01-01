@@ -10,14 +10,14 @@ import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
 import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laboratory'
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
 import { stageFrom } from '../../../../ehr-blue/departments/laboratory/stage'
-import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
+import { DEMO_LABORATORY_ID, fakeFacility, renderDept, walkInRequest, walkInRow, type FakeFacility } from '../harness'
 
 /*
  * A laboratory withdraws its own result (INTERFACE_CONTRACT.md, "Withdrawing a result"): the button, its window, each
  * answer, what to do after, and the lab's lists. Every person, value and number here is fictional.
  */
 const api = vi.hoisted(() => ({
-  labWorkItems: vi.fn(), createLabAccession: vi.fn(), labAccession: vi.fn(), transitionSpecimen: vi.fn(), labExecutions: vi.fn(),
+  labWorkItems: vi.fn(), labWalkInRequest: vi.fn(), createLabAccession: vi.fn(), labAccession: vi.fn(), transitionSpecimen: vi.fn(), labExecutions: vi.fn(),
   startLabExecution: vi.fn(), completeLabExecution: vi.fn(), enterLabResult: vi.fn(), correctLabResult: vi.fn(),
   verifyLabResult: vi.fn(), releaseLabResult: vi.fn(), labResultHistory: vi.fn(), withdrawLabResult: vi.fn(), labWorkItemBySampleNumber: vi.fn(),
 }))
@@ -146,6 +146,7 @@ beforeEach(() => {
   as(LAB)
   api.labWorkItems.mockResolvedValue({ items: [] })
   api.labExecutions.mockResolvedValue({ items: [] })
+  api.labWalkInRequest.mockResolvedValue(walkInRequest())
   routes.incoming.mockResolvedValue({ items: [], crossFacilityOrders: true, crossFacilityWork: true })
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-29T10:00:00.000Z') })
 })
@@ -213,8 +214,7 @@ describe('a patient whose name isn’t shown', () => {
   })
 
   it('names no clinician to phone where no doctor asked for it', async () => {
-    const walkIn = { name: ' ', ageYears: 34, sex: 'female', phone: '+2348031234567', healthId: null, clinicalNote: null }
-    await open(released(), [item({ patient: undefined, walkIn } as Listed)])
+    await open(released(), [item({ patient: undefined, walkIn: walkInRow() })])
     expect(await screen.findByText('The patient’s name isn’t shown, so this can’t be withdrawn here. Phone the clinical lead now.')).toBeTruthy()
   })
 
@@ -445,12 +445,12 @@ describe('a result that was withdrawn', () => {
   })
 
   describe('of a walk-in', () => {
-    const walkIn = { name: 'Ada Example', ageYears: 34, sex: 'female', phone: '+2348031234567', healthId: null, clinicalNote: null }
+    const walkIn = walkInRow()
     const outside = { prescriberName: 'Dr Demo Outside', facilityName: 'Demo Clinic', writtenOn: null, prescriberEmail: null, prescriberPhone: null, photoFileId: null }
     const steps = () => within(screen.getByRole('list', { name: 'What to do now' })).getAllByRole('listitem').map(step => step.textContent)
 
     it('with no doctor: names none, and the lab makes the new request itself', async () => {
-      await open(gone(released()), [item({ walkIn } as Listed)])
+      await open(gone(released()), [item({ walkIn })])
       await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
       expect(steps().slice(0, 2)).toEqual(['No doctor asked for this test here. Phone the patient, and tell them not to use the result.',
         expect.stringMatching(/^Phone the clinical lead and the data protection officer now/)])
@@ -459,7 +459,7 @@ describe('a result that was withdrawn', () => {
     })
 
     it('never released, with no doctor: only whoever was phoned before has to be phoned', async () => {
-      await open(gone(entered(), { reason: 'result_not_reliable' }), [item({ walkIn } as Listed)])
+      await open(gone(entered(), { reason: 'result_not_reliable' }), [item({ walkIn })])
       const heading = await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
       expect(steps()).toHaveLength(3)
       expect(steps()[0]).toBe(PHONED)
@@ -467,22 +467,39 @@ describe('a result that was withdrawn', () => {
     })
 
     it('with a doctor on the form: phones them, and the lab makes the new request', async () => {
-      await open(gone(released()), [item({ walkIn, outside } as Listed)])
+      // The form comes with the request: the list doesn't carry it.
+      api.labWalkInRequest.mockResolvedValue(walkInRequest({}, undefined, { outside: { ...outside, paperReference: null } }))
+      await open(gone(released()), [item({ walkIn } as Listed)])
       await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
       expect(steps()[0]).toBe(PHONE)
       expect(text()).toContain('If this patient still needs the test, make a new request')
       expect(text()).not.toMatch(/ask the doctor for a new request/)
     })
 
+    it('doesn’t say that no doctor asked while the request can’t be read', async () => {
+      api.labWalkInRequest.mockRejectedValue(new Error('offline'))
+      await open(critical(), [item({ walkIn })])
+      const sheet = await openWindow()
+      expect(sheet.textContent).toContain('This value was critical. If a doctor asked for this test, phone that doctor now. If not, phone the patient now. Tell them not to use the result, and to go to a hospital now if they feel unwell.')
+      expect(sheet.textContent).not.toMatch(/No doctor asked/)
+    })
+
+    it('nor once it is withdrawn', async () => {
+      api.labWalkInRequest.mockRejectedValue(new Error('offline'))
+      await open(gone(released()), [item({ walkIn })])
+      await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
+      expect(steps()[0]).toBe('If a doctor asked for this test, phone that doctor now. If not, phone the patient, and tell them not to use the result.')
+    })
+
     it('the window names no doctor either', async () => {
-      await open(critical(), [item({ walkIn } as Listed)])
+      await open(critical(), [item({ walkIn })])
       const sheet = await openWindow()
       expect(sheet.textContent).toContain('This value was critical. No doctor asked for this test here. Phone the patient now. Tell them not to use the result, and to go to a hospital now if they feel unwell.')
       expect(sheet.textContent).not.toMatch(/Phone the clinician/)
     })
 
     it('a critical one that may still be true, with no doctor: the lab makes the new request itself, now', async () => {
-      await open(gone(critical(), { reason: 'sample_unusable' }), [item({ walkIn } as Listed)])
+      await open(gone(critical(), { reason: 'sample_unusable' }), [item({ walkIn })])
       await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
       expect(steps().slice(0, 2)).toEqual(['This value was critical. It may still be true for this patient. Phone them now: they should go to a hospital now if they feel unwell. Make a new request now, and take a new sample at once.',
         'No doctor asked for this test here. Phone the patient, and tell them not to use the result.'])
@@ -490,7 +507,7 @@ describe('a result that was withdrawn', () => {
     })
 
     it('a critical one never released, with no doctor: names nobody who asked, and never says that it was released', async () => {
-      await open(entered({ revisions: [revision({ abnormalFlag: 'critical_candidate' })] }), [item({ walkIn } as Listed)])
+      await open(entered({ revisions: [revision({ abnormalFlag: 'critical_candidate' })] }), [item({ walkIn })])
       const sheet = await openWindow()
       expect(within(sheet).getByText('This value was critical.')).toBeTruthy()
       expect(sheet.textContent).toContain(`${PHONED} The lab keeps a record.`)
@@ -631,10 +648,13 @@ describe('a result that was withdrawn', () => {
   })
 
   it('asks to check the other tests of the same request after a mix-up', async () => {
-    const request = { id: 'request-1', number: 'R-1' }
-    await open(gone(released()), [item({ request } as Listed), item({ id: 'work-item-2', testName: 'White cells', accessionId: 'accession-2', request } as Listed)])
+    // Nobody who walked in has a patient here, so the third, another person's, is never taken for theirs.
+    const of = (walkIn = walkInRow()) => ({ walkIn, patientId: null })
+    await open(gone(released()), [item(of()), item({ id: 'work-item-2', testName: 'White cells', accessionId: 'accession-2', ...of() }),
+      item({ id: 'work-item-3', testName: 'Urea', accessionId: 'accession-3', ...of(walkInRow({ requestId: 'lr-2' })) })])
     await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
     expect(screen.getByRole('heading', { name: 'Also on this request' }).closest('section')!.textContent).toContain('These may be wrong too. Check each one.')
+    expect(others('Also on this request')).toEqual([expect.stringMatching(/^White cells/)])
   })
 
   /** A work item as lab-api sends one of this facility's own (lab-work-items.service.ts `project` and `list`): the group's id, and no `request`. */
@@ -830,14 +850,14 @@ describe('a press that did not withdraw it, said beside the buttons', () => {
     ['no such result', problem(404, 'LAB_RESULT_NOT_FOUND'), 'You can’t withdraw this result here.'],
     ['no route yet', problem(404, 'NOT_FOUND'), 'This can’t be done yet. The result was not withdrawn.'],
   ])('of a walk-in that no doctor asked for, it names no doctor to phone: %s', (_what, error, words) => {
-    const walkIn = { name: 'Ada Example', ageYears: 34, sex: 'female', phone: '+2348031234567', healthId: null, clinicalNote: null }
+    const walkIn = walkInRow()
     it.each([['released', released], ['released, a correction waiting', beingCorrected]] as const)('%s: the patient first, then the clinical lead', async (_state, make) => {
-      const sheet = await refused(error, make(), [item({ walkIn } as Listed)])
+      const sheet = await refused(error, make(), [item({ walkIn })])
       expect(saidByButtons(sheet)).toBe(`${words} Phone the patient, and tell them not to use the result. Then phone the clinical lead now.`)
       expect(sheet.textContent).not.toMatch(/Phone the doctor/)
     })
     it.each([['entered', entered], ['checked', checked]] as const)('%s, never released: the clinical lead only', async (_state, make) => {
-      const sheet = await refused(error, make(), [item({ walkIn } as Listed)])
+      const sheet = await refused(error, make(), [item({ walkIn })])
       expect(saidByButtons(sheet)).toBe(`${words} Phone the clinical lead now.`)
       expect(sheet.textContent).not.toMatch(/Phone the (doctor|patient)/)
     })

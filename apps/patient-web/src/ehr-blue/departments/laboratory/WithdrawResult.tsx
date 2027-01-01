@@ -25,9 +25,15 @@ export interface WithdrawProblem {
   readonly changed?: true
 }
 
+/** Where the request couldn't be read: whether a doctor asked isn't known, so nobody is told that there was none. */
+const IF_A_PAPER = 'If a doctor asked for this test, phone that doctor now.'
+const ELSE_PATIENT = 'If not, phone the patient, and tell them not to use the result.'
+const ELSE_PATIENT_NOW = 'If not, phone the patient now. Tell them not to use the result, and to go to a hospital now if they feel unwell.'
+
 const DONT_KNOW = 'We don’t know if it was withdrawn. Press again: it can’t be done twice.'
 /** Whom a withdrawal that was refused leaves to be told by phone: of a walk-in that no doctor asked for, whoever has a released result is the patient. */
 const phoneNow = ({ doctor }: AskedBy, released: boolean) => doctor ? 'Phone the doctor and the clinical lead now.'
+  : doctor === null ? `${IF_A_PAPER}${released ? ` ${ELSE_PATIENT}` : ''} Then phone the clinical lead now.`
   : released ? 'Phone the patient, and tell them not to use the result. Then phone the clinical lead now.' : 'Phone the clinical lead now.'
 
 /** Whether an error leaves open what became of the request: nothing came back, or the service failed. */
@@ -55,7 +61,8 @@ const PHONE_PATIENT = 'No doctor asked for this test here. Phone the patient, an
 /** The same of a critical value, which may still be true: nobody else will see this patient. */
 const PHONE_PATIENT_NOW = 'No doctor asked for this test here. Phone the patient now. Tell them not to use the result, and to go to a hospital now if they feel unwell.'
 
-const whomToPhone = ({ doctor }: AskedBy, released: boolean) => doctor ? PHONE_WHO_ASKED : released ? PHONE_PATIENT : ''
+const whomToPhone = ({ doctor }: AskedBy, released: boolean) => doctor ? PHONE_WHO_ASKED
+  : doctor === null ? [IF_A_PAPER, released ? ELSE_PATIENT : ''].filter(Boolean).join(' ') : released ? PHONE_PATIENT : ''
 
 /**
  * What a critical value asks for before it is withdrawn, or null: whom to phone now, and nothing of whose sample it was while the reason isn't
@@ -63,7 +70,9 @@ const whomToPhone = ({ doctor }: AskedBy, released: boolean) => doctor ? PHONE_W
  */
 export function criticalWarning(result: LabResult, asked: AskedBy): string | null {
   const critical = wasCriticalWords(result)
-  return critical && [critical, asked.doctor ? PHONE_WHO_ASKED_NOW : result.currentReleasedVersion != null ? PHONE_PATIENT_NOW : ''].filter(Boolean).join(' ')
+  const released = result.currentReleasedVersion != null
+  const whom = asked.doctor ? [PHONE_WHO_ASKED_NOW] : asked.doctor === null ? [IF_A_PAPER, released && ELSE_PATIENT_NOW] : [released && PHONE_PATIENT_NOW]
+  return critical && [critical, ...whom].filter(Boolean).join(' ')
 }
 
 /** A page left open keeps what it showed, so whoever may have one is phoned. Before the press it is still there for everyone. */

@@ -1,10 +1,10 @@
-import { formatPhone } from '@hid/ui/display'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight, FileText, Printer, RotateCcw, Search } from 'lucide-react'
 import { FormPage, PageState, Value } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, EmptyState, Input, PageHeader } from '../../../kasuwa/ui'
 import { staffApi, type LabExecution, type LabResultRevision, type LabWorkItem } from '../../../staff/api'
+import type { WalkInRow } from '../../../staff/labWalkIns'
 import { useFocusById } from '../../../staff/focus'
 import { SAME_SCIENTIST, replacesReleased, sameScientistCheck } from '../../../staff/labRevisions'
 import { isWithdrawn, withdrawnVersion } from '../../../staff/labWithdrawal'
@@ -19,8 +19,9 @@ import { useLabRecord } from './labRecord'
 import { ResultSlip, usePrint, type SlipLine } from './labPrint'
 import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
 import { onPaperOnly } from './asFile'
+import { useWalkInRequest } from './walkInRequest'
 import { GiveResult } from './GiveResult'
-import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem } from './stage'
+import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem, yearsOf } from './stage'
 
 const RESULTS_HREF = '/provider/laboratory/results'
 
@@ -37,7 +38,7 @@ function releasedOf(execution: LabExecution): LabResultRevision | null {
 }
 
 /**
- * Results (laboratory/results): the released results, searched by name, phone, test or number; one opens below the list
+ * Results (laboratory/results): the released results, searched by name, test or number; one opens below the list
  * (laboratory/results/:id) to print for the patient or, for a walk-in, to share as a file from this device (GiveResult).
  */
 export function Results() {
@@ -49,7 +50,7 @@ export function Results() {
   const focus = useFocusById()
   const [search, setSearch] = useState('')
   const id = openId(location.pathname)
-  const items = (read.value?.items ?? []).filter(item => stageOf(item) === 'done' && !withdrawnItem(item))
+  const items = (read.value?.items ?? []).filter(item => stageOf(item) === 'done' && !withdrawnItem(item) && !item.walkIn?.ended)
   // Today's work list sends no stage past the sample, so it can't say which results are released: then this list says so, not "none".
   const listsResults = (read.value?.items ?? []).some(listSaysStage)
   const chosen = id ? read.value?.items.find(item => item.id === id) ?? null : null
@@ -66,7 +67,7 @@ export function Results() {
     <EmptyState icon={FileText} title="You can’t see lab results here" description={refusedWorkText(facility, permissions, LAB_WORK)} /></div>
   const shown = items.filter(item => {
     const person = personOf(item)
-    return matchesSearch(search, [person.name, person.phone, person.healthId, item.testName, item.accessionNumber, requestOf(item)?.number])
+    return matchesSearch(search, [person.name, item.testName, item.accessionNumber, requestOf(item)?.number])
   }).sort((a, b) => Date.parse(releasedAtOf(b) ?? b.acceptedAt ?? '') - Date.parse(releasedAtOf(a) ?? a.acceptedAt ?? ''))
 
   return <div>
@@ -74,7 +75,7 @@ export function Results() {
     <div hidden={Boolean(chosen)} className="flex flex-col gap-5">
       <PageHeader title={<span id="lab-results-title" tabIndex={-1} className="outline-none">Results</span>}
         actions={<Button icon={RotateCcw} loading={read.loading && read.value !== null} onClick={() => void read.refresh()}>Refresh</Button>} />
-      <Input icon={Search} type="search" aria-label="Search results" placeholder="Name, phone, test or number" value={search}
+      <Input icon={Search} type="search" aria-label="Search results" placeholder="Name, test or number" value={search}
         onChange={event => setSearch(event.target.value)} className="@3xl:max-w-md" />
       <PageState loading={read.loading} error={read.error || null} hasData={read.value !== null} onRetry={() => void read.refresh()} what="results" rows={4}
         empty={shown.length === 0 ? { icon: FileText, title: search.trim() ? 'Nothing matches' : listsResults ? 'No results released yet' : 'Results aren’t listed here yet',
@@ -89,7 +90,7 @@ export function Results() {
                 className="flex min-h-11 items-center gap-3 rounded-xl bg-surface p-4 text-ink no-underline shadow-[var(--shadow-card)] ring-1 ring-line hover:bg-subtle">
                 <span className="min-w-0 flex-1">
                   <span className="block text-title-3 text-ink break-words">{person.name}</span>
-                  <span className="block text-caption text-ink-2">{[ageSex(person), formatPhone(person.phone)].filter(Boolean).join(' · ')}</span>
+                  <span className="block text-caption text-ink-2">{ageSex(person)}</span>
                   <span className="mt-1 block text-[15px] font-medium text-ink break-words">{item.testName ?? 'Lab test'}</span>
                   {released ? <span className="block text-caption text-ink-3">Released {stampText(released)}</span> : null}
                 </span>
@@ -116,6 +117,11 @@ function givenOut(executions: readonly LabExecution[]) {
   const at = released.map(({ revision }) => revision.releasedAt).filter((time): time is string => Boolean(time)).sort((one, other) => Date.parse(other) - Date.parse(one))[0]
   return { released, correcting, givable: released.length > 0 && correcting.length === 0, lines, at }
 }
+/** Why nothing of a walk-in's test may be given out now, in the clinical side's words: the server says so on its row. */
+const heldBack = (row: WalkInRow | null): string[] => !row ? [] : [
+  row.ended ? 'This test was ended.' : '', row.swap ? 'The sample may be someone else’s.' : '',
+  row.notForAge ? 'Not for somebody under 18. Ask the clinical lead.' : '', row.checkAgain ? 'Sex or age changed. Save, check and release it again.' : '',
+].filter(Boolean)
 /** How long Print waits for its read: in Safari the paper's own tab is in front meanwhile, and must not wait for ever. */
 const READ_AGAIN_MS = 15_000
 
@@ -130,7 +136,9 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   const subject = subjectOf(item)
   const record = useLabRecord(facilityId, item.accessionId, permissions.includes('lab.accession.read'), permissions.includes('lab.execution.read'))
   const shown = givenOut(record.executions)
-  const { released, correcting, givable } = shown
+  const { released, correcting } = shown
+  const held = heldBack(labCounterOpen(facilityId) ? walkInOf(item) : null)
+  const givable = shown.givable && held.length === 0
   const withdrawn = record.executions.filter(execution => execution.result && isWithdrawn(execution.result))
   const { print, start, notPrinted: lost, area } = usePrint()
   const focus = useFocusById()
@@ -141,13 +149,18 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   useEffect(() => () => { printing.current?.cancel(); printing.current = null }, [])
   // Walk-ins come with the laboratory's counter, which Health ID doesn't serve yet (commerce/served.ts). A hospital's order has its own pages.
   const walkIn = labCounterOpen(facilityId) && permissions.includes('lab.result.share') ? walkInOf(item) : null
+  /** Their number, which the lists don't carry. */
+  const request = useWalkInRequest(facilityId, walkIn ? walkIn.requestId : null)
+  const years = yearsOf(item)
+  /** Also where no value carries the flag: the checker said that it needs a doctor now. */
+  const critical = walkIn?.call?.about === 'critical'
   const test = item.testName ?? 'Lab test'
   const number = record.accession?.accessionNumber ?? item.accessionNumber ?? requestOf(item)?.number ?? ''
   const slip = (hid: string | null) => <ResultSlip facility={facility?.name ?? 'Laboratory'} name={person.name} ageSex={ageSex(person)} hid={hid}
     requestNumber={number} released={stampText(shown.at ?? releasedAtOf(item))} lines={shown.lines} />
 
   const changedWords = (done: string, again: string | null) => `These results have changed since you opened them, so they were not ${done}. Check them${again ? `, then press ${again} again` : ''}.`
-  const mayShare = (now: typeof shown) => walkIn !== null && now.givable && onPaperOnly(walkIn.ageYears, now.lines) === null
+  const mayShare = (now: typeof shown) => walkIn !== null && now.givable && onPaperOnly(years, now.lines, critical) === null
   /** Reads the result again. Null where it is as shown; else what the page says now: `done` names what wasn't done, `button` what to press where `may`. */
   async function changedSince(done: string, button: string, may: (now: typeof shown) => boolean): Promise<string | null> {
     let timer: number | undefined
@@ -198,6 +211,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         <div role="status" className="empty:hidden">{checking ? <p className="m-0 text-[14px] text-ink-3">Reading the result again before printing…</p> : null}</div>
         {notGiven ? <Alert intent="warning" title={notGiven.title}>{notGiven.text}</Alert> : null}
         {givable ? lost : null}
+        {held.length > 0 ? <Alert intent="warning" live={false} title="Don’t give this out now">{held.join(' ')}</Alert> : null}
         {correcting.length > 0 ? <Alert intent="warning" title="A correction is waiting to be checked">
           {correcting.map(execution => execution.test.name).join(', ')}: the result below is being corrected. Don’t print or give it out until the
           correction is checked and released.</Alert> : null}
@@ -219,7 +233,10 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         </ul> : null}
       </div>
     </Card>
-    {walkIn && givable ? <GiveResult laboratory={facility?.name ?? 'the laboratory'} person={person} ageYears={walkIn.ageYears} requestNumber={requestOf(item)?.number ?? number}
+    {walkIn && givable && !request.data ? request.status === 'loading' ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading the number on the request…</p>
+      : <Alert intent="warning" title="Couldn’t load the number on the request" action={<Button size="sm" icon={RotateCcw} onClick={request.reload}>Try again</Button>}>
+        Nothing can be shared without it. You can still print the result and hand it over.</Alert> : null}
+    {walkIn && givable && request.data ? <GiveResult laboratory={facility?.name ?? 'the laboratory'} person={person} phone={request.data.details.phone} ageYears={years} critical={critical} requestNumber={requestOf(item)?.number ?? number}
       fileNumber={number} lines={shown.lines} released={stampText(shown.at ?? releasedAtOf(item))}
       subject={subject.banner} slip={slip(null)} readAgain={asShown} changed={button => notShared(changedWords('shared', mayShare(shown) ? button : null))} /> : null}
     {area}

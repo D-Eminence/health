@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import type { LabAccession, LabExecution, LabResult, LabResultRevision, LabSpecimen, LabWorkItem, staffApi } from '../api'
 import { Laboratory } from './Operations'
+import { walkInRow } from '../../__tests__/ehr-blue/departments/harness'
 import { SAID_CHANGED, SAID_NOT_FOUND, SAID_REFUSED, SAID_UNAVAILABLE, said } from '../../__tests__/said'
 
 /**
@@ -2704,8 +2705,7 @@ describe('a lab result that was withdrawn, on this page', () => {
     const [first, ...rest] = releasedResult().revisions
     api.labExecutions.mockResolvedValue({ items: [execution({ result: { ...withdrawnResult(), revisions: [{ ...first!, abnormalFlag: 'critical_candidate' }, ...rest],
       withdrawal: { at: '2026-10-10T09:00:00.000Z', reason: 'sample_unusable', byYou: false } } })] })
-    const walkIn = { name: 'Ada Example', ageYears: 34, sex: 'female', phone: '+2348031234567', healthId: null, clinicalNote: null }
-    const panel = await openExecutionPanel(EVERY, { ...accessionedItem, walkIn } as LabWorkItem)
+    const panel = await openExecutionPanel(EVERY, { ...accessionedItem, walkIn: walkInRow() })
     expect(await within(panel).findByText('The laboratory withdrew this result. This value was critical. It may still be true for this patient. '
       + 'Phone them now: they should go to a hospital now if they feel unwell. Make a new request now, and take a new sample at once.')).toBeTruthy()
     expect(within(panel).queryByText(/doctor/)).toBeNull()

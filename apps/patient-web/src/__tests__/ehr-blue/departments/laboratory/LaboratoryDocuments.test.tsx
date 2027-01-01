@@ -10,7 +10,7 @@ import { forgetLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
 import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laboratory'
 import { WorkItemDocuments } from '../../../../ehr-blue/departments/parts/WorkItemDocuments'
-import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
+import { DEMO_LABORATORY_ID, fakeFacility, renderDept, walkInRequest, walkInRow, type FakeFacility } from '../harness'
 import { SAID_NETWORK, SAID_REFUSED } from '../../../said'
 
 /**
@@ -23,7 +23,7 @@ import { SAID_NETWORK, SAID_REFUSED } from '../../../said'
  * Fictional data only: Patient One, HID-ZDEMAAA2, Demo Laboratory.
  */
 const api = vi.hoisted(() => ({
-  labWorkItems: vi.fn(), createLabAccession: vi.fn(), transitionSpecimen: vi.fn(), labAccession: vi.fn(), labExecutions: vi.fn(),
+  labWorkItems: vi.fn(), labWalkInRequest: vi.fn(), createLabAccession: vi.fn(), transitionSpecimen: vi.fn(), labAccession: vi.fn(), labExecutions: vi.fn(),
   workItemDocuments: vi.fn(), uploadWorkItemDocument: vi.fn(), documentDownload: vi.fn(),
 }))
 const routes = vi.hoisted(() => ({ incoming: vi.fn() }))
@@ -239,17 +239,30 @@ describe('served, for a member who reads and attaches lab documents', () => {
     }
   })
 
-  it('comes before Also on this request, where a walk-in request asked for other tests too', async () => {
-    const request = { request: { id: 'request-1', number: 'LR-0001' } } as Partial<LabWorkItem>
-    api.labWorkItems.mockResolvedValue(served([workItem(request), workItem({ ...request, id: 'work-item-2', testName: 'Serum ferritin' })]))
+  it('comes before Also on this request, where a doctor asked for several tests at once', async () => {
+    const group = { requestGroupId: 'group-1' } as Partial<LabWorkItem>
+    api.labWorkItems.mockResolvedValue(served([workItem(group), workItem({ ...group, id: 'work-item-2', testName: 'Serum ferritin' })]))
     renderPage()
-    // One card for the request, named by both tests; it opens the first.
-    fireEvent.click(await findCard('Haemoglobin, Serum ferritin'))
+    fireEvent.click(await findCard('Haemoglobin'))
     await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })
     expect(await within(card()).findByText('full-blood-count.jpg')).toBeTruthy()
     expect(card().compareDocumentPosition(cardTitled('Also on this request')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // Its documents are this work item's, never the other test's.
     expect(api.workItemDocuments.mock.calls).toEqual([[DEMO_LABORATORY_ID, PATIENT, { kind: 'lab', id: 'work-item-1' }]])
+  })
+
+  it('isn’t there for a walk-in, who has no patient record to add a document to', async () => {
+    const counter = { patientId: null, walkIn: walkInRow(), accessionId: 'accession-1', accessionNumber: 'ACC-2026-000123', specimenStatuses: ['received'],
+      patient: { fullName: 'Ada Example (fictional)', sex: 'female', dateOfBirth: null, healthIdLast4: null } }
+    api.labWalkInRequest.mockResolvedValue(walkInRequest())
+    api.labWorkItems.mockResolvedValue(served([workItem(counter), workItem({ ...counter, id: 'work-item-2', testName: 'Serum ferritin' })]))
+    renderPage()
+    // One card for the request, named by both tests; it opens the first.
+    fireEvent.click(await findCard('Haemoglobin, Serum ferritin'))
+    await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })
+    expect(cardTitled('Also on this request').textContent).toContain('Serum ferritin')
+    expect(screen.queryByRole('heading', { name: /documents/i })).toBeNull()
+    expect(api.workItemDocuments).not.toHaveBeenCalled()
   })
 
   it('says when there are none yet, and when they could not be read', async () => {

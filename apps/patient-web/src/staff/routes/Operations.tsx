@@ -157,7 +157,7 @@ function useFacilityRead<T>(facilityId: string | undefined, enabled: boolean, lo
 }
 
 /** Who the patient is on a work row: named once an order from another facility is accepted, else said in words, never by id. */
-function patientLabel(item: { patientId: string; patient?: LabWorkItem['patient'] }): string {
+function patientLabel(item: { patient?: LabWorkItem['patient'] }): string {
   return item.patient ? patientCard(item.patient) : 'Patient (name not shown)'
 }
 
@@ -1010,7 +1010,7 @@ export function Laboratory() {
   const accessionPanel = selected?.accessionId && permissions.includes('lab.accession.read') ? <AskedAccession.Provider value={askedBy(selected)}><AccessionView key={`${facilityId}-${selected.accessionId}`} facilityId={facilityId} id={selected.accessionId} permissions={permissions} created={selection?.created} routed={Boolean(selectedRoute)} closed={routeClosedForWork(selectedRoute)} onChanged={() => void list.refresh()} /></AskedAccession.Provider> : selected && permissions.includes('lab.accession.create') && prepareOffered ? <AccessionForm facilityId={facilityId} item={selected} onCreated={accession => { setSelection({ facilityId, item: { ...selected, accessionId: accession.id, accessionNumber: accession.accessionNumber }, created: `Accession ${accession.accessionNumber} created.` }); focus('lab-accession-title', true); void list.refresh() }} /> : null
   // Once offered, the chosen work's result documents below it: never attached to once its order has closed. The work
   // item's own patient is sent, and never shown.
-  const resultDocuments = documents && selected ? <WorkItemDocuments kind="lab" facilityId={facilityId} workItemId={selected.id}
+  const resultDocuments = documents && selected?.patientId ? <WorkItemDocuments kind="lab" facilityId={facilityId} workItemId={selected.id}
     patientId={selected.patientId} permissions={permissions} writable={!routeClosedForWork(selectedRoute)}
     about={selected.testName ?? 'Lab test'} /> : null
   return <>
