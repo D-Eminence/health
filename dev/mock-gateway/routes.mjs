@@ -1545,7 +1545,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
   }
   if (method === 'POST' && path === '/lab/walk-in-requests') {
     if (!body) return NO_BODY()
-    const key = headers?.['idempotency-key']
+    const key = headers?.get?.('idempotency-key')
     const before = key && walkInsMade.get(key)
     if (before) return before.sent === JSON.stringify(body) ? [200, { ...before.answer, replayed: true }] : pocProblem(409, 'IDEMPOTENCY_CONFLICT', 'The same key with another body.')
     const who = body.patient ?? {}, age = ageOfWalkIn(who), paper = body.outside !== null && body.outside !== undefined
@@ -1598,7 +1598,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
     }
     if (method !== 'POST' || !counter[2]) return null
     if (!body) return NO_BODY()
-    const key = headers?.['idempotency-key']
+    const key = headers?.get?.('idempotency-key')
     const before = key && walkInsMade.get(key)
     if (before && before.sent !== JSON.stringify(body)) return pocProblem(409, 'IDEMPOTENCY_CONFLICT', 'The same key with another body.')
     if (before?.works) {

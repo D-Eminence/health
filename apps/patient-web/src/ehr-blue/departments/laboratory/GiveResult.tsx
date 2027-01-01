@@ -54,8 +54,16 @@ const NOT_SHARED: Readonly<Record<Exclude<ShareOutcome, 'shared' | 'saved'>, str
 const Said = ({ children }: { readonly children: string }) => <div role="status" className={children ? undefined : 'sr-only'}>{children
   ? <p className="m-0 text-[14px] font-medium text-ink">{children}</p> : null}</div>
 
-/** One hand-over as it is sent. Sent again as it is, it keeps its key and is the same one. `unsure`: its answer was lost. */
-interface Press { readonly sent: string; readonly key: string; readonly body: HandOverInput; unsure: boolean }
+/** One hand-over as it is sent. Sent again as it is, it keeps its key and is the same one. */
+interface Press {
+  readonly sent: string; readonly key: string; readonly body: HandOverInput
+  /** Its answer was lost, and none since says that it was written down. */
+  unsure: boolean
+  /** The server wrote it down. */
+  written: boolean
+  /** The paper was printed, or the file shared or saved. */
+  out: boolean
+}
 
 /**
  * "Give the result", for a walk-in's result that may be given out on paper. `results`: the versions the page shows, `lines` the
@@ -88,6 +96,8 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   const [making, setMaking] = useState<HandOverContent | null>(null)
   const paper = useRef<HTMLDivElement>(null)
   const press = useRef<Press | null>(null)
+  /** Counts the sheets: an answer of the device's share list says nothing in a later one. */
+  const sheets = useRef(0)
   /** The file that waits for the second press. */
   const made = useRef<{ readonly file: File; readonly at: number; readonly of: Press } | null>(null)
   /** The print whose paper is being asked for; leaving the page drops it. */
@@ -114,9 +124,9 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   }, [identity, open])
 
   function ask(form: HandOverForm) {
-    made.current = null
-    // One whose answer was lost keeps its key: the same again is the same hand-over.
-    if (!press.current?.unsure) press.current = null
+    made.current = null; sheets.current += 1
+    // One whose answer was lost, or whose file never left, keeps its key: the same again is the same hand-over.
+    if (!press.current?.unsure && !(press.current?.written && !press.current.out)) press.current = null
     setDraft(EMPTY); setTalkAsked(false); setProblem(null); setRefused(''); setSaid(''); setPrinted(null); setAsking(form)
     onReread()
   }
@@ -124,6 +134,8 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
     made.current = null
     setAsking(null); setRefused('')
     if (press.current?.unsure) onReread()
+    // Nothing takes it off the list again, so the page doesn't leave it unsaid.
+    else if (press.current?.written && !press.current.out) setSaid('It’s on the list below as given out, also if the file wasn’t sent.')
   }
   const set = (change: Partial<Draft>) => { setProblem(null); setDraft(current => ({ ...current, ...change })) }
 
@@ -138,7 +150,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
       return
     }
     const body = handOverOf(open, draft, asked, results), sent = JSON.stringify(body)
-    const now: Press = press.current?.sent === sent ? press.current : { sent, body, key: crypto.randomUUID(), unsure: false }
+    const now: Press = press.current?.sent === sent ? press.current : { sent, body, key: crypto.randomUUID(), unsure: false, written: false, out: false }
     press.current = now
     void (open === 'paper' ? printNow(now) : shareNow(now))
   }
@@ -146,7 +158,8 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   async function send(now: Press) {
     setBusy(true); setRefused(''); setSaid('')
     const came = await walkInAnswer(staffApi.handOverLabResult(facilityId, request.request.id, now.body, now.key), HAND_OVER_WORDS)
-    now.unsure = stillUnsure(now.key, came)
+    now.written ||= came.ok
+    now.unsure = stillUnsure(now.key, came) && !now.written
     return came
   }
   /** Says why there is nothing to print or to make a file of. */
@@ -169,6 +182,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
     setBusy(false)
     if (!came.ok || !came.data.content) { job.cancel(); notGiven(came, now); return }
     print('slip', <HandOverPaper content={came.data.content} />, job)
+    now.out = true
     setAsking(null); setPrinted(now)
     setSaid(`Written down at ${formatTime(came.data.handedOverAt)}. Hand the paper over now.`)
     onReread()
@@ -195,8 +209,9 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
       if (!file) { setRefused(`The file could not be made. Check your internet and press ${shareWord} again, or print the result.`); return }
     }
     // Not busy while the device's own list is open: a list that never answers would keep the sheet with it.
-    const outcome = await shareFile(file, ready)
-    if (gone.current || press.current !== now) return
+    const sheet = sheets.current, outcome = await shareFile(file, ready)
+    now.out ||= outcome === 'shared' || outcome === 'saved'
+    if (gone.current || sheets.current !== sheet || press.current !== now) return
     if (outcome !== 'shared' && outcome !== 'saved') {
       if (outcome === 'press-again') made.current = { file, at: Date.now(), of: now }
       setRefused(NOT_SHARED[outcome])
@@ -245,7 +260,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
       confirmLabel={!busy ? open === 'paper' ? PRINT_WORD : shareWord : open === 'paper' ? 'Getting the paper…' : 'Making the file…'}
       subject={personBanner({ name: details.name, age: details.age ? ageText(details.age) : null, sex: sexWord(details.sex), dateOfBirth: details.dateOfBirth ?? null, hidText: 'No Health ID' }, true)}
       effect={open === 'file' ? 'The file is a PDF with their name on it. Anyone who has the file can read it, and it can’t be taken back.'
-        : asked.collector ? 'Give the paper to nobody else.' : <>Give the paper only to <strong className="font-semibold">{asked.own.name}</strong>{asked.own.to === 'patient' ? ', the patient' : `, ${asked.own.is}`}.</>}
+        : asked.collector ? 'Only one of these two may take the paper.' : <>Give the paper only to <strong className="font-semibold">{asked.own.name}</strong>{asked.own.to === 'patient' ? ', the patient' : `, ${asked.own.is}`}.</>}
       undo="Health ID writes down who got it, when and how.">
       {asked.notCollector ? <p className="m-0 text-[15px] text-ink">Not to {asked.notCollector.name}: they may collect other results, not this one.</p> : null}
       {asked.collector ? part('Who is taking it?', <>{lacking('to')}{receivers.map((of, at) => choose('to', at === 0, of.to, draft.to === of.to, () => set({ to: of.to }), <>{of.name}<span className="text-ink-2">, {of.is}</span></>))}</>) : null}

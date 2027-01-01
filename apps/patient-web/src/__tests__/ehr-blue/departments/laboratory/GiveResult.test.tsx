@@ -222,7 +222,7 @@ describe('on paper', () => {
     request({ collector: { name: 'Bola Example', relation: 'sister' } }, [ready(), ready('w-2', { testName: 'Pregnancy test', private: true, privateTalkNeeded: true, giveOut: { paper: null, file: 'PAPER_ONLY' } })])
     await open()
     await press(PAPER)
-    expect(sheet().textContent).toContain('Give the paper to nobody else.')
+    expect(sheet().textContent).toContain('Only one of these two may take the paper.')
     const who = within(sheet()).getByRole('group', { name: 'Who is taking it?' })
     expect(within(who).getAllByRole<HTMLInputElement>('radio').map(one => [one.labels![0]!.textContent, one.checked])).toEqual([['Ada Example (fictional), the patient', false], ['Bola Example, sister', false]])
     await confirm()
@@ -304,6 +304,19 @@ describe('on paper', () => {
     expect(screen.queryByText('Did the paper come out?')).toBeNull()
     await confirm()
     expect([papers.length, kept.length, new Set(keys()).size]).toEqual([3, 2, 2])
+  })
+
+  it('knows that it was written down, also where the answer to printing it again is lost', async () => {
+    await open()
+    await forPaper()
+    await confirm()
+    loseTheAnswer()
+    await press('Print it again')
+    expect(screen.getByRole('alert').textContent).not.toContain('We don’t know yet')
+    expect(papers).toHaveLength(1)
+    await press('Print it again')
+    expect([papers.length, kept.length]).toEqual([2, 1])
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('prints no old paper again once it may not be given out any more', async () => {
@@ -606,6 +619,31 @@ describe('as a file', () => {
     await press(PAPER)
     await act(async () => { shared() })
     expect(sheet().textContent).toContain('Give the paper only to')
+  })
+
+  it('says that a file which never left is on the list all the same, and goes on with that one', async () => {
+    let answer: () => Promise<void> = fails('AbortError')
+    const share = device(() => answer())
+    await open()
+    await forFile()
+    await confirm(FILE)
+    expect(await within(sheet()).findByText('Nothing was shared. Press Share the file to try again.')).toBeTruthy()
+    await press('Cancel', sheet())
+    expect(screen.getByText('It’s on the list below as given out, also if the file wasn’t sent.')).toBeTruthy()
+    answer = async () => {}
+    await forFile()
+    expect(screen.queryByText(/^It’s on the list below/)).toBeNull()
+    await confirm(FILE)
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(2))
+    expect([kept.length, new Set(keys()).size]).toEqual([1, 1])
+    // That one left: the next is another.
+    await waitFor(() => expect(closed()).toBe(true))
+    await forFile()
+    await press('Cancel', sheet())
+    expect(screen.queryByText(/^It’s on the list below/)).toBeNull()
+    await forFile()
+    await confirm(FILE)
+    await waitFor(() => expect(kept).toHaveLength(2))
   })
 
   it('says when the file couldn’t be made, and makes it again under the same key', async () => {
