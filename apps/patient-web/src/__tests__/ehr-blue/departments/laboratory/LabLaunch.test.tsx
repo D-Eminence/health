@@ -18,6 +18,8 @@ import { DEMO_LABORATORY_ID, fakeFacility, renderDept, walkInRow, type FakeFacil
  * live here so the open pull requests changing that file don't meet these. Every person and facility is fictional.
  */
 const api = vi.hoisted(() => ({
+  // The calls to make have their own tests (LabCalls.test.tsx): here they are never answered.
+  labCalls: vi.fn(() => new Promise(() => undefined)),
   labWorkItems: vi.fn(), createLabAccession: vi.fn(), labAccession: vi.fn(), transitionSpecimen: vi.fn(), labExecutions: vi.fn(),
   startLabExecution: vi.fn(), completeLabExecution: vi.fn(), enterLabResult: vi.fn(), correctLabResult: vi.fn(),
   verifyLabResult: vi.fn(), releaseLabResult: vi.fn(), labResultHistory: vi.fn(),

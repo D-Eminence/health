@@ -22,6 +22,8 @@ import { SAID_CHANGED, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_UNAVAILABLE } from
  * API. Every request, permission check and refusal path is today's Laboratory page's.
  */
 const api = vi.hoisted(() => ({
+  // The calls to make have their own tests (LabCalls.test.tsx): here they are never answered.
+  labCalls: vi.fn(() => new Promise(() => undefined)),
   labWorkItems: vi.fn(), createLabAccession: vi.fn(), labAccession: vi.fn(), transitionSpecimen: vi.fn(), labExecutions: vi.fn(),
   startLabExecution: vi.fn(), completeLabExecution: vi.fn(), enterLabResult: vi.fn(), correctLabResult: vi.fn(),
   verifyLabResult: vi.fn(), releaseLabResult: vi.fn(), labResultHistory: vi.fn(),

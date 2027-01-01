@@ -23,6 +23,8 @@ import { SAID_NETWORK, SAID_REFUSED } from '../../../said'
  * Fictional data only: Patient One, HID-ZDEMAAA2, Demo Laboratory.
  */
 const api = vi.hoisted(() => ({
+  // The calls to make have their own tests (LabCalls.test.tsx): here they are never answered.
+  labCalls: vi.fn(() => new Promise(() => undefined)),
   labWorkItems: vi.fn(), labWalkInRequest: vi.fn(), createLabAccession: vi.fn(), transitionSpecimen: vi.fn(), labAccession: vi.fn(), labExecutions: vi.fn(),
   workItemDocuments: vi.fn(), uploadWorkItemDocument: vi.fn(), documentDownload: vi.fn(),
 }))

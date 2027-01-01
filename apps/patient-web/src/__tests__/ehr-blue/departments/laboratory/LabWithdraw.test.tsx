@@ -17,6 +17,8 @@ import { DEMO_LABORATORY_ID, fakeFacility, renderDept, walkInRequest, walkInRow,
  * answer, what to do after, and the lab's lists. Every person, value and number here is fictional.
  */
 const api = vi.hoisted(() => ({
+  // The calls to make have their own tests (LabCalls.test.tsx): here they are never answered.
+  labCalls: vi.fn(() => new Promise(() => undefined)),
   labWorkItems: vi.fn(), labWalkInRequest: vi.fn(), createLabAccession: vi.fn(), labAccession: vi.fn(), transitionSpecimen: vi.fn(), labExecutions: vi.fn(),
   startLabExecution: vi.fn(), completeLabExecution: vi.fn(), enterLabResult: vi.fn(), correctLabResult: vi.fn(),
   verifyLabResult: vi.fn(), releaseLabResult: vi.fn(), labResultHistory: vi.fn(), withdrawLabResult: vi.fn(), labWorkItemBySampleNumber: vi.fn(),

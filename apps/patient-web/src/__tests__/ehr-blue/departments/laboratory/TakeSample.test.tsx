@@ -14,6 +14,8 @@ import { DEMO_LABORATORY_ID, fakeFacility, renderDept, walkInRequest, walkInRow,
  * all their tests, and "Sample no good" for one that can't be used. Every person, number and facility here is made up.
  */
 const api = vi.hoisted(() => ({
+  // The calls to make have their own tests (LabCalls.test.tsx): here they are never answered.
+  labCalls: vi.fn(() => new Promise(() => undefined)),
   labWorkItems: vi.fn(), labWalkInRequest: vi.fn(), takeLabWalkInSamples: vi.fn(), labWalkInSampleNoGood: vi.fn(), labAccession: vi.fn(), labExecutions: vi.fn(),
 }))
 const session = vi.hoisted(() => ({ facility: undefined as FakeFacility | undefined }))

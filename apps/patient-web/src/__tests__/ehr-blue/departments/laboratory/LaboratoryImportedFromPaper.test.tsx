@@ -13,7 +13,7 @@ import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from 
  * A lab request shows the patient's lab results imported from paper ("Lab results imported from paper (unverified)"), read only
  * for a role holding lab.import.read. All data is fictional.
  */
-const api = vi.hoisted(() => ({ labWorkItems: vi.fn(), labAccession: vi.fn(), labExecutions: vi.fn(), labImports: vi.fn() }))
+const api = vi.hoisted(() => ({ labCalls: vi.fn(() => new Promise(() => undefined)), labWorkItems: vi.fn(), labAccession: vi.fn(), labExecutions: vi.fn(), labImports: vi.fn() }))
 const routes = vi.hoisted(() => ({ incoming: vi.fn() }))
 const unprovided = vi.hoisted(() => new Set<string>())
 const session = vi.hoisted(() => ({ facility: undefined as FakeFacility | undefined }))

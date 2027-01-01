@@ -72,7 +72,6 @@ async function list(...items: LabCall[]) {
   await screen.findByRole('heading', { name: /^Calls to make/ })
   return view
 }
-const card = () => screen.getByRole('heading', { name: /^Calls to make/ }).closest('section, div[aria-labelledby], article') as HTMLElement
 const rows = () => within(screen.getByRole('list', { name: /^Calls to make/ })).getAllByRole('listitem')
 
 async function open(of: LabCall = call(), { warn = false, details = {}, more = {} }: { warn?: boolean; details?: Parameters<typeof walkInRequest>[0]; more?: Record<string, unknown> } = {}) {
@@ -80,15 +79,15 @@ async function open(of: LabCall = call(), { warn = false, details = {}, more = {
   api.labWalkInRequest.mockResolvedValue({ ...walkInRequest({ dateOfBirth: '1984-06-02', sex: 'female', ...details }), laboratory: { name: 'Demo Laboratory', phone: '+2348099990000' }, ...more })
   renderDept(<><Calls /><Where /></>, { route: `/provider/laboratory/calls/${of.workItemId}${warn ? '/warn' : ''}` })
   await screen.findByRole('group', { name: 'Whom do you call?' })
-  await screen.findByText(/2 Jun 1984/, { selector: 'strong' })
-    .catch(() => undefined)
+  await waitFor(() => expect(api.labWalkInRequest).toHaveBeenCalled())
+  await act(async () => { await Promise.resolve() })
 }
 
 beforeEach(() => {
   vi.clearAllMocks(); as()
   vi.useFakeTimers({ toFake: ['Date'], now: NOW })
   for (const mock of Object.values(api)) mock.mockReset()
-  api.labWorkItems.mockResolvedValue({ items: [] })
+  api.labWorkItems.mockImplementation(async () => ({ items: [] }))
   api.labExecutions.mockResolvedValue({ items: [] })
   api.labResultHistory.mockResolvedValue({ id: 'result-1', executionId: 'execution-1', status: 'released', verificationStatus: 'verified', currentVersion: 3, currentReleasedVersion: 2, revisions: [revision(1, 5.9), revision(2, 6.9), revision(3, 4.2)] })
   api.saveLabCall.mockResolvedValue({ calls: [] })
@@ -300,15 +299,15 @@ describe('handing the calls on for the night', () => {
 })
 
 describe('one call', () => {
-  const SPOKE = ['Spoke to them'], SAID = [/^Said name and date of birth$/, 'Said the result', 'They read it back']
-  const spoke = () => { for (const name of SPOKE) fireEvent.click(screen.getByRole('radio', { name })) }
+  const SAID = ['Said name and date of birth', 'Said the result', 'They read it back']
+  const spoke = () => pick('Spoke to them')
 
   it('says who it is, what to ask and what to say, with the laboratory’s own number, and nothing is chosen beforehand', async () => {
     await open()
     expect(screen.getByRole('heading', { level: 1, name: 'Call the patient' })).toBeTruthy()
     expect(document.activeElement?.id).toBe('lab-call-title')
     expect(screen.getByRole('link', { name: '0803 123 4567' }).getAttribute('href')).toBe('tel:+2348031234567')
-    expect(screen.getAllByRole('radio', { checked: true })).toEqual([])
+    expect(screen.queryAllByRole('radio', { checked: true })).toEqual([])
     expect(within(screen.getByRole('group', { name: 'Whom do you call?' })).getAllByRole('radio').map(radio => (radio as HTMLInputElement).labels![0]!.textContent))
       .toEqual(['Ada Example (fictional), the patient', 'Dr Demo Outside, the doctor on the paper', 'A hospital’s doctor who rings us'])
     pick('Ada Example (fictional), the patient')
