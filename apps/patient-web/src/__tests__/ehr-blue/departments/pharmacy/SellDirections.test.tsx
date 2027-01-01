@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Link } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bill, CatalogueItem, PaymentSettings, StockLine, WalkInOrder } from '../../../../ehr-blue/departments/commerce/api'
+import { howMany } from '../../../../ehr-blue/departments/pharmacy/printOrShare'
 import { Sell } from '../../../../ehr-blue/departments/pharmacy/Sell'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { billOf, ok, refused, settingsOf } from '../commerce/billingFixtures'
@@ -35,13 +36,19 @@ const item = (patch: Partial<CatalogueItem>): CatalogueItem => ({ id: 'cat-demo'
 const DEMOZOLE = item({})
 const TESTAMOX = item({ id: 'cat-testamox', name: 'Testamox', strength: '250 mg', form: 'capsule', packSize: null, stockKept: true })
 const SAMPLOCIN = item({ id: 'cat-samplocin', name: 'Samplocin', prescriptionOnly: true })
+/** Priced by the bottle, and counted in bottles. */
+const SYRUP = item({ id: 'cat-syrup', name: 'Demo syrup', strength: '120 mg/5 ml', form: 'liquid', packSize: '60 ml bottle', stockKept: true })
+/** Priced by the strip, and counted in capsules. */
+const STRIPOCIN = item({ id: 'cat-stripocin', name: 'Stripocin', strength: '500 mg', form: 'capsule', stockKept: true })
 const BANDAGE = item({ id: 'cat-bandage', kind: 'other', name: 'Demo bandage', strength: null, packSize: null })
-const SHELF: Partial<StockLine> = { catalogueItemId: 'cat-testamox', name: 'Testamox', onHand: 90, expiredOnHand: 0, unit: 'capsule', batches: [], version: 1 }
+const shelf = (catalogueItemId: string, name: string, unit: string): Partial<StockLine> => ({ catalogueItemId, name, onHand: 90, expiredOnHand: 0, unit, batches: [], version: 1 })
+const SHELF = [shelf('cat-testamox', 'Testamox', 'capsules'), shelf('cat-syrup', 'Demo syrup', 'bottles'), shelf('cat-stripocin', 'Stripocin', 'capsules')]
+const PRICED = [DEMOZOLE, TESTAMOX, SAMPLOCIN, SYRUP, STRIPOCIN, BANDAGE]
 
 /** The sale as the server makes it of an order: one line for each item, and nothing of the directions. */
 const saleOf = (order: WalkInOrder, patch: Partial<Bill> = {}): Bill => {
   const lines = order.items.map((line, index) => {
-    const from = [DEMOZOLE, TESTAMOX, SAMPLOCIN, BANDAGE].find(one => one.id === line.catalogueItemId)!
+    const from = PRICED.find(one => one.id === line.catalogueItemId)!
     const quantity = line.quantity ?? 1
     return { id: `line-${index}`, catalogueItemId: from.id, name: [from.name, from.strength].filter(Boolean).join(' '), kind: from.kind, quantity,
       unitKobo: 20_000, totalKobo: 20_000 * quantity, workItemId: null, origin: 'counter' as const, cancelled: false }
@@ -98,8 +105,8 @@ beforeEach(() => {
   sent = []
   vi.spyOn(window, 'print').mockImplementation(() => {})
   pdf.paperPdf.mockClear(); saved.saveFile.mockClear()
-  commerceApi.catalogueItems = async () => ok({ items: [DEMOZOLE, TESTAMOX, SAMPLOCIN, BANDAGE], nextPage: null })
-  commerceApi.stock = async () => ok({ items: [SHELF], nextPage: null })
+  commerceApi.catalogueItems = async () => ok({ items: PRICED, nextPage: null })
+  commerceApi.stock = async () => ok({ items: SHELF, nextPage: null })
   walkIn(order => ok({ workItemIds: [], bill: saleOf(order) }))
   commerceApi.handOverSale = (async () => ok({ bill: { ...saleOf(sent.at(-1)!.order), handedOverAt: '2026-11-26T09:10:00Z', version: 3 } })) as never
 })
@@ -219,23 +226,55 @@ describe('the Medicine list', () => {
     await toDone()
     await press('Medicine list')
     const words = list().textContent
-    expect(words).toContain('Demozole 500 mgHow many: 1 (Strip of 10)How much each time: 1 tabletHow often: Twice dailyAlso: After food, for 5 days')
-    expect(words).toContain('Testamox 250 mgHow many: 2 (capsule)The pharmacy wrote no directions.')
+    expect(words).toContain('Demozole 500 mgHow many: 1 × Strip of 10How much each time: 1 tabletHow often: Twice dailyAlso: After food, for 5 days')
+    expect(words).toContain('Testamox 250 mgHow many: 2 (capsules)The pharmacy wrote no directions.')
     expect(words).toContain('26 Nov 2026 · Bill B-000600')
     expect(words).toContain('Demo Pharmacy1 Sample Street')
     expect(words).not.toMatch(/₦|HID-|Demo bandage|Prescriber/)
   })
 
-  it('names the prescriber where there was a prescription', async () => {
+  it('counts as the price list does, and with the number alone where the stock is counted in something else', async () => {
     open()
+    for (const name of ['Demozole', 'Testamox', 'Demo syrup', 'Stripocin']) await add(name)
+    await press('One more: Demo syrup 120 mg/5 ml')
+    await toDone()
+    await press('Medicine list')
+    const counted = [...list().querySelectorAll('li')].map(row => row.textContent?.replace('The pharmacy wrote no directions.', ''))
+    expect(counted).toEqual(['Demozole 500 mgHow many: 1 × Strip of 10', 'Testamox 250 mgHow many: 1 (capsule)', 'Demo syrup 120 mg/5 mlHow many: 2 × 60 ml bottle', 'Stripocin 500 mgHow many: 1'])
+  })
+
+  it.each([
+    [1, null, 'capsules', '1 (capsule)'], [3, null, 'capsule', '3 (capsules)'], [1, null, 'Boxes', '1 (box)'], [2, null, 'pessary', '2 (pessaries)'],
+    [1, null, 'blister card', '1 (blister card)'], [4, ' ', null, '4'], [1, 'Strip of 10', null, '1 × Strip of 10'], [2, 'Strip of 10', 'strips', '2 × Strip of 10'],
+    [1, '15 g tube', 'tubes', '1 × 15 g tube'], [1, 'Vial', 'vials', '1 × Vial'], [1, 'Strip of 10 tablets', 'tablets', '1'], [1, '100 tablets', 'tablets', '1'],
+    [1, '100 tablet', 'tablet', '1'], [1, '200 doses', 'inhalers', '1'],
+  ] as const)('%s, priced by “%s” and counted in “%s”, is “%s”', (quantity, pack, unit, words) => {
+    expect(howMany(quantity, pack, unit)).toBe(words)
+  })
+
+  /** Samplocin, with the prescription it needs. */
+  async function addPrescribed() {
     await add('Samplocin')
     const sheet = await screen.findByRole('dialog', { name: 'Doctor’s prescription' })
     fireEvent.change(within(sheet).getByLabelText(/^Prescriber’s name/), { target: { value: 'Dr Bisi Sample' } })
     await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Add to basket' })) })
+  }
+
+  it('names the prescriber where there was a prescription', async () => {
+    open()
+    await addPrescribed()
     await toDone()
     await press('Medicine list')
     expect(list().textContent).toContain('PrescriberDr Bisi Sample')
-    expect(list().textContent).not.toMatch(/Hospital or clinic|Prescription date/)
+    expect(list().textContent).not.toMatch(/Prescription for|Hospital or clinic|Prescription date/)
+  })
+
+  it('says which medicine the prescription was for, where others on the list needed none', async () => {
+    open()
+    await add('Demozole'); await addPrescribed(); await add('Testamox')
+    await toDone()
+    await press('Medicine list')
+    expect(list().textContent).toContain('Prescription forSamplocin 500 mgPrescriberDr Bisi Sample')
   })
 
   it('isn’t offered for a sale with no medicine in it', async () => {
@@ -245,6 +284,18 @@ describe('the Medicine list', () => {
     expect(button('Print receipt')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Medicine list' })).toBeNull()
   })
+})
+
+it('Print and Share stand over the paper, so that a phone shows them without a scroll however long the receipt is', async () => {
+  open()
+  await add('Demozole')
+  await toDone()
+  const over = (name: string, paper: Element) => button(name).compareDocumentPosition(paper) & Node.DOCUMENT_POSITION_FOLLOWING
+  const receipt = document.querySelector('[data-receipt-print=""]')!
+  expect(over('Print receipt', receipt)).toBeTruthy()
+  expect(over('Save as PDF', receipt)).toBeTruthy()
+  await press('Medicine list')
+  expect(over('Print list', list())).toBeTruthy()
 })
 
 describe('the only copy of the directions', () => {

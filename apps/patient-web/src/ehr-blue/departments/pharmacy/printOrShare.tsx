@@ -29,13 +29,31 @@ export function typedDirections(directions: Directions | undefined): { part: key
 }
 
 /** A basket's line, as far as the Medicine list reads it. */
-export interface SoldFrom extends Directions { readonly item: Pick<CatalogueItem, 'id' | 'kind' | 'name' | 'strength' | 'packSize'>; readonly unit: string | null }
+export interface SoldFrom extends Directions { readonly item: Pick<CatalogueItem, 'id' | 'kind' | 'name' | 'strength' | 'packSize' | 'prescriptionOnly'>; readonly unit: string | null }
 
 export interface ListedMedicine {
-  readonly id: string; readonly name: string; readonly quantity: number
-  /** What it is counted in: the stock's own unit where stock is counted ("capsule"), else the price list's pack ("Strip of 10"). */
-  readonly unit: string | null
+  readonly id: string; readonly name: string
+  /** How many, in words (howMany). */
+  readonly count: string
+  readonly prescriptionOnly: boolean
   readonly directions: ReturnType<typeof typedDirections>
+}
+
+/** The words staff type for what stock is counted in: one of it, and several. Any other word is left as it was typed. */
+const UNITS = new Map(['tablet', 'caplet', 'capsule', 'lozenge', 'sachet', 'strip', 'blister', 'pack', 'packet', 'box', 'carton', 'bottle', 'jar', 'tin', 'tube', 'vial', 'ampoule',
+  'syringe', 'pen', 'inhaler', 'patch', 'suppository', 'pessary', 'piece', 'bag', 'dose', 'unit'].map(one => [one, one.endsWith('y') ? `${one.slice(0, -1)}ies` : /(?:x|ch)$/.test(one) ? `${one}es` : `${one}s`]))
+const ONE_OF = new Map([...UNITS].flatMap(([one, several]) => [[one, one], [several, one]]))
+/**
+ * How many of a medicine were sold. A sale counts what one price is for, the price list's pack: "2 × Strip of 10". Stock can be
+ * counted in something else ("capsules"), and then nobody can tell here which of the two staff counted in: the number alone
+ * is said, as a wrong amount on a paper that goes home is worse than none. With no pack it is the stock's unit: "1 (capsule)".
+ */
+export function howMany(quantity: number, pack: string | null | undefined, unit: string | null): string {
+  const priced = pack?.trim(), counted = unit?.trim() ?? '', one = ONE_OF.get(counted.toLowerCase()) ?? counted
+  if (!priced) return counted ? `${quantity} (${quantity === 1 ? one : UNITS.get(one) ?? counted})` : String(quantity)
+  // What the pack is: "strip" of "Strip of 10", "bottle" of "60 ml bottle". "100 tablets" is a number of them, and no pack.
+  const is = /^\d+ \S+$/.test(priced) ? '' : priced.toLowerCase().split(' of ')[0]!.split(/\s+/).pop()
+  return !counted || is === one.toLowerCase() ? `${quantity} × ${priced}` : String(quantity)
 }
 
 /** A drug on the price list, prescription-only or not: what directions and the Medicine list are for. */
@@ -49,8 +67,8 @@ export function medicinesSold(sale: Bill, basket: readonly SoldFrom[]): ListedMe
   return sale.lines.filter(line => !line.cancelled).flatMap(line => {
     const from = basket.find(entry => entry.item.id === line.catalogueItemId)
     if (!isMedicine({ kind: line.kind ?? from?.item.kind ?? 'drug' })) return []
-    return [{ id: line.id, name: from ? [from.item.name, from.item.strength].filter(Boolean).join(' ') : line.name, quantity: line.quantity,
-      unit: from?.unit || from?.item.packSize || null, directions: typedDirections(from) }]
+    return [{ id: line.id, name: from ? [from.item.name, from.item.strength].filter(Boolean).join(' ') : line.name, count: howMany(line.quantity, from?.item.packSize, from?.unit ?? null),
+      prescriptionOnly: from?.item.prescriptionOnly ?? false, directions: typedDirections(from) }]
   })
 }
 export const hasDirections = (medicines: readonly ListedMedicine[]) => medicines.some(medicine => medicine.directions.length > 0)
@@ -58,13 +76,18 @@ export const hasDirections = (medicines: readonly ListedMedicine[]) => medicines
 /** Asked before the next sale, or before the page is left, while the Medicine list was neither printed, shared nor saved. */
 export const DIRECTIONS_ONLY_HERE = 'The directions you typed are only on this page. Health ID does not save them. Print or share the Medicine list first.'
 
-/** The Medicine list, as it prints: no price, no customer's name and no Health ID. The date is the sale's, in Nigeria. */
+/**
+ * The Medicine list, as it prints: no price, no customer's name and no Health ID. The date is the sale's, in Nigeria. The
+ * prescription is one for the whole sale, asked for by what needs one: where anything else is listed, it says what it was for.
+ */
 export function MedicineList({ sale, medicines, prescription, facility }: {
   readonly sale: Bill; readonly medicines: readonly ListedMedicine[]
   readonly prescription: Pick<OutsideDraft, 'prescriberName' | 'facilityName' | 'writtenOn'> | null
   readonly facility: { readonly name?: string | null; readonly address?: string | null; readonly phone?: string | null }
 }) {
-  const from = prescription ? [
+  const prescribed = medicines.filter(medicine => medicine.prescriptionOnly)
+  const from = prescription && prescribed.length ? [
+    { word: 'Prescription for', text: prescribed.length < medicines.length ? prescribed.map(({ name }) => name).join(', ') : '' },
     { word: 'Prescriber', text: prescription.prescriberName.trim() },
     { word: 'Hospital or clinic', text: prescription.facilityName.trim() },
     { word: 'Prescription date', text: formatDate(prescription.writtenOn) },
@@ -81,7 +104,7 @@ export function MedicineList({ sale, medicines, prescription, facility }: {
     <ol className="m-0 flex list-none flex-col gap-3 border-t border-line p-0 pt-3">
       {medicines.map(medicine => <li key={medicine.id} className="break-inside-avoid text-sm [overflow-wrap:anywhere]">
         <p className="m-0 text-[15px] font-semibold text-ink">{medicine.name}</p>
-        <p className="m-0 text-ink-2">How many: <span className="font-medium text-ink tabular">{medicine.quantity}{medicine.unit ? ` (${medicine.unit})` : ''}</span></p>
+        <p className="m-0 text-ink-2">How many: <span className="font-medium text-ink tabular">{medicine.count}</span></p>
         {medicine.directions.length === 0 ? <p className="m-0 text-ink-2">The pharmacy wrote no directions.</p>
           : medicine.directions.map(({ part, text }) => <p key={part} className="m-0 text-ink-2">{ON_LIST[part]}: <span className="font-medium text-ink">{text}</span></p>)}
         {/* Only in the PDF, and only where its font lacks a letter of this medicine (print/paperPdf.ts). */}
@@ -116,9 +139,10 @@ const notMade = (paper: Paper, button: string) => `The PDF could not be made. Ch
 const notPrinted = (paper: Paper) => `Not printed. Press ${PRINT_WORD[paper]} again.`
 
 /**
- * The paper on the page, with Print and Share under it. Share makes the PDF on this device and opens the device's own share
- * list; where the device has none for files the button says "Save as PDF". `receipt` is left out before the sale is paid, when
- * there is only the Medicine list. `onKept` hears that the Medicine list was sent to print, shared or saved.
+ * The paper on the page, with Print and Share over it: a phone shows Print without a scroll, however long the paper is. Share
+ * makes the PDF on this device and opens the device's own share list; where the device has none for files the button says
+ * "Save as PDF". `receipt` is left out before the sale is paid, when there is only the Medicine list. `onKept` hears that the
+ * Medicine list was sent to print, shared or saved.
  */
 export function PrintOrShare({ sale, receipt, list, onKept }: {
   readonly sale: Bill
@@ -132,7 +156,7 @@ export function PrintOrShare({ sale, receipt, list, onKept }: {
   const shown: Paper = list ? picked : 'receipt'
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ words: string; problem: boolean } | null>(null)
-  /** On a phone the bar with "New sale" lies over the place under the buttons: what came of a press is brought above it. */
+  /** On a phone the bar with "New sale" can lie over the place under the buttons: what came of a press is brought above it. */
   const answer = useRef<HTMLDivElement>(null)
   useEffect(() => { if (said) answer.current?.scrollIntoView?.({ block: 'nearest' }) }, [said])
   const [canShare] = useState(() => canSharePdf())
@@ -190,7 +214,6 @@ export function PrintOrShare({ sale, receipt, list, onKept }: {
     <h2 id={titleId} className="m-0 text-title-3 text-ink print:hidden">{receipt ? 'Print or share' : 'Print or share the directions'}</h2>
     {receipt && list ? <div className="print:hidden"><FilterTabs<Paper> label="What to print or share" value={shown} onChange={next => { press.current += 1; setPicked(next); setSaid(null) }}
       options={[{ value: 'receipt', label: 'Receipt' }, { value: 'medicine-list', label: 'Medicine list' }]} /></div> : null}
-    {shown === 'receipt' ? receipt?.paper : list}
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-2 print:hidden">
       <Button icon={Printer} onClick={event => print(event.currentTarget)}>{PRINT_WORD[shown]}</Button>
       <Button icon={canShare ? Share2 : Download} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={event => void share(event.currentTarget)}>
@@ -198,6 +221,7 @@ export function PrintOrShare({ sale, receipt, list, onKept }: {
     </div>
     <div ref={answer} role="status" aria-live="polite" className="scroll-mb-44 print:hidden">{said ? <p className={`m-0 text-[14px] font-medium ${said.problem ? 'text-danger-ink' : 'text-ink'}`}>{said.words}</p> : null}</div>
     <p className="m-0 text-[13px] text-ink-2 print:hidden">{canShare ? 'Share opens the apps on this device, like WhatsApp or Gmail. ' : ''}Health ID sends nothing. Check the number or email before you send. Anyone with the file can read it.</p>
+    {shown === 'receipt' ? receipt?.paper : list}
   </section>
 }
 
