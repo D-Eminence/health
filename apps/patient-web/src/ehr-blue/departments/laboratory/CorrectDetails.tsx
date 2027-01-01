@@ -148,9 +148,10 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
     if (gone.current) return
     const code = came.ok || came.notAvailable ? undefined : came.code
     if (isLostAnswer(came)) { lost.current.add(key); tried.current.push(draft) }
-    // Saved on the version that is corrected here, or refused as it isn't that any more: either way an earlier try is no longer in doubt.
-    else if (came.ok || code === 'VERSION_CONFLICT') lost.current.clear()
-    else if (settles(came, DETAILS_WORDS, WALK_IN_BEFORE_THE_KEY)) lost.current.delete(key)
+    // Saved on the version that is corrected here: no earlier try was.
+    else if (came.ok) lost.current.clear()
+    // Refused as it isn't that version any more: an earlier try may be why, and the request is read again to see.
+    else if (code !== 'VERSION_CONFLICT' && settles(came, DETAILS_WORDS, WALK_IN_BEFORE_THE_KEY)) lost.current.delete(key)
     setUnsure(lost.current.size > 0)
     if (lost.current.size === 0) setLeaving(null)
     if (came.ok) {
@@ -176,7 +177,7 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
     if (gone.current) return
     setSending(false)
     if (!now.ok) {
-      setRefused(mine ? `${DETAILS_WORDS.VERSION_CONFLICT} They couldn’t be loaded again. Press Save to try once more.` : 'The request couldn’t be loaded again.')
+      setRefused(mine ? `${DETAILS_WORDS.VERSION_CONFLICT} They couldn’t be loaded again.${unsure ? '' : ' Press Save to try once more.'}` : 'The request couldn’t be loaded again.')
       return
     }
     const next = draftOf(now.data), kept = onto(next, before, draft, tried.current), moved = now.data.detailsVersion !== base.detailsVersion
