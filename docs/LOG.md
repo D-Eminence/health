@@ -4213,26 +4213,34 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 - **High, Low, Critical and the BMI go by the patient's age when the reading was taken.** From 18 on they are as before, at
   the same limits. A reading taken before the 18th birthday has no mark and no BMI, and stays so once the patient is an
   adult. The age is counted to the day in Lagos, from the reading's own time (`recordedAt`; the time it was saved where there
-  is none). A correction goes by the reading it corrects.
-- **The page says it once.** For a child: "High and Low aren't marked for a child, and the BMI isn't worked out: the ranges
-  here are for adults." For an adult's older readings: "Readings taken before the age of 18 aren't marked High or Low, and
-  their BMI isn't worked out: the ranges here are for adults." An adult's pages have no new words.
+  is none). A correction goes by the reading it corrects. A date of birth that hasn't come yet counts as a newborn's.
+- **The page says it.** For a child: "High, Low and Critical aren't marked for a child, and the BMI isn't worked out: the
+  ranges here are for adults. A value without a mark may still be too high or too low." For an adult's older readings:
+  "Readings taken before the age of 18 aren't marked High, Low or Critical, and their BMI isn't worked out: the ranges here
+  are for adults. Their values may still be too high or too low." The pages of an adult with a date of birth have no new
+  words.
 - **No date of birth:** the marks stay as they are for an adult, and the page says "This patient's age isn't known, so High,
-  Low and the BMI are worked out as for an adult. They don't apply to a child."
-- **An estimated age** (a patient registered as unknown; the lookup's `recordKind` says so): the sentence about a child ends
-  with "This patient's age is an estimate." For an adult nothing is added.
+  Low, Critical and the BMI are worked out as for an adult. For a child, some marks may be wrong or missing."
+- **An estimated age** (a patient registered as unknown; the lookup's `recordKind` says so) counts by the calendar year, as
+  its date of birth is 1 July of a year: someone put down as 18 is an adult from January on. The sentence about a child ends
+  with "This patient's age is an estimate." For an adult the page says "This patient's age is an estimate. High, Low,
+  Critical and the BMI are worked out as for an adult."
+- **Where the sentence is:** once above the readings of a list, a page or a card, in a quick view, and right above the boxes
+  of the vitals form (Record vitals and a correction), whose group of measurements is described by it for a screen reader.
+  Record vitals has it above the earlier vitals as well, for those.
 - **Limits for children by age are written and off.** `triage/childRanges.ts` has them by completed months (breathing, pulse,
-  blood pressure, temperature, SpO₂), each block with its source. They are suggested, not signed: while
-  `CHILD_RANGES_SIGNED` is null no page reads them. Once the clinical lead has signed them and the constant says so, every
-  page marks a child's reading by them through the same rule, and its sentence, Help and the page's guide say so. Then too no
-  child has a BMI, a value without a limit has no mark, and under 2 years an estimated age gives none. An adult's marks never
-  come from that table. `ageInMonths` in `packages/ui` counts the months, by the rule `ageInYears` has.
+  blood pressure, temperature, SpO₂). Each block names its source and the ages that source is for, and where a number is
+  used at other ages. They are suggested, not signed: while `CHILD_RANGES_SIGNED` is null no page reads them. Once the
+  clinical lead has signed them and the constant says so, every page marks a child's reading by them through the same rule,
+  and its sentence, Help and the page's guide say so. Then too no child has a BMI, low diastolic pressure and high blood
+  pressure under 1 year have no mark, and under 2 years an estimated age gives none. An adult's marks never come from that
+  table. `ageInMonths` in `packages/ui` counts the months, by the rule `ageInYears` has. A test has the whole table written
+  out, and checks both sides of every limit.
 - **Where:** Record vitals with its earlier vitals, the Triage & Vitals list with its quick view and its search, a reading's
   page with its correction and its earlier versions, the Vitals card of a consultation, and the chart summary. All of them
   ask the one rule in `triage/ranges.ts` (`vitalsAge`, `vitalFlag`, `marksNote`). The age has to be handed over, so a page
   that leaves it out doesn't build, and a test lists the files that may mark a value at all. Help and the page's guide say
-  whom the marks are for.
-- Outreach's health checks, prints, the patient's own pages and the earlier staff pages are as before.
+  whom the marks are for, a patient whose age isn't known included.
 - **Tests:** `vital-ranges.test.ts`, `vital-ranges-by-age.test.tsx` (the limits for children, with a made-up signature),
   `triage.test.tsx`, `consult-vitals.test.tsx`, `chart-summary.test.tsx`, `HelpPage.test.tsx`, `display.test.ts`. Made-up
   people only.

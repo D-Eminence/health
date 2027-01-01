@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConsultWorkspace } from '../../../ehr-blue/clinical/consult/ConsultWorkspace'
 import { PatientsWorkspace } from '../../../ehr-blue/clinical/patients/PatientsWorkspace'
 import type * as ChildRanges from '../../../ehr-blue/clinical/triage/childRanges'
+import { CHILD_VITAL_RANGES } from '../../../ehr-blue/clinical/triage/childRanges'
 import {
   AGE_ESTIMATED, ESTIMATED_BEFORE_2, MARKS_BEFORE_18_BY_AGE, MARKS_BY_AN_ESTIMATED_AGE, MARKS_BY_A_CHILDS_AGE, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD,
   NO_MARKS_UNDER_2_ESTIMATED, marksNote, vitalFlag, vitalsAge,
@@ -142,7 +143,64 @@ describe('with a table made up for the test, once it is signed', () => {
   })
 })
 
+/**
+ * The suggested table once more, in its own words and by completed months, as it goes to the clinical lead: a number that
+ * changes in childRanges.ts alone fails here. Every month from birth to 18 is in one line of each list; "-" is no limit.
+ */
+const AS_WRITTEN: Readonly<Partial<Record<VitalMeasurement, readonly string[]>>> = {
+  respiratoryRate: [
+    '0-1: low below 25, high 60 or more', '2-11: low below 25, high 50 or more', '12-71: low below 20, high 40 or more', '72-143: low below 15, high 30 or more',
+    '144-215: low below 12, high above 20',
+  ],
+  pulseBpm: [
+    '0-11: low below 100, high above 160', '12-35: low below 90, high above 150', '36-71: low below 80, high above 140', '72-95: low below 75, high above 140',
+    '96-119: low below 70, high above 130', '120-143: low below 60, high above 130', '144-167: low below 65, high above 120', '168-215: low below 60, high above 115',
+  ],
+  systolicMmhg: [
+    '0-0: low below 60, high -', '1-11: low below 70, high -', '12-23: low below 70, high 103 or more', '24-35: low below 70, high 106 or more',
+    '36-47: low below 70, high 107 or more', '48-59: low below 75, high 108 or more', '60-71: low below 75, high 109 or more', '72-83: low below 80, high 111 or more',
+    '84-95: low below 80, high 112 or more', '96-107: low below 80, high 113 or more', '108-119: low below 80, high 114 or more', '120-131: low below 85, high 116 or more',
+    '132-143: low below 85, high 118 or more', '144-155: low below 90, high 121 or more', '156-215: low below 90, high 130 or more',
+  ],
+  diastolicMmhg: [
+    '0-11: low -, high -', '12-23: low -, high 55 or more', '24-35: low -, high 59 or more', '36-47: low -, high 62 or more', '48-59: low -, high 66 or more',
+    '60-71: low -, high 69 or more', '72-83: low -, high 71 or more', '84-95: low -, high 73 or more', '96-107: low -, high 74 or more', '108-119: low -, high 75 or more',
+    '120-131: low -, high 76 or more', '132-143: low -, high 77 or more', '144-155: low -, high 78 or more', '156-215: low -, high 80 or more',
+  ],
+  temperatureC: ['0-215: low below 36, high 37.5 or more'],
+  oxygenSaturationPercent: ['0-215: critical below 90, low below 94, high -'],
+}
+
 describe('the suggested table', () => {
+  it.each(Object.entries(AS_WRITTEN) as [VitalMeasurement, readonly string[]][])('has each limit as written, both sides of it, in every month: %s', (name, lines) => {
+    const step = name === 'temperatureC' || name === 'oxygenSaturationPercent' ? 0.1 : 1
+    const near = (value: number, steps: number) => Math.round((value + steps * step) * 10) / 10
+    const bands = lines.map(line => {
+      const [, from, to, critical, low, high, sense] = /^(\d+)-(\d+): (?:critical below ([\d.]+), )?low (?:-|below ([\d.]+)), high (?:-|(?:above )?([\d.]+)( or more)?)$/.exec(line)!
+      const number = (text: string | undefined) => text === undefined ? null : Number(text)
+      // The lowest value that is High: the limit itself, or the next one above it.
+      const highest = number(high)
+      return { from: Number(from), to: Number(to), critical: number(critical), low: number(low), high: highest === null || sense ? highest : near(highest, 1) }
+    })
+    for (const months of everyMonth) {
+      const [band, ...others] = bands.filter(({ from, to }) => months >= from && months <= to)
+      expect([months, others.length, band !== undefined]).toEqual([months, 0, true])
+      const { critical, low, high } = band!
+      const wanted: [number, string | null][] = []
+      if (critical !== null) wanted.push([0, 'critical'], [near(critical, -1), 'critical'], [critical, 'low'])
+      if (low !== null) wanted.push([near(low, -1), 'low'], [low, null])
+      else wanted.push([0, null], [1, null])
+      if (high !== null) wanted.push([near(high, -1), null], [high, 'high'], [1000, 'high'])
+      else wanted.push([1000, null])
+      const age = aged(months)
+      expect([months, wanted.map(([value]) => [value, vitalFlag(name, value, age)])]).toEqual([months, wanted])
+    }
+  })
+
+  it('is written out above for every measure it has', () => {
+    expect(Object.keys(AS_WRITTEN).sort()).toEqual(Object.keys(CHILD_VITAL_RANGES).sort())
+  })
+
   /** The lowest and highest value with no mark at an age, looking in steps of `step`; null where that side has no limit. */
   function unmarked(name: VitalMeasurement, months: number, from: number, to: number, step = 1) {
     const age = aged(months)
