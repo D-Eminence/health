@@ -7,7 +7,7 @@ import { SENSITIVE_WHO_CAN_SEE } from '../../../outreachTerms'
 import { staffApi, type OutreachSensitiveTest, type OutreachSensitiveTestCode, type OutreachSensitiveTests } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { dateText } from '../parts/format'
-import { goneCode, mayNotRead, partsOf, saveFollowUps, squeeze, stillOpen, typedInto, unsavedIn, unsureWhy, type ByTest, type FollowUpSave, type Parts } from './followUpSave'
+import { goneCode, mayNotRead, partsOf, saveFollowUps, squeeze, stillOpen, typedInto, unheard, unsavedIn, unsureWhy, type ByTest, type FollowUpSave, type Parts } from './followUpSave'
 import {
   FOLLOW_UP_OFF, FOLLOW_UP_RESULTS, FOLLOW_UP_STAYS, FollowUpNote, followUpOf, followUpOfAll, ResultAdvice, resultWords, type FollowUpStanding,
 } from './followUpWords'
@@ -50,6 +50,8 @@ export const FOLLOW_UP_READ_SLOW = 'Their results are taking too long to load. K
 export const FOLLOW_UP_UNAVAILABLE = 'Health ID isn’t available right now. Keep the follow-up on paper, then try again.'
 /** Health ID took nothing of it, and gave no reason this page has words for. */
 export const FOLLOW_UP_NOT_SAVED = 'This follow-up wasn’t saved. Keep it on paper.'
+/** The same, where one sent before it got no answer: that one may be stored. */
+export const FOLLOW_UP_MAYBE_NOT_SAVED = 'This follow-up may not have been saved. Keep it on paper.'
 export const FOLLOW_UP_NOT_SENT = 'No signal, so this may not have been saved. Keep the follow-up on paper, then save again when there is signal.'
 export const FOLLOW_UP_SLOW = 'Health ID took too long to answer, so this may not have been saved. Keep the follow-up on paper, then save again in a moment.'
 export const FOLLOW_UP_DOWN = 'Health ID isn’t available right now, so this may not have been saved. Keep the follow-up on paper, then save again.'
@@ -63,23 +65,31 @@ export const FOLLOW_UP_ON_PHONE = 'Results for this person on this phone haven�
 export function theirReferralText(theirs: string): string {
   return theirs ? `Someone else recorded: ${theirs}. Saving puts yours in its place.` : 'Someone else has cleared where they were referred. Saving puts yours in its place.'
 }
-/** A tick sent with no answer, that Health ID holds otherwise after someone else's save. */
-export function theirTickText(done: boolean): string {
-  return done ? 'Someone else has saved since, and this is recorded as done. Save again only if it hasn’t been done.'
-    : 'Someone else has saved since, and this isn’t recorded as done. Save again only if it has been done.'
+/**
+ * The same, where it may be this person's own: one sent before got no answer, and Health ID's answer doesn't tell whose it
+ * is. So it says only what is there. `mine`: what is typed here now.
+ */
+export function nowReferralText(there: string, mine: string): string {
+  if (!there) return 'Health ID now has nothing for where they were referred. Someone may have cleared it. Save again only if yours is right.'
+  return `Health ID now has: ${there}. ${mine ? 'Saving puts yours in its place.' : 'Saving clears it.'}`
 }
-/** At the save: what waits for a look at theirs (its test's label). */
+/** A tick that Health ID holds otherwise than it was sent from here. */
+export function nowTickText(done: boolean): string {
+  return done ? 'Health ID now has this as done. Save again only if it hasn’t been done.'
+    : 'Health ID now has this as not done. Someone may have taken it back. Save again only if it has been done.'
+}
+/** At the save: what waits for a look at what is there (its test's label). */
 export function lookFirstText(labels: readonly string[]): string {
-  return `${notSavedYetText(labels)} Someone else has changed it. Look at what they recorded, then save again if yours is right.`
+  return `${notSavedYetText(labels)} What Health ID has now is different. Look at it, then save again if yours is right.`
 }
 /** Someone else saved for this person meanwhile. `uncleared`: where this page emptied the referral and they had just written one, which stays. */
 export function savedTogetherText(uncleared: readonly string[] = []): string {
   return uncleared.length ? `Someone else saved for this person too. They had just recorded where they were referred (${uncleared.join(', ')}), so it wasn’t cleared.`
     : 'Someone else saved for this person too, and both are kept.'
 }
-/** The results someone else changed meanwhile (their labels): their follow-up isn't sent. */
+/** The results someone else changed meanwhile (their labels): their follow-up isn't sent. One sent before with no answer may be there. */
 export function resultChangedText(labels: readonly string[]): string {
-  return `Someone changed this result while you were typing, so its follow-up wasn’t saved: ${labels.join(', ')}. What is saved now is shown here.`
+  return `Someone changed this result while you were typing, so nothing more was saved for it: ${labels.join(', ')}. What is saved now is shown here.`
 }
 
 const labelsOf = (codes: readonly OutreachSensitiveTestCode[]) => codes.map(code => SENSITIVE_TESTS[code].label)
@@ -98,7 +108,7 @@ interface Said {
   readonly done?: string
   /** Nothing went wrong, and nothing was saved. */
   readonly note?: string
-  /** Waits for a look at what someone else recorded. */
+  /** Waits for a look at what Health ID has now. */
   readonly look?: string
   readonly problem?: string
 }
@@ -123,8 +133,8 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
   readonly onGuardians: (names: readonly string[]) => void
   /** Told, in words, when their registration is gone or its details were deleted. */
   readonly onGone: (text: string) => void
-  /** Told when Health ID won't show this membership their results (403): nor the list, then. `notSaved`: met while saving a follow-up. */
-  readonly onNotAllowed: (notSaved?: boolean) => void
+  /** Told when Health ID won't show this membership their results (403): nor the list, then. `notSaved`: what became of a follow-up it was met while saving, in words. */
+  readonly onNotAllowed: (notSaved?: string) => void
   /** Told whether anything typed here isn't saved. */
   readonly onUnsaved: (unsaved: boolean) => void
 }) {
@@ -132,7 +142,7 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
   // The tests drawn: those whose follow-up was to be recorded when read here. They stay once saved, to put a slip right.
   const [drawn, setDrawn] = useState<ReadonlySet<string>>(new Set())
   const [typed, setTyped] = useState<ByTest>({})
-  // What someone else recorded in place of what was typed here, until the next save.
+  // What Health ID holds in place of what was typed here, until the next save.
   const [asks, setAsks] = useState<FollowUpSave['asks']>({})
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<Said | null>(null)
@@ -212,8 +222,9 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
   /** Shows what Health ID holds now, and says what the save came to, where it was pressed. */
   function sayResult({ saved: held, offered: on, typed: left, recorded, asks: theirs, changed, uncleared, off, kept, endedNow: over, together, stop }: FollowUpSave) {
     if (over) { noteCampaignEnded(campaignId); setEndedNow(true) }
-    if (stop?.kind === 'gone') { latest.current.onGone(stop.code === 'OUTREACH_REGISTRATION_REDACTED' ? SENSITIVE_REDACTED : `${SENSITIVE_NOT_FOUND} ${FOLLOW_UP_NOT_SAVED}`); return }
-    if (stop?.kind === 'not-allowed') { latest.current.onNotAllowed(true); return }
+    const notSaved = unheard(left) ? FOLLOW_UP_MAYBE_NOT_SAVED : FOLLOW_UP_NOT_SAVED
+    if (stop?.kind === 'gone') { latest.current.onGone(stop.code === 'OUTREACH_REGISTRATION_REDACTED' ? SENSITIVE_REDACTED : `${SENSITIVE_NOT_FOUND} ${notSaved}`); return }
+    if (stop?.kind === 'not-allowed') { latest.current.onNotAllowed(notSaved); return }
     setTyped(left)
     setAsks(theirs)
     show(held, on)
@@ -222,7 +233,7 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
     const waiting = Object.keys(theirs) as OutreachSensitiveTestCode[]
     const why = stop === null ? '' : {
       unsure: () => ({ signal: FOLLOW_UP_NOT_SENT, slow: FOLLOW_UP_SLOW, unavailable: FOLLOW_UP_DOWN }[(stop as { why: 'signal' | 'slow' | 'unavailable' }).why]),
-      crowded: () => FOLLOW_UP_CLASH, paused: () => FOLLOW_UP_PAUSED, refused: () => (stop as { words: string | null }).words ?? FOLLOW_UP_NOT_SAVED,
+      crowded: () => FOLLOW_UP_CLASH, paused: () => FOLLOW_UP_PAUSED, refused: () => (stop as { words: string | null }).words ?? notSaved,
     }[stop.kind]()
     setSaid({
       ...(recorded.length ? { done: [followUpOfAll(held).needed ? FOLLOW_UP_PART_SAVED : FOLLOW_UP_DONE, beside].filter(Boolean).join(' ') } : uncleared.length ? { note: beside } : {}),
@@ -245,24 +256,24 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
     const here = typed[code]
     const locked = !canWrite || !offered(code) || busy
     const standing = followUpOf(row)
-    /** What someone else recorded in place of this, while it is still to be saved. */
-    const theirs = (part: keyof Parts) => (here && stillOpen(here, part) ? asks[code]?.[part] : undefined)
+    /** What Health ID has in place of this, while it is still to be saved. */
+    const inPlace = (part: keyof Parts) => (here && stillOpen(here, part) ? asks[code]?.[part] : undefined)
     const tick = (part: 'resultGivenInPerson' | 'posttestCounselled', label: string) => {
-      const other = theirs(part)
+      const ask = inPlace(part)
       return (
         <div className="flex flex-col gap-1">
           <label className="flex items-start gap-3 text-body text-ink" htmlFor={id(`${code}-${part}`)}>
             <input type="checkbox" className="mt-1 size-5" id={id(`${code}-${part}`)} checked={here?.now[part] ?? held[part]}
               // Once the campaign has ended, what is recorded as done stays so.
-              disabled={locked || (closed && held[part])} aria-describedby={[canWrite ? id(`${code}-ticks`) : '', other === undefined ? '' : id(`${code}-${part}-theirs`)].filter(Boolean).join(' ') || undefined}
+              disabled={locked || (closed && held[part])} aria-describedby={[canWrite ? id(`${code}-ticks`) : '', ask ? id(`${code}-${part}-now`) : ''].filter(Boolean).join(' ') || undefined}
               onChange={event => update(row, part, event.target.checked)} />
             <span>{label}</span>
           </label>
-          {other === undefined ? null : <p id={id(`${code}-${part}-theirs`)} className="m-0 text-body text-ink">{theirTickText(other === true)}</p>}
+          {ask ? <p id={id(`${code}-${part}-now`)} className="m-0 text-body text-ink">{nowTickText(ask.there === true)}</p> : null}
         </div>
       )
     }
-    const referral = theirs('referredTo')
+    const referral = inPlace('referredTo')
     return (
       <fieldset key={code} className="m-0 flex min-w-0 flex-col gap-3 border-0 border-t border-line p-0 pt-4 first:border-t-0 first:pt-0" aria-labelledby={id(`${code}-legend`)}>
         <legend className="sr-only">{SENSITIVE_TESTS[code].label}</legend>
@@ -277,10 +288,11 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
           {tick('resultGivenInPerson', 'Result given to them in person')}
           {tick('posttestCounselled', 'Post-test counselling given')}
           <OutreachField id={id(`${code}-referredTo`)} label="Referred to" hint={FOLLOW_UP_REFERRED}>
-            <EhrInput id={id(`${code}-referredTo`)} aria-describedby={`${id(`${code}-referredTo`)}-hint${referral === undefined ? '' : ` ${id(`${code}-theirs`)}`}`} name={`${code}-referredTo`}
+            <EhrInput id={id(`${code}-referredTo`)} aria-describedby={`${id(`${code}-referredTo`)}-hint${referral ? ` ${id(`${code}-referredTo-now`)}` : ''}`} name={`${code}-referredTo`}
               value={here?.now.referredTo ?? held.referredTo} readOnly={locked} maxLength={200} autoComplete="off" onChange={event => update(row, 'referredTo', event.target.value)} />
           </OutreachField>
-          {referral === undefined ? null : <p id={id(`${code}-theirs`)} className="m-0 text-body text-ink break-words">{theirReferralText(String(referral))}</p>}
+          {referral ? <p id={id(`${code}-referredTo-now`)} className="m-0 text-body text-ink break-words">
+            {referral.other ? theirReferralText(String(referral.there)) : nowReferralText(String(referral.there), squeeze(here?.now.referredTo ?? ''))}</p> : null}
         </> : null}
       </fieldset>
     )

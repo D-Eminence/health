@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
-import { saveFollowUps, typedInto, unsavedIn, type ByTest, type FollowUpSave, type Parts } from '../../../../ehr-blue/departments/outreach/followUpSave'
+import { partsOf, PARTS, saveFollowUps, typedInto, unsavedIn, type ByTest, type FollowUpSave, type Parts } from '../../../../ehr-blue/departments/outreach/followUpSave'
 import type { OutreachSensitiveTest, OutreachSensitiveTestCode, OutreachSensitiveTestInput, OutreachSensitiveTests } from '../../../../staff/api'
 
 /*
@@ -23,12 +23,15 @@ const row = (test: OutreachSensitiveTestCode, values: Partial<OutreachSensitiveT
   updatedAt: '2026-12-17T09:40:00.000Z', followUpNeeded: true, followUpMissing: ['resultGivenInPerson', 'posttestCounselled', 'referredTo'], ...values,
 })
 
-/** Health ID for one person: takes a save only on the version it holds, and answers what it holds then. */
+/**
+ * Health ID for one person: takes a save only on the version it holds, and answers what it holds then. Each result has a
+ * version of its own, that rises only when that result is changed (48.8).
+ */
 function healthId(...first: OutreachSensitiveTest[]) {
   let version = 1
   const rows = new Map(first.map(entry => [entry.test, entry]))
   const now = (): OutreachSensitiveTests => ({ caseId: 'case-1', version, tests: [...rows.values()].map(entry => ({ ...entry })) }) as OutreachSensitiveTests
-  const change = (test: OutreachSensitiveTestCode, values: Partial<OutreachSensitiveTest>) => { rows.set(test, { ...rows.get(test)!, ...values }) }
+  const change = (test: OutreachSensitiveTestCode, values: Partial<OutreachSensitiveTest>) => { const was = rows.get(test)!; rows.set(test, { ...was, ...values, version: was.version! + 1 }) }
   const store = (tests: readonly OutreachSensitiveTestInput[], on: number | null) => {
     if (on !== version) throw refused(412, 'VERSION_CONFLICT')
     for (const test of tests) change(test.test, test)
@@ -46,9 +49,20 @@ function healthId(...first: OutreachSensitiveTest[]) {
   return {
     now, read, put, saves, store,
     offer: (codes: string[]) => { offered = codes },
-    /** The next saves: refused, or stored and the answer lost, or lost on the way there. */
-    next: (...how: (HidApiError | 'stored, answer lost' | 'taken')[]) => {
-      for (const one of how) answers.push((tests, on) => { if (one === 'taken') return store(tests, on); if (one === 'stored, answer lost') { store(tests, on); throw NO_SIGNAL } throw one })
+    /** The next saves: refused, or stored and the answer lost, or lost on the way there; or what happens first, and then the save. */
+    next: (...how: (HidApiError | 'stored, answer lost' | 'taken' | (() => void))[]) => {
+      for (const one of how) answers.push((tests, on) => {
+        if (typeof one === 'function') one()
+        if (one === 'taken' || typeof one === 'function') return store(tests, on)
+        if (one === 'stored, answer lost') { store(tests, on); throw NO_SIGNAL }
+        throw one
+      })
+    },
+    /** The next save gets no answer, and reaches Health ID only once `arrive` is called: taken then, if nobody has saved since. */
+    late: () => {
+      let arrive: () => void = () => undefined
+      answers.push((tests, on) => { arrive = () => { if (on === version) store(tests, on) }; throw TOO_SLOW })
+      return () => arrive()
     },
     colleague: (test: OutreachSensitiveTestCode, values: Partial<OutreachSensitiveTest>) => { change(test, values); version += 1 },
     holds: (test: OutreachSensitiveTestCode) => rows.get(test)!,
@@ -58,7 +72,7 @@ function healthId(...first: OutreachSensitiveTest[]) {
 type HealthId = ReturnType<typeof healthId>
 
 /** The page: what it shows, and what is typed on it. */
-function page(on: HealthId, ended = false) {
+function page(on: Pick<HealthId, 'now' | 'read' | 'put'>, ended = false) {
   let shown = on.now()
   let offered: readonly string[] | undefined
   let typed: ByTest = {}
@@ -152,7 +166,7 @@ describe('when a colleague saved meanwhile', () => {
     health.colleague('syphilis', { referredTo: theirs })
     const result = await here.save()
     expect(health.holds('syphilis')).toMatchObject({ posttestCounselled: true, referredTo: theirs })
-    expect(result.asks).toEqual({ syphilis: { referredTo: theirs ?? '' } })
+    expect(result.asks).toEqual({ syphilis: { referredTo: { there: theirs ?? '', other: true } } })
     expect(result.recorded).toEqual(['syphilis'])
     expect(here.unsaved()).toEqual(['syphilis'])
     // Seen, and saved again: this one goes.
@@ -166,9 +180,9 @@ describe('when a colleague saved meanwhile', () => {
     const here = page(health)
     here.type('syphilis', { referredTo: 'Our clinic' })
     health.colleague('syphilis', { referredTo: 'First clinic' })
-    expect((await here.save()).asks).toEqual({ syphilis: { referredTo: 'First clinic' } })
+    expect((await here.save()).asks).toEqual({ syphilis: { referredTo: { there: 'First clinic', other: true } } })
     health.colleague('syphilis', { referredTo: 'Second clinic' })
-    expect((await here.save()).asks).toEqual({ syphilis: { referredTo: 'Second clinic' } })
+    expect((await here.save()).asks).toEqual({ syphilis: { referredTo: { there: 'Second clinic', other: true } } })
     expect(health.holds('syphilis').referredTo).toBe('Second clinic')
   })
 
@@ -219,6 +233,52 @@ describe('when a colleague saved meanwhile', () => {
     expect(here.unsaved()).toEqual([])
   })
 
+  describe('more than once during one press', () => {
+    beforeEach(() => { health = healthId(row('hiv'), row('syphilis')) })
+    /** Two people save first, one before each try. */
+    const during = (first: Partial<OutreachSensitiveTest>, then: Partial<OutreachSensitiveTest>) =>
+      health.next(() => health.colleague('hiv', first), () => health.colleague('hiv', then))
+
+    it('never says a referral is saved that one recorded too and another has changed: it asks', async () => {
+      const here = page(health)
+      here.type('hiv', { referredTo: 'Demo clinic' })
+      here.type('syphilis', { posttestCounselled: true })
+      during({ referredTo: 'Demo clinic' }, { referredTo: 'Right clinic' })
+      const result = await here.save()
+      expect(health.holds('hiv').referredTo).toBe('Right clinic')
+      expect(result).toMatchObject({ recorded: ['syphilis'], asks: { hiv: { referredTo: { there: 'Right clinic', other: true } } } })
+      expect(here.unsaved()).toEqual(['hiv'])
+      await here.save()
+      expect(health.holds('hiv').referredTo).toBe('Demo clinic')
+    })
+
+    it('asks nothing about a referral that another has made the same since', async () => {
+      const here = page(health)
+      here.type('hiv', { referredTo: 'Demo clinic', posttestCounselled: true })
+      during({ referredTo: 'Right clinic' }, { referredTo: 'Demo clinic' })
+      // The tick is still to be saved: its question is not the referral's.
+      health.next(NO_SIGNAL)
+      expect(await here.save()).toMatchObject({ recorded: ['hiv'], asks: {}, stop: { kind: 'unsure', why: 'signal' } })
+      expect(here.unsaved()).toEqual(['hiv'])
+    })
+
+    it('asks with what is there at the end', async () => {
+      const here = page(health)
+      here.type('hiv', { referredTo: 'Demo clinic', posttestCounselled: true })
+      during({ referredTo: 'Wrong clinic' }, { referredTo: null })
+      expect((await here.save()).asks).toEqual({ hiv: { referredTo: { there: '', other: true } } })
+    })
+
+    it('says a referral wasn’t cleared only while there is one', async () => {
+      health = healthId(row('hiv', { referredTo: 'Old clinic' }), row('syphilis'))
+      const here = page(health)
+      here.type('hiv', { referredTo: '' })
+      here.type('syphilis', { posttestCounselled: true })
+      during({ referredTo: 'Right clinic' }, { referredTo: null })
+      expect(await here.save()).toMatchObject({ uncleared: [], recorded: ['syphilis'], asks: {} })
+    })
+  })
+
   it('gives up after three tries, with everything still typed', async () => {
     const here = page(health)
     here.type('syphilis', { posttestCounselled: true })
@@ -252,29 +312,105 @@ describe('when a save gets no answer', () => {
     expect(here.unsaved()).toEqual([])
   })
 
-  it('that was stored, then typed over: what is typed now is sent once, on top of it, with no question', async () => {
-    const here = page(health)
-    here.type('syphilis', { referredTo: 'Demo clinic', posttestCounselled: true })
-    health.next('stored, answer lost')
+  const lost = async (here: ReturnType<typeof page>, values: Partial<Parts>, how: HidApiError | 'stored, answer lost'): Promise<void> => {
+    here.type('syphilis', values)
+    health.next(how)
     health.read.mockRejectedValueOnce(NO_SIGNAL)
     await here.save()
+  }
+
+  // The page can't tell one from the other: what Health ID holds, and its versions, are the same.
+  it.each([
+    ['that was stored', 'stored, answer lost' as const, (): void => undefined],
+    ['that never arrived, while a colleague recorded the very same', NO_SIGNAL, (): void => health.colleague('syphilis', { referredTo: 'Demo clinic', posttestCounselled: true })],
+  ])('%s, then typed over: it shows what is there and asks once, and never says whose it is', async (_how, how, meanwhile) => {
+    const here = page(health)
+    await lost(here, { referredTo: 'Demo clinic', posttestCounselled: true }, how)
+    meanwhile()
     here.type('syphilis', { referredTo: 'Other clinic', posttestCounselled: false })
+    expect(here.unsaved()).toEqual(['syphilis'])
+    const result = await here.save()
+    expect(health.holds('syphilis')).toMatchObject({ referredTo: 'Demo clinic', posttestCounselled: true })
+    expect(result).toMatchObject({ asks: { syphilis: { referredTo: { there: 'Demo clinic', other: false }, posttestCounselled: { there: true, other: false } } }, recorded: [], together: false })
     expect(here.unsaved()).toEqual(['syphilis'])
     expect(await here.save()).toMatchObject({ asks: {}, recorded: ['syphilis'], together: false })
     expect(health.holds('syphilis')).toMatchObject({ referredTo: 'Other clinic', posttestCounselled: false })
   })
 
-  it('counts a tick taken back since as not saved: Health ID may hold it', async () => {
+  it('counts a tick taken back since as not saved: Health ID may hold it, and it is taken back once that is seen', async () => {
     const here = page(health)
-    here.type('syphilis', { posttestCounselled: true })
-    health.next('stored, answer lost')
-    health.read.mockRejectedValueOnce(NO_SIGNAL)
-    await here.save()
+    await lost(here, { posttestCounselled: true }, 'stored, answer lost')
     here.type('syphilis', { posttestCounselled: false })
+    expect(here.unsaved()).toEqual(['syphilis'])
+    await here.save()
+    expect(health.holds('syphilis').posttestCounselled).toBe(true)
     expect(here.unsaved()).toEqual(['syphilis'])
     await here.save()
     expect(health.holds('syphilis').posttestCounselled).toBe(false)
     expect(here.unsaved()).toEqual([])
+  })
+
+  it('and its referral was emptied here since: it is cleared only once it was seen', async () => {
+    const here = page(health)
+    await lost(here, { referredTo: 'Demo clinic' }, 'stored, answer lost')
+    here.type('syphilis', { referredTo: '' })
+    expect(await here.save()).toMatchObject({ asks: { syphilis: { referredTo: { there: 'Demo clinic', other: false } } }, uncleared: [] })
+    expect(health.holds('syphilis').referredTo).toBe('Demo clinic')
+    await here.save()
+    expect(health.holds('syphilis').referredTo).toBeNull()
+  })
+
+  it('and never arrived, asks nothing when others have only saved another test since', async () => {
+    health = healthId(row('syphilis'), row('hiv'))
+    const here = page(health)
+    await lost(here, { referredTo: 'Demo clinic' }, NO_SIGNAL)
+    health.colleague('hiv', { resultGivenInPerson: true })
+    health.colleague('hiv', { posttestCounselled: true })
+    expect(await here.save()).toMatchObject({ asks: {}, recorded: ['syphilis'], together: true })
+    expect(health.holds('syphilis').referredTo).toBe('Demo clinic')
+  })
+
+  it('and was stored, never calls it someone else’s when others have saved another test since', async () => {
+    health = healthId(row('syphilis'), row('hiv'))
+    const here = page(health)
+    await lost(here, { referredTo: 'Clinic A' }, 'stored, answer lost')
+    health.colleague('hiv', { resultGivenInPerson: true })
+    here.type('syphilis', { referredTo: 'Clinic B' })
+    expect((await here.save()).asks).toEqual({ syphilis: { referredTo: { there: 'Clinic A', other: false } } })
+  })
+
+  it('and was put back as it was before, asks where a colleague has written another since: it never just goes', async () => {
+    health = healthId(row('syphilis', { referredTo: 'Old clinic' }))
+    const here = page(health)
+    await lost(here, { referredTo: 'Demo clinic' }, NO_SIGNAL)
+    health.colleague('syphilis', { referredTo: 'Right clinic' })
+    here.type('syphilis', { referredTo: 'Old clinic' })
+    expect((await here.save()).asks).toEqual({ syphilis: { referredTo: { there: 'Right clinic', other: true } } })
+  })
+
+  it('and reaches Health ID only after it was looked for: it is known for what it is', async () => {
+    const here = page(health)
+    here.type('syphilis', { referredTo: 'Demo clinic' })
+    const arrive = health.late()
+    expect((await here.save()).stop).toEqual({ kind: 'unsure', why: 'slow' })
+    arrive()
+    expect(health.holds('syphilis').referredTo).toBe('Demo clinic')
+    expect(await here.save()).toMatchObject({ recorded: ['syphilis'], together: false, asks: {} })
+    expect(health.saves).toHaveLength(1)
+  })
+
+  it('and reaches Health ID only after another was typed: that one waits for a look', async () => {
+    const here = page(health)
+    here.type('syphilis', { referredTo: 'Clinic A' })
+    const arrive = health.late()
+    await here.save()
+    here.type('syphilis', { referredTo: 'Clinic B' })
+    // The second is lost as well; the first arrives before it.
+    health.next(NO_SIGNAL)
+    await here.save()
+    arrive()
+    expect(await here.save()).toMatchObject({ asks: { syphilis: { referredTo: { there: 'Clinic A', other: false } } }, together: false })
+    expect(health.holds('syphilis').referredTo).toBe('Clinic A')
   })
 
   it.each([
@@ -289,7 +425,8 @@ describe('when a save gets no answer', () => {
     expect(health.holds('syphilis').posttestCounselled).toBe(true)
   })
 
-  it.each([['cleared', null], ['corrected', 'Right clinic']])('and a colleague then %s the referral it had stored, theirs stays and it asks', async (_how, theirs) => {
+  // Cleared: as if it had never been stored, so that it was someone else isn't certain. Corrected: nobody here ever sent that one.
+  it.each([['cleared', null, false], ['corrected', 'Right clinic', true]])('and a colleague then %s the referral it had stored, theirs stays and it asks', async (_how, theirs, other) => {
     const here = page(health)
     here.type('syphilis', { referredTo: 'Wrong clinic' })
     health.next('stored, answer lost')
@@ -299,7 +436,7 @@ describe('when a save gets no answer', () => {
     const result = await here.save()
     expect(health.holds('syphilis').referredTo).toBe(theirs)
     expect(health.saves).toHaveLength(1)
-    expect(result).toMatchObject({ asks: { syphilis: { referredTo: theirs ?? '' } }, recorded: [] })
+    expect(result).toMatchObject({ asks: { syphilis: { referredTo: { there: theirs ?? '', other } } }, recorded: [] })
     expect(here.unsaved()).toEqual(['syphilis'])
   })
 
@@ -310,7 +447,7 @@ describe('when a save gets no answer', () => {
     health.read.mockRejectedValueOnce(NO_SIGNAL)
     await here.save()
     health.colleague('syphilis', { posttestCounselled: false })
-    expect((await here.save()).asks).toEqual({ syphilis: { posttestCounselled: false } })
+    expect((await here.save()).asks).toEqual({ syphilis: { posttestCounselled: { there: false, other: false } } })
     expect(health.holds('syphilis').posttestCounselled).toBe(false)
     await here.save()
     expect(health.holds('syphilis').posttestCounselled).toBe(true)
@@ -428,5 +565,92 @@ describe('when Health ID refuses', () => {
     health.read.mockResolvedValueOnce({ sensitiveTests: null })
     expect((await here.save()).stop).toEqual({ kind: 'gone', code: 'OUTREACH_REGISTRATION_REDACTED' })
     expect(health.saves).toHaveLength(1)
+  })
+})
+
+describe('in any order of saves, lost answers and colleagues', () => {
+  const CODES = ['hiv', 'syphilis'] as const
+  const CLINICS = ['', 'Clinic A', 'Clinic B']
+  type Places = Record<string, string | boolean>
+  /** Numbers that look random, and are the same each time. */
+  const dice = (seed: number) => () => { seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0; return (seed >>> 16) / 65_536 }
+
+  /** One person's page and their colleagues for a dozen turns: what went wrong, if anything. */
+  async function play(order: number): Promise<string[]> {
+    const roll = dice(order)
+    const pick = <Of,>(of: readonly Of[]): Of => of[Math.floor(roll() * of.length)]!
+    const wrong: string[] = []
+    const health = healthId(row('hiv'), row('syphilis'))
+    const placesOf = (held: OutreachSensitiveTests): Places => Object.fromEntries(held.tests.flatMap(entry => PARTS.map(part => [`${entry.test}.${part}`, partsOf(entry)[part]])))
+    const held = () => placesOf(health.now())
+    /** Whose each value is that Health ID holds, now and when it last answered this page. */
+    let whose: Record<string, 'here' | 'colleague'> = {}
+    let known = whose
+    /** The versions colleagues' saves made. */
+    const theirs: number[] = []
+    const change = (who: 'here' | 'colleague', write: () => void, check: (place: string, was: string | boolean) => void = () => undefined) => {
+      const was = held()
+      write()
+      for (const [place, value] of Object.entries(held())) if (value !== was[place]) { check(place, was[place]!); whose = { ...whose, [place]: who } }
+    }
+    const colleague = () => {
+      const [code, part] = [pick(CODES), pick(PARTS)]
+      change('colleague', () => health.colleague(code, { [part]: part === 'referredTo' ? pick(CLINICS) || null : !partsOf(health.holds(code))[part] }))
+      theirs.push(health.version())
+    }
+    const shown = held()
+    const here = page({
+      now: health.now,
+      read: vi.fn(async () => {
+        if (roll() < 0.3) colleague()
+        if (roll() < 0.2) throw NO_SIGNAL
+        known = whose
+        return { sensitiveTests: health.now() }
+      }),
+      put: vi.fn(async (tests: readonly OutreachSensitiveTestInput[], write: { version: number | null }) => {
+        if (roll() < 0.3) colleague()
+        const luck = roll()
+        if (luck < 0.2) throw NO_SIGNAL
+        change('here', () => health.store(tests, write.version), (place, was) => { if (shown[place] !== was) wrong.push(`order ${order}: wrote over ${place}=${String(was)}, never shown`) })
+        if (luck < 0.5) throw NO_SIGNAL
+        known = whose
+        return { sensitiveTests: health.now() }
+      }),
+    })
+    /** What the person sees: in each box where nothing is typed, and in the questions. */
+    const see = (asks: FollowUpSave['asks']) => {
+      for (const [place, value] of Object.entries(placesOf(here.shown()))) {
+        const [code, part] = place.split('.') as [OutreachSensitiveTestCode, keyof Parts]
+        const ask = asks[code]?.[part]
+        if (ask && ask.there !== value) wrong.push(`order ${order}: asks about ${place} with ${String(ask.there)}, not ${String(value)}`)
+        if (ask?.other && known[place] !== 'colleague') wrong.push(`order ${order}: says someone else did ${place}`)
+        if (ask || !(part in (here.typed()[code]?.now ?? {}))) shown[place] = value
+      }
+    }
+    for (let turn = 0; turn < 12; turn += 1) {
+      const what = roll()
+      if (what < 0.15) colleague()
+      else if (what < 0.55) {
+        const [code, part] = [pick(CODES), pick(PARTS)]
+        here.type(code, { [part]: part === 'referredTo' ? pick(CLINICS) : roll() < 0.5 })
+      } else {
+        const [typed, from] = [here.typed(), here.shown().version]
+        const result = await here.save()
+        see(result.asks)
+        if (result.together && !theirs.some(version => version > from && version <= here.shown().version)) wrong.push(`order ${order}: says someone else saved`)
+        for (const code of CODES) for (const part of PARTS) {
+          const value = typed[code]?.now[part]
+          if (value === undefined || value === typed[code]!.seen[part] || part in (here.typed()[code]?.now ?? {}) || result.uncleared.includes(code)) continue
+          if (partsOf(here.shown().tests.find(entry => entry.test === code))[part] !== value) wrong.push(`order ${order}: let ${code}.${part} go without a word`)
+        }
+      }
+    }
+    return wrong
+  }
+
+  it('nothing is written over that wasn’t shown, nobody is named who did nothing, and nothing typed just goes', async () => {
+    const wrong: string[] = []
+    for (let order = 1; order <= 1_000; order += 1) wrong.push(...await play(order))
+    expect(wrong).toEqual([])
   })
 })

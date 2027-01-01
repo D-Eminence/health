@@ -10,9 +10,9 @@ import {
   FOLLOW_UPS_NOT_SERVED, FOLLOW_UPS_ON_PHONE, FOLLOW_UPS_SCOPE, FOLLOW_UPS_SLOW, FOLLOW_UPS_UNAVAILABLE,
 } from '../../../../ehr-blue/departments/outreach/OutreachFollowUps'
 import {
-  FOLLOW_UP_ALREADY, FOLLOW_UP_CLASH, FOLLOW_UP_DONE, FOLLOW_UP_DOWN, FOLLOW_UP_NEEDS_SIGNAL, FOLLOW_UP_NOT_SAVED, FOLLOW_UP_NOT_SENT, FOLLOW_UP_NOTHING_LEFT, FOLLOW_UP_ON_PHONE, FOLLOW_UP_PART_SAVED,
-  FOLLOW_UP_PAUSED, FOLLOW_UP_READ_SLOW, FOLLOW_UP_REFERRED, FOLLOW_UP_SLOW, FOLLOW_UP_TICKS, FOLLOW_UP_UNAVAILABLE, FOLLOW_UP_WRONG_RESULT, followUpOffText, lookFirstText, resultChangedText,
-  savedTogetherText, theirReferralText, theirTickText,
+  FOLLOW_UP_ALREADY, FOLLOW_UP_CLASH, FOLLOW_UP_DONE, FOLLOW_UP_DOWN, FOLLOW_UP_MAYBE_NOT_SAVED, FOLLOW_UP_NEEDS_SIGNAL, FOLLOW_UP_NOT_SAVED, FOLLOW_UP_NOT_SENT, FOLLOW_UP_NOTHING_LEFT, FOLLOW_UP_ON_PHONE, FOLLOW_UP_PART_SAVED,
+  FOLLOW_UP_PAUSED, FOLLOW_UP_READ_SLOW, FOLLOW_UP_REFERRED, FOLLOW_UP_SLOW, FOLLOW_UP_TICKS, FOLLOW_UP_UNAVAILABLE, FOLLOW_UP_WRONG_RESULT, followUpOffText, lookFirstText, nowReferralText,
+  nowTickText, resultChangedText, savedTogetherText, theirReferralText,
 } from '../../../../ehr-blue/departments/outreach/FollowUpTests'
 import { FOLLOW_UP_OFF } from '../../../../ehr-blue/departments/outreach/followUpWords'
 import { CAMPAIGN_ENDED_READ_ONLY, CAMPAIGN_ENDED_REFUSED_PAGE } from '../../../../ehr-blue/departments/outreach/screening'
@@ -110,8 +110,9 @@ function outreachHolding(...first: ReturnType<typeof row>[]) {
   let losing: 'stored' | 'never' | null = null
   const rows = new Map(first.map(entry => [entry.test, entry]))
   const seen = new Set<string>()
+  // Each result has a version of its own, that rises only when that result is changed (48.8).
   const put = (test: string, values: Record<string, unknown>) => {
-    const next = { ...rows.get(test)!, ...values }
+    const next = { ...rows.get(test)!, ...values, version: rows.get(test)!.version + 1 }
     const missing = ['reactive', 'positive'].includes(next.result) ? ['resultGivenInPerson', 'posttestCounselled', 'referredTo'].filter(part => !next[part as keyof typeof next]) : []
     rows.set(test, { ...next, followUpNeeded: missing.length > 0, followUpMissing: missing })
   }
@@ -833,7 +834,7 @@ describe('a person opened from the list', () => {
     outreach.lose(null)
     await save()
     expect(outreach.holds('syphilis').resultGivenInPerson).toBe(false)
-    expect(within(region()).getByText(theirTickText(false))).toBeTruthy()
+    expect(within(region()).getByText(nowTickText(false))).toBeTruthy()
     await save()
     expect(outreach.holds('syphilis').resultGivenInPerson).toBe(true)
   })
@@ -916,10 +917,13 @@ describe('a person opened from the list', () => {
     outreach.lose(null)
     tick('Post-test counselling given')
     await save()
+    // A colleague may have recorded the very same, so it is shown first. Their own lost save is never called someone else's.
+    expect(within(region()).getByText(nowTickText(true))).toBeTruthy()
+    expect(region().textContent).not.toMatch(/Someone|Saved\./)
+    await save()
     expect(outreach.holds('syphilis').posttestCounselled).toBe(false)
     expect(within(region()).getByText(FOLLOW_UP_PART_SAVED)).toBeTruthy()
-    // Their own lost save is not someone else's.
-    expect(within(region()).queryByText(/Someone else/)).toBeNull()
+    expect(region().textContent).not.toMatch(/Someone/)
     await press(screen.getAllByRole('button', { name: 'Back to Follow-up needed' })[0]!)
     expect(person('Patient One')).toBeTruthy()
   })
@@ -1013,7 +1017,119 @@ describe('a person opened from the list', () => {
     expect(ask).toHaveBeenCalledTimes(1)
     outreach.lose(null)
     await save()
+    // Shown, and not taken back yet.
+    expect([outreach.holds('syphilis').resultGivenInPerson, unsavedSensitiveTests.current]).toEqual([true, true])
+    await save()
     expect([outreach.holds('syphilis').resultGivenInPerson, unsavedSensitiveTests.current]).toEqual([false, false])
+  })
+
+  const group = (name: string) => within(within(region()).getByRole('group', { name }))
+
+  it('never undoes what a colleague recorded because it is the same as what was sent from here before, with no answer', async () => {
+    const outreach = outreachHolding(row('syphilis', { resultGivenInPerson: true }))
+    await opened()
+    tick('Post-test counselling given')
+    refer('General Hospital')
+    outreach.lose('never')
+    await save()
+    outreach.lose(null)
+    tick('Post-test counselling given')
+    refer('Clinic B')
+    outreach.colleague('syphilis', { posttestCounselled: true, referredTo: 'General Hospital' })
+    await save()
+    expect(outreach.holds('syphilis')).toMatchObject({ posttestCounselled: true, referredTo: 'General Hospital' })
+    expect(nowReferralText('General Hospital', 'Clinic B')).toBe('Health ID now has: General Hospital. Saving puts yours in its place.')
+    expect(nowTickText(true)).toBe('Health ID now has this as done. Save again only if it hasn’t been done.')
+    const question = within(region()).getByText(nowReferralText('General Hospital', 'Clinic B'))
+    expect(referral().getAttribute('aria-describedby')?.split(' ')).toContain(question.id)
+    expect(within(region()).getByText(nowTickText(true))).toBeTruthy()
+    expect(within(region()).getByText(lookFirstText(['Syphilis rapid test']))).toBeTruthy()
+    // It can't be told whose it is, so nobody is named.
+    expect(region().textContent).not.toMatch(/Someone|Saved\./)
+    await save()
+    expect(outreach.holds('syphilis')).toMatchObject({ posttestCounselled: false, referredTo: 'Clinic B' })
+  })
+
+  it('asks the same before it clears a referral of which it got no answer', async () => {
+    const outreach = outreachHolding(row('syphilis', { posttestCounselled: true }))
+    await opened()
+    refer('Clinic A')
+    outreach.lose('stored')
+    await save()
+    outreach.lose(null)
+    refer('')
+    await save()
+    expect(nowReferralText('Clinic A', '')).toBe('Health ID now has: Clinic A. Saving clears it.')
+    expect(within(region()).getByText(nowReferralText('Clinic A', ''))).toBeTruthy()
+    expect(outreach.holds('syphilis').referredTo).toBe('Clinic A')
+    await save()
+    expect(outreach.holds('syphilis').referredTo).toBeNull()
+  })
+
+  it('never says that someone changed a referral when others have only saved another test', async () => {
+    const outreach = outreachHolding(row('hiv'), row('syphilis'))
+    await openPerson()
+    await waitFor(() => expect(within(region()).getAllByRole('group')).toHaveLength(2))
+    fireEvent.change(group('HIV rapid test').getByRole('textbox', { name: /Referred to/ }), { target: { value: 'Demo clinic' } })
+    outreach.lose('never')
+    await save()
+    outreach.lose(null)
+    outreach.colleague('syphilis', { resultGivenInPerson: true })
+    outreach.colleague('syphilis', { posttestCounselled: true })
+    await save()
+    expect(outreach.holds('hiv').referredTo).toBe('Demo clinic')
+    expect(region().textContent).not.toMatch(/Not saved yet|cleared|Saving puts/)
+    expect(within(region()).getByText(`${FOLLOW_UP_PART_SAVED} ${savedTogetherText()}`)).toBeTruthy()
+  })
+
+  it('nor that someone else recorded what was saved from here with no answer', async () => {
+    const outreach = outreachHolding(row('hiv'), row('syphilis'))
+    await openPerson()
+    await waitFor(() => expect(within(region()).getAllByRole('group')).toHaveLength(2))
+    const box = () => group('HIV rapid test').getByRole('textbox', { name: /Referred to/ })
+    fireEvent.change(box(), { target: { value: 'Clinic A' } })
+    outreach.lose('stored')
+    await save()
+    outreach.lose(null)
+    outreach.colleague('syphilis', { resultGivenInPerson: true })
+    fireEvent.change(box(), { target: { value: 'Clinic B' } })
+    await save()
+    expect(group('HIV rapid test').getByText(nowReferralText('Clinic A', 'Clinic B'))).toBeTruthy()
+    expect(group('HIV rapid test').queryByText(/Someone/)).toBeNull()
+    await save()
+    expect(outreach.holds('hiv').referredTo).toBe('Clinic B')
+  })
+
+  it('says that what it sent may have been taken off, where a colleague cleared it after an answer was lost', async () => {
+    const outreach = outreachHolding(row('syphilis', { posttestCounselled: true }))
+    await opened()
+    refer('Wrong clinic')
+    outreach.lose('stored')
+    await save()
+    outreach.colleague('syphilis', { referredTo: null })
+    outreach.lose(null)
+    await save()
+    expect(outreach.holds('syphilis').referredTo).toBeNull()
+    expect(nowReferralText('', 'Wrong clinic')).toBe('Health ID now has nothing for where they were referred. Someone may have cleared it. Save again only if yours is right.')
+    expect(within(region()).getByText(nowReferralText('', 'Wrong clinic'))).toBeTruthy()
+  })
+
+  it.each([
+    ['their registration is gone (404)', new HidApiError(404, 'x', { code: 'OUTREACH_REGISTRATION_NOT_FOUND' }), FOLLOW_UP_GONE, SENSITIVE_NOT_FOUND],
+    ['their results are refused (403)', new HidApiError(403, 'x', { code: 'PERMISSION_DENIED' }), FOLLOW_UP_NOT_ALLOWED, SENSITIVE_NOT_OPENED],
+  ])('never says that a follow-up wasn’t saved whose answer was lost, once %s', async (_why, refusal, title, words) => {
+    const outreach = outreachHolding(row('syphilis'))
+    await opened()
+    tick('Post-test counselling given')
+    outreach.lose('stored')
+    await save()
+    api.outreachSensitiveTests.mockRejectedValue(refusal)
+    await save()
+    expect(heading()).toBe(title)
+    expect(outreach.holds('syphilis').posttestCounselled).toBe(true)
+    expect(FOLLOW_UP_MAYBE_NOT_SAVED).toBe('This follow-up may not have been saved. Keep it on paper.')
+    expect(screen.getByText(`${words} ${FOLLOW_UP_MAYBE_NOT_SAVED}`)).toBeTruthy()
+    expect(document.body.textContent).not.toContain(FOLLOW_UP_NOT_SAVED)
   })
 
   it('stops showing who they are once Outreach holds no results for them any more (their details were deleted)', async () => {
@@ -1045,10 +1161,37 @@ describe('a person opened from the list', () => {
     api.outreachSensitiveTests.mockRejectedValue(new HidApiError(403, 'x', { code: 'PERMISSION_DENIED' }))
     await save()
     await waitFor(() => expect(heading()).toBe(FOLLOW_UP_NOT_ALLOWED))
-    expect(screen.getByText(`${SENSITIVE_NOT_OPENED} ${FOLLOW_UP_NOT_SAVED}`)).toBeTruthy()
+    // One sent before it got no answer, so it isn't known.
+    expect(screen.getByText(`${SENSITIVE_NOT_OPENED} ${FOLLOW_UP_MAYBE_NOT_SAVED}`)).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/Patient One|0800/)
     await press(screen.getAllByRole('button', { name: 'Back to Follow-up needed' })[0]!)
     expect(document.body.textContent).not.toMatch(/Patient (One|Two)/)
+  })
+
+  it('nor of a result that someone changed after it', async () => {
+    const outreach = outreachHolding(row('syphilis'))
+    await opened()
+    tick('Post-test counselling given')
+    outreach.lose('stored')
+    await save()
+    outreach.lose(null)
+    outreach.colleague('syphilis', { result: 'invalid' })
+    await save()
+    // Theirs is shown, with the counselling this page had stored before it.
+    expect(outreach.holds('syphilis')).toMatchObject({ result: 'invalid', posttestCounselled: true })
+    expect(within(region()).getByText(resultChangedText(['Syphilis rapid test']))).toBeTruthy()
+    expect(region().textContent).not.toMatch(/wasn’t saved/)
+  })
+
+  it('says plainly that it wasn’t saved when everything sent was refused', async () => {
+    outreachHolding(row('syphilis'))
+    await opened()
+    tick('Post-test counselling given')
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+    api.outreachSensitiveTests.mockRejectedValue(new HidApiError(403, 'x', { code: 'PERMISSION_DENIED' }))
+    await save()
+    await waitFor(() => expect(heading()).toBe(FOLLOW_UP_NOT_ALLOWED))
+    expect(screen.getByText(`${SENSITIVE_NOT_OPENED} ${FOLLOW_UP_NOT_SAVED}`)).toBeTruthy()
   })
 
   it('stays on the page when only recording is refused (403)', async () => {
