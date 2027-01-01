@@ -2,11 +2,13 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
+import { patientFacts } from '../../../ehr-blue/clinical/parts/PatientHeader'
 import {
-  MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD, marksNote, vitalFlag, vitalsAge, type VitalsAge,
+  AGE_ESTIMATED, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD, marksNote, vitalFlag, vitalsAge, type VitalsAge,
 } from '../../../ehr-blue/clinical/triage/ranges'
 import { bodyMassIndex, readingAge } from '../../../ehr-blue/clinical/triage/vitals'
 import type { VitalMeasurement } from '../../../staff/api'
+import { activePatient, allowedLookup } from './harness'
 
 /**
  * Vital signs, High and Low go by age: one rule (ranges.ts), by the patient's age when the reading was taken, for every
@@ -96,6 +98,28 @@ describe('what a page says about the marks', () => {
     expect(marksNote([CHILD, CHILD])).toBe(NO_MARKS_FOR_A_CHILD)
     expect(marksNote([ADULT, AS_A_CHILD])).toBe(NO_MARKS_BEFORE_18)
     expect(marksNote([NO_AGE, NO_AGE])).toBe(MARKS_WITHOUT_AN_AGE)
+  })
+})
+
+describe('an estimated age', () => {
+  /** The open patient as the lookup answers them; `recordKind` is left out by a server that doesn't send it. */
+  const facts = (answer: { readonly recordKind?: string; readonly dateOfBirth?: string }) =>
+    patientFacts({ ...activePatient(), lookup: { ...allowedLookup, patient: { ...allowedLookup.patient, ...answer } } })
+
+  it('is said for a child registered as unknown, whose date of birth stands for it', () => {
+    const child = (recordKind?: string) => marksNote([vitalsAge(facts({ ...(recordKind ? { recordKind } : {}), dateOfBirth: '2020-07-01' }), TODAY, TODAY)])
+    expect(child('unknown')).toBe(`${NO_MARKS_FOR_A_CHILD} ${AGE_ESTIMATED}`)
+    expect(child('standard')).toBe(NO_MARKS_FOR_A_CHILD)
+    expect(child()).toBe(NO_MARKS_FOR_A_CHILD)
+    const before18 = vitalsAge(facts({ recordKind: 'unknown', dateOfBirth: '2007-07-01' }), '2024-06-01T12:00:00.000Z', TODAY)
+    expect(marksNote([before18])).toBe(`${NO_MARKS_BEFORE_18} ${AGE_ESTIMATED}`)
+  })
+
+  it('changes nothing for an adult, and without one the age isn’t known', () => {
+    const adult = vitalsAge(facts({ recordKind: 'unknown', dateOfBirth: '1990-07-01' }), TODAY, TODAY)
+    expect(marksNote([adult])).toBeNull()
+    expect(vitalFlag('pulseBpm', 130, adult)).toBe('high')
+    expect(marksNote([vitalsAge(facts({ recordKind: 'unknown', dateOfBirth: undefined }), TODAY, TODAY)])).toBe(MARKS_WITHOUT_AN_AGE)
   })
 })
 

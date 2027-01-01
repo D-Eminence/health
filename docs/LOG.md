@@ -4219,6 +4219,8 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   their BMI isn't worked out: the ranges here are for adults." An adult's pages have no new words.
 - **No date of birth:** the marks stay as they are for an adult, and the page says "This patient's age isn't known, so High,
   Low and the BMI are worked out as for an adult. They don't apply to a child."
+- **An estimated age** (a patient registered as unknown; the lookup's `recordKind` says so): the sentence about a child ends
+  with "This patient's age is an estimate." For an adult nothing is added.
 - **Where:** Record vitals with its earlier vitals, the Triage & Vitals list with its quick view and its search, a reading's
   page with its correction and its earlier versions, the Vitals card of a consultation, and the chart summary. All of them
   ask the one rule in `triage/ranges.ts` (`vitalsAge`, `vitalFlag`, `marksNote`). The age has to be handed over, so a page

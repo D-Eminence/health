@@ -38,18 +38,21 @@ export interface VitalsAge {
   readonly group: 'adult' | 'child' | 'unknown'
   /** The patient is an adult today: a reading taken as a child is then an old one, and the sentence says that. */
   readonly adultToday: boolean
+  /** The age comes from an estimate, not from a date of birth that someone gave. */
+  readonly estimated: boolean
 }
 
 /**
  * The age one reading goes by: the patient's when it was taken, never today's, so a reading taken at 17 isn't marked by
  * the adult ranges a year later. A reading without a time, or timed before the date of birth, goes by today's age.
  */
-export function vitalsAge(facts: Pick<PatientFacts, 'dateOfBirth'>, takenAt: Moment, today: Moment = Date.now()): VitalsAge {
+export function vitalsAge(facts: Pick<PatientFacts, 'dateOfBirth' | 'dateOfBirthEstimated'>, takenAt: Moment, today: Moment = Date.now()): VitalsAge {
   const now = ageInYears(facts.dateOfBirth, today)
   const then = (takenAt ? ageInYears(facts.dateOfBirth, takenAt) : null) ?? now
   return {
     group: then === null ? 'unknown' : then < ADULT_FROM_YEARS ? 'child' : 'adult',
     adultToday: now !== null && now >= ADULT_FROM_YEARS,
+    estimated: then !== null && facts.dateOfBirthEstimated === true,
   }
 }
 
@@ -59,6 +62,8 @@ export const NO_MARKS_FOR_A_CHILD = 'High and Low aren’t marked for a child, a
 export const NO_MARKS_BEFORE_18 = 'Readings taken before the age of 18 aren’t marked High or Low, and their BMI isn’t worked out: the ranges here are for adults.'
 /** Without an age the adult marks stay, so an adult who can't say how old they are keeps them; the page says so. */
 export const MARKS_WITHOUT_AN_AGE = 'This patient’s age isn’t known, so High, Low and the BMI are worked out as for an adult. They don’t apply to a child.'
+/** Added for a child whose age someone estimated (an unknown patient): they may be older or younger than it says. */
+export const AGE_ESTIMATED = 'This patient’s age is an estimate.'
 
 /**
  * What a page or card says once about the marks on one patient's readings, given the age each goes by; null where there
@@ -66,7 +71,10 @@ export const MARKS_WITHOUT_AN_AGE = 'This patient’s age isn’t known, so High
  */
 export function marksNote(ages: readonly VitalsAge[]): string | null {
   const child = ages.find(age => age.group === 'child')
-  if (child) return child.adultToday ? NO_MARKS_BEFORE_18 : NO_MARKS_FOR_A_CHILD
+  if (child) {
+    const said = child.adultToday ? NO_MARKS_BEFORE_18 : NO_MARKS_FOR_A_CHILD
+    return child.estimated ? `${said} ${AGE_ESTIMATED}` : said
+  }
   return ages.some(age => age.group === 'unknown') ? MARKS_WITHOUT_AN_AGE : null
 }
 

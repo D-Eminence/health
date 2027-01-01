@@ -5,7 +5,7 @@ import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { TriageWorkspace, triageStatus } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
 import { DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient, allowedLookup, labelled, patientBanner, renderPage } from './harness'
 import { consultationLabel } from '../../../plainLabels'
-import { MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
+import { AGE_ESTIMATED, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
 import { VITAL_FIELDS, fieldLabel, vitalName } from '../../../ehr-blue/clinical/triage/vitals'
 import { ALLERGIES_NOT_SHOWN, ALLERGIES_UNREAD, NOTHING_REPORTED } from '../../../ehr-blue/clinical/patients/AllergiesCard'
 import { parseAllergyList } from '../../../staff/allergies'
@@ -1367,6 +1367,14 @@ describe('High and Low go by the age when the reading was taken', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Record quick view' })
     expect(shown(drawer)).toEqual(marks)
     expect(said(drawer)).toEqual(sentence)
+  })
+
+  it('says on the page that an unknown patient’s age is an estimate', async () => {
+    const patient = activePatient()
+    staff.activePatient = { ...patient, lookup: { ...patient.lookup, patient: { ...patient.lookup.patient, dateOfBirth: '2020-07-01', recordKind: 'unknown' } } }
+    vitals = [MARKED]
+    open()
+    expect(await screen.findByText(`${NO_MARKS_FOR_A_CHILD} ${AGE_ESTIMATED}`)).toBeTruthy()
   })
 
   it('finds no child’s reading by "BMI 16", "high" or the sentence, as none of them is in its row', async () => {
