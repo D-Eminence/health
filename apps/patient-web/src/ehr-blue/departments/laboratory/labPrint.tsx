@@ -13,12 +13,13 @@ import './lab.css'
  * label, a sticker about 60 mm wide for a sample tube, keeps to who, what and the request number.
  */
 
-type PaperKind = 'label' | 'slip'
+type PaperKind = 'label' | 'slip' | 'request'
 
 /** A label prints as a strip as long as its labels; a result slip on A4. Titles name the facility, never the patient. */
 const PAPERS: Readonly<Record<PaperKind, PaperPrint>> = {
   label: { size: 'slip', kind: 'Sample label' },
   slip: { size: 'A4', kind: 'Lab result' },
+  request: { size: 'A4', kind: 'Request slip' },
 }
 
 /** A print begun in the press that asks for it, and where it is said if the paper wasn't printed after all. */

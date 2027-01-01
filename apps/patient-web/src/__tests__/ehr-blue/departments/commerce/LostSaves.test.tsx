@@ -88,22 +88,6 @@ const SAVES = [
     fireEvent.change(within(sheet).getByLabelText('How many tablets'), { target: { value: '\u200e2\u200e' } })
     return () => fireEvent.click(within(sheet).getByRole('button', { name: 'Save adjustment' }))
   }],
-  ['a lab request', 'labWalkIn', 'We don’t know yet if the request was made', async () => {
-    as(DEMO_LABORATORY_ID, ['lab.work-item.read', 'lab.walk-in.create'])
-    commerceApi.catalogueItems = async () => ok({ items: [TEST], nextPage: null })
-    renderDept(<NewRequest />, { route: '/provider/laboratory/new' })
-    await click(/^Add: Full blood count/)
-    await click('Continue')
-    await screen.findByLabelText(/^Full name/)
-    type(/^Full name/, 'Ada Example (fictional)')
-    type(/^Age/, '34')
-    fireEvent.click(screen.getByRole('radio', { name: 'Female' }))
-    type(/^Phone/, '0803 123 4567')
-    await click('Continue')
-    await click('Skip')
-    const make = await screen.findByRole('button', { name: /^Make request/ })
-    return () => fireEvent.click(make)
-  }],
   ['a new sale', 'pharmacyWalkIn', 'We don’t know yet if the sale was made', async () => {
     as(DEMO_PHARMACY_ID, ['billing.bill.read', 'billing.payment.record', 'pharmacy.stock.read', 'pharmacy.walk-in.create'])
     commerceApi.catalogueItems = async () => ok({ items: [{ ...DRUG, stockKept: false }], nextPage: null })

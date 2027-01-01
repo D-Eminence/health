@@ -67,7 +67,7 @@ const REASON_WORD: Readonly<Record<'emergency' | 'inpatient', string>> = { emerg
  * saved may land late), Check again opens the payment drawer, which says whose it is and what change to give; the work
  * never goes on before that.
  */
-export function PaymentStep({ facilityId, summary, settings, permissions, subject, verb, headingId, onCleared, onBill, held = null, counterSale = false }: {
+export function PaymentStep({ facilityId, summary, settings, permissions, subject, verb, headingId, onCleared, onBill, held = null, counterSale = false, onLater }: {
   readonly facilityId: string
   readonly summary: NonNullable<WorkItemBill>
   readonly settings: PaymentSettings
@@ -82,6 +82,8 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   readonly held?: Bill | null
   /** A counter sale: always paid first, whatever pay-before says, and never "Bill follows" (BILL-1 §8). */
   readonly counterSale?: boolean
+  /** Given where the work never waits for its payment (a laboratory's walk-in): the step says so, and Pay later goes on. */
+  readonly onLater?: () => void
 }) {
   const read = useBillRead(`bill:${facilityId}:${summary.billId}`, signal => readBill(facilityId, summary.billId, signal))
   const bill = held && (!read.data || held.version > read.data.version) ? held : read.data
@@ -95,7 +97,7 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   const [deferError, setDeferError] = useState('')
   const [deferOff, setDeferOff] = useState(false)
   // Inpatient billing is not available yet (DEFERRAL_REASON_NOT_AVAILABLE until the Inpatient department ships).
-  const allowedReasons = counterSale ? [] : settings.allowDeferredFor.filter(option => option === 'emergency')
+  const allowedReasons = counterSale || onLater ? [] : settings.allowDeferredFor.filter(option => option === 'emergency')
   const [reason, setReason] = useState<'emergency' | 'inpatient' | ''>('')
   // One key per Bill follows sheet opened: a retry after a lost answer sends the same request again.
   const deferKey = useRef('')
@@ -179,11 +181,12 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   const take = canTake ? <Button variant="primary" size="lg" icon={Wallet} onClick={() => { setSaid(''); setPaying(true) }}>Take payment</Button> : null
   const check = cashier || !canTake ? <Button variant={take ? 'secondary' : 'primary'} size={take ? 'md' : 'lg'} icon={RotateCcw}
     aria-busy={checking || undefined} aria-disabled={checking || undefined} onClick={() => void checkAgain()}>{checking ? 'Checking…' : 'Check again'}</Button> : null
-  const follows = canDefer && !deferOff ? <Button icon={Clock} onClick={openDefer}>Bill follows</Button> : null
+  const noWait = `You can ${verb} now: it doesn’t wait for the payment.`
+  const follows = onLater ? <Button onClick={onLater}>Pay later</Button> : canDefer && !deferOff ? <Button icon={Clock} onClick={openDefer}>Bill follows</Button> : null
 
   if (waiting > 0 && !open) return <Card>
     <CardHeader as="h2" title={heading(WAITING_FOR_CHECK)} icon={Hourglass} iconTone="warn"
-      description={`The transfer must be confirmed first, then ${verb}.`} />
+      description={onLater ? noWait : `The transfer must be confirmed first, then ${verb}.`} />
     <div className="flex flex-col gap-4 p-5">
       <div>
         <p className="m-0 text-[13px] font-medium text-ink-3">Transfer not confirmed yet</p>
@@ -191,14 +194,14 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
       </div>
       <p className="m-0 text-[14px] text-ink-2">{counterSale ? <strong className="font-semibold text-ink">{KEEP_THE_ITEMS} </strong> : null}{WHO_CONFIRMS}</p>
       <div role="status" aria-live="polite">{said ? <p className="m-0 text-[14px] font-medium text-warn-ink">{said}</p> : null}</div>
-      <FormActions sticky={false}><Button variant="primary" size="lg" icon={RotateCcw} aria-busy={checking || undefined} aria-disabled={checking || undefined}
+      <FormActions sticky={false}>{onLater ? follows : null}<Button variant="primary" size="lg" icon={RotateCcw} aria-busy={checking || undefined} aria-disabled={checking || undefined}
         onClick={() => void checkAgain()}>{checking ? 'Checking…' : 'Check again'}</Button></FormActions>
     </div>
   </Card>
 
   return <Card>
-    <CardHeader as="h2" title={heading('Payment first')} icon={Wallet} iconTone="warn"
-      description={`Paid bills only. Take payment, then ${verb}.`} actions={<BillBadge bill={summary} />} />
+    <CardHeader as="h2" title={heading(onLater ? 'Payment' : 'Payment first')} icon={Wallet} iconTone="warn"
+      description={onLater ? noWait : `Paid bills only. Take payment, then ${verb}.`} actions={<BillBadge bill={summary} />} />
     <div className="flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">

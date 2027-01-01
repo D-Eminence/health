@@ -789,6 +789,9 @@ const pocCatalogue = [
   pocItem('cat-mp', 'lab_test', 'Malaria parasite test', { packSize: 'Blood film' }, 3500, { 'hmo-nhia': 2500 }),
   pocItem('cat-fbs', 'lab_test', 'Fasting blood sugar', { packSize: 'Blood, fluoride tube' }, 2500, { 'hmo-axa': 2300 }),
   pocItem('cat-ua', 'lab_test', 'Urinalysis', { packSize: 'Urine, clean catch' }, 2000),
+  pocItem('cat-preg', 'lab_test', 'Pregnancy test, urine', { packSize: 'Urine' }, 1500),
+  pocItem('cat-psa', 'lab_test', 'Prostate test (PSA)', { packSize: 'Blood, plain tube' }, 9000),
+  pocItem('cat-hep', 'lab_test', 'Hepatitis B screen', { packSize: 'Blood, plain tube' }, 3000),
   pocItem('cat-dress', 'other', 'Wound dressing', { packSize: 'Per dressing' }, 3000, { 'hmo-leadway': 2700 }),
 ]
 const POC_PATIENTS = {
@@ -1318,7 +1321,23 @@ function labWorkView(work) {
 }
 const labVersionConflict = () => pocProblem(409, 'LAB_VERSION_CONFLICT', 'This changed since it was read. Refresh and try again.')
 
-function labRoute(method, path, { body } = {}) {
+/** What a laboratory decides for each test at its counter; a real one's list is signed by its clinical lead. */
+const WALK_IN_RULES = {
+  'cat-fbc': { tube: 'Purple top (EDTA), 1 tube' }, 'cat-mp': { tube: 'Purple top (EDTA), 1 tube' }, 'cat-fbs': { tube: 'Grey top (fluoride), 1 tube', fastingMatters: true },
+  'cat-ua': { tube: 'Urine cup' }, 'cat-preg': { tube: 'Urine cup', private: true, minAgeYears: 18 },
+  'cat-psa': { tube: 'Yellow top, 1 tube', needsRequest: true, minAgeYears: 18 }, 'cat-hep': { tube: 'Yellow top, 1 tube', counterAllowed: false },
+}
+const walkInTest = item => ({ catalogueItemId: item.id, name: item.name, cashKobo: item.prices.cashKobo, counterAllowed: true, needsRequest: false, minAgeYears: 0, private: false,
+  tube: null, fastingMatters: false, ...WALK_IN_RULES[item.id] })
+/** In years, with a part for a baby; null when it can't be read. */
+function ageOfWalkIn({ dateOfBirth, age }) {
+  const years = dateOfBirth ? (now().getTime() - Date.parse(dateOfBirth)) / (365.25 * 24 * 60 * MIN) : Number(age?.value) / ({ years: 1, months: 12, days: 365.25 }[age?.unit] ?? NaN)
+  return years >= 0 && years <= 131 ? years : null
+}
+/** The requests already made, by their key: the same press again makes no second one. */
+const walkInsMade = new Map()
+
+function labRoute(method, path, { body, query, headers } = {}) {
   if (!path.startsWith('/lab/')) return null
   if (method === 'GET' && path === '/lab/work-items') return [200, { items: labWork.map(labWorkView) }]
   const workItem = /^\/lab\/work-items\/([^/]+)(\/accession)?$/.exec(path)
@@ -1427,26 +1446,48 @@ function labRoute(method, path, { body } = {}) {
     Object.assign(result, { status: 'released', currentReleasedVersion: result.currentVersion })
     return [200, result]
   }
+  // People who walk in (docs/POINT_OF_CARE_SPEC.md §4). The server isn't built yet: this stands in for it, rule by rule.
+  if (method === 'GET' && path === '/lab/walk-in-tests') {
+    const q = (query?.get('q') ?? '').trim().toLowerCase()
+    const items = pocCatalogue.filter(item => item.kind === 'lab_test' && item.active && item.name.toLowerCase().includes(q)).map(walkInTest)
+    return [200, { items, nextPage: null, listVersion: 1 }]
+  }
   if (method === 'POST' && path === '/lab/walk-in-requests') {
     if (!body) return NO_BODY()
-    const who = body.patient ?? {}
-    const tests = body.tests ?? []
-    if (!String(who.name ?? '').trim() || !Number.isInteger(who.ageYears) || !['female', 'male'].includes(who.sex) || !/^\+\d{10,15}$/.test(who.phone ?? '')) {
-      return pocProblem(400, 'VALIDATION_FAILED', 'Enter their name, age, sex and phone.')
+    const key = headers?.['idempotency-key']
+    const before = key && walkInsMade.get(key)
+    if (before) return before.sent === JSON.stringify(body) ? [200, { ...before.answer, replayed: true }] : pocProblem(409, 'IDEMPOTENCY_CONFLICT', 'The same key with another body.')
+    const who = body.patient ?? {}, age = ageOfWalkIn(who), paper = body.outside !== null && body.outside !== undefined
+    const named = person => Boolean(person && String(person.name ?? '').trim())
+    if (!named(who) || !['female', 'male'].includes(who.sex) || age === null || Boolean(who.dateOfBirth) === Boolean(who.age)
+      || (who.phone ? !/^\+\d{10,15}$/.test(who.phone) : !who.noPhoneReason || !named(who.secondContact))
+      || !Array.isArray(body.tests) || body.tests.length < 1 || body.tests.length > 20 || (paper ? typeof body.agreed?.tellDoctor !== 'boolean' : body.agreed?.tellDoctor !== null)) {
+      return pocProblem(400, 'VALIDATION_FAILED', 'A field is missing or wrong.')
     }
-    if (tests.length === 0) return pocProblem(400, 'VALIDATION_FAILED', 'Add at least one test.')
-    const items = tests.map(test => pocCatalogue.find(entry => entry.id === test.catalogueItemId && entry.kind === 'lab_test'))
-    if (items.some(item => !item)) return pocProblem(404, 'COMMERCIAL_CATALOGUE_ITEM_NOT_FOUND', 'A test is no longer on the price list.')
+    const items = body.tests.map(test => pocCatalogue.find(entry => entry.id === test.catalogueItemId && entry.kind === 'lab_test'))
+    if (items.some(item => !item)) return pocProblem(404, 'CATALOGUE_ITEM_NOT_FOUND', 'A test is no longer on the price list.')
+    if (body.agreed.tests !== true) return pocProblem(422, 'CONSENT_NEEDED', 'The patient has not agreed.')
+    if (body.tests.some(test => test.testedHere !== true)) return pocProblem(422, 'TESTED_ELSEWHERE', 'Not tested here.')
+    const rules = items.map(walkInTest)
+    const about = (code, tests) => [422, { ...pocProblem(422, code, 'These tests.')[1], errors: [{ field: 'tests', messages: tests.map(test => test.catalogueItemId) }] }]
+    for (const [code, wrong] of [['TEST_NOT_AT_COUNTER', test => !test.counterAllowed], ['TEST_NEEDS_REQUEST', test => test.needsRequest && !paper], ['TEST_NOT_FOR_AGE', test => age < test.minAgeYears]]) {
+      if (rules.some(wrong)) return about(code, rules.filter(wrong))
+    }
+    if (age < 18 && !named(body.guardian) && !(paper && body.noAdultReason)) return pocProblem(422, 'GUARDIAN_NEEDED', 'Under 18.')
     const seq = labSeq++
-    const request = { id: `lr-${seq}`, number: `LR-000${seq}` }
+    const request = { id: `lr-${seq}`, number: `L-000${seq}`, takenAt: iso() }
     const workItemIds = items.map((_, index) => `lw-walkin-${seq}-${index + 1}`)
-    items.forEach((item, index) => labWork.unshift({ id: workItemIds[index], patientId: null, testName: item.name, acceptedAt: iso(), priority: body.priority === 'urgent' ? 'urgent' : 'routine',
-      request, walkIn: { name: who.name.trim(), ageYears: who.ageYears, sex: who.sex, phone: who.phone, healthId: who.healthId ?? null, clinicalNote: body.clinicalNote ?? null },
+    items.forEach((item, index) => labWork.unshift({ id: workItemIds[index], patientId: null, testName: item.name, acceptedAt: request.takenAt, priority: body.priority === 'urgent' ? 'urgent' : 'routine',
+      request: { id: request.id, number: request.number }, walkIn: { name: who.name.trim(), ageYears: Math.floor(age), sex: who.sex, phone: who.phone ?? who.secondContact.phone, healthId: null, clinicalNote: body.clinicalNote ?? null },
       outside: body.outside ?? null }))
     const bill = pocBill(`bill-${request.id}`, 'lab', null, items.map((item, index) => [item.id, 1, workItemIds[index]]), { ago: 0 })
-    bill.patient = { patientId: null, displayName: who.name.trim(), healthId: who.healthId ?? null }
+    bill.displayName = who.name.trim()
     pocBills.unshift(bill)
-    return [201, { workItemIds, bill, request }]
+    const answer = { request, workItems: rules.map((test, index) => ({ id: workItemIds[index], testName: test.name, tube: test.tube, private: test.private })),
+      bill: { id: bill.id, number: bill.number, status: bill.status, dueKobo: bill.dueKobo },
+      slip: { tests: rules.map(test => test.name), tellDoctor: body.agreed.tellDoctor, collector: body.agreed.collector ?? null } }
+    if (key) walkInsMade.set(key, { sent: JSON.stringify(body), answer })
+    return [201, answer]
   }
   return null
 }

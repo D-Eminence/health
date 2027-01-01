@@ -1,5 +1,5 @@
 import { HidApiError } from '@hid/http'
-import { ageInYears, lagosDay } from '@hid/ui/display'
+import { lagosDay } from '@hid/ui/display'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react'
 import { CircleCheck, Copy, Printer, UserPlus } from 'lucide-react'
 import { ConfirmSheet, FormActions } from '../../../kasuwa/parts'
@@ -30,18 +30,18 @@ import { printReceipt } from '../../../print/printPaper'
  * A walk-in with no Health ID gets a real one (POINT_OF_CARE_SPEC §4), made through the facility registration the
  * Registration page uses: the NIN check (`nin/resolve`) opens a case; no match → approve a new Health ID; a possible
  * match → staff say "This is them" (link); then `enroll` sends it to their email. That it is someone new is for an approver
- * who did not start the case to say (hid-system 0177): they open it here by its Registration ID, as a pharmacy or a lab of
- * its own has no other page for it. It then says whose it is as it was registered, and where that can't be read it doesn't open:
+ * who did not start the case to say (hid-system 0177): they open it here by its Registration ID, as a pharmacy of its own has
+ * no other page for it. It then says whose it is as it was registered, and where that can't be read it doesn't open:
  * a name is never typed for one. Whoever links or creates past a possible match writes why. Opening a case can itself find a possible match (0177), and so can deciding it: then it
  * is read again and they are shown first. An Identity before 0177 doesn't say who started it, and takes nobody past a match for
  * one with a NIN: only the link is offered then. One that isn't finished is found again: "Open a registration" lists the ones this
  * member started (ownRegistrations.tsx), and after a Create that got no answer, or one already started for that NIN, one of this
  * name and date of birth is offered. Two people can share both: only a NIN typed here says that it is theirs (offerOwn()).
- * Two rules for every way to a Health ID here, settle() for the email and give() for the sale or the request. Only the straight
- * way does either by itself: Create, and then what staff choose on the screen it opened, with nothing in between. Every way back
- * to a registration goes through comeBack(): it is then shown, whose it is and its email with it, and sent when staff press it;
- * and they are asked whether the sale or the request is theirs, as they also are once this form was used for more than one
- * person, or where the name or the age on it isn't that person's. Nothing takes a Health ID off it again.
+ * Two rules for every way to a Health ID here, settle() for the email and give() for the sale. Only the straight way does either
+ * by itself: Create, and then what staff choose on the screen it opened, with nothing in between. Every way back to a registration
+ * goes through comeBack(): it is then shown, whose it is and its email with it, and sent when staff press it; and they are asked
+ * whether the sale is theirs, as they also are once this form was used for more than one person, or where the name on it isn't
+ * that person's. Nothing takes a Health ID off it again.
  * Each step carries its own Idempotency-Key, reused for an unchanged retry, so nothing is made twice. Nothing is kept
  * outside this screen's memory.
  */
@@ -62,18 +62,12 @@ const FIELD_ID: Readonly<Record<keyof Draft, string>> = {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /** The reason Identity records with each step: what happened, in the staff member's place of work. */
-const REASON = {
-  pharmacy: 'Walk-in at the pharmacy: the customer asked for a Health ID and agreed to get one.',
-  lab: 'Walk-in at the lab: the patient asked for a Health ID and agreed to get one.',
-} as const
+const REASON = 'Walk-in at the pharmacy: the customer asked for a Health ID and agreed to get one.'
 
 const WHY_REFUSED = 'Write why, in 8 to 500 characters.'
 /** How another approver gets to "Open a registration", from where this form is. */
-const WHERE = {
-  pharmacy: 'In Sales & receipts they open any sale with no Health ID, choose “Give them a Health ID”, then “Open a registration”.',
-  lab: 'After any new request with no Health ID they choose “Make a Health ID”, then “Open a registration”.',
-} as const
-/** Refused, with nothing new to show. Never "refresh the page": that would lose this form, and the sale or the request. */
+const WHERE = 'In Sales & receipts they open any sale with no Health ID, choose “Give them a Health ID”, then “Open a registration”.'
+/** Refused, with nothing new to show. Never "refresh the page": that would lose this form, and the sale. */
 const NOT_DONE = 'This couldn’t be done. Someone may have changed it, or they may already have a Health ID. Try again.'
 /** A Health ID Identity won't send (409): sending it to this email again can't work. `made`: decided here just now, so never sent. */
 const NOT_SENT = {
@@ -123,9 +117,9 @@ interface Started extends Case { readonly state: 'open' | 'sent' | 'closed' }
  */
 interface Offer { readonly one?: RegistrationCaseListItem; readonly theirs?: boolean; readonly several?: boolean; readonly others: readonly string[] }
 /** The reason recorded where staff don't write one. For one that wasn't typed here it never says that they asked for it here. */
-function reasonFor(place: keyof typeof REASON, { who, back }: Case, step: 'new' | 'send'): string {
-  if (who.person) return REASON[place]
-  const how = `At the ${place}: ${back === BACK.opened ? 'opened by its Registration ID' : 'opened again by the member who started it'}`
+function reasonFor({ who, back }: Case, step: 'new' | 'send'): string {
+  if (who.person) return REASON
+  const how = `At the pharmacy: ${back === BACK.opened ? 'opened by its Registration ID' : 'opened again by the member who started it'}`
   return step === 'new' ? `${how}. It listed no possible match.` : `${how}, to send them their Health ID.`
 }
 interface Person { readonly name: string; readonly born: string }
@@ -151,7 +145,7 @@ type Phase =
   | { kind: 'finish' } & Outcome
   /** Being sent, or not sent (`problem`): `again`, whether trying again can work; `taken`, refused as there may be an account. */
   | { kind: 'send'; again: boolean; taken?: boolean } & Outcome
-  /** Whether the sale or the request is theirs is asked, and `why`. */
+  /** Whether the sale is theirs is asked, and `why`. */
   | { kind: 'made'; made: MadeHealthId; born: string; why: string; caseId: string; who: Who; /** When it was started. */ started: string }
 
 function check(draft: Draft, ninNeeded: boolean, ninAsked: boolean, today: string): DraftErrors {
@@ -172,8 +166,6 @@ function check(draft: Draft, ninNeeded: boolean, ninAsked: boolean, today: strin
 const whose = (name: string, born: string | null | undefined) => [name, born ? `born ${birthDateText(born)}` : ''].filter(Boolean).join(', ')
 
 const wordsOf = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
-/** Who the sale or the request on screen is for, as it says: a sale can be without a name, and only a request has an age. */
-export interface SubjectPerson { readonly name?: string | null; readonly ageYears?: number | null }
 /** What bills say where nobody gave a name. */
 const NO_NAME: ReadonlySet<string> = new Set(['counter sale', 'walk-in'])
 /** The same name, however it is written. */
@@ -198,16 +190,13 @@ type Identity = ReturnType<typeof identityOf>
 const THEIR_OWN = { email: '', consent: false, ...emptyDeskForm() }
 const hasTheirOwn = (draft: Draft) => (Object.keys(THEIR_OWN) as (keyof typeof THEIR_OWN)[]).some(field => draft[field] !== THEIR_OWN[field])
 /**
- * How the sale or the request isn't this person's, by the name or the age on it; '' where both agree, or it has neither. The name
- * agrees where all of it is in theirs, their first name too: "Ada" is Ada Example, "Example" alone can be anyone in the family.
+ * How the sale isn't this person's, by the name on it (`said`); '' where that agrees, or it has none. It agrees where all of it
+ * is in theirs, their first name too: "Ada" is Ada Example, "Example" alone can be anyone in the family.
  */
-function notTheirs({ name: said, ageYears }: SubjectPerson, name: string, born: string, work: string): string {
-  if (said?.trim() && !NO_NAME.has(said.trim().toLowerCase())) {
-    const theirs = wordsOf(name), given = wordsOf(said)
-    if (!given.includes(theirs[0] ?? '') || !given.every(word => theirs.includes(word))) return `The name on this ${work} is different`
-  }
-  const age = ageInYears(born)
-  return typeof ageYears === 'number' && age !== null && age !== ageYears ? `The age on this ${work} is ${ageYears}, not ${age}` : ''
+function notTheirs(said: string | null | undefined, name: string): string {
+  if (!said?.trim() || NO_NAME.has(said.trim().toLowerCase())) return ''
+  const theirs = wordsOf(name), given = wordsOf(said)
+  return given.includes(theirs[0] ?? '') && given.every(word => theirs.includes(word)) ? '' : 'The name on this sale is different'
 }
 
 /**
@@ -216,13 +205,13 @@ function notTheirs({ name: said, ageYears }: SubjectPerson, name: string, born: 
  */
 export const formsUsedOn = new Map<string, Set<object>>()
 
-/** What would be lost with the form: the question whose the sale or the request is (`question`), and registrations not finished. */
+/** What would be lost with the form: the question whose the sale is (`question`), and registrations not finished. */
 export interface Unfinished { readonly question: string; readonly registrations: readonly { readonly caseId: string; readonly whose: string }[] }
 const FINISHED: Unfinished = { question: '', registrations: [] }
 
 const LEAVE = 'Leave this page'
 /**
- * Before the next sale or request takes this one's form away, or staff leave the page (a link, the menu, the browser's Back):
+ * Before the next sale takes this one's form away, or staff leave the page (a link, the menu, the browser's Back):
  * asked first while something in it is unfinished, with the Registration IDs. `ask` goes on at once where nothing is.
  * `onlyHere`: what else is on this page alone and would be lost with it (a sale's directions), in words; '' for nothing.
  */
@@ -254,23 +243,19 @@ export function useAskBeforeNext(next = LEAVE, onlyHere = '') {
       <RegistrationId caseId={one.caseId} of={one.whose} />
     </div>)}
   </ConfirmSheet>
-  return { onUnfinished, sheet,
-    /** `to`: what they pressed, where that isn't the next one of the same. */
-    ask: (go: () => void, to = next) => { if (left) setGoing({ to, go }); else go() } }
+  return { onUnfinished, sheet, ask: (go: () => void) => { if (left) setGoing({ to: next, go }); else go() } }
 }
 
 const NO_ANSWER_YET = 'Health ID hasn’t answered yet. Wait for the answer first.'
-/** Said where the answer to putting a sale under their name, or a request on their Health ID, was lost. */
-export const MAYBE_ON_IT = { sale: 'We don’t know yet if this sale is under their name', request: 'We don’t know yet if this request is on their Health ID' } as const
+/** Said where the answer to putting a sale under their name was lost. */
+export const MAYBE_ON_IT = 'We don’t know yet if this sale is under their name'
 /**
- * What is asked before the next one while a Health ID that was made isn't on this sale or request as far as this page knows:
+ * What is asked before the next one while a Health ID that was made isn't on this sale as far as this page knows:
  * `waiting` for an answer, `unknown` as the answer was lost (it may be on it, so it is never said that it isn't), or `refused`.
  */
-export function notOnItYet(work: 'sale' | 'request', how: 'waiting' | 'unknown' | 'refused'): string {
+export function notOnItYet(how: 'waiting' | 'unknown' | 'refused'): string {
   if (how === 'waiting') return NO_ANSWER_YET
-  if (how === 'unknown') return `${MAYBE_ON_IT[work]}. Press Try again first.`
-  return work === 'sale' ? 'This sale isn’t under their name yet. If you go on now, it may stay that way.'
-    : 'This request isn’t on their Health ID yet. If you go on now, it may stay without one.'
+  return how === 'unknown' ? `${MAYBE_ON_IT}. Press Try again first.` : 'This sale isn’t under their name yet. If you go on now, it may stay that way.'
 }
 /** Moves the focus as Health ID answers, but not out of a question that is open over the form meanwhile. */
 export function useFocusAsAnswered() {
@@ -345,12 +330,12 @@ function differsFrom(shown: Seen['matches'], chosen: string | null, now: Registr
 }
 
 /**
- * `onMade` puts their Health ID on `subject`, the sale or the request on screen, as staff know it ("Ada Example · Bill B-000600");
- * `subjectPerson`: who that says it is for, and `billId` its bill. `onUnfinished` hears what would be lost with this form, as it changes.
+ * `onMade` puts their Health ID on `subject`, the sale on screen, as staff know it ("Ada Example · Bill B-000600");
+ * `subjectPerson`: who that says it is for, where it has a name, and `billId` its bill. `onUnfinished` hears what would be lost with this form, as it changes.
  */
-export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, subjectPerson, otcFallback, onMade, onUnfinished }: {
-  readonly idBase: string; readonly facilityId: string; readonly place: 'pharmacy' | 'lab'; readonly billId: string; readonly subject: string
-  readonly subjectPerson: SubjectPerson; readonly onUnfinished?: (left: Partial<Unfinished>) => void
+export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPerson, otcFallback, onMade, onUnfinished }: {
+  readonly idBase: string; readonly facilityId: string; readonly billId: string; readonly subject: string
+  readonly subjectPerson: { readonly name?: string | null }; readonly onUnfinished?: (left: Partial<Unfinished>) => void
   /** Whether "No details" (over the counter) is there for someone without email. */
   readonly otcFallback: boolean
   readonly onMade: (made: MadeHealthId) => void
@@ -405,8 +390,8 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   }
   /**
    * Everyone this form has had to do with, whatever came of it: by what was typed of them, or by the Registration ID opened.
-   * One typed is counted before Identity is asked, as its answer can be lost; one opened, once it is shown. The sale or the
-   * request can be for only one of them.
+   * One typed is counted before Identity is asked, as its answer can be lost; one opened, once it is shown. The sale can be
+   * for only one of them.
    */
   const people = useRef<ReadonlySet<string>>(new Set())
   const thisForm = useRef({})
@@ -438,7 +423,6 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     return () => { active = false }
   }, [facilityId, canWrite, canApprove, capsRound, idBase, focus, answerOf])
 
-  const work = place === 'pharmacy' ? 'sale' : 'request', customer = place === 'pharmacy' ? 'customer' : 'patient'
   // One person has one way back: to the registration of theirs started last, while it is open, and none once their Health ID was
   // sent from here. Identity holds one undecided registration for a NIN, so an earlier one was decided before a later was made.
   // One that wasn't typed here can be another person's of the same name: it stays until it is done itself.
@@ -455,8 +439,8 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   const listed = (all: readonly Case[]) => all.map(one => ({ caseId: one.registration.caseId, whose: told(one, all) }))
   const unfinished: Unfinished = {
     question: phase.kind === 'made' ? phase.made.registered
-      ? `You haven’t said whether ${phase.made.hid} is this ${customer}’s Health ID. If you go on, this ${work} stays without one.`
-      : `You haven’t said whether this ${work} is for ${whose(phase.made.name, phase.born)}. If you go on, it stays without a Health ID.`
+      ? `You haven’t said whether ${phase.made.hid} is this customer’s Health ID. If you go on, this sale stays without one.`
+      : `You haven’t said whether this sale is for ${whose(phase.made.name, phase.born)}. If you go on, it stays without a Health ID.`
       : busy ? NO_ANSWER_YET : '',
     registrations: listed([...waiting, ...opened.filter(one => !waiting.some(other => other.registration.caseId === one.registration.caseId))]),
   }
@@ -524,29 +508,29 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   const start = [id('firstName'), `${idBase}-new-open`]
 
   /**
-   * Their Health ID goes on the sale or the request, and this form goes with it: anyone else's registration is still unfinished.
-   * A form that was left meanwhile says nothing of that: the page is about another sale or request by then.
+   * Their Health ID goes on the sale, and this form goes with it: anyone else's registration is still unfinished.
+   * A form that was left meanwhile says nothing of that: the page is about another sale by then.
    */
   function use(made: MadeHealthId, caseId: string, theirs: Who) {
     if (here.current) onUnfinished?.({ question: '', registrations: listed(waiting.filter(one => one.registration.caseId !== caseId && !sameNin(one.who, theirs))) })
     onMade(made)
   }
   /**
-   * The rule for the sale or the request. Their Health ID goes on it unasked only on the straight way, where staff chose it here
-   * just now, and only where nobody else was started or opened here on this same sale or request, and the name and the age on it
-   * are theirs. In every other case nothing is added until staff say that it is theirs.
+   * The rule for the sale. Their Health ID goes on it unasked only on the straight way, where staff chose it here just now, and
+   * only where nobody else was started or opened here on this same sale, and the name on it is theirs. In every other case
+   * nothing is added until staff say that it is theirs.
    */
   function give({ hid, email: sentTo, sent }: Omit<MadeHealthId, 'name'>, outcome: Outcome) {
     const { registration: { caseId }, who: theirs, back, found, at } = outcome
     const owner = ownerOf(outcome)
     if (!owner) return
     const made: MadeHealthId = { hid, name: owner.name, email: sentTo, sent, registered: found?.hidden }
-    const other = notTheirs(subjectPerson, owner.name, owner.born, work)
+    const other = notTheirs(subjectPerson.name, owner.name)
     const before = [...formsUsedOn.get(billId) ?? []].some(form => form !== thisForm.current)
     if (!back && !found && people.current.size === 1 && !before && !other) { use(made, caseId, theirs); return }
     // A mistyped name, date of birth or NIN, put right, counts as another person: these words are true of that too.
     const several = [...people.current].filter(one => !CASE_ID.test(one)).length > 1
-    const asked = found?.why ?? (back || (several ? 'More than one set of details was used here' : people.current.size > 1 ? 'Another registration was also opened here' : before ? `A Health ID was started on this ${work} before` : other))
+    const asked = found?.why ?? (back || (several ? 'More than one set of details was used here' : people.current.size > 1 ? 'Another registration was also opened here' : before ? 'A Health ID was started on this sale before' : other))
     setPhase({ kind: 'made', made, born: owner.born, caseId, who: theirs, started: back && at ? startedOn(at, true) : '',
       why: [`${asked}, so nothing has been added yet.`, other && other !== asked ? `${other}.` : '', found?.differs, found?.differs ? `${askFirstOf(found)}.` : ''].filter(Boolean).join(' ') })
     focus(`${idBase}-new-whose`)
@@ -689,7 +673,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     setPhase({ ...outcome, kind: 'send', again: true }); focus(`${idBase}-new-sending`)
     const key = enrollKey.forInput(JSON.stringify([facilityId, registration.caseId, registration.version, who.email]))
     try {
-      const result = await answerOf(staffApi.enrollRegistration(facilityId, registration, who.email, reasonFor(place, outcome, 'send'), key))
+      const result = await answerOf(staffApi.enrollRegistration(facilityId, registration, who.email, reasonFor(outcome, 'send'), key))
       keep(outcome, 'sent')
       give({ hid: result.hid, email: who.email }, outcome)
     } catch (caught) {
@@ -713,7 +697,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   const matchesOf = ({ registration }: Case) => `${registration.caseId} ${registration.version}`
   const whyFor = (item: Case) => (why.at === matchesOf(item) ? why.text : '')
   /** No match, or an approver's "none of these": a new Health ID; "This is them": the one they have. Then settle(). */
-  async function decide(item: Case, patientId: string | null, { pressed = false, reason = reasonFor(place, item, 'new') }: { readonly pressed?: boolean; readonly reason?: string } = {}) {
+  async function decide(item: Case, patientId: string | null, { pressed = false, reason = reasonFor(item, 'new') }: { readonly pressed?: boolean; readonly reason?: string } = {}) {
     const { registration } = item
     const key = reviewKey.forInput(JSON.stringify([facilityId, registration.caseId, registration.version, patientId, reason]))
     see(item, { patientId })
@@ -971,7 +955,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
       </ul> : matchesHidden(registration) ? (mine ? null : <p className="m-0 text-[15px] text-ink-2">{waitingText(registration)}</p>) // Below, to who started it.
         : <Alert intent="warning" title="Can’t show the matches">{mine ? 'Another approver here can check them.' : 'Ask the registration desk to check them.'}</Alert>}
       {mine || (mine === undefined && !canBeNew) ? <Alert intent="info" title="Someone else? Another approver must decide">
-        {mine ? <>You started this registration, so another approver here must create their Health ID. {WHERE[place]} At a hospital they
+        {mine ? <>You started this registration, so another approver here must create their Health ID. {WHERE} At a hospital they
           can open it in Patient registration too, under All registrations. Then press Check again.</>
           : 'A new Health ID can’t be made for them here yet. Later, an approver who didn’t start this registration can make it.'}
         <span className="mt-1 block">Copy the Registration ID, or write it down: they need it to open this registration.{who.person || phase.mine || mine ? ' Once it is decided, you need it too. Until then you can also look under “Open a registration”.' : ''}</span>
@@ -1063,14 +1047,14 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     return <div className="flex flex-col gap-4">
       {/* Before the Health ID: on a small screen the question would be out of sight under it. */}
       <h4 id={`${idBase}-new-whose`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none [overflow-wrap:anywhere]">{made.registered
-        ? `Is ${made.hid} this ${customer}’s Health ID?` : `Is this ${work} for ${whose(made.name, born)}?`}</h4>
-      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">This {work}: <span className="font-medium text-ink">{subject}</span></p>
+        ? `Is ${made.hid} this customer’s Health ID?` : `Is this sale for ${whose(made.name, born)}?`}</h4>
+      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">This sale: <span className="font-medium text-ink">{subject}</span></p>
       {phase.started ? <p className="m-0 text-[15px] text-ink-2">Their registration was started {phase.started}.</p> : null}
-      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{asked} {work === 'sale' ? 'Putting this sale under their name' : 'Adding this request to their Health ID'} can’t be undone.</p>
-      {/* Neither is the lesser choice: most often the approver's own customer or patient is someone else. */}
+      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{asked} Putting this sale under their name can’t be undone.</p>
+      {/* Neither is the lesser choice: most often the approver's own customer is someone else. */}
       <FormActions sticky={false}>
-        <Button onClick={() => { if (stillOnForm(phase.who)) emptyForm(); toForm() }}>No, leave this {work} as it is</Button>
-        <Button onClick={() => use(made, phase.caseId, phase.who)}>{work === 'sale' ? 'Yes, put this sale under their name' : `Yes, add this request to ${made.hid}`}</Button>
+        <Button onClick={() => { if (stillOnForm(phase.who)) emptyForm(); toForm() }}>No, leave this sale as it is</Button>
+        <Button onClick={() => use(made, phase.caseId, phase.who)}>Yes, put this sale under their name</Button>
       </FormActions>
       <MadeHealthIdPanel idBase={idBase} made={made} />
     </div>
