@@ -4260,3 +4260,31 @@ coordinator's points of 29 December.
   5,000 made-up forms of old allergies, of which no text may be lost or become
   a none), `OldTextsThatSayNone.test.ts` (every text spelled out),
   `ShareRecords.test.tsx`. Fictional data only.
+
+## 2027-01-01: the card by email, opened with a code, is built and stays off
+
+Branch `feature/card-by-email-link`. Website only. From the drafts health#364
+and health#442, this piece alone.
+
+- **Off:** `card_shares` is `false` in both `config/*.json`. Nothing of it is
+  shown, loaded or asked for, and `/card`, `/card/preview`, `/card/privacy` and
+  `/access/share/card` lead where they led before. Its pages and the patient's
+  list are files of their own. What everybody still loads is the switch, its
+  routes, and the words of its buttons, notices, Activity lines and guide.
+- **The page a link opens** (`CardReceiver.tsx`, `CardShareView.tsx`): the
+  link's secret stands after the `#`, is taken out of the address first of all,
+  and is sent only in the body of a request. A code by email comes first. Then
+  the card is shown, read only, with who shared it, what it shows and until
+  when in Lagos time. **Close** ends the view at the server too. After five
+  minutes without use the page is covered, and a reload needs a new code. A link
+  that can't be opened now says one thing, whatever the reason.
+- The card has the front of the patient's own, and its allergies open the same
+  list with the whole text.
+- **The patient's side:** send the card by email, the list of links with **End
+  now**, a preview, and lines in Notifications and Activity.
+- `BACKEND-NEEDS.md` section 2 has what the pages ask of the backend, and what
+  has to be there before it is switched on.
+- **Tests:** `CardSharesOff.test.tsx` (the value as both configs have it, on
+  each portal's host), `CardReceiver.test.tsx`, `CardShares.test.tsx`,
+  `CardView.test.ts`. Looked at with the value on, in a local build, in Chromium
+  and WebKit at 320, 390 and 1280 px. Fictional data only.
