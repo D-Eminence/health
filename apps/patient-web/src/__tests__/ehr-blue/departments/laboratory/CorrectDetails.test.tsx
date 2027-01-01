@@ -278,7 +278,7 @@ describe('Correct the details', () => {
     const said = { dateOfBirth: null, age: { value: 42, unit: 'years', saidOn: '2025-11-03' }, ageNow: { value: 43, unit: 'years' } } as const
     await open(said)
     const hint = () => document.getElementById(box('Age in years').getAttribute('aria-describedby') ?? '')?.textContent
-    expect([box('Age in years').value, hint(), document.body.textContent?.includes('43 years')]).toEqual(['42', 'As said on 3 Nov 2025. Today: 43 years.', true])
+    expect([box('Age in years').value, hint(), /No Health ID\s·\s43 years/.test(document.body.textContent ?? '')]).toEqual(['42', 'As said on 3 Nov 2025. Today: 43 years.', true])
     let slip = ''
     vi.spyOn(window, 'print').mockImplementation(() => { slip = document.querySelector('[data-lab-print="request"]')?.textContent ?? '' })
     type('Phone', '0803 999 0000'); await press('Continue'); await press('Print the new slip')

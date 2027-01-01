@@ -4,6 +4,7 @@ import { Route, Routes, useLocation } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import type { FoundRequest, SwapAnswerInput, WalkInRequest } from '../../../../staff/labWalkIns'
 import { startStaffSessionGeneration } from '../../../../staff/session'
+import { MaySwapped } from '../../../../ehr-blue/departments/laboratory/MaySwapped'
 import { Requests } from '../../../../ehr-blue/departments/laboratory/Requests'
 import { asBrowsersFocus, Frame } from '../framed'
 import { fakeFacility, renderDept, walkInRequest, walkInTest, type FakeFacility } from '../harness'
@@ -491,6 +492,14 @@ describe('where it isn’t saved', () => {
 })
 
 describe('who may settle it, and when', () => {
+  it('is led to only where the counter is open', () => {
+    session.facility = fakeFacility(ALL, { id: 'facility-of-its-own' })
+    const view = renderDept(<MaySwapped requestId="lr-1" />)
+    expect([document.body.textContent?.includes('The sample may be someone else’s'), screen.queryByRole('link')]).toEqual([true, null])
+    view.unmount(); session.facility = fakeFacility(ALL); renderDept(<MaySwapped requestId="lr-1" />)
+    expect(screen.getByRole('link', { name: 'Whose sample is it?' }).getAttribute('href')).toBe(WHOSE)
+  })
+
   it('is nobody else’s to settle', async () => {
     session.facility = fakeFacility(['lab.work-item.read', 'lab.specimen.reject', 'lab.result.enter']); has()
     const view = site()
