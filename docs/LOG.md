@@ -4217,6 +4217,7 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
   workspace it belongs to (session check, a question about signing out), and keeps the shell's look and print rules. A
   part of a page that hides takes its open dialog with it, as before. Outreach's "No signal" page has the same place.
 - A question opened from a drawer is drawn over it, outside the drawer's own scrolling box.
+- A long email address or other long word breaks inside a dialog by the dialog's own rule, not by one of the page around it.
 - Measured in Safari 18.0 and Chrome 120 at 390 and 1280 px: each dialog and its last button are on the screen.
 
 ## 2027-01-01: small points of the dialogs
