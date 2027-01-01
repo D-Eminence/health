@@ -177,7 +177,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const [waitingFor, setWaitingFor] = useState<number | null>(null)
   const [correcting, setCorrecting] = useState<string | null>(null)
   const focus = useFocusById()
-  const { print, area } = usePrint()
+  const { print, notPrinted, area } = usePrint()
   const cannotServed = useCannotCompleteServed()
   const cannotComplete = cannotCompleteOffered(route, permissions, 'lab', cannotServed)
 
@@ -384,6 +384,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
         actions={labels.length > 0 ? <Button id="lab-label-print" icon={Printer} onClick={() => print('label', <Labels labels={labels} />)}>
           {labels.length > 1 ? 'Print labels' : 'Print label'}</Button> : undefined} />
       <div className="flex flex-col gap-4 p-5">
+        {labels.length > 0 ? notPrinted : null}
         {recordSaid}
         {record.loading && !accession && accessionId ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
         {/* On an ended order the alert above says why nothing can be recorded: the step would blame the role instead. */}

@@ -1,7 +1,8 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { LabAbnormalFlag } from '../../../staff/api'
 import { PrintHeader } from '../../frame/PrintHeader'
-import { startPrint, type PaperPrint, type PrintJob } from '../../../print/printPaper'
+import { useNotPrinted } from '../../../print/notPrinted'
+import { startPrint, type PaperPrint, type PdfLost, type PrintJob } from '../../../print/printPaper'
 import { FLAG_WORDS } from './labText'
 import './lab.css'
 
@@ -20,22 +21,25 @@ const PAPERS: Readonly<Record<PaperKind, PaperPrint>> = {
   slip: { size: 'A4', kind: 'Lab result' },
 }
 
-/** A print started in the press that asks for it, for a paper that is ready only after a read: then `print`, or `cancel` it. */
-const start = (kind: PaperKind): PrintJob => startPrint(PAPERS[kind])
+/** A print begun in the press that asks for it, and where it is said if the paper wasn't printed after all. */
+interface Started extends PrintJob { readonly tell: (what: PdfLost) => void }
 
 export function usePrint() {
-  const [paper, setPaper] = useState<{ kind: PaperKind; node: ReactNode; round: number; job: PrintJob } | null>(null)
+  const [paper, setPaper] = useState<{ kind: PaperKind; node: ReactNode; round: number; job: Started } | null>(null)
+  const { tell, notPrinted } = useNotPrinted()
   const area = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (!paper) return
-    return paper.job.run(area.current, () => setPaper(current => current?.round === paper.round ? null : current))
+    return paper.job.run(area.current, () => setPaper(current => current?.round === paper.round ? null : current), paper.job.tell)
   }, [paper])
+  /** For a paper that is ready only after a read: then `print` it, or `cancel` the job. */
+  const start = useCallback((kind: PaperKind): Started => ({ ...startPrint(PAPERS[kind]), tell: tell() }), [tell])
   /** Prints a paper from the press that asks for it, or with the job `start` made in that press. */
-  const print = useCallback((kind: PaperKind, node: ReactNode, job: PrintJob = start(kind)) => {
+  const print = useCallback((kind: PaperKind, node: ReactNode, job: Started = start(kind)) => {
     setPaper(current => ({ kind, node, round: (current?.round ?? 0) + 1, job }))
-  }, [])
+  }, [start])
   const shown = paper ? <div ref={area} data-lab-print={paper.kind} aria-hidden="true" className="hidden print:block">{paper.node}</div> : null
-  return { print, start, area: shown }
+  return { print, start, notPrinted, area: shown }
 }
 
 /** What a sample label says: who, their age and sex, the test, the request number and the date. */
@@ -69,6 +73,8 @@ export interface SlipLine {
   readonly unit: string | null
   readonly range: string | null
   readonly flag: LabAbnormalFlag
+  /** That it replaces an earlier result (replacesReleased). */
+  readonly corrected?: string | null
 }
 
 export function ResultSlip({ facility, name, ageSex, hid, requestNumber, released, lines }: {
@@ -87,12 +93,12 @@ export function ResultSlip({ facility, name, ageSex, hid, requestNumber, release
     </div>
     <table className="w-full border-collapse text-left text-[13px]">
       <thead><tr className="border-b border-black"><th className="py-1 pr-2">Test</th><th className="py-1 pr-2">Result</th><th className="py-1 pr-2">Range</th><th className="py-1">Flag</th></tr></thead>
-      <tbody>{lines.map(line => <tr key={line.key} className="border-b border-[#999]">
+      <tbody>{lines.map(line => <Fragment key={line.key}><tr className={line.corrected ? undefined : 'border-b border-[#999]'}>
         <td className="py-1 pr-2">{line.test}</td>
         <td className={line.text ? 'py-1 pr-2 font-semibold whitespace-pre-line' : 'py-1 pr-2 font-semibold'}>{line.value}{line.unit ? ` ${line.unit}` : ''}</td>
         <td className="py-1 pr-2">{line.range ?? ''}</td>
         <td className="py-1">{line.flag === 'normal' || line.flag === 'unknown' ? '' : FLAG_WORDS[line.flag]}</td>
-      </tr>)}</tbody>
+      </tr>{line.corrected ? <tr className="border-b border-[#999]"><td colSpan={4} className="pb-1 font-semibold">{line.corrected}</td></tr> : null}</Fragment>)}</tbody>
     </table>
   </div>
 }

@@ -4503,3 +4503,19 @@ coordinator's points on health#460.
   The refusal of an amount goes once it is typed again, and an amount that didn't come as a number reads "No amount".
 - **A bill's card in Payments** puts how many before the name, as everywhere else: "2 × Strip of 10".
 - **Tests:** `BillingPayments.test.tsx`, `Pricing.test.tsx`.
+
+## 2027-01-01: printed papers
+
+- **A paper that wasn't printed says so on the page:** receipts (the bill, a sale, Take payment), Health ID slips, laboratory
+  labels and results, a result in a consultation, the Outreach slip, the call list and the wristband. The words are those
+  that prescriptions have: "Not printed. Print it again.", or that its tab was closed before the paper was ready.
+- **Outreach:** where a slip with a claim code wasn't printed, the page asks again to write the code down, and holds Back
+  again. Until now it took every slip as printed.
+- **A corrected result** says so on its paper, and on the laboratory's page: "Corrected result: replaces the one released on …".
+- **The Health ID card on paper** has the person's allergies whole under it, where its front has room for one or says "See
+  list", and says there if they come from the old account. It prints in its own colours in either theme, also where the
+  browser leaves out backgrounds, so that its letters and its QR code can be read.
+- **Code:** `print/notPrinted.tsx` (new), `print/printPaper.ts`, `print.css`, `laboratory/labPrint.tsx`, `clinicalPrint.tsx`,
+  `labRevisions.tsx`, `HealthIdCard.tsx`.
+- **Tests:** `notPrinted.test.tsx` (new), `printPaper.test.ts`, `print-css.test.ts`, `CardHealthDetails.test.tsx`, and those
+  of each page that prints. Fictional data only.

@@ -560,9 +560,9 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const printResult = (): ResultPrint => {
     const job = startPaper('lab-result')
     return {
-      print: (test, lines) => print('lab-result', (
+      print: (test, lines, tell) => print('lab-result', (
         <LabResultPaper facility={chart.facilityName} patient={paperPatient(chart.facts)} test={test} lines={lines} printedAt={printedAt()} />
-      ), job),
+      ), job, tell),
       cancel: job.cancel,
     }
   }

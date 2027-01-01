@@ -23,6 +23,7 @@ import { Receipt } from './Receipt'
 import { billReadSince, findPayment, findSent, forgetUnanswered, holdUnanswered, notShownYet, unansweredOn, type Attempt } from './unanswered'
 import { useBillRead } from './useBillRead'
 import { useCommerceRead } from './useCommerceRead'
+import { useNotPrinted } from '../../../print/notPrinted'
 import { printReceipt } from '../../../print/printPaper'
 
 const METHOD_ICON: Readonly<Record<PaymentMethod, Icon>> = {
@@ -174,6 +175,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const read = useBillRead(facilityId ? `bill:${facilityId}:${billId}` : null, signal => commerce.bill(facilityId!, billId, signal), 'billId' in given ? null : given)
   const bill: Bill | null = read.data ?? ('billId' in given ? null : given)
   const [stage, setStage] = useState<Stage>(() => facilityId && unansweredOn(facilityId, billId).length > 0 ? { kind: 'unknown' } : { kind: 'form' })
+  const { tell: tellPrint, notPrinted } = useNotPrinted()
   const [saving, setSaving] = useState(false)
   /** The payment is on its way; the readings after it (`saving` too) are only readings. */
   const [sending, setSending] = useState(false)
@@ -490,7 +492,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
 
   let footer
   if (stage.kind === 'receipt') footer = <>
-    {stage.method === 'hmo' || stage.reading !== 'done' ? null : <Button icon={Printer} onClick={event => { if (!justShown()) printReceipt(event.currentTarget) }}>Print</Button>}
+    {notPrinted}
+    {stage.method === 'hmo' || stage.reading !== 'done' ? null : <Button icon={Printer} onClick={event => { if (!justShown()) printReceipt(event.currentTarget, 'receipt', tellPrint()) }}>Print</Button>}
     <Button variant="primary" onClick={leave} disabled={changeToCome}>Done</Button>
   </>
   else if (stage.kind === 'unknown') footer = <>
