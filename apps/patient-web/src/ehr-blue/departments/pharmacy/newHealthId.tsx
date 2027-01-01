@@ -232,6 +232,14 @@ export function useAskBeforeNext(next = LEAVE, onlyHere = '') {
   const { question, registrations } = unfinished
   const left = Boolean(question || onlyHere || registrations.length)
   useAskBeforeLeaving(left, go => setGoing({ to: LEAVE, go }))
+  // Closing the tab or loading the page again can't be asked about here: the browser asks, in its own words.
+  const keeps = onlyHere !== ''
+  useEffect(() => {
+    if (!keeps) return undefined
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [keeps])
   const sheet = <ConfirmSheet open={going !== null} onClose={() => setGoing(null)} title={`${going?.to ?? next}?`} confirmLabel={going?.to ?? next}
     effect={<span role="status" className="[overflow-wrap:anywhere]">{question || onlyHere || (registrations.length ? 'Not everything here is finished.' : 'Everything here is finished.')}</span>}
     // The next one starts with nothing of this one; a page that is left takes this with it.

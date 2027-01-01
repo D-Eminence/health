@@ -24,7 +24,7 @@ import { ItemCover, PaymentStep, usePaymentSettings } from './pointOfCare'
 import { Breakable } from './PharmacyQueue'
 import { drugFormFromCatalogue, summaryOf } from './pocFields'
 import { useAskBeforeNext } from './newHealthId'
-import { DIRECTION_WORDS, DIRECTIONS_ONLY_HERE, hasDirections, medicinesSold, MedicineList, NO_DIRECTIONS, OnlyCopyNote, PrintOrShare, typedDirections, type Directions } from './printOrShare'
+import { DIRECTION_WORDS, DIRECTIONS_ONLY_HERE, hasDirections, isMedicine, medicinesSold, MedicineList, NO_DIRECTIONS, OnlyCopyNote, PrintOrShare, typedDirections, type Directions } from './printOrShare'
 import { GiveHealthId, SALE_CHANGED, SALE_MOVED, SALE_UNDER_NAME } from './saleAfter'
 import {
   checkOutside, EMPTY_OUTSIDE, normalizeHealthId, normalizePhone, outsideBox, OutsideFields, outsideOrder, phoneError, PickCard, Stepper, useAttemptKey,
@@ -121,12 +121,22 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
   const [listKept, setListKept] = useState<string | null>(null)
   const keyFor = useAttemptKey()
   const stillUnsure = useStillUnsure()
+  /** The order whose answer was lost, by all of it but the directions: it is that order that is sent again. */
+  const unanswered = useRef<{ readonly sale: string; readonly order: WalkInOrder } | null>(null)
   const photoUpload = useOrderPhotoUpload(facilityId)
 
   // The search has focus as the counter opens, before the frame's own page-change focus looks.
   useLayoutEffect(() => { document.getElementById(SEARCH_ID)?.focus() }, [])
 
   const canSaveSetup = permissions.includes('billing.settings.manage')
+  // Another page loses the basket. That is asked about where directions were typed, and where this page itself sends the
+  // administrator to Payment setup.
+  const typed = lines.some(line => typedDirections(line).length > 0)
+  const asksFirst = stage === 'basket' && lines.length > 0 && (typed || (settings?.version === 0 && canSaveSetup))
+  const { sheet: leaving } = useAskBeforeNext(undefined, !asksFirst ? '' : sending || sendAgain
+    ? `We don’t know yet if this sale was made.${typed ? ' The directions you typed are only on this page.' : ''}`
+    : `This sale isn’t made yet. If you leave now, it is lost${typed ? ', with the directions you typed' : ''}.`)
+
   const count = lines.reduce((sum, line) => sum + line.quantity, 0)
   const total = lines.reduce((sum, line) => sum + line.item.prices.cashKobo * line.quantity, 0)
   const cashier = settings?.wherePaid === 'cashier' || !permissions.includes('billing.payment.record')
@@ -195,10 +205,16 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
     const badPhone = healthId ? null : phoneError(customer.phone)
     if (badPhone) { setCustomerOpen('details'); setDetailsError({ box: 'phone', words: badPhone }); focus('sell-phone'); return }
     setSending(true); setSendError(''); setSendAgain(false); setOff(false)
-    const key = keyFor(JSON.stringify([facilityId, order]))
-    const result = await commerce.pharmacyWalkIn(facilityId, order, key)
+    // Only directions typed since an answer was lost: the same order goes again, so the sale can't be made twice. They are
+    // on the Medicine list all the same.
+    const sold = JSON.stringify([facilityId, { ...order, items: lines.map(line => [line.item.id, line.quantity]) }])
+    const sent = unanswered.current?.sale === sold ? unanswered.current.order : order
+    const key = keyFor(JSON.stringify([facilityId, sent]))
+    const result = await commerce.pharmacyWalkIn(facilityId, sent, key)
     setSending(false)
     const unsure = stillUnsure(key, result)
+    if (unsure) unanswered.current = { sale: sold, order: sent }
+    else if (unanswered.current?.sale === sold) unanswered.current = null
     if (!result.ok) {
       if (unsure) { setSendError(reasonOf(result)); setSendAgain(true); return }
       if (result.notAvailable) { setOff(true); return }
@@ -221,6 +237,7 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
   function startAgain() {
     // The next sale is a new one, even if it is typed exactly like this one: its own Idempotency-Key.
     keyFor.next()
+    unanswered.current = null
     if (prescription) photoUpload.release(prescription.photo)
     setListKept(null)
     setLines([]); setCustomer(NO_CUSTOMER); setCustomerOpen('none'); setHidError(''); setDetailsError(null); setPrescription(null); setSale(null)
@@ -232,11 +249,11 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
   // screen, which it never replaces; nor a newer copy of the same sale.
   const sameSale = (bill: Bill) => setSale(current => current?.id === bill.id ? newerBill(current, bill) : current)
   const medicines = sale ? medicinesSold(sale, lines) : []
-  const list = { medicines, prescription, kept: sale !== null && listKept === sale.id, onKept: () => setListKept(sale?.id ?? null) }
+  const list: SaleList = { medicines, prescription, kept: sale !== null && listKept === sale.id, onKept: () => setListKept(sale?.id ?? null) }
   if (sale && stage === 'pay') return <PayStage facilityId={facilityId} sale={sale} settings={settings} permissions={permissions}
     paying={paying} onPayingChange={setPaying} list={list} onSettings={settingsRead.replace} onSale={sameSale} onStartAgain={startAgain}
     onCleared={() => { setStage('handover'); focus('sell-handover-title') }} />
-  if (sale && stage === 'handover') return <HandOverStage facilityId={facilityId} sale={sale} lines={lines} permissions={permissions}
+  if (sale && stage === 'handover') return <HandOverStage facilityId={facilityId} sale={sale} lines={lines} list={list} permissions={permissions}
     onSale={next => { const bill = newerBill(sale, next); setSale(bill); if (!billCleared(bill)) { setStage('pay'); focus('sell-pay-title') } }} onHandedOver={bill => { setSale(bill); setStage('done'); focus('sell-done-title') }} />
   if (sale && stage === 'done') return <DoneStage facilityId={facilityId} sale={sale} settings={settings} list={list}
     onSale={sameSale} onNext={startAgain} />
@@ -318,6 +335,7 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
         if (entry) addLine(entry)
         focus(SEARCH_ID)
       }} />
+    {leaving}
   </div>
 }
 
@@ -376,7 +394,6 @@ function BasketLine({ line, onChange, onRemove }: { readonly line: Line; readonl
   const id = `sell-line-${line.item.id}`
   const [directions, setDirections] = useState(typedDirections(line).length > 0)
   const focus = useFocusById()
-  const medicine = line.item.kind === 'drug' || line.item.prescriptionOnly
   const box = (part: keyof Directions, most: number, example: string, className?: string) => <Field label={DIRECTION_WORDS[part]} htmlFor={`${id}-${part}`} optional className={className}>
     <Input id={`${id}-${part}`} value={line[part]} maxLength={most} autoComplete="off" placeholder={example} className="h-11" onChange={event => onChange({ [part]: event.target.value })} />
   </Field>
@@ -392,12 +409,12 @@ function BasketLine({ line, onChange, onRemove }: { readonly line: Line; readonl
     <div className="flex flex-wrap items-center justify-between gap-2">
       <Stepper id={`${id}-qty`} label={name} value={line.quantity} max={mostOf(line)} onChange={quantity => onChange({ quantity })} />
       <div className="flex items-center gap-1">
-        {medicine && !directions ? <Button variant="ghost" size="sm" className="max-sm:h-11" aria-label={`Directions: ${name}`}
+        {isMedicine(line.item) && !directions ? <Button variant="ghost" size="sm" className="max-sm:h-11" aria-label={`Directions: ${name}`}
           onClick={() => { setDirections(true); focus(`${id}-dose`) }}>Directions</Button> : null}
         <Button variant="ghost" icon={Trash2} aria-label={`Remove ${name}`} className="!w-11 !px-0 text-ink-3" onClick={onRemove} />
       </div>
     </div>
-    {directions ? <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">
+    {directions ? <div role="group" aria-label={`Directions: ${name}`} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] items-end gap-2">
       {box('dose', LIMITS.dose, '1 tablet')}
       {box('frequency', LIMITS.frequency, 'Twice daily')}
       {box('more', LIMITS.directionsMore, 'After food, for 5 days', 'col-span-full')}
@@ -532,10 +549,7 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
     {sale.status === 'void' ? <CancelledNote /> : refundedSale(sale) ? <RefundedNote canCancel={permissions.includes('billing.bill.adjust')} /> : settings ? <PaymentStep key={sale.id} facilityId={facilityId} summary={summaryOf(sale)} settings={settings} permissions={permissions}
       subject={null} verb="hand over" headingId="sell-payment" held={sale} onBill={onSale} onCleared={onCleared} counterSale />
       : <NotSwitchedOn />}
-    {onlyHere ? <>
-      <OnlyCopyNote kept={list.kept} next={next} />
-      <PrintOrShare sale={sale} list={<MedicineList sale={sale} medicines={list.medicines} prescription={list.prescription} facility={{ name: facility?.name }} />} onKept={list.onKept} />
-    </> : null}
+    {onlyHere ? <ListOnly sale={sale} list={list} facilityName={facility?.name} next={next} /> : null}
     <FormActions sticky={false} align="start">
       {waiting ? <Button icon={Plus} onClick={() => ask(onStartAgain)}>New sale</Button> : <Button variant="ghost" onClick={() => void leave()}>Start again</Button>}
     </FormActions>
@@ -563,8 +577,8 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
  * is a new request; one someone else already handed over is finished. After a lost answer it is read again too: handed over
  * already, it is finished; else the next press is the same request, or a new one where the sale changed.
  */
-function HandOverStage({ facilityId, sale, lines, permissions, onSale, onHandedOver }: {
-  readonly facilityId: string; readonly sale: Bill; readonly lines: readonly Line[]; readonly permissions: readonly string[]
+function HandOverStage({ facilityId, sale, lines, list, permissions, onSale, onHandedOver }: {
+  readonly facilityId: string; readonly sale: Bill; readonly lines: readonly Line[]; readonly list: SaleList; readonly permissions: readonly string[]
   readonly onSale: (bill: Bill) => void; readonly onHandedOver: (bill: Bill) => void
 }) {
   const [busy, setBusy] = useState(false)
@@ -573,7 +587,13 @@ function HandOverStage({ facilityId, sale, lines, permissions, onSale, onHandedO
   const [off, setOff] = useState(false)
   const [key, setKey] = useState(() => crypto.randomUUID())
   const stillUnsure = useStillUnsure()
+  const { facility } = useDeptAccess()
   const may = permissions.includes('pharmacy.dispensing.create')
+  const onlyHere = hasDirections(list.medicines)
+  /** It can't be finished here, or not at once: the Medicine list is offered here, as the page that would offer it may never come. */
+  const listHere = onlyHere && (!may || off || error !== '')
+  const { sheet } = useAskBeforeNext(undefined, !onlyHere || list.kept ? '' : listHere ? DIRECTIONS_ONLY_HERE
+    : 'The directions you typed are only on this page. Press Handed over first, then print or share the Medicine list.')
   async function handOver() {
     if (busy) return
     setBusy(true); setError(''); setOff(false)
@@ -616,6 +636,8 @@ function HandOverStage({ facilityId, sale, lines, permissions, onSale, onHandedO
       <Button variant="primary" size="lg" icon={PackageCheck} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={() => void handOver()}>
         {busy ? 'Recording…' : 'Handed over'}</Button>
     </FormActions> : <Alert intent="info" title="A pharmacist hands it over">Your role can’t hand over medicines. Ask a pharmacist to finish this sale.</Alert>}
+    {listHere ? <ListOnly sale={sale} list={list} facilityName={facility?.name} /> : null}
+    {sheet}
   </div>
 }
 
@@ -623,6 +645,17 @@ function HandOverStage({ facilityId, sale, lines, permissions, onSale, onHandedO
 interface SaleList {
   readonly medicines: ReturnType<typeof medicinesSold>; readonly prescription: OutsideDraft | null
   readonly kept: boolean; readonly onKept: () => void
+}
+
+/** The Medicine list to print or share before there is a receipt, with what is lost without it. `next`: the button that would lose it. */
+function ListOnly({ sale, list, facilityName, next }: {
+  readonly sale: Bill; readonly list: SaleList; readonly facilityName: string | undefined; readonly next?: string
+}) {
+  return <>
+    <OnlyCopyNote kept={list.kept} next={next} />
+    <PrintOrShare sale={sale} onKept={list.onKept}
+      list={<MedicineList sale={sale} medicines={list.medicines} prescription={list.prescription} facility={{ name: facilityName }} />} />
+  </>
 }
 
 /**

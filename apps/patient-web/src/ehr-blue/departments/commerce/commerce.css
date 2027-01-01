@@ -3,6 +3,8 @@
  * printer, whatever the screen's theme. Everything else (the frame, the drawer, its buttons) is left off the paper. The
  * page has no margin (print.css: so the browser prints no web address round it), so the receipt's padding is its margin.
  */
+/* What a slip's PDF says where its font lacks a letter: filled by print/paperPdf.ts, and never an empty line before. */
+[data-receipt-print] [data-pdf-lost] { display: none; }
 @media print {
   body:has([data-receipt-print]) * { visibility: hidden !important; }
   /* As specific as the rule above, and after it, so the paper itself shows (a bare [data-receipt-print] is less specific

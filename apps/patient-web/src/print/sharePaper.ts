@@ -8,6 +8,9 @@ import { paperTitle } from './paperPages'
  * to whom, or whether, it was sent. Where a device or browser can't share a file, the PDF is saved on it instead.
  */
 
+/** How long a PDF saved on this device can still be fetched from this page: a phone may first ask whether to save it. */
+const SAVE_MS = 60_000
+
 /** Whether this browser can hand a PDF to the device's own share list. */
 export function canSharePdf(files: File[] = [new File(['%PDF-'], 'paper.pdf', { type: 'application/pdf' })]): boolean {
   if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false
@@ -25,10 +28,11 @@ export async function paperFile(root: Element, paper: PaperPrint, name: string):
  * What became of a file to share:
  *  - `shared`: an app was picked. What it did with the file only the person at it can see.
  *  - `closed`: the share list was closed with nothing picked.
+ *  - `open`: pressed while the share list is open already.
  *  - `press-again`: a browser opens the list only shortly after a press, and making the PDF took longer. It is ready now.
- *  - `saved`: this device can't share a file, so it was saved on it.
+ *  - `saved`: this device can't share a file, so the browser was given it to save.
  */
-export type ShareOutcome = 'shared' | 'closed' | 'press-again' | 'saved'
+export type ShareOutcome = 'shared' | 'closed' | 'open' | 'press-again' | 'saved'
 
 /** Opens the device's share list with the file. `justPressed`: the file was ready, so nothing came between the press and this. */
 export async function shareFile(file: File, justPressed: boolean): Promise<ShareOutcome> {
@@ -38,11 +42,11 @@ export async function shareFile(file: File, justPressed: boolean): Promise<Share
       return 'shared'
     } catch (caught) {
       const name = caught instanceof Error || caught instanceof DOMException ? caught.name : ''
-      // InvalidStateError: a share list is open already.
-      if (name === 'AbortError' || name === 'InvalidStateError') return 'closed'
+      if (name === 'AbortError') return 'closed'
+      if (name === 'InvalidStateError') return 'open'
       if (name === 'NotAllowedError' && !justPressed) return 'press-again'
     }
   }
-  saveFile(file, file.name)
+  saveFile(file, file.name, SAVE_MS)
   return 'saved'
 }

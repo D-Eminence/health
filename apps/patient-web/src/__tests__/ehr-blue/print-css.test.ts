@@ -91,6 +91,14 @@ describe('print without a web address', () => {
       .toContain("body:has([data-receipt-print='']):not(:has([data-print-chosen])) [data-receipt-print='health-id'] { display: none !important; }")
   })
 
+  it('prints the receipt alone with the browser’s own Print where a Medicine list is there too, and the list alone over a slip', () => {
+    const css = read('ehr-blue/departments/commerce/commerce.css').replace(/\s+/g, ' ')
+    expect(css).toContain("body:has([data-receipt-print='']):not(:has([data-print-chosen])) [data-receipt-print='medicine-list'],"
+      + " body:has([data-receipt-print='medicine-list']):not(:has([data-print-chosen])) [data-receipt-print='health-id'] { display: none !important; }")
+    // Words for a PDF that lacks a letter: no empty line on the page or on paper before (print/paperPdf.ts fills it).
+    expect(css).toContain('[data-receipt-print] [data-pdf-lost] { display: none; }')
+  })
+
   it('shows the print-only header in print alone', () => {
     const ehr = readFileSync(resolve(here, '../../../../../packages/ui/src/ehr/ehr.css'), 'utf8')
     expect(ehr).toMatch(/\.hid-ehr\.hid-ehr-print-only\s*\{\s*display:\s*none;\s*\}/)
