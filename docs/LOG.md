@@ -4260,3 +4260,31 @@ coordinator's points of 29 December.
   5,000 made-up forms of old allergies, of which no text may be lost or become
   a none), `OldTextsThatSayNone.test.ts` (every text spelled out),
   `ShareRecords.test.tsx`. Fictional data only.
+
+## 2027-01-01: the health form shows what was saved in another place before it is replaced
+
+Branch `feature/health-form-two-places`. Website only. Lane D's and the
+coordinator's points on health#460.
+
+- **Changed in two places.** Where the same answer was changed here and
+  somewhere else, the other text stands under the box, whole, with what a save
+  now does to it: "Saved somewhere else: “…”. If you save now, your text
+  replaces it." The line is read with its box and goes once it isn't true any
+  more. A second quick press on Save, or Enter held down, replaces nothing.
+- **"I have none" and an allergy saved somewhere else.** The box shows that
+  allergy, and "An allergy was saved from another place. It is shown now."
+  stands at the heading, where the focus goes.
+- **While a save is on its way** nothing in the form can be changed. After any
+  answer, and after none, it can be again. Where no answer came, the page says
+  that it can't tell if this was saved.
+- **The latest is read after a refusal.** The boxes can be written in meanwhile,
+  and what is typed stays. If it can't be read, the page says so.
+- **The question before a save that replaces an old text by nothing** says what
+  happens to the old list, and **Go back** is the blue button.
+- **The tick "I have written every allergy I have."** has two messages: one for
+  an empty box, one for a box with something in it.
+- An old blood group or genotype that isn't one of the choices ("0+") is said
+  under the choice, and an old text keeps every kind of line break.
+- **Tests:** `HealthFormTwoPlaces.test.tsx` (new), `CardHealthDetails.test.tsx`,
+  `HealthEmergencyLaunch.test.tsx`, `ParityB3Api.test.ts`. Looked at in Chromium
+  and WebKit at 320, 390 and 1280 px. Fictional data only.
