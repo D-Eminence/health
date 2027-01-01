@@ -49,6 +49,9 @@ describe('Verify your NIN, on the profile', () => {
     // The date of birth starts from the profile's, so most people only type the number; it can be changed.
     expect((screen.getByLabelText('Date of birth, as on your NIN') as HTMLInputElement).value).toBe('1991-03-04')
     expect(button.disabled).toBe(false)
+    // The browser itself refuses a year typed as "90", so no NIN check is spent on it: exactly one is sent below.
+    fireEvent.change(screen.getByLabelText('Date of birth, as on your NIN'), { target: { value: '0090-04-12' } })
+    await press(button)
     fillDateOfBirth()
     await press(button)
 

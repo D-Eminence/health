@@ -1995,12 +1995,42 @@ export interface OutreachSensitiveTestInput {
   consentNoticeVersion: string | null
 }
 
-/** A saved sensitive test: what was sent, with its own version and when it was recorded and last changed. */
+/** What a reactive or positive result's follow-up can still miss, in Outreach's own order (hid-system#447). */
+export type OutreachFollowUpField = 'resultGivenInPerson' | 'posttestCounselled' | 'referredTo'
+
+/**
+ * A saved sensitive test: what was sent, with its own version and when it was recorded and last changed. An Outreach that
+ * serves "Follow-up needed" (hid-system#447) also says whether its follow-up is still to be recorded, and what of it.
+ * Answered only: a save carrying either is refused (400), so a save is always built from the fields of the input.
+ */
 export interface OutreachSensitiveTest extends OutreachSensitiveTestInput {
   version?: number
   recordedAt?: string
   recordedByMembershipId?: string
   updatedAt?: string
+  followUpNeeded?: boolean
+  followUpMissing?: readonly OutreachFollowUpField[]
+}
+
+/**
+ * One person on "Follow-up needed" (hid-system#447): someone whose reactive or positive result is saved with its follow-up
+ * not recorded yet. It never says which test, the result, or how many. Kept in the page's memory only, never on the device.
+ */
+export interface OutreachFollowUp {
+  readonly caseId: string
+  readonly fullName: string
+  readonly ageYears: number | null
+  readonly phone: string | null
+  readonly campaignId: string | null
+  /** When the earliest of their unfinished results reached Health ID. */
+  readonly waitingSince: string
+  readonly missing: readonly OutreachFollowUpField[]
+}
+/** A page of "Follow-up needed", longest waiting first: `total` counts everyone waiting, `nextCursor` only when more are left. */
+export interface OutreachFollowUpPage {
+  readonly items: readonly OutreachFollowUp[]
+  readonly total: number
+  readonly nextCursor?: string
 }
 
 /**
@@ -2593,6 +2623,8 @@ export const PROVIDER_ENROLLMENT_START_TIMEOUT_MS = 35_000
 const OUTREACH_HEALTH_ID_TIMEOUT_MS = 40_000
 const OUTREACH_UNVERIFIED_HEALTH_ID_TIMEOUT_MS = 45_000
 const OUTREACH_SCREENING_READ_TIMEOUT_MS = 10_000
+/** Outreach may hold a read of "Follow-up needed" for 8 seconds before it says it is busy: its answer is waited for. */
+const OUTREACH_FOLLOW_UPS_TIMEOUT_MS = 15_000
 
 export const providerEnrollmentApi = {
   /**
@@ -3585,6 +3617,20 @@ export const staffApi = {
       path: `/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/sensitive-tests`, body: { tests },
       headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': write.idempotencyKey,
         ...(write.version !== undefined && write.version !== null ? { 'If-Match': `"${write.version}"` } : {}) } }),
+  /**
+   * "Follow-up needed" (hid-system#447): the people whose sensitive result still has its follow-up to be recorded, longest
+   * waiting first, a page at a time, or one campaign's. Read with outreach.sensitive-test.read, only when a person opens the
+   * list or asks for it again, and tried once: trying again after a 503 is left to them. An Outreach before it answers 404.
+   */
+  outreachFollowUps: async (facilityId: string, query: { campaignId?: string; limit?: number; before?: string } = {}, signal?: AbortSignal): Promise<OutreachFollowUpPage> => {
+    const page = await client.get<OutreachFollowUpPage>('/api/v1/outreach/sensitive-follow-ups', {
+      headers: facilityHeaders(facilityId), query: { campaignId: query.campaignId, limit: query.limit, before: query.before }, signal, dedupe: false,
+      retry: NO_RETRY, timeoutMs: OUTREACH_FOLLOW_UPS_TIMEOUT_MS })
+    if (!Array.isArray(page?.items) || page.items.some(item => !item || typeof item.caseId !== 'string')) {
+      throw new Error('The follow-up list answered in a shape this page does not read.')
+    }
+    return page
+  },
 
   /**
    * Assisted Health ID (outreach-api 0119, proposed; each way ships on its own): a code sent to the email the person gives

@@ -48,8 +48,8 @@ function choose(name: string, value: string) {
   fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
 }
 
-function type(name: string | RegExp, value: string, role: 'textbox' | 'spinbutton' = 'textbox') {
-  fireEvent.change(screen.getByRole(role, { name }), { target: { value } })
+function type(name: string | RegExp, value: string) {
+  fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } })
 }
 
 describe('the list', () => {
@@ -192,7 +192,7 @@ describe('the create form', () => {
     const service = screen.getByRole('combobox', { name: 'Service charge' }) as HTMLSelectElement
     expect(service.options[0]!.textContent).toBe('Select…')
     expect(service.options[1]!.textContent).toBe('Fictional consultation · active · 213c40')
-    expect((screen.getByRole('spinbutton', { name: 'Service quantity' }) as HTMLInputElement).value).toBe('1')
+    expect((screen.getByRole('textbox', { name: 'Service quantity' }) as HTMLInputElement).value).toBe('1')
     expect(screen.getByRole('textbox', { name: 'Unique charge reference (order / service ID)' })).toBeDefined()
     expect(screen.getByRole('button', { name: 'Save record' }).getAttribute('type')).toBe('submit')
   })
@@ -201,7 +201,7 @@ describe('the create form', () => {
     renderSample('patient-billing')
     fireEvent.click(screen.getByRole('button', { name: 'Create record' }))
     choose('Patient', 'sample-patient-2')
-    type('Service quantity', '', 'spinbutton')
+    type('Service quantity', '')
     fireEvent.click(screen.getByRole('button', { name: 'Save record' }))
 
     expect(screen.getAllByText('Complete this field.')).toHaveLength(3)
@@ -213,7 +213,7 @@ describe('the create form', () => {
     choose('Service charge', 'Specialist consultation')
     expect(service.hasAttribute('aria-invalid')).toBe(false)
     expect(screen.getAllByText('Complete this field.')).toHaveLength(2)
-    type('Service quantity', '2', 'spinbutton')
+    type('Service quantity', '2')
     type('Unique charge reference (order / service ID)', 'SERVICE-009')
     fireEvent.click(screen.getByRole('button', { name: 'Save record' }))
 
@@ -241,7 +241,7 @@ describe('the create form', () => {
     expect(screen.queryByRole('combobox', { name: 'Patient' })).toBeNull()
     const labels = [...document.querySelectorAll('form label')].map(label => label.textContent)
     expect(labels).toEqual(['Item name *', 'Category *', 'Base unit *', 'Units per pack *', 'Reorder threshold *'])
-    expect((screen.getByRole('spinbutton', { name: 'Units per pack' }) as HTMLInputElement).value).toBe('1')
+    expect((screen.getByRole('textbox', { name: 'Units per pack' }) as HTMLInputElement).value).toBe('1')
     fireEvent.click(screen.getByRole('button', { name: 'Back to list' }))
     expect(heading().textContent).toBe('Stock')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Create record' }))
@@ -321,9 +321,9 @@ describe('the record view', () => {
     const form = document.querySelector('.hid-ehr-dept-action-form') as HTMLElement
     fireEvent.click(within(form).getByRole('button', { name: 'Record simulated payment' }))
     expect(within(form).getAllByText('Complete this field.')).toHaveLength(3)
-    expect(document.activeElement).toBe(within(form).getByRole('spinbutton', { name: 'Amount (currency units)' }))
+    expect(document.activeElement).toBe(within(form).getByRole('textbox', { name: 'Amount (currency units)' }))
 
-    type('Amount (currency units)', '6000', 'spinbutton')
+    type('Amount (currency units)', '6000')
     choose('Method', 'Cash')
     type('Unique transaction reference', 'TX-9')
     fireEvent.click(within(form).getByRole('button', { name: 'Record simulated payment' }))
@@ -331,13 +331,36 @@ describe('the record view', () => {
     expect(within(form).getByText('Correct the issue or retry using the same button. No success is reported until saved.')).toBeDefined()
     expect(statusBadge()).toBe('issued')
 
-    type('Amount (currency units)', '5000', 'spinbutton')
+    type('Amount (currency units)', '5000')
     fireEvent.click(within(form).getByRole('button', { name: 'Record simulated payment' }))
     expect(document.querySelector('.hid-ehr-dept-action-form')).toBeNull()
     expect(statusBadge()).toBe('paid')
     expect(savedFacts()).toMatchObject({ Amount: '5000', Method: 'Cash', Reference: 'TX-9', Total: '500000', Paid: '500000', Due: '0' })
     expect(actionButtons().map(button => button.textContent)).toEqual(['Refund payment'])
     expect(screen.getByText(/ · issued · Record simulated payment$/)).toBeDefined()
+  })
+
+  it('keeps a number as it was typed: “2,5” is never 25, and nothing but a number is recorded', () => {
+    renderSample('patient-billing')
+    openRecord('DEMO-2')
+    fireEvent.click(screen.getByRole('button', { name: 'Record simulated payment' }))
+    const form = document.querySelector('.hid-ehr-dept-action-form') as HTMLElement
+    choose('Method', 'Cash')
+    type('Unique transaction reference', 'TX-9')
+    const amount = within(form).getByRole('textbox', { name: 'Amount (currency units)' }) as HTMLInputElement
+    expect(amount.getAttribute('inputmode')).toBe('decimal')
+    for (const typed of ['2,5', '1,250', '1,250.00', '12 50', '5000 naira', '½', 'x']) {
+      type('Amount (currency units)', typed)
+      fireEvent.click(within(form).getByRole('button', { name: 'Record simulated payment' }))
+      expect(amount.value, typed).toBe(typed)
+      expect(within(form).getByText('Enter a number with no comma or space, like 1250 or 2.5.'), typed).toBeDefined()
+      expect(document.activeElement, typed).toBe(amount)
+      expect(statusBadge(), typed).toBe('issued')
+    }
+    // Pasted, with spaces round it and a mark that can't be seen: the number alone is recorded.
+    type('Amount (currency units)', ' 5000\u200e ')
+    fireEvent.click(within(form).getByRole('button', { name: 'Record simulated payment' }))
+    expect(savedFacts()).toMatchObject({ Amount: '5000', Paid: '500000', Due: '0' })
   })
 
   it('asks before a consequential action; Cancel and Escape change nothing', () => {
@@ -377,7 +400,7 @@ describe('the record view', () => {
     renderSample('patient-billing')
     openRecord('DEMO-1')
     fireEvent.click(screen.getByRole('button', { name: 'Refund payment' }))
-    type('Refund amount', '1000', 'spinbutton')
+    type('Refund amount', '1000')
     type('Reason', 'Overpaid (fictional)')
     fireEvent.click(within(document.querySelector('.hid-ehr-dept-action-form') as HTMLElement).getByRole('button', { name: 'Refund payment' }))
     const dialog = screen.getByRole('alertdialog', { name: 'Refund payment?' })
@@ -399,11 +422,11 @@ describe('the record view', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Consume / adjust stock' }))
     const form = document.querySelector('.hid-ehr-dept-action-form') as HTMLElement
     choose('Batch', 'DEMO-LOT')
-    type('Signed unit change', '-100', 'spinbutton')
+    type('Signed unit change', '-100')
     type('Reason', 'Count (fictional)')
     fireEvent.click(within(form).getByRole('button', { name: 'Consume / adjust stock' }))
     expect(within(form).getByRole('alert').textContent).toBe('Adjustment must use whole units and cannot create negative stock.')
-    type('Signed unit change', '-4', 'spinbutton')
+    type('Signed unit change', '-4')
     fireEvent.click(within(form).getByRole('button', { name: 'Consume / adjust stock' }))
     expect(screen.getByText('DEMO-LOT · 90 units · expires 2030-01-01')).toBeDefined()
     expect(statusBadge()).toBe('active')
@@ -492,7 +515,7 @@ describe('the viewer\'s design permission', () => {
     renderSample('patient-billing')
     openRecord('DEMO-2')
     fireEvent.click(screen.getByRole('button', { name: 'Record simulated payment' }))
-    type('Amount (currency units)', '5000', 'spinbutton')
+    type('Amount (currency units)', '5000')
     choose('Method', 'Cash')
     type('Unique transaction reference', 'TX-DEMO-9')
     fireEvent.click(within(document.querySelector('.hid-ehr-dept-action-form') as HTMLElement).getByRole('button', { name: 'Record simulated payment' }))
@@ -558,14 +581,14 @@ describe('the design\'s refusals', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create record' }))
     choose('Patient', 'sample-patient-2')
     choose('Service charge', 'General consultation')
-    type('Service quantity', '0', 'spinbutton')
+    type('Service quantity', '0')
     type('Unique charge reference (order / service ID)', 'SERVICE-002')
     save()
     expect(refusal()).toBe('Quantity must be greater than zero.')
     expect(screen.getByText('Correct the issue or retry using the same button. No success is reported until saved.')).toBeDefined()
     expect(heading().textContent).toBe('New patient billing')
 
-    type('Service quantity', '1', 'spinbutton')
+    type('Service quantity', '1')
     save()
     expect(refusal()).toBe('This service event has already been charged.')
     type('Unique charge reference (order / service ID)', 'SERVICE-010')
@@ -596,8 +619,8 @@ describe('the design\'s refusals', () => {
     type('Item name', 'Fictional Bandage')
     choose('Category', 'Consumable')
     type('Base unit', 'roll')
-    type('Units per pack', '0', 'spinbutton')
-    type('Reorder threshold', '5', 'spinbutton')
+    type('Units per pack', '0')
+    type('Reorder threshold', '5')
     save()
     expect(refusal()).toBe('Pack size must be positive and reorder threshold cannot be negative.')
     stock.unmount()
@@ -606,7 +629,7 @@ describe('the design\'s refusals', () => {
     renderSample('services', { editable: true })
     openRecord('Malaria test')
     fireEvent.click(screen.getByRole('button', { name: 'Edit record' }))
-    type('Price', '-1', 'spinbutton')
+    type('Price', '-1')
     save('Save changes')
     expect(refusal()).toBe('Service price cannot be negative.')
     expect(screen.getByRole('button', { name: 'Cancel editing' })).toBeDefined()
@@ -619,22 +642,22 @@ describe('the design\'s refusals', () => {
     renderSample('insurance')
     openRecord('2a6f15aa')
     fireEvent.click(screen.getByRole('button', { name: 'Record payer decision' }))
-    type('Approved amount', '6000', 'spinbutton')
+    type('Approved amount', '6000')
     type('Local fixture decision', 'Approved (fictional)')
     save('Record payer decision')
     expect(refusal()).toBe('Approval exceeds invoice total.')
-    type('Approved amount', '5000', 'spinbutton')
+    type('Approved amount', '5000')
     save('Record payer decision')
     expect(statusBadge()).toBe('approved')
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to list' }))
     openRecord('9d41c7b3')
     fireEvent.click(screen.getByRole('button', { name: 'Record simulated settlement' }))
-    type('Received amount', '4500', 'spinbutton')
+    type('Received amount', '4500')
     type('Unique settlement reference', 'SET-1')
     save('Record simulated settlement')
     expect(refusal()).toBe('Settlement exceeds approval or outstanding invoice balance.')
-    type('Received amount', '4000', 'spinbutton')
+    type('Received amount', '4000')
     save('Record simulated settlement')
     expect(statusBadge()).toBe('settled')
   })
@@ -702,7 +725,7 @@ describe('no Edit record on the sample records (the design has none)', () => {
     renderSample('services')
     fireEvent.click(screen.getByRole('button', { name: 'Create record' }))
     type('Service name', 'Wound dressing (fictional)')
-    type('Price', '2000', 'spinbutton')
+    type('Price', '2000')
     fireEvent.click(screen.getByRole('button', { name: 'Save record' }))
     expect(heading().textContent).toBe('Wound dressing (fictional)')
     expect(statusBadge()).toBe('active')
@@ -733,7 +756,7 @@ describe('Edit record, where a definition sets editable', () => {
     const service = within(form).getByRole('combobox', { name: 'Service charge' }) as HTMLSelectElement
     expect(service.value).toBe('General consultation')
     expect(document.activeElement).toBe(service)
-    expect((within(form).getByRole('spinbutton', { name: 'Service quantity' }) as HTMLInputElement).value).toBe('1')
+    expect((within(form).getByRole('textbox', { name: 'Service quantity' }) as HTMLInputElement).value).toBe('1')
     expect((within(form).getByRole('textbox', { name: 'Unique charge reference (order / service ID)' }) as HTMLInputElement).value).toBe('SERVICE-003')
 
     // The same inline validation as the create form.
@@ -743,7 +766,7 @@ describe('Edit record, where a definition sets editable', () => {
     expect(document.activeElement).toBe(within(form).getByRole('textbox', { name: 'Unique charge reference (order / service ID)' }))
 
     type('Unique charge reference (order / service ID)', 'SERVICE-030')
-    type('Service quantity', '3', 'spinbutton')
+    type('Service quantity', '3')
     fireEvent.click(within(form).getByRole('button', { name: 'Save changes' }))
 
     expect(form.isConnected).toBe(false)

@@ -105,6 +105,19 @@ describe('emergency access by name and date of birth', () => {
     expect(api.emergencySearchPatients).not.toHaveBeenCalled()
   })
 
+  it('searches nobody with a date of birth that can’t be, and says what to type', () => {
+    open()
+    byName()
+    fireEvent.change(reasonField(), { target: { value: REASON } })
+    for (const [born, said] of [['2999-01-01', 'The date of birth can’t be after today.'], ['0084-02-29', 'Type the year of birth in full, like 1990.']] as const) {
+      names('Bola', 'Fictional', born)
+      fireEvent.click(searchButton())
+      expect(screen.getByText(said)).toBeTruthy()
+      expect(document.activeElement).toBe(screen.getByLabelText('Date of birth'))
+    }
+    expect(api.emergencySearchPatients).not.toHaveBeenCalled()
+  })
+
   it('tells the clinician, before the search runs, that everyone it finds will see it', () => {
     open()
     byName()

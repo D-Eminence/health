@@ -235,9 +235,9 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(api.enrollRegistration).not.toHaveBeenCalled()
     fireEvent.click(button('Send their Health ID'))
     await screen.findByRole('heading', { name: 'Is this sale for Ada Example, born 2 Jan 1990?' })
-    expect(screen.getByText('Their registration had already been decided, so nothing has been added yet. Adding this sale to their Health ID can’t be undone.')).toBeTruthy()
+    expect(screen.getByText('Their registration had already been decided, so nothing has been added yet. Putting this sale under their name can’t be undone.')).toBeTruthy()
     expect(onMade).not.toHaveBeenCalled()
-    fireEvent.click(button('Yes, add this sale to HID-ZDEMAA'))
+    fireEvent.click(button('Yes, put this sale under their name'))
     expect(onMade).toHaveBeenCalledExactlyOnceWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email })
   }
 
@@ -532,7 +532,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(document.body.textContent).not.toMatch(/Refresh the page|not sent/i)
     fireEvent.click(button('Use HID-ZDEMAA without sending'))
-    fireEvent.click(button('Yes, add this sale to HID-ZDEMAA'))
+    fireEvent.click(button('Yes, put this sale under their name'))
     expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: null, sent: 'maybe-sent' })
   })
 

@@ -1,8 +1,10 @@
 import { lagosDay } from '@hid/ui/display'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Camera, Check, FlaskConical, Minus, Plus, Search, X } from 'lucide-react'
 import { Step } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Field, Input, cx } from '../../../kasuwa/ui'
+import { typedText, wholeNumber } from '../../../typedNumber'
 import { commerce, type CatalogueItem, type CatalogueKind, type StockLine as StockRow } from '../commerce/api'
 import { LIMITS } from '../commerce/limits'
 import { naira } from '../commerce/money'
@@ -77,7 +79,9 @@ export function checkOutside(outside: OutsideDraft, used: boolean, today = lagos
   else if (prescriber.length < LIMITS.prescriberMin || prescriber.length > LIMITS.prescriber) errors.prescriberName = `Type the doctor’s name in ${LIMITS.prescriberMin} to ${LIMITS.prescriber} letters.`
   if (outside.facilityName.trim().length > LIMITS.prescriberFacility) errors.facilityName = `Keep the name to ${LIMITS.prescriberFacility} letters.`
   if (outside.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(outside.email.trim())) errors.email = 'Type an email like dr.bello@clinic.ng.'
-  if (outside.writtenOn && !isDay(outside.writtenOn)) errors.writtenOn = 'Type the date as written, with a four-digit year.'
+  // A date typed by half reads as none: the sale would be saved as if the paper had no date.
+  const half = document.querySelector<HTMLInputElement>('input[name="writtenOn"]')?.validity.badInput
+  if (half || (outside.writtenOn && !isDay(outside.writtenOn))) errors.writtenOn = 'Type the date as written, with a four-digit year.'
   else if (outside.writtenOn && outside.writtenOn > today) errors.writtenOn = 'The date can’t be after today.'
   return errors
 }
@@ -131,7 +135,7 @@ export function OutsideFields({ idBase, outside, errors, contact, paper, photoUp
         <Input {...fieldProps(`${idBase}-facility`, errors.facilityName)} value={outside.facilityName} maxLength={LIMITS.prescriberFacility} autoComplete="off" className="h-11" onChange={event => set({ facilityName: event.target.value })} />
       </Field>
       <Field label="Date written" htmlFor={`${idBase}-written`} optional error={errors.writtenOn} errorId={`${idBase}-written-error`}>
-        <Input {...fieldProps(`${idBase}-written`, errors.writtenOn)} type="date" max={today} value={outside.writtenOn} className="h-11"
+        <Input {...fieldProps(`${idBase}-written`, errors.writtenOn)} name="writtenOn" type="date" max={today} value={outside.writtenOn} className="h-11"
           onChange={event => set({ writtenOn: event.target.value })} />
       </Field>
     </div>
@@ -251,17 +255,119 @@ export function CataloguePicker({ facilityId, kind, searchId, withStock, chosen,
   </div>
 }
 
-/** A quantity stepper: big − and + either side of the number, which can also be typed. */
+/** What is wrong with a quantity as typed, while it is typed and once the box is left; null when nothing is. */
+function quantityProblem(typed: string, top: number): { readonly now: string; readonly left: string } | null {
+  const text = typedText(typed), next = wholeNumber(text)
+  if (!text) return { now: '', left: 'No quantity was typed' }
+  const quoted = `“${text.length > 12 ? `${text.slice(0, 12)}…` : text}”`
+  if (Number.isNaN(next)) return { now: 'Type a whole number, like 12, with no comma, point or space.', left: `${quoted} is not a whole number` }
+  if (next < 1) return { now: 'The least is 1.', left: `${quoted} is less than 1` }
+  return next > top ? { now: `The most is ${top}.`, left: `${quoted} is more than ${top}` } : null
+}
+
+/** How long the reason has to be on the screen before the page's main button works: with a press that comes sooner, nobody has read it. */
+const READ_FIRST_MS = 800
+/** Whether words can be seen: on the screen, with no bar or sheet over their first or last line. */
+function onScreen(words: HTMLElement | null): boolean {
+  if (!words) return false
+  const { left, top, bottom } = words.getBoundingClientRect()
+  return [top + 2, bottom - 2].every(y => words.contains(document.elementFromPoint(left + 2, y)))
+}
+
+/**
+ * A quantity stepper: big − and + either side of the number, which can also be typed. The box keeps what is typed, which
+ * a browser's own number box doesn't. Only a whole number from 1 to the most there is becomes the quantity. With
+ * anything else the quantity from before stays; the box shows it again once it is left, with why in words.
+ *
+ * Every press elsewhere does its work at once, but the page's main button ("Take payment") never sells a number nobody
+ * has seen: until the reason has been on the screen for a moment, a press on it goes back to the box instead. That holds
+ * for a tap, a key, a screen reader and a voice command alike.
+ */
 export function Stepper({ id, label, value, max, onChange }: {
   readonly id: string; readonly label: string; readonly value: number; readonly max?: number; readonly onChange: (next: number) => void
 }) {
   const top = max ?? 9999
-  return <div className="inline-flex items-center gap-1" role="group" aria-label={label}>
-    <Button size="md" icon={Minus} aria-label={`One less: ${label}`} className="!px-0 w-11" onClick={() => onChange(Math.max(1, value - 1))} />
-    <input id={id} type="number" inputMode="numeric" min={1} max={top} value={value} aria-label={`Quantity: ${label}`}
-      onChange={event => { const next = Math.floor(Number(event.target.value)); if (Number.isFinite(next) && next >= 1) onChange(Math.min(next, top)) }}
-      className="h-11 w-16 rounded-md border-0 bg-surface text-center text-[17px] font-semibold text-ink tabular ring-1 ring-inset ring-line-control focus:outline-none focus:ring-brand" />
-    <Button size="md" icon={Plus} aria-label={`One more: ${label}`} className="!px-0 w-11" onClick={() => onChange(Math.min(top, value + 1))} />
+  const whole = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLInputElement>(null)
+  const reason = useRef<HTMLParagraphElement>(null)
+  /** What is being typed, the quantity from before and the one it makes; null while the box shows the quantity itself. */
+  const [typing, setTyping] = useState<{ readonly text: string; readonly before: number; readonly quantity: number } | null>(null)
+  /** Why what was typed was not taken, and the quantity that stayed: said until another is typed, or chosen with − and +. */
+  const [refused, setRefused] = useState<{ readonly left: string; readonly before: number } | null>(null)
+  /** Since when the reason is there, and whether a press was sent back to it already. */
+  const said = useRef({ since: 0, shown: false })
+  /** A press on something else is on its way: words put on the page now would move that from under the finger. */
+  const pressing = useRef(false)
+  const problem = typing && quantityProblem(typing.text, top)
+  const wrong = problem !== null
+  const words = problem ? problem.now : !typing && refused ? `${refused.left}, so this is ${value === refused.before ? 'still' : 'now'} ${value}.` : ''
+
+  function type(text: string) {
+    const before = typing?.before ?? value
+    const quantity = quantityProblem(text, top) ? before : wholeNumber(text)
+    setTyping({ text, before, quantity }); setRefused(null)
+    if (quantity !== value) onChange(quantity)
+  }
+  /** The box shows the quantity again, with why where what was typed isn't it. */
+  function leave() {
+    if (!typing) return
+    if (problem) {
+      setRefused({ left: problem.left, before: typing.before })
+      said.current = { since: performance.now(), shown: false }
+    }
+    setTyping(null)
+  }
+  function step(next: number) {
+    setTyping(null); setRefused(null)
+    onChange(next)
+  }
+  function pressStarts(event: MouseEvent) {
+    const at = event.target as Element
+    if (!wrong || whole.current?.contains(at)) return
+    if (at.closest('[data-main]')) event.preventDefault()
+    else pressing.current = true
+  }
+  function pressEnds() {
+    if (!pressing.current) return
+    pressing.current = false
+    // After its click.
+    setTimeout(() => { if (document.activeElement !== box.current) leave() })
+  }
+  function sellOnlyWhatIsSeen(event: MouseEvent) {
+    if (!(event.target as Element).closest('[data-main]')) return
+    const { since, shown } = said.current
+    if (!wrong && performance.now() - since >= READ_FIRST_MS && (shown || onScreen(reason.current))) return
+    event.preventDefault(); event.stopImmediatePropagation()
+    if (wrong) flushSync(leave)
+    if (!said.current.shown) said.current = { since: performance.now(), shown: true }
+    box.current?.focus(); box.current?.select()
+    if (!onScreen(reason.current)) whole.current?.scrollIntoView?.({ block: 'center' })
+  }
+
+  // Changed from elsewhere while the box still has the focus (a voice command doesn't move it): the box shows what is sold.
+  useEffect(() => { if (typing && typing.quantity !== value) leave() })
+  useEffect(() => {
+    if (!wrong && !refused) return
+    window.addEventListener('mousedown', pressStarts, true)
+    window.addEventListener('mouseup', pressEnds, true)
+    window.addEventListener('click', sellOnlyWhatIsSeen, true)
+    return () => {
+      window.removeEventListener('mousedown', pressStarts, true)
+      window.removeEventListener('mouseup', pressEnds, true)
+      window.removeEventListener('click', sellOnlyWhatIsSeen, true)
+    }
+  })
+
+  return <div ref={whole} className="flex w-min flex-col gap-1">
+    <div className="inline-flex items-center gap-1" role="group" aria-label={label}>
+      <Button size="md" icon={Minus} aria-label={`One less: ${label}`} className="!px-0 w-11" onClick={() => step(Math.max(1, value - 1))} />
+      <input ref={box} id={id} type="text" inputMode="numeric" autoComplete="off" value={typing?.text ?? String(value)} aria-label={`Quantity: ${label}`}
+        aria-invalid={problem?.now ? true : undefined} aria-describedby={words ? `${id}-words` : undefined}
+        onChange={event => type(event.target.value)} onBlur={() => { if (!pressing.current) leave() }}
+        className="h-11 w-16 rounded-md border-0 bg-surface text-center text-[17px] font-semibold text-ink tabular ring-1 ring-inset ring-line-control focus:outline-none focus:ring-brand aria-[invalid=true]:ring-danger" />
+      <Button size="md" icon={Plus} aria-label={`One more: ${label}`} className="!px-0 w-11" onClick={() => step(Math.min(top, value + 1))} />
+    </div>
+    {words ? <p ref={reason} id={`${id}-words`} role="alert" className="m-0 text-xs font-medium text-danger-ink [overflow-wrap:anywhere]">{words}</p> : null}
   </div>
 }
 

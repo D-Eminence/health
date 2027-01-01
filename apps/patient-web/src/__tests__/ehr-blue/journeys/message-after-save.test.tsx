@@ -53,6 +53,8 @@ async function findPatient(patient: { hid: string; name: string }) {
   fireEvent.change(await screen.findByRole('textbox', { name: 'Health ID' }, COLD), { target: { value: patient.hid } })
   fireEvent.click(screen.getByRole('button', { name: 'Find' }))
   expect(await screen.findByRole('heading', { level: 1, name: patient.name })).toBeTruthy()
+  // The heading is there a moment before the address is.
+  await waitFor(() => expect(address()).toBe('/provider/patients/open'))
 }
 async function openVisit() {
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${VISIT}`) }))

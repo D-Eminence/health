@@ -2,6 +2,7 @@ import { formatDate } from '@hid/ui/display'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { NovuPatientChatSourceView, NovuPatientChatTypedSource } from '@hid/contracts'
 import { novuSourceFailure } from './chatErrors'
+import { ScreenLayer } from './kasuwa/screenLayer'
 
 /** A record's date as the patient reads it; a calendar date keeps its day in every timezone. */
 export function chatSourceDate(value: string | null | undefined): string | null {
@@ -58,7 +59,7 @@ export function ChatSourceDrawer({ source, load, onClose }: {
   const view = result.state === 'ready' ? result.view : null
   const happened = chatSourceDate(view ? view.effectiveAt : source.effectiveAt)
   const recorded = chatSourceDate(view ? view.recordedAt : source.recordedAt)
-  return <div className="record-chat-drawer-layer">
+  return <ScreenLayer className="record-chat-drawer-layer">
     <div className="record-chat-drawer-backdrop" aria-hidden="true" onClick={onClose} />
     <div ref={panel} className="record-chat-drawer" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={keys}>
       <header className="record-chat-drawer-header">
@@ -97,5 +98,5 @@ export function ChatSourceDrawer({ source, load, onClose }: {
         </>}
       </div>
     </div>
-  </div>
+  </ScreenLayer>
 }
