@@ -4260,3 +4260,9 @@ coordinator's points of 29 December.
   5,000 made-up forms of old allergies, of which no text may be lost or become
   a none), `OldTextsThatSayNone.test.ts` (every text spelled out),
   `ShareRecords.test.tsx`. Fictional data only.
+
+## 2027-01-01: the support chat's check answers at once
+
+- The check before a question is sent reads up to eight dates or times joined in one row ("07:00-15:00 / 15:00-23:00"). A longer
+  row counts as a long number (`STAMPS` in `supportPrivacy.ts`). It answers at once for both.
+- **Tests:** `EhrBlueSupportChat.test.tsx`.
