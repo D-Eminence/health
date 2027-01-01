@@ -47,7 +47,10 @@ const refusal = (status: number, code: string, more: { details?: unknown; rule?:
 const lost = () => new HidApiError(0, 'Failed to fetch', { code: 'NETWORK_ERROR' })
 
 const list = (...items: LabWorkItem[]) => api.labWorkItems.mockResolvedValue({ items })
-const Where = () => <output data-testid="where" hidden>{useLocation().pathname}{useLocation().search}</output>
+const Where = () => { const { pathname, search, state } = useLocation(); return <output data-testid="where" data-from={JSON.stringify(state)} hidden>{pathname}{search}</output> }
+/** What Back says on the page that was gone to, and where it leads. */
+const from = () => JSON.parse(screen.getByTestId('where').dataset.from ?? 'null') as unknown
+const TEST_PAGE = expect.objectContaining({ from: { to: '/provider/laboratory/work/w-1', label: 'Back to the test' } }) as unknown
 const where = () => screen.getByTestId('where').textContent
 function as(permissions: readonly string[] = ALL, overrides: Partial<FakeFacility> = {}) { session.facility = fakeFacility([...permissions], overrides) }
 const render = (route = '/provider/laboratory/work') => renderDept(<><Laboratory /><Where /></>, { route })
@@ -339,7 +342,8 @@ describe('Take the sample', () => {
   it('says that the sample may be swapped', async () => {
     await open([FBC], { row: { swap: 'asked' } })
     expect(screen.getByText('The sample may be someone else’s').closest('[role]')?.textContent ?? document.body.textContent).toContain('Nothing of this request is given out until that is settled.')
-    expect(screen.getByRole('link', { name: 'Whose sample is it?' }).getAttribute('href')).toBe(WHOSE)
+    fireEvent.click(screen.getByRole('link', { name: 'Whose sample is it?' }))
+    expect([where(), from()]).toEqual([WHOSE, TEST_PAGE])
   })
 
   it('asks whether the time is right when it was drawn more than a day ago, and takes it', async () => {
@@ -1169,7 +1173,7 @@ describe('Sample no good', () => {
     await why('It may be someone else’s')
     await click('Mark as no good', await sheet())
     if (sameTube.length > 0) { expect(where()).toBe('/provider/laboratory/work/w-1'); await click('Cancel', await sheet('These too?')) }
-    expect(where()).toBe(WHOSE)
+    expect([where(), from()]).toEqual([WHOSE, TEST_PAGE])
   })
 
   it('has saved the first also when the second question is closed', async () => {
@@ -1235,6 +1239,17 @@ describe('the same request while it is tested', () => {
     await testing()
     expect(await screen.findByRole('button', { name: 'Sample no good: Full blood count' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /reject/i })).toBeNull()
+  })
+
+  it('leads to whose sample it is, and goes there once the sample is marked for that', async () => {
+    await testing({}, { swap: 'asked' })
+    expect(screen.getByRole('link', { name: 'Whose sample is it?' }).closest('[data-intent]')!.textContent).toContain('The sample may be someone else’s.')
+    api.labWalkInSampleNoGood.mockResolvedValueOnce({ takeAgain: ['w-1'], sameTube: [], swapQuestion: true })
+    await click('Sample no good: Full blood count')
+    fireEvent.click(screen.getByRole('radio', { name: 'It may be someone else’s' }))
+    const lists = api.labWorkItems.mock.calls.length
+    await click('Mark as no good', screen.getByRole('dialog'))
+    expect([where(), from(), api.labWorkItems.mock.calls.length]).toEqual([WHOSE, TEST_PAGE, lists + 1])
   })
 
   it('prints a label that names every test in its tube', async () => {

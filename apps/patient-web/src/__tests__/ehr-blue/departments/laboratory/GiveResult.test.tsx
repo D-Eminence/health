@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LabExecution, LabResultRevision, LabWorkItem } from '../../../../staff/api'
@@ -1899,6 +1899,19 @@ describe('where it isn’t offered', () => {
     api.labWalkInRequest.mockReturnValue(new Promise(() => {}))
     await show({ walkIn: walkInRow({ age: { value: 34, unit: 'years' }, ...held }) })
     expect(screen.getByText('Don’t give this out now').closest('[data-intent]')!.textContent).toContain(words)
+  })
+
+  it('leads to whose sample it is, as the request says it stands', async () => {
+    const held = [ready('work-item-1', { giveOut: { paper: 'SWAP_OPEN', file: 'SWAP_OPEN' } })], may = { permissions: [...MAY, 'lab.specimen.reject'] }
+    request({}, held, { swap: 'named' })
+    await show({}, may)
+    const link = await screen.findByRole('link', { name: 'Whose sample is it?' })
+    expect([link.getAttribute('href'), link.closest('[data-intent]')!.textContent]).toEqual(['/provider/laboratory/requests/lr-1/whose-sample', expect.stringContaining('The sample may be someone else’s.')])
+    // Settled by now, though the list was read before.
+    cleanup(); request({}, [ready('work-item-1', { giveOut: { paper: 'CHECK_AGAIN', file: 'CHECK_AGAIN' } })])
+    await show({ walkIn: walkInRow({ age: { value: 34, unit: 'years' }, swap: 'named' }) }, may)
+    expect(await screen.findByText(/Save, check and release it again/)).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Whose sample is it?' })).toBeNull()
   })
 
   it('lists no test that was cancelled', async () => {

@@ -35,10 +35,6 @@ export function PickRequests({ facilityId, own, picked, onPick, problem }: {
     setKept(picked)
     void look(q, typed.trim())
   }
-  function tick(item: FoundRequest, on: boolean) {
-    setKept(before => before.some(({ id }) => id === item.id) ? before : [...before, item])
-    onPick(on ? [...picked, item] : picked.filter(({ id }) => id !== item.id))
-  }
   return <section aria-labelledby="lab-pick-title" className="flex flex-col gap-3">
     <h3 id="lab-pick-title" tabIndex={-1} className="m-0 text-[15px] font-semibold text-ink outline-none">Whose could it be?</h3>
     <form role="search" noValidate className="flex flex-col gap-2" onSubmit={search}>
@@ -52,7 +48,8 @@ export function PickRequests({ facilityId, own, picked, onPick, problem }: {
     <p role="status" className="m-0 text-[15px] text-ink-2 empty:hidden [overflow-wrap:anywhere]">{foundWords(found && { ...found, items: others }, 'other ')}</p>
     {shown.length > 0 ? <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
       <legend className="sr-only">Tick each request it could belong to</legend>
-      {shown.map(item => <Tick key={item.id} id={`lab-pick-${item.id}`} on={isPicked(item)} describedBy={problem?.id} onTick={on => tick(item, on)}>
+      {shown.map(item => <Tick key={item.id} id={`lab-pick-${item.id}`} on={isPicked(item)} describedBy={problem?.id}
+        onTick={on => onPick(on ? [...picked, item] : picked.filter(({ id }) => id !== item.id))}>
         <span className="block font-medium">{item.name}</span>
         <span className="block text-[14px] text-ink-2">{[ageWords(item.age, item.dateOfBirth), sexWord(item.sex), item.tests.join(', ')].filter(Boolean).join(' · ')}</span>
         <span className="block text-caption text-ink-3 tabular">{[item.number, formatDate(item.takenAt), item.ended ? ENDED : ''].filter(Boolean).join(' · ')}</span>

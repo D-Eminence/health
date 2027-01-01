@@ -110,6 +110,12 @@ describe('whose sample it is', () => {
     expect([where(), focused()]).toEqual([ONE, 'Request L-000121'])
   })
 
+  it('asks for no new sample of a test that is over', async () => {
+    await open({ tests: [FBC, { ...MALARIA, takeAgain: true, ended: {} }] })
+    choose('No, it is theirs'); type('How do you know?', 'The label is right'); await press('Save')
+    expect(document.body.textContent).toContain('Still to take for L-000121Full blood count: a new sample is needed.')
+  })
+
   it('takes a yes with the requests it could belong to, and leads to each of them', async () => {
     await open()
     choose('Yes, it could be')
@@ -117,6 +123,8 @@ describe('whose sample it is', () => {
     expect(wrong()).toEqual(['lab-pick', 'Find the other request, then tick it.'])
     await search('ab')
     expect(wrong()).toEqual(['lab-pick', 'Type a request number, a phone number, or at least 3 letters of a name.'])
+    type(SEARCH, 'Exa')
+    expect(screen.queryByText(/at least 3 letters/)).toBeNull()
     await search('Example')
     // The request itself is none of them.
     expect([screen.getByText(/^1 other request for/).textContent, ticks()]).toEqual(['1 other request for “Example”.', [['Bola Example30 y · Male · Widal testL-000007 · 1 Jan 2027', false]]])
@@ -208,6 +216,38 @@ describe('where it isn’t saved', () => {
     await press('Cancel', screen.getByRole('dialog'))
     await press('Save')
     expect([kept.length, new Set(api.answerLabSwap.mock.calls.map(asked => asked[3] as string)).size, focused()]).toEqual([1, 1, 'Saved: the sample is theirs'])
+    // Nothing is in doubt any more.
+    await follow('Back to the request')
+    expect([where(), screen.queryByRole('dialog')]).toEqual([ONE, null])
+  })
+
+  it('keeps Save on the screen where the words above it push it down', async () => {
+    await open()
+    choose('No, it is theirs'); type('How do you know?', 'The label is right')
+    api.answerLabSwap.mockRejectedValueOnce(lost())
+    const into = vi.fn(); const button = screen.getByRole('button', { name: 'Save' })
+    Object.assign(button, { scrollIntoView: into })
+    await press('Save')
+    expect(into).toHaveBeenCalled()
+  })
+
+  it('is in doubt no more once the same press is refused', async () => {
+    await open()
+    api.answerLabSwap.mockRejectedValueOnce(lost()).mockRejectedValueOnce(refusal(400, 'VALIDATION_FAILED'))
+    await no(); await press('Save')
+    expect([document.body.textContent?.includes('We don’t know yet'), focused()]).toEqual([false, expect.stringContaining('This wasn’t accepted.')])
+    await follow('Back to the request')
+    expect(where()).toBe(ONE)
+  })
+
+  it('asks before they leave while it saves, and no more once it is answered', async () => {
+    await open()
+    let refuse: (why: unknown) => void = () => {}
+    api.answerLabSwap.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject }))
+    await no(); await follow('Back to the request')
+    expect([where(), screen.queryByRole('dialog') !== null]).toEqual([WHOSE, true])
+    await act(async () => { refuse(refusal(400, 'VALIDATION_FAILED')) })
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('shows that it is answered where a colleague was first', async () => {
@@ -215,6 +255,15 @@ describe('where it isn’t saved', () => {
     await no()
     await waitFor(() => expect(focused()).toBe('This is answered already: by an earlier try here, or by a colleague. The request shows how its tests stand.'))
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+  })
+
+  it('leaves freely once it is known that an earlier try, or a colleague, answered it', async () => {
+    await open()
+    api.answerLabSwap.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => { await serve(...asked); throw lost() }).mockRejectedValueOnce(refusal(409, 'NOT_ASKED'))
+    await no(); await press('Save')
+    await waitFor(() => expect(focused()).toContain('This is answered already'))
+    await follow('Back to the request')
+    expect([where(), screen.queryByRole('dialog')]).toEqual([ONE, null])
   })
 
   it('asks anew where another request named this one meanwhile', async () => {
