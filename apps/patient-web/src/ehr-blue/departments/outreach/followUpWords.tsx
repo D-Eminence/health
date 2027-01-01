@@ -6,7 +6,7 @@ import { heldRows } from './sensitiveQueue'
 
 /*
  * What "Follow-up needed" (OutreachFollowUps.tsx) and one person's page of it (FollowUpTests.tsx) both say and work out:
- * which results need a follow-up, what of it is missing, and its words. Lane D's own words where she gave them (her check of
+ * which results need a follow-up, what of it is missing, and its words. Lane D's own words where they gave them (their check of
  * 28 December 2026).
  */
 

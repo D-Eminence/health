@@ -12,7 +12,7 @@ import {
 import {
   FOLLOW_UP_ALREADY, FOLLOW_UP_CLASH, FOLLOW_UP_DONE, FOLLOW_UP_DOWN, FOLLOW_UP_GIVEN, FOLLOW_UP_GIVEN_CHILD, FOLLOW_UP_LATE, FOLLOW_UP_MAYBE_NOT_SAVED, FOLLOW_UP_NEEDS_SIGNAL, FOLLOW_UP_NOT_SAVED, FOLLOW_UP_NOT_SENT, FOLLOW_UP_NOTHING_LEFT, FOLLOW_UP_ON_PAPER, FOLLOW_UP_ON_PHONE, FOLLOW_UP_PART_SAVED,
   FOLLOW_UP_PAUSED, FOLLOW_UP_READ_SLOW, FOLLOW_UP_REFERRED, FOLLOW_UP_SLOW, FOLLOW_UP_TICKS, FOLLOW_UP_UNAVAILABLE, FOLLOW_UP_WRONG_RESULT, followUpOffText, lookFirstText, nowReferralText,
-  nowTickText, resultChangedText, savedTogetherText, theirReferralText, theirsStaysText,
+  nowTickText, resultChangedText, savedTogetherText, theirReferralText, referralStaysText,
 } from '../../../../ehr-blue/departments/outreach/FollowUpTests'
 import { FOLLOW_UP_HBSAG_PREGNANT, FOLLOW_UP_HIV_PREGNANT, FOLLOW_UP_OFF, FOLLOW_UP_PARTNERS, FOLLOW_UP_STAYS } from '../../../../ehr-blue/departments/outreach/followUpWords'
 import { forgetOwnFollowUps, OWN_AFTER_OPENING_MS, sinceOpening } from '../../../../ehr-blue/departments/outreach/followUpOwn'
@@ -891,7 +891,7 @@ describe('a person opened from the list', () => {
     expect(outreach.holds('syphilis').referredTo).toBe('Clinic Theirs')
     expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(sent)
     expect(box().value).toBe('Clinic Theirs')
-    const line = within(region()).getByText('Their referral stays: Clinic Theirs. To remove it, empty it again, then save.')
+    const line = within(region()).getByText('This referral stays: Clinic Theirs. To remove it, empty it again, then save.')
     expect(announced().some(text => text.includes(line.textContent!))).toBe(true)
     expect(region().textContent).not.toMatch(/Someone else recorded|Saved\./)
     expect(unsavedSensitiveTests.current).toBe(false)
@@ -914,7 +914,7 @@ describe('a person opened from the list', () => {
     outreach.colleague('syphilis', { referredTo: 'Clinic Newer' })
     await save()
     expect(outreach.holds('syphilis')).toMatchObject({ referredTo: 'Clinic Newer', resultGivenInPerson: true })
-    expect(within(region()).getByText(`${FOLLOW_UP_DONE} ${savedTogetherText()} ${theirsStaysText('Clinic Newer')}`)).toBeTruthy()
+    expect(within(region()).getByText(`${FOLLOW_UP_DONE} ${savedTogetherText()} ${referralStaysText('Clinic Newer')}`)).toBeTruthy()
   })
 
   /** A colleague's referral was shown in place of this person's, who saved theirs over it with no answer, and then empties the box. */
@@ -938,7 +938,7 @@ describe('a person opened from the list', () => {
     await save()
     expect(outreach.holds('syphilis').referredTo).toBe('Clinic Theirs')
     expect(referralBox().value).toBe('Clinic Theirs')
-    expect(region().textContent).toContain('Their referral stays: Clinic Theirs. To remove it, empty it again, then save.')
+    expect(region().textContent).toContain('This referral stays: Clinic Theirs. To remove it, empty it again, then save.')
     expect(region().textContent).not.toMatch(/Saved\./)
     // The earlier one can still arrive: the page says so, and asks before it is left.
     expect(within(region()).getByText(new RegExp(FOLLOW_UP_LATE))).toBeTruthy()
@@ -1741,6 +1741,39 @@ describe('a person opened from the list', () => {
       await opened()
       await meet(outreach)
       neutral()
+    })
+    it('leaves it there when the box is emptied after that, and clears it only when it is emptied once more', async () => {
+      vi.mocked(sinceOpening.ms).mockReturnValue(60_000)
+      const outreach = outreachHolding(row('syphilis', { resultGivenInPerson: true, posttestCounselled: true }))
+      await opened()
+      await meet(outreach)
+      neutral()
+      refer('')
+      expect(within(region()).getByText('Health ID now has: Clinic Theirs. If you leave this empty, it stays.')).toBeTruthy()
+      const sent = api.saveOutreachSensitiveTests.mock.calls.length
+      await save()
+      expect(outreach.holds('syphilis').referredTo).toBe('Clinic Theirs')
+      expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(sent)
+      expect(referral().value).toBe('Clinic Theirs')
+      expect(within(region()).getByText(referralStaysText('Clinic Theirs'))).toBeTruthy()
+      expect(unsavedSensitiveTests.current).toBe(false)
+      refer('')
+      await save()
+      expect(outreach.holds('syphilis').referredTo).toBeNull()
+    })
+    it('leaves a newer one there when only the old one was emptied, at the first save and at the next', async () => {
+      vi.mocked(sinceOpening.ms).mockReturnValue(60_000)
+      const outreach = outreachHolding(row('syphilis', { resultGivenInPerson: true, posttestCounselled: true, referredTo: 'Clinic Old' }))
+      await opened()
+      refer('')
+      outreach.colleague('syphilis', { referredTo: 'Clinic Theirs' })
+      await save()
+      expect(outreach.holds('syphilis').referredTo).toBe('Clinic Theirs')
+      expect(referral().value).toBe('Clinic Theirs')
+      expect(within(region()).getByText(referralStaysText('Clinic Theirs'))).toBeTruthy()
+      expect(region().textContent).not.toMatch(/Someone else|Saving clears it/)
+      await save()
+      expect(outreach.holds('syphilis').referredTo).toBe('Clinic Theirs')
     })
     it.each([['someone else saved, where it does know', 60 * 60_000, true], ['nothing of anyone else, where it doesn’t', OWN_AFTER_OPENING_MS - 1, false]])('says beside what was saved: %s', async (_what, since, said) => {
       vi.mocked(sinceOpening.ms).mockReturnValue(since)

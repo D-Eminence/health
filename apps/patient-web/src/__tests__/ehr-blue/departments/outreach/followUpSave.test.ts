@@ -72,7 +72,7 @@ function healthId(...first: OutreachSensitiveTest[]) {
 type HealthId = ReturnType<typeof healthId>
 
 /** The page: what it shows, and what is typed on it. */
-function page(on: Pick<HealthId, 'now' | 'read' | 'put'>, ended = false) {
+function page(on: Pick<HealthId, 'now' | 'read' | 'put'>, ended = false, own = false) {
   let shown = on.now()
   let offered: readonly string[] | undefined
   let typed: ByTest = {}
@@ -81,7 +81,7 @@ function page(on: Pick<HealthId, 'now' | 'read' | 'put'>, ended = false) {
     for (const [part, value] of Object.entries(values)) typed = { ...typed, [test]: typedInto(typed[test], entry, part as keyof Parts, value as never) }
   }
   const save = async (): Promise<FollowUpSave> => {
-    const result = await saveFollowUps({ typed, saved: shown, offered, ended, read: on.read, put: on.put })
+    const result = await saveFollowUps({ typed, saved: shown, offered, ended, own: () => own, read: on.read, put: on.put })
     typed = result.typed
     if (result.saved) shown = result.saved
     offered = result.offered
@@ -576,7 +576,7 @@ describe('in any order of saves, lost answers and colleagues', () => {
   const dice = (seed: number) => () => { seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0; return (seed >>> 16) / 65_536 }
 
   /** One person's page and their colleagues for a dozen turns: what went wrong, if anything. */
-  async function play(order: number): Promise<string[]> {
+  async function play(order: number, own: boolean): Promise<string[]> {
     const roll = dice(order)
     const pick = <Of,>(of: readonly Of[]): Of => of[Math.floor(roll() * of.length)]!
     const wrong: string[] = []
@@ -599,6 +599,9 @@ describe('in any order of saves, lost answers and colleagues', () => {
       theirs.push(health.version())
     }
     const shown = held()
+    /** What stood in each box itself, with nothing typed there; and every referral sent from here. */
+    const boxed = held()
+    const fromHere = new Set<string>()
     /** Sent with no answer, and on its way yet: taken when it arrives, if nobody has saved since. */
     const onTheWay: { tests: readonly OutreachSensitiveTestInput[]; on: number | null }[] = []
     const arrive = () => {
@@ -616,13 +619,23 @@ describe('in any order of saves, lost answers and colleagues', () => {
       put: vi.fn(async (tests: readonly OutreachSensitiveTestInput[], write: { version: number | null }) => {
         if (roll() < 0.3) colleague()
         const luck = roll()
-        if (luck < 0.2) { if (roll() < 0.6) onTheWay.push({ tests, on: write.version }); throw NO_SIGNAL }
-        change('here', () => health.store(tests, write.version), (place, was) => { if (shown[place] !== was) wrong.push(`order ${order}: wrote over ${place}=${String(was)}, never shown`) })
+        if (luck < 0.2) {
+          if (roll() < 0.6) onTheWay.push({ tests, on: write.version })
+          for (const test of tests) fromHere.add(`${test.test}.referredTo=${partsOf(test).referredTo}`)
+          throw NO_SIGNAL
+        }
+        const sending = Object.fromEntries(tests.map(test => [`${test.test}.referredTo`, partsOf(test).referredTo]))
+        change('here', () => health.store(tests, write.version), (place, was) => {
+          if (shown[place] !== was) wrong.push(`order ${order}: wrote over ${place}=${String(was)}, never shown`)
+          // Only what stood in the box itself, or was sent from here, goes when the box is emptied.
+          if (sending[place] === '' && was && boxed[place] !== was && !fromHere.has(`${place}=${String(was)}`)) wrong.push(`order ${order}: an emptied box cleared ${place}=${String(was)}`)
+        })
+        for (const [place, value] of Object.entries(sending)) fromHere.add(`${place}=${value}`)
         if (luck < 0.5) throw NO_SIGNAL
         known = whose
         return { sensitiveTests: health.now() }
       }),
-    })
+    }, false, own)
     /** What the person sees: in each box where nothing is typed, and in the questions. */
     const see = (asks: FollowUpSave['asks']) => {
       for (const [place, value] of Object.entries(placesOf(here.shown()))) {
@@ -631,6 +644,7 @@ describe('in any order of saves, lost answers and colleagues', () => {
         if (ask && ask.there !== value) wrong.push(`order ${order}: asks about ${place} with ${String(ask.there)}, not ${String(value)}`)
         if (ask?.other && known[place] !== 'colleague') wrong.push(`order ${order}: says someone else did ${place}`)
         if (ask || !(part in (here.typed()[code]?.now ?? {}))) shown[place] = value
+        if (!(part in (here.typed()[code]?.now ?? {}))) boxed[place] = value
       }
     }
     for (let turn = 0; turn < 12; turn += 1) {
@@ -665,9 +679,9 @@ describe('in any order of saves, lost answers and colleagues', () => {
     return wrong
   }
 
-  it('nothing is written over that wasn’t shown, nobody is named who did nothing, and nothing typed just goes', async () => {
+  it.each([['is known', false], ['can’t be known', true]])('nothing is written over that wasn’t shown, no newer referral goes with an emptied box, nobody is named who did nothing, and nothing typed just goes: whose it is %s', async (_whose, own) => {
     const wrong: string[] = []
-    for (let order = 1; order <= 1_000; order += 1) wrong.push(...await play(order))
+    for (let order = 1; order <= 1_000; order += 1) wrong.push(...await play(order, own))
     expect(wrong).toEqual([])
   })
 })

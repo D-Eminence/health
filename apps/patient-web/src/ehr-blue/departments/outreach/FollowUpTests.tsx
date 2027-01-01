@@ -74,15 +74,16 @@ export function theirReferralText(theirs: string, mine: string): string {
   if (!theirs) return 'Someone else has cleared where they were referred. Saving puts yours in its place.'
   return `Someone else recorded: ${theirs}. ${mine ? 'Saving puts yours in its place.' : 'If you leave this empty, theirs stays.'}`
 }
-/** The box was emptied after that line, and saved: theirs is in it again. */
-export const theirsStaysText = (theirs: string) => `Their referral stays: ${theirs}. To remove it, empty it again, then save.`
+/** The box was emptied after that line, and saved: what is there is in it again. Whose it is isn't always known. */
+export const referralStaysText = (there: string) => `This referral stays: ${there}. To remove it, empty it again, then save.`
 /**
- * The same, where it may be this person's own: one sent before got no answer, and Health ID's answer doesn't tell whose it
- * is. So it says only what is there. `mine`: what is typed here now.
+ * The same, where it may be this person's own: one sent before got no answer, or may have been saved from elsewhere, and
+ * Health ID's answer doesn't tell whose it is. So it says only what is there. `mine`: what is typed here now. `stays`: it
+ * was not sent from this page, so an emptied box leaves it there.
  */
-export function nowReferralText(there: string, mine: string): string {
+export function nowReferralText(there: string, mine: string, stays = false): string {
   if (!there) return 'Health ID now has nothing for where they were referred. Someone may have cleared it. Save again only if yours is right.'
-  return `Health ID now has: ${there}. ${mine ? 'Saving puts yours in its place.' : 'Saving clears it.'}`
+  return `Health ID now has: ${there}. ${mine ? 'Saving puts yours in its place.' : stays ? 'If you leave this empty, it stays.' : 'Saving clears it.'}`
 }
 /** A tick that Health ID holds otherwise than it was sent from here. */
 export function nowTickText(done: boolean): string {
@@ -103,9 +104,9 @@ export function resultChangedText(labels: readonly string[]): string {
   return `Someone changed this result while you were typing, so nothing more was saved for it: ${labels.join(', ')}. What is saved now is shown here.`
 }
 
-/** For the tests whose box gave way to a colleague's referral: what Health ID holds there now. */
-const theirsStays = (held: OutreachSensitiveTests, gave: readonly OutreachSensitiveTestCode[]) =>
-  savedRows(held).filter(row => gave.includes(row.test)).map(row => partsOf(row).referredTo).filter(Boolean).map(theirsStaysText).join(' ')
+/** For the tests whose box gave way to a newer referral: what Health ID holds there now. */
+const referralStays = (held: OutreachSensitiveTests, gave: readonly OutreachSensitiveTestCode[]) =>
+  savedRows(held).filter(row => gave.includes(row.test)).map(row => partsOf(row).referredTo).filter(Boolean).map(referralStaysText).join(' ')
 const labelsOf = (codes: readonly OutreachSensitiveTestCode[]) => codes.map(code => SENSITIVE_TESTS[code].label)
 /** Tests switched off while the page was open: they still wait for this follow-up. */
 export const followUpOffText = (labels: readonly string[]) => `${testOffText(...labels)} ${FOLLOW_UP_STAYS}`
@@ -261,7 +262,7 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
     setAsks(theirs)
     show(held, on)
     if (recorded.length) setSavedHere(true)
-    const beside = [together || uncleared.length ? savedTogetherText(labelsOf(uncleared)) : '', over ? '' : theirsStays(held, gave)].filter(Boolean).join(' ')
+    const beside = [together || uncleared.length ? savedTogetherText(labelsOf(uncleared)) : '', over ? '' : referralStays(held, gave)].filter(Boolean).join(' ')
     const waiting = Object.keys(theirs) as OutreachSensitiveTestCode[]
     const why = stop === null ? '' : {
       unsure: () => ({ signal: FOLLOW_UP_NOT_SENT, slow: FOLLOW_UP_SLOW, unavailable: FOLLOW_UP_DOWN }[(stop as { why: 'signal' | 'slow' | 'unavailable' }).why]),
@@ -320,7 +321,8 @@ export function FollowUpTests({ facilityId, caseId, campaignId, sex, ageYears, c
               value={here?.now.referredTo ?? held.referredTo} readOnly={locked} maxLength={200} autoComplete="off" onChange={event => update(row, 'referredTo', event.target.value)} />
           </OutreachField>
           {referral ? <p id={id(`${code}-referredTo-now`)} className="m-0 text-body text-ink break-words">
-            {(referral.other ? theirReferralText : nowReferralText)(String(referral.there), squeeze(here?.now.referredTo ?? ''))}</p> : null}
+            {referral.other ? theirReferralText(String(referral.there), squeeze(here?.now.referredTo ?? ''))
+              : nowReferralText(String(referral.there), squeeze(here?.now.referredTo ?? ''), referral.stays)}</p> : null}
         </> : null}
       </fieldset>
     )

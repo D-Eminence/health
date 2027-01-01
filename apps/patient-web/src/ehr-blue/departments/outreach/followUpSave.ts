@@ -45,7 +45,7 @@ export interface Typed {
    * ID holds that one it may still get there. `row`: this result's own version then, which rises only when it is changed.
    */
   readonly sent?: { readonly on: number; readonly row: number | undefined; readonly said: readonly Changes[] }
-  /** The referral that was shown as someone else's in place of this person's. Emptied after that, the box gives way to it. */
+  /** The referral that was shown in place of this person's, and was not sent from here. Emptied after that, the box gives way to it. */
   readonly theirs?: string
   /** The box gave way: the referral in it is theirs, not typed here. Kept only while one sent before may still take its place. */
   readonly stays?: boolean
@@ -57,6 +57,8 @@ export interface Ask {
   readonly there: string | boolean
   /** Whether someone else certainly recorded it. If not, it may be this person's own, from a save that got no answer. */
   readonly other: boolean
+  /** A referral that is not known to be someone else's, and was not sent from here: the box, left empty, leaves it there. */
+  readonly stays?: boolean
 }
 type Asks = Partial<Record<keyof Parts, Ask>>
 
@@ -119,7 +121,7 @@ export interface FollowUpSave {
   readonly changed: readonly OutreachSensitiveTestCode[]
   /** A referral only emptied here, where a colleague has just written another: theirs stays. */
   readonly uncleared: readonly OutreachSensitiveTestCode[]
-  /** A referral emptied once the page had shown a colleague's in its place, which is there still: theirs stays. */
+  /** A referral emptied once the page had shown a newer one in its place, or where a newer one may be someone else's: it stays. */
   readonly gave: readonly OutreachSensitiveTestCode[]
   /** What is there is as typed here, but a save sent before, with no answer, may still get there and change it. */
   readonly late: boolean
@@ -238,10 +240,14 @@ function lay(typed: AllGoing, now: OutreachSensitiveTests, closed: boolean, own:
       if (mine === theirs) held.push(part)
       else if (theirs !== before || (undone && sent.length)) {
         const other = theirs !== before && !perhapsOurs && !own
-        // Only the old one was emptied here: someone else's new one is never cleared.
+        // Written since, and not by a save known here. Whose it is may not be known (`own`): that changes the words, and not
+        // what an emptied box does.
+        const since = part === 'referredTo' && theirs !== before && !perhapsOurs
+        // Only the old one was emptied here: a newer one is never cleared.
         if (mine === '' && other) { uncleared.push(code); continue }
-        asks[part] = { there: theirs, other }
-        if (part === 'referredTo') marks = other ? { theirs: String(theirs) } : {}
+        if (mine === '' && since && theirs !== '' && !closed) { gave.push(code); continue }
+        asks[part] = { there: theirs, other, ...(since && !other ? { stays: true } : {}) }
+        if (part === 'referredTo') marks = since ? { theirs: String(theirs) } : {}
       } else if (one.asks[part]) asks[part] = one.asks[part]
       left[part] = one.now[part]
       seen[part] = theirs
