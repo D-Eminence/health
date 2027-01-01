@@ -227,7 +227,7 @@ const TAKEN_DAYS_MAX = 365
 const oldestTaken = () => Date.now() - TAKEN_DAYS_MAX * 24 * 60 * 60 * 1000
 
 /** The moment of a time typed into TakenField, which is Nigeria's; '' where none was. */
-export const takenMoment = (taken: string) => taken && `${taken}:00+01:00`
+const takenMoment = (taken: string) => taken && `${taken}:00+01:00`
 
 /** What is wrong with the time typed into the TakenField `id`, or ''. */
 function takenProblem(id: string, taken: string): string {
