@@ -82,7 +82,7 @@ Rules: a payment above `dueKobo` is refused `409 OVERPAYMENT` (cash change is wo
 Owner decision 2026-10-31: no one has to give a Health ID before they are served. The pharmacy sells and the lab
 takes samples first; a Health ID can be found at any point, or created afterwards and the sale or request put on it.
 
-`POST /api/v1/pharmacy/walk-in-orders` (`pharmacy.walk-in.create`) · `POST /api/v1/lab/walk-in-requests` (`lab.walk-in.create`)
+`POST /api/v1/pharmacy/walk-in-orders` (`pharmacy.walk-in.create`); the laboratory's routes are below.
 
 ```ts
 type OutsideOrder = { prescriberName: string; facilityName?: string | null; writtenOn?: string | null
@@ -96,15 +96,21 @@ type WalkInOrder = {
   counter?: boolean            // true: a counter sale, handed over at once (not queued as a prescription)
   items: { catalogueItemId: string; quantity: number; dose?: string | null; frequency?: string | null; durationDays?: number | null }[] }
 
-// LAB. Name, age, sex and phone are required (owner decision: enough to label the sample, read results against the
-// right ranges). A Health ID is optional.
-type WalkInLabRequest = {
-  patient: { name: string; ageYears: number; sex: 'female' | 'male'; phone: string /* E.164 */; healthId?: string | null }
-  outside?: OutsideOrder | null
-  tests: { catalogueItemId: string }[]; clinicalNote?: string | null; priority: 'routine' | 'urgent' }
-
-// both answer { workItemIds: string[]; bill: Bill; request?: { id: string; number: string } }
+// answers { workItemIds: string[]; bill: Bill }
 ```
+
+**The laboratory's counter** (`lab.walk-in.create`; the server's part is being built, and every route answers 404 until then).
+No Health ID is asked for or taken, and there is no doctor's email and no photo of the paper: a field the server doesn't know
+is refused. The types are in `apps/patient-web/src/staff/labWalkIns.ts`.
+
+- `GET /api/v1/lab/walk-in-tests?q=` → `{ items, nextPage, listVersion }`: the tests of this laboratory with their price and its
+  rules for them (taken at the counter or not, only with a doctor's paper, the youngest age, result on paper only, the tube).
+- `POST /api/v1/lab/walk-in-requests` with an `Idempotency-Key` → `{ request, workItems, bill, slip }`: one request with its
+  tests, the person, an adult for a child, the doctor's paper, what they agreed to, and its bill, all saved or nothing. An age
+  is a number with its unit (days, months or years). The same key again answers the first request, with `replayed: true`.
+- Refused with the tests named in `errors`: `TEST_NOT_AT_COUNTER`, `TEST_NEEDS_REQUEST`, `TEST_NOT_FOR_AGE`. Refused as a whole:
+  `CONSENT_NEEDED`, `TESTED_ELSEWHERE`, `GUARDIAN_NEEDED`. The words for each are in `laboratory/walkInAnswer.ts`.
+- **An unpaid bill never holds the sample or a result** here: the page offers "Pay later" beside the payment.
 
 **Counter hand-over (pharmacy):** `POST /api/v1/pharmacy/sales/:billId/hand-over` (`pharmacy.dispensing.create`) →
 `{ handedOverAt, bill }`. Takes stock from the batch that expires first; 409 `PAYMENT_REQUIRED` / 409 `OUT_OF_STOCK`.
@@ -122,8 +128,8 @@ null. Lab work items also need, for the stage board (Waiting for sample → Test
 Done): `walkIn` (the basics plus `clinicalNote`), `request { id, number }`, `executionStatuses[]`, `resultStatuses[]`,
 `releasedAt`, and the patient's name, date of birth and sex on this facility's own orders too.
 
-Photos of outside prescriptions and lab request forms: `POST /api/v1/files/order-photos` (multipart, image only, max
-10 MB; `pharmacy.walk-in.create` or `lab.walk-in.create`) answers `{ fileId }`, used as `photoFileId`. The same route
+Photos of outside prescriptions: `POST /api/v1/files/order-photos` (multipart, image only, max
+10 MB; `pharmacy.walk-in.create`) answers `{ fileId }`, used as `photoFileId`. The same route
 with `billing.catalogue.manage` stores price-list pictures (`imageFileId`). 
 
 ## 5. Stock (pharmacy)

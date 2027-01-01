@@ -28,9 +28,7 @@ describe('a sale is never said to be on someone’s Health ID', () => {
 
   it('in what is said once it is put under their name, before it is, and where it can’t be', () => {
     expect(SALE_UNDER_NAME).toBe('This sale is under their name at this pharmacy. It doesn’t show in their Health ID yet.')
-    for (const words of [SALE_UNDER_NAME, notOnItYet('sale', 'refused'), notOnItYet('sale', 'unknown'), notOnItYet('sale', 'waiting'), BILLING_WORDS.BILL_NOT_A_COUNTER_SALE!]) expect(words).not.toMatch(ON_IT)
-    // A request is on the record.
-    expect(notOnItYet('request', 'refused')).toContain('isn’t on their Health ID yet')
+    for (const words of [SALE_UNDER_NAME, notOnItYet('refused'), notOnItYet('unknown'), notOnItYet('waiting'), BILLING_WORDS.BILL_NOT_A_COUNTER_SALE!]) expect(words).not.toMatch(ON_IT)
   })
 
   it('in the pharmacy’s page guides', () => {

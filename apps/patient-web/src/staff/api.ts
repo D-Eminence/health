@@ -27,6 +27,7 @@ import {
   DOCUMENT_TYPES_NOT_SERVED, DOCUMENT_TYPES_NOT_SERVED_MESSAGE, documentTypesServed, isDocumentType, type DocumentType,
 } from '../documentTypes'
 import type { LabWithdrawal, WithdrawReason } from './labWithdrawal'
+import type { WalkInMade, WalkInRequestInput, WalkInTests } from './labWalkIns'
 import { SOURCE_DELETED, isSourceDeletedRefusal, type DocumentDownload, type DocumentLink } from '../documentSource'
 import {
   emergencySearchBody, parsePatientSearchAnswer, patientSearchBody,
@@ -3364,6 +3365,12 @@ export const staffApi = {
     const { items } = await client.get<WorkList<LabWorkItem>>('/api/v1/lab/work-items', { query: { accessionNumber }, headers: facilityHeaders(facilityId) })
     return { item: items.find(item => item.accessionNumber === accessionNumber) ?? null, searched: items.every(item => item.accessionNumber === accessionNumber) }
   },
+  /** The tests this laboratory takes from people who walk in. 404: walk-ins aren't open here. Searched by a test's name only. */
+  labWalkInTests: (facilityId: string, q: string, signal?: AbortSignal) =>
+    client.get<WalkInTests>('/api/v1/lab/walk-in-tests', { headers: facilityHeaders(facilityId), signal, dedupe: false, ...(q ? { query: { q } } : {}) }),
+  /** One request of somebody who walked in: its tests and its bill, all saved or nothing. The same key again answers the first. */
+  takeLabWalkIn: (facilityId: string, request: WalkInRequestInput, key: string) =>
+    client.post<WalkInMade>('/api/v1/lab/walk-in-requests', request, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
   createLabAccession: (facilityId: string, workItemId: string, specimenType: string, reason: string) =>
     client.post<LabAccession>(`/api/v1/lab/work-items/${encodeURIComponent(workItemId)}/accession`,
       { requirements: [{ specimenType }], reason },

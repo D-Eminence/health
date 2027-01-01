@@ -37,19 +37,19 @@ function canGiveHealthId(bill: Bill, permissions: readonly string[]): boolean {
 }
 
 /**
- * After a sale or a request refused to go on a Health ID: its bill as it is now, where it is on one already. Trying again can't
+ * After a sale refused to go on a Health ID: its bill as it is now, where it is on one already. Trying again can't
  * change that. null where it isn't, or can't be read, and where no answer came: trying again is the same request then.
  */
-export async function onOneAlready(facilityId: string, billId: string, refused: CommerceResult<Bill>): Promise<Bill & { readonly patient: BillPatient } | null> {
+async function onOneAlready(facilityId: string, billId: string, refused: CommerceResult<Bill>): Promise<Bill & { readonly patient: BillPatient } | null> {
   if (refused.ok || refused.notAvailable || !refused.status || refused.status < 400 || refused.status >= 500) return null
   const now = await commerce.bill(facilityId, billId)
   return now.ok && now.data.patient ? { ...now.data, patient: now.data.patient } : null
 }
 /** Whose Health ID it is on, in place of "Try again". */
-export function OnOneAlready({ work, patient, onClose }: { readonly work: 'sale' | 'request'; readonly patient: BillPatient; readonly onClose: () => void }) {
+function OnOneAlready({ patient, onClose }: { readonly patient: BillPatient; readonly onClose: () => void }) {
   const whose = [patient.displayName, healthIdEnding(patient)].filter(Boolean).join(', ')
-  return <Refusal intent="info" title={`This ${work} already has a Health ID`} action={<Button size="sm" onClick={onClose}>Close</Button>}>
-    {work === 'sale' ? <>It is under the name of {whose}. It doesn’t show in their Health ID yet.</> : <>It is on the record of {whose}.</>}</Refusal>
+  return <Refusal intent="info" title="This sale already has a Health ID" action={<Button size="sm" onClick={onClose}>Close</Button>}>
+    It is under the name of {whose}. It doesn’t show in their Health ID yet.</Refusal>
 }
 
 type Attach = { kind: 'idle' } | { kind: 'busy' } | { kind: 'done' } | { kind: 'kept' } | { kind: 'taken'; patient: BillPatient } | { kind: 'error'; message: string; lost: boolean }
@@ -101,7 +101,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
 
   // Their Health ID is made: until this sale is on it, or can't be, another sale in its place asks first. Told before the screen shows it, so a press finds it.
   const adding = attach.kind === 'busy' ? 'waiting' : attach.kind !== 'error' ? null : attach.lost ? 'unknown' : 'refused'
-  useLayoutEffect(() => { if (made) onUnfinished?.({ question: adding ? notOnItYet('sale', adding) : '' }) }, [made, adding, onUnfinished])
+  useLayoutEffect(() => { if (made) onUnfinished?.({ question: adding ? notOnItYet(adding) : '' }) }, [made, adding, onUnfinished])
 
   const close = () => { setClosed(true); focus(closeTo) }
   if (closed || (!made && !canGiveHealthId(bill, permissions))) return null
@@ -116,10 +116,10 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
         <Button className="self-start" onClick={close}>Close</Button>
       </> : null}
       {attach.kind === 'kept' ? <p role="status" className="m-0 text-[14px] text-ink-2">This sale stays on its receipt only.</p> : null}
-      {attach.kind === 'taken' ? <OnOneAlready work="sale" patient={attach.patient} onClose={close} /> : null}
-      {attach.kind === 'error' ? <Refusal title={attach.lost ? MAYBE_ON_IT.sale : 'This sale is not under their name'}
+      {attach.kind === 'taken' ? <OnOneAlready patient={attach.patient} onClose={close} /> : null}
+      {attach.kind === 'error' ? <Refusal title={attach.lost ? MAYBE_ON_IT : 'This sale is not under their name'}
         action={<Button size="sm" onClick={() => { focus(`${idBase}-made`); void attachTo(made.hid) }}>Try again</Button>}>{attach.message}</Refusal> : null}
-    </> : <NewHealthIdForm idBase={idBase} facilityId={facilityId} place="pharmacy" billId={bill.id} subject={`${billName(bill)} · Bill ${bill.number}`} subjectPerson={{ name: bill.displayName }} otcFallback={false} onUnfinished={onUnfinished}
+    </> : <NewHealthIdForm idBase={idBase} facilityId={facilityId} billId={bill.id} subject={`${billName(bill)} · Bill ${bill.number}`} subjectPerson={{ name: bill.displayName }} otcFallback={false} onUnfinished={onUnfinished}
       onMade={next => { setMade(next); focus(`${idBase}-made`); key.current = crypto.randomUUID(); void attachTo(next.hid) }} />}
   </section>
 }

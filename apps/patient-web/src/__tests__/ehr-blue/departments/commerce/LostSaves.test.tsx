@@ -3,13 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EndOfDay } from '../../../../ehr-blue/departments/commerce/EndOfDay'
 import { PaymentSetup } from '../../../../ehr-blue/departments/commerce/PaymentSetup'
 import { PriceList } from '../../../../ehr-blue/departments/commerce/PriceList'
-import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewRequest'
 import { Sell } from '../../../../ehr-blue/departments/pharmacy/Sell'
 import { ReceiveStock } from '../../../../ehr-blue/departments/pharmacy/ReceiveStock'
 import { StockPage } from '../../../../ehr-blue/departments/pharmacy/Stock'
 import type { CatalogueItem, Shift } from '../../../../ehr-blue/departments/commerce/api'
 import { useStillUnsure } from '../../../../ehr-blue/departments/commerce/stillUnsure'
-import { DEMO_LABORATORY_ID, DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
+import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { off, ok, refused, settingsOf } from './billingFixtures'
 
 /**
@@ -35,7 +34,6 @@ const tooMany = () => refused('RATE_LIMITED', 'Too many tries. Wait a minute, th
 const NEVER = /Not saved|Not opened|Not closed|wasn’t saved|wasn’t made|Not added|is not closed|nothing was saved/
 const DRUG: CatalogueItem = { id: 'cat-cipro', kind: 'drug', name: 'Ciprofloxacin', strength: '500 mg', form: 'tablet', prescriptionOnly: false,
   prices: { cashKobo: 20000, hmo: [] }, stockKept: true, active: true, version: 1 }
-const TEST: CatalogueItem = { ...DRUG, id: 'cat-fbc', kind: 'lab_test', name: 'Full blood count', strength: null, form: null, stockKept: false }
 const as = (id: string, permissions: string[]) => { session.facility = fakeFacility(permissions, { id, name: 'Demo Facility', roles: ['org_admin'] }) }
 const click = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
@@ -87,22 +85,6 @@ const SAVES = [
     // Pasted from a message, with marks that can't be seen.
     fireEvent.change(within(sheet).getByLabelText('How many tablets'), { target: { value: '\u200e2\u200e' } })
     return () => fireEvent.click(within(sheet).getByRole('button', { name: 'Save adjustment' }))
-  }],
-  ['a lab request', 'labWalkIn', 'We don’t know yet if the request was made', async () => {
-    as(DEMO_LABORATORY_ID, ['lab.work-item.read', 'lab.walk-in.create'])
-    commerceApi.catalogueItems = async () => ok({ items: [TEST], nextPage: null })
-    renderDept(<NewRequest />, { route: '/provider/laboratory/new' })
-    await click(/^Add: Full blood count/)
-    await click('Continue')
-    await screen.findByLabelText(/^Full name/)
-    type(/^Full name/, 'Ada Example (fictional)')
-    type(/^Age/, '34')
-    fireEvent.click(screen.getByRole('radio', { name: 'Female' }))
-    type(/^Phone/, '0803 123 4567')
-    await click('Continue')
-    await click('Skip')
-    const make = await screen.findByRole('button', { name: /^Make request/ })
-    return () => fireEvent.click(make)
   }],
   ['a new sale', 'pharmacyWalkIn', 'We don’t know yet if the sale was made', async () => {
     as(DEMO_PHARMACY_ID, ['billing.bill.read', 'billing.payment.record', 'pharmacy.stock.read', 'pharmacy.walk-in.create'])
