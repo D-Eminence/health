@@ -505,6 +505,7 @@ describe('where it isn’t saved', () => {
     atServer = { ...atServer, detailsVersion: 2, details: { ...atServer.details, phone: '+2348037654321' } }
     await press('Save')
     await waitFor(() => expect(focused()).toContain('These details were changed a moment ago. Look at what changes now, then save again.'))
+    expect(document.activeElement!.compareDocumentPosition(screen.getByRole('heading', { name: 'What changes' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect([changes(), kept]).toEqual([[`NameNow${ADA}NewAda Exemple (fictional)`], []])
     await press('Save')
     expect(kept.map(({ body }) => [body.expectedVersion, body.patient.name, body.patient.phone])).toEqual([[2, 'Ada Exemple (fictional)', '+2348037654321']])
