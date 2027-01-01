@@ -70,7 +70,7 @@ const open = ({ tests }: WalkInRequest) => tests.filter(test => !test.ended)
 const namesOf = (tests: readonly WalkInRequestTest[]) => tests.map(({ testName }) => testName).join(', ')
 const standing = ({ detailsVersion, tests }: WalkInRequest) => JSON.stringify([detailsVersion, tests.map(({ workItemId, ended, sample, resultId, resultVersion }) => [workItemId, Boolean(ended), sample?.collectedAt ?? null, resultId, resultVersion ?? null])])
 /** What the page shows of a test's result: '' where it can't be shown. */
-const shownOf = ({ results }: Opened, { workItemId }: WalkInRequestTest) => { const result = results.get(workItemId); return result ? `${result.currentVersion} ${result.status}` : '' }
+const shownOf = (opened: Opened, test: WalkInRequestTest) => { const result = opened.results.get(test.workItemId); return !hasResult(opened, test) ? 'none' : result ? `${result.currentVersion} ${result.status}` : '' }
 /** Why it isn't as it stands on the page, or '': nothing is sent about what nobody looked at. */
 function changeIn(was: Opened, now: Opened): string {
   if (standing(was.request) !== standing(now.request)) return LOOK_AGAIN
@@ -86,6 +86,16 @@ const hasResult = ({ results }: Opened, test: WalkInRequestTest) => {
 /** Nobody had checked these, or the laboratory's server asks about them too (`also`). Of one that can't be read the request says at least that it, or its correction, wasn't released. */
 const askedOf = (opened: Opened, also: readonly string[]) => open(opened.request).filter(test => also.includes(test.workItemId) || (test.resultId
   && (opened.results.has(test.workItemId) ? opened.results.get(test.workItemId)!.status === 'entered_unverified' : test.giveOut?.paper === 'RESULT_NOT_RELEASED' || test.giveOut?.paper === 'CORRECTION_WAITING')))
+/** A result that was given out and stands on the page stays there where it can't be read again just now: nobody is asked about it. */
+function withShown(next: Opened, was: Opened, also: readonly string[]): Opened {
+  const asked = askedOf(next, also)
+  const kept = open(next.request).flatMap(test => {
+    const result = was.results.get(test.workItemId)
+    return result && result.currentReleasedVersion != null && !next.results.has(test.workItemId) && hasResult(next, test) && !asked.includes(test)
+      && was.request.tests.some(one => one.resultId === test.resultId && one.resultVersion === test.resultVersion) ? [[test.workItemId, result] as const] : []
+  })
+  return { ...next, results: new Map([...next.results, ...kept]) }
+}
 /** What of a result says what to do about it, for one that couldn't be read: nothing but what was answered, or flagged elsewhere. */
 const NOT_READ = { currentVersion: 0, revisions: [] as LabResult['revisions'] } as Pick<LabResult, 'currentVersion' | 'revisions'> as LabResult
 
@@ -114,7 +124,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
   /** All that was read since the page opened: what can't be shown any more still says what to do about it. */
   const [known, setKnown] = useState<Pick<Opened, 'results' | 'urgent'>>(opened)
   /** What was said last of each, and of which version of its result: of another one it is asked again. */
-  const [answers, setAnswers] = useState<ReadonlyMap<string, { readonly version: number | null; readonly critical: boolean }>>(new Map())
+  const [answers, setAnswers] = useState<ReadonlyMap<string, { readonly version: string; readonly critical: boolean }>>(new Map())
   /** Those the laboratory's server asks about too. */
   const [also, setAlso] = useState<readonly string[]>([])
   const [reason, setReason] = useState('')
@@ -136,7 +146,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
   useAskBeforeLeaving(sending || unsure, go => setLeaving(() => go))
 
   const { request, results } = now, { request: { id, number } } = request, tests = open(request)
-  const versionOf = ({ workItemId }: WalkInRequestTest) => results.get(workItemId)?.currentVersion ?? null
+  const versionOf = ({ workItemId, resultId, resultVersion }: WalkInRequestTest) => JSON.stringify([resultId, resultVersion, results.get(workItemId)?.currentVersion])
   const answerTo = (test: WalkInRequestTest) => { const said = answers.get(test.workItemId); return said && said.version === versionOf(test) ? said.critical : null }
   const asked = askedOf(now, also)
   const locked = sending || unsure
@@ -166,14 +176,14 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
     focus('lab-wrong-save')
     setSending(true); setLacks(''); setRefused('')
     if (!unsure) {
-      const next = await readOpened(facilityId, id)
+      const read = await readOpened(facilityId, id)
       if (gone.current) return
-      const why = next.ok ? changeIn(now, next.data) : NOT_LOOKED_AT
-      if (next.ok && !why) take(next.data)
+      const next = read.ok ? withShown(read.data, now, also) : null, why = next ? changeIn(now, next) : NOT_LOOKED_AT
+      if (next && !why) take(next)
       else {
         setSending(false); setLeaving(null)
         // What the laboratory's server asked about was of the request as it was.
-        if (next.ok) { setAlso([]); show(next.data, why) } else setRefused(why)
+        if (next) { setAlso([]); show(next, why) } else setRefused(why)
         return
       }
     }

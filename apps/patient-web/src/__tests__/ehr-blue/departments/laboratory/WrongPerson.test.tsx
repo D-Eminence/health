@@ -323,7 +323,7 @@ describe('a result that can’t be shown', () => {
     if (later) unread(); else was()
     await open([{ ...POTASSIUM, giveOut: { paper: null, file: null } }]); why()
     if (later) was(); else unread()
-    await press(); unread(); await press(); if (kept.length === 0) await press()
+    await press(); if (later) { expect(kept.length).toBe(0); unread(); await press() }
     expect([sent(), /^This value was critical\. Find out whose sample it was/.test(steps()[0]!)]).toEqual([[[]], true])
   })
 
@@ -359,6 +359,28 @@ describe('a result that can’t be shown', () => {
     expect(steps()).toContain('Tell anyone who has a printed copy not to use it.')
   })
 
+  it('just now, but was given out and seen, doesn’t hold the press back, whatever else is looked at again', async () => {
+    const GIVEN = { ...POTASSIUM, giveOut: { paper: null, file: null } }
+    results['w-3'] = released('result-3'); await open([GIVEN, SODIUM]); say('Sodium', 'No'); why()
+    unread(); results['w-4'] = entered('result-4', { currentVersion: 2, revisions: [revision(), revision({ version: 2, numericValue: 130 })] }); await press()
+    expect([focused(), text().includes('6.9'), text().includes(CANT)]).toEqual([expect.stringContaining('The request changed while this page was open'), true, false])
+    say('Sodium', 'No'); await press()
+    expect(kept.length).toBe(1)
+  })
+
+  it.each([['another version', { resultVersion: 2 }], ['another result', { resultId: 'result-3b' }], ['one that was taken back', { giveOut: { paper: 'RESULT_WITHDRAWN', file: 'RESULT_WITHDRAWN' } }]] as const)('just now isn’t taken for what was seen where the request has %s', async (_what, by) => {
+    const GIVEN = { ...POTASSIUM, resultVersion: 1, giveOut: { paper: null, file: null } }
+    results['w-3'] = released('result-3'); await open([GIVEN, FBC]); why()
+    unread(); atServer = { ...atServer, tests: [{ ...GIVEN, ...by }, FBC] }; await press()
+    expect([kept.length, text().includes('6.9')]).toEqual([0, false])
+  })
+
+  it('and was taken back before isn’t to be looked at once it can be read', async () => {
+    unread(); await open([{ ...POTASSIUM, giveOut: { paper: 'RESULT_WITHDRAWN', file: 'RESULT_WITHDRAWN' } }, FBC]); why()
+    results['w-3'] = entered('result-3', { status: 'entered_in_error' }); await press()
+    expect(kept.length).toBe(1)
+  })
+
   it('says so before it is ended too, where nobody is asked about it', async () => {
     unread(); await open([{ ...POTASSIUM, giveOut: { paper: 'SWAP_OPEN', file: 'SWAP_OPEN' } }])
     expect(lines()).toEqual([`PotassiumIt has a result: that is taken back, and the test ends.${CANT}`])
@@ -384,7 +406,7 @@ describe('a result that can’t be shown', () => {
   it('has to be answered again where the request says that it is another version', async () => {
     unread(); await open([{ ...POTASSIUM, resultVersion: 1 }]); say('Potassium', 'No'); why()
     atServer = { ...atServer, tests: [{ ...POTASSIUM, resultVersion: 2 }] }; await press()
-    expect([kept.length, focused()]).toEqual([0, 'Error: The request changed while this page was open, so nothing was saved. Look at it again before you press.'])
+    expect([kept.length, focused(), within(question('Potassium')).queryByRole('radio', { checked: true })]).toEqual([0, 'Error: The request changed while this page was open, so nothing was saved. Look at it again before you press.', null])
   })
 })
 
@@ -463,6 +485,12 @@ describe('a request that changed while the page was open', () => {
     expect(within(question('Potassium')).getAllByRole<HTMLInputElement>('radio').map(one => one.checked)).toEqual([false, false])
     say('Potassium', 'Yes'); await press()
     expect(kept[0]!.body.criticalAnswers).toEqual([{ workItemId: 'w-3', critical: true }])
+  })
+
+  it('has the question asked again of another result, though both are a first version', async () => {
+    await open([POTASSIUM]); say('Potassium', 'No'); why()
+    atServer = { ...atServer, tests: [{ ...POTASSIUM, resultId: 'result-3b' }] }; results['w-3'] = entered('result-3b', {}, { numericValue: 8.4 }); await press()
+    expect([text().includes('8.4'), within(question('Potassium')).queryByRole('radio', { checked: true })]).toEqual([true, null])
   })
 
   it('isn’t ended where it can’t be looked at again', async () => {
