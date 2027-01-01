@@ -182,8 +182,10 @@ const CONTROL = /[\u0000-\u001F\u007F-\u009F]/g
 
 /** A one-line value as typed, without control characters (a tab or a pasted line break becomes a space). */
 export const oneLine = (value: string): string => value.replace(/[\t\r\n]+/g, ' ').replace(CONTROL, '')
-/** A text area's value as typed: line breaks kept as newlines, a tab a space, other control characters dropped. */
-export const multiLine = (value: string): string => value.replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(CONTROL_BUT_NEWLINE, '')
+/** A text with each of its line breaks as one that the page shows. */
+export const withLines = (text: string): string => text.replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n')
+/** A text area's value as typed: every sign that breaks a line a newline, a tab a space, other control characters dropped. */
+export const multiLine = (value: string): string => withLines(value).replace(/\t/g, ' ').replace(CONTROL_BUT_NEWLINE, '')
 /** What is sent for a field: its text trimmed, or null when nothing is left. */
 export const sentText = (value: string): string | null => value.trim() === '' ? null : value.trim()
 
@@ -203,9 +205,6 @@ export const saysFact = (text: string) => /[\p{L}\p{N}+]/u.test(text) && !SAYS_N
 
 /** Whether anything in it can be seen: not only spaces, characters that show nothing, or one of the letters and signs that are blank. */
 export const hasVisible = (text: string) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(text.replace(/[\u115F\u1160\u2800\u3164\uFFA0]/g, ''))
-
-/** A text with each of its line breaks as one that the page shows. */
-export const withLines = (text: string): string => text.replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n')
 
 /** A longer word with one slip in it, after its first letter: one letter left out, doubled or another, or two the wrong way round. */
 const withSlip = (word: string) => [...word].slice(1).map((letter, index) => {
