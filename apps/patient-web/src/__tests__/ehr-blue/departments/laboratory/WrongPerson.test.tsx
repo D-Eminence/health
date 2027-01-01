@@ -301,6 +301,8 @@ describe('a result that can’t be shown', () => {
   it.each([['after a “Yes”', POTASSIUM, 'Yes'], ['where a checker had said so', { ...POTASSIUM, giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } }, null]] as const)('is urgent all the same %s', async (_what, test, said) => {
     unread(); await open([test]); if (said) say('Potassium', said); why(); await press()
     expect(steps()[0]).toMatch(URGENT)
+    // The only one: its name stands above already.
+    expect(steps()[0]).toMatch(/^This result was marked/)
   })
 
   it.each([['was given out', null, true], ['was never released', 'RESULT_NOT_RELEASED', false]] as const)('%s, and who is to be told goes by that', async (_what, paper, out) => {
