@@ -114,14 +114,14 @@ const amountHelp = (typed: string, currency: string) => currency === 'NGN' ? amo
 const priceAmount = (amount: number, currency: string) => !Number.isSafeInteger(amount) ? 'No amount' : currency === 'NGN' ? naira(amount) : `${new Intl.NumberFormat('en-NG').format(amount)} ${typedIn(currency)}`
 
 /** The amount of a price, with how it is read under it, and the price of now beside another one: a hundredfold slip is seen before it is saved. */
-function AmountField({ value, now, currency, onChange }: { value: string; now: number | null; currency: string; onChange: (value: string) => void }) {
+function AmountField({ value, now, currency, busy, onChange }: { value: string; now: number | null; currency: string; busy: boolean; onChange: (value: string) => void }) {
   const id = useId()
   const inNaira = currency === 'NGN'
   const amount = typedAmount(value, currency)
   const before = now !== null && Number.isSafeInteger(now) && now !== amount ? ` The price is ${naira(now)} now.` : ''
   return <>
     <label>Amount in {typedIn(currency)}<input inputMode={inNaira ? 'decimal' : 'numeric'} autoComplete="off" required aria-describedby={inNaira ? `${id}-naira` : undefined}
-      value={value} onChange={event => onChange(event.target.value)} /></label>
+      value={value} readOnly={busy} onChange={event => onChange(event.target.value)} /></label>
     {inNaira && <p id={`${id}-naira`} className="admin-hint">{amount === null ? `In naira, like 12,500.00.${before}` : `That is ${naira(amount)}.${before}`}</p>}
   </>
 }
@@ -150,10 +150,10 @@ function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdi
   }
 
   return <details className="admin-action"><summary>Edit price</summary><form className="admin-action-form" onSubmit={event => void submit(event)}>
-    <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as CommercialPrice['visibility'])}>
+    <label>Visibility<select value={visibility} onChange={event => { setVisibility(event.target.value as CommercialPrice['visibility']); governed.setError(null) }}>
       {['fixed', 'starting_from', 'contact_sales', 'custom_quote', 'hidden'].map(value => <option key={value} value={value}>{label(value)}</option>)}
     </select></label>
-    {needsAmount && <AmountField value={amount} now={price.amount_minor} currency={price.currency} onChange={value => { setAmount(value); governed.setError(null) }} />}
+    {needsAmount && <AmountField value={amount} now={price.amount_minor} currency={price.currency} busy={busy} onChange={value => { setAmount(value); governed.setError(null) }} />}
     <label className="admin-checkbox"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active</label>
     <label>Reason for this change<textarea minLength={8} maxLength={500} required rows={3}
       value={reason} onChange={event => setReason(event.target.value)} /></label>
@@ -202,10 +202,10 @@ function ProposeEditor({ price, onSent }: { price: CommercialPrice; onSent: () =
   }
 
   return <details className="admin-action"><summary>Propose a change</summary><form className="admin-action-form" onSubmit={event => void submit(event)}>
-    <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as CommercialPrice['visibility'])}>
+    <label>Visibility<select value={visibility} onChange={event => { setVisibility(event.target.value as CommercialPrice['visibility']); governed.setError(null) }}>
       {['fixed', 'starting_from', 'contact_sales', 'custom_quote', 'hidden'].map(value => <option key={value} value={value}>{label(value)}</option>)}
     </select></label>
-    {needsAmount && <AmountField value={amount} now={price.amount_minor} currency={price.currency} onChange={value => { setAmount(value); governed.setError(null) }} />}
+    {needsAmount && <AmountField value={amount} now={price.amount_minor} currency={price.currency} busy={busy} onChange={value => { setAmount(value); governed.setError(null) }} />}
     <label className="admin-checkbox"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active</label>
     <label>Why this change<textarea minLength={8} maxLength={500} required rows={3}
       value={reason} onChange={event => setReason(event.target.value)} /></label>

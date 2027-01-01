@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import type { AdminActor, CommercialPrice, CommercialProduct, PriceProposal, PricingCatalog } from '../api'
 import { PricingPage } from '../Pages'
@@ -22,11 +22,13 @@ const price = (overrides: Partial<CommercialPrice> = {}): CommercialPrice => ({ 
   version: 5, ...overrides })
 const catalog = (prices: CommercialPrice[] = [price()], products: CommercialProduct[] = [product()]): PricingCatalog =>
   ({ products, prices })
-const actor = (permissions: string[]): AdminActor => ({ accountId: 'admin-1', subject: 'staff:1', displayName: 'Ada',
+const actor = (permissions: readonly string[]): AdminActor => ({ accountId: 'admin-1', subject: 'staff:1', displayName: 'Ada',
   email: 'ada@example.test', platformRoles: [], platformPermissions: ['platform.pricing.read', ...permissions] })
 const MANAGE = ['platform.pricing.manage']
+/** The two forms a price is typed in. */
+const FORMS = [['Edit price', 'Save price', MANAGE], ['Propose a change', 'Send for approval', ['platform.pricing.propose']]] as const
 
-function open(permissions: string[]) {
+function open(permissions: readonly string[]) {
   render(<ToastProvider><StepUpProvider><PricingPage actor={actor(permissions)} /></StepUpProvider></ToastProvider>)
 }
 
@@ -63,11 +65,12 @@ describe('pricing catalogue', () => {
     expect(screen.queryByRole('button', { name: 'Change status' })).toBeNull()
   })
 
-  it('opens with the price in naira, and says under the box how it reads what is typed, beside the price of now', async () => {
+  it.each(FORMS)('opens with the price in naira, and says under the box how it reads what is typed, beside the price of now: %s', async (title, _button, permissions) => {
     mocks.api.pricing.mockResolvedValueOnce(catalog([price({ visibility: 'fixed', amount_minor: 1250000 })]))
-    open(MANAGE)
-    await screen.findByText('Edit price')
-    const amount = form('Edit price').getByLabelText('Amount in naira') as HTMLInputElement
+    mocks.api.priceProposals.mockReset().mockResolvedValue({ items: [] })
+    open(permissions)
+    await screen.findByText(title)
+    const amount = form(title).getByLabelText('Amount in naira') as HTMLInputElement
     const said = () => document.getElementById(amount.getAttribute('aria-describedby')!)?.textContent
     expect([amount.value, said()]).toEqual(['12,500.00', 'That is ₦12,500.00.'])
     // The price of now in kobo, as the box took it before: a hundred times as much.
@@ -124,16 +127,35 @@ describe('pricing catalogue', () => {
     await waitFor(() => expect(mocks.api.command.mock.calls[0]?.[1]).toMatchObject({ amountMinor: 1300000, currency: 'USD' }))
   })
 
-  it('sends the price as it was where only something else changes', async () => {
+  it.each(FORMS)('sends the price as it was where only something else changes: %s', async (title, button, permissions) => {
     mocks.api.pricing.mockResolvedValue(catalog([price({ visibility: 'fixed', amount_minor: 1250050 })]))
-    mocks.api.command.mockResolvedValueOnce({ version: 6 })
+    mocks.api.priceProposals.mockReset().mockResolvedValue({ items: [] })
+    let answer: (value: unknown) => void = () => {}
+    mocks.api.command.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    open(permissions)
+    await screen.findByText(title)
+    const editor = form(title), amount = editor.getByLabelText<HTMLInputElement>('Amount in naira')
+    expect(amount.value).toBe('12,500.50')
+    fireEvent.change(editor.getByLabelText('Visibility'), { target: { value: 'starting_from' } })
+    fireEvent.change(editor.getByLabelText(/^(Reason for|Why) this change$/), { target: { value: 'Now a starting price' } })
+    fireEvent.click(editor.getByRole('button', { name: button }))
+    await waitFor(() => expect(mocks.api.command.mock.calls[0]?.[1]).toMatchObject({ visibility: 'starting_from', amountMinor: 1250050 }))
+    // What is sent is what the page says under the box, until the answer is there.
+    expect(amount.readOnly).toBe(true)
+    await act(async () => { answer({ version: 6 }) })
+  })
+
+  it('takes its refusal of an amount away with the box', async () => {
+    mocks.api.pricing.mockResolvedValueOnce(catalog([price({ visibility: 'fixed', amount_minor: 1250000 })]))
     open(MANAGE)
     await screen.findByText('Edit price')
     const editor = form('Edit price')
-    fireEvent.change(editor.getByLabelText('Visibility'), { target: { value: 'starting_from' } })
-    fireEvent.change(editor.getByLabelText('Reason for this change'), { target: { value: 'Now a starting price' } })
+    fireEvent.change(editor.getByLabelText('Reason for this change'), { target: { value: 'Launch price approved' } })
+    fireEvent.change(editor.getByLabelText('Amount in naira'), { target: { value: '12,50' } })
     fireEvent.click(editor.getByRole('button', { name: 'Save price' }))
-    await waitFor(() => expect(mocks.api.command.mock.calls[0]?.[1]).toMatchObject({ visibility: 'starting_from', amountMinor: 1250050 }))
+    expect(editor.getByRole('alert')).toBeTruthy()
+    fireEvent.change(editor.getByLabelText('Visibility'), { target: { value: 'hidden' } })
+    expect(editor.queryByRole('alert')).toBeNull()
   })
 
   it('takes a fixed price in naira and sends it in kobo with its version, one key across step-up, then reloads', async () => {
