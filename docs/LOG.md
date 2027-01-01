@@ -4743,3 +4743,9 @@ coordinator's points on health#460.
   `OneRequest.tsx`, `NewRequest.tsx`, `requestSearch.ts`, `walkInForm.ts`, `walkInSlip.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list
   of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
 - **Tests:** `CorrectDetails.test.tsx` (new). Made-up people only.
+
+## 2027-01-01: The Audit trail names what was opened from an outreach
+
+- **"Opened what was recorded at an outreach"** for a record of that kind, or "Tried to open…" where it was refused. Without words of its own it
+  would have read as the health information that a patient entered. The server doesn't write this kind of entry yet.
+- **Code:** `audit/actionLabels.ts`, `actionLabels.spec-tables.md`. **Tests:** `auditRow.test.ts`.
