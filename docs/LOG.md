@@ -4772,3 +4772,10 @@ coordinator's points on health#460.
   `OneRequest.tsx`, `LabRequest.tsx`, `TakeSample.tsx`, `SampleNoGood.tsx`, `Results.tsx`, `CallPage.tsx`, `CallsCard.tsx`, `calls.ts`, `handOver.ts`, `walkInRow.ts`,
   `requestSearch.ts`, `CorrectDetails.tsx`, `correctDetails.ts`, `personFields.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
 - **Tests:** `WhoseSample.test.tsx` (new), `TakeSample.test.tsx`, `GiveResult.test.tsx`, `LabCalls.test.tsx`, `CorrectDetails.test.tsx`, `Requests.test.tsx`. Made-up people only.
+
+## 2027-01-01: The focus comes into view when the page gets shorter just after
+
+- **Safari scrolls a moment after the focus has moved,** and gave that up when the page got shorter in that moment. On a small phone, after a result was
+  withdrawn, the screen stayed at the end of the page, and "What to do now" was above it. What is still off the screen once the focus has moved is
+  brought to its middle at once. Nothing moves where it can be seen already, or where a page asks for no scrolling.
+- **Code:** `focusInView.ts`. **Tests:** `focusInView.test.ts`.

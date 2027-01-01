@@ -39,6 +39,29 @@ describe('the focus comes into view', () => {
     expect(order).toEqual(['focus title {"preventScroll":true}'])
   })
 
+  describe('once it has moved', () => {
+    const intoView = vi.fn()
+    const at = (top: number, height: number) => { title().getBoundingClientRect = () => new DOMRect(0, top, 300, height) }
+    beforeEach(() => { intoView.mockClear(); title().scrollIntoView = intoView })
+
+    it.each([['above', -514, 30], ['just above', -30, 30], ['below', 900, 30], ['just below', window.innerHeight, 30]])('brings what is still %s the screen to its middle', (_where, top, height) => {
+      intoView.mockImplementation(() => order.push('into view'))
+      at(top, height); title().focus()
+      expect(order).toEqual(['layout', 'focus title', 'into view'])
+      expect(intoView).toHaveBeenCalledWith({ block: 'center' })
+    })
+
+    it.each([['in view', 300, 30], ['partly in view at the top', -29, 30], ['partly in view at the bottom', window.innerHeight - 1, 30], ['not shown', -514, 0]])('leaves the screen where it is for what is %s', (_what, top, height) => {
+      at(top, height); title().focus()
+      expect(intoView).not.toHaveBeenCalled()
+    })
+
+    it('leaves the screen where it is where the call asks for that', () => {
+      at(-514, 30); title().focus({ preventScroll: true })
+      expect(intoView).not.toHaveBeenCalled()
+    })
+  })
+
   it('stops when asked', () => {
     stop()
     title().focus()
