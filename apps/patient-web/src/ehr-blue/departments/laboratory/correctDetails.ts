@@ -43,6 +43,7 @@ export const detailsProblems = (draft: Draft, half?: (box: Box) => boolean): Pro
   ({ ...patientProblems(draft, half), ...(draft.paper === 'yes' ? doctorPhoneProblem(draft) : {}) })
 
 const NOT_KNOWN = 'Not known'
+const text = (typed: string) => typedText(typed).replace(/\s+/g, ' ')
 const person = (of: WalkInPerson | null, none: string) => of ? `${of.name} (${of.relation})` : none
 function bornOrAge(dateOfBirth: string | null, age: { readonly value: number; readonly unit: 'days' | 'months' | 'years' } | null): string {
   if (!dateOfBirth) return age ? ageText(age) : NOT_KNOWN
@@ -50,9 +51,12 @@ function bornOrAge(dateOfBirth: string | null, age: { readonly value: number; re
   return `${formatDate(dateOfBirth)}${baby ? ` (${baby})` : ''}`
 }
 
+/** The adult on the request, also once the child is 18: then the patient answers, and the adult goes. */
+const adultOn = ({ adult, adultIs }: Draft): WalkInPerson | null => text(adult) ? { name: text(adult), relation: text(adultIs) } : null
+
 /** Each of the details in words: what it is, and what it says. */
-function said(draft: Draft): ReadonlyArray<readonly [what: string, says: string]> {
-  const { patient, guardian, noAdultReason, outside, agreed } = requestOf(draft)
+function said(draft: Draft, guardian: WalkInPerson | null = requestOf(draft).guardian): ReadonlyArray<readonly [what: string, says: string]> {
+  const { patient, noAdultReason, outside, agreed } = requestOf(draft)
   return [
     ['Name', patient.name],
     ['Sex', sexWord(draft.sex) ?? NOT_KNOWN],
@@ -74,18 +78,17 @@ export function changesOf(before: Draft, after: Draft, first?: WalkInRequest['fi
     'Date of birth or age': first.dateOfBirth || first.age ? bornOrAge(first.dateOfBirth ?? null, first.age ?? null) : null,
   } : {}
   const next = said(after)
-  return said(before).flatMap(([what, now], at) => now === next[at]![1] ? []
+  return said(before, adultOn(before)).flatMap(([what, now], at) => now === next[at]![1] ? []
     : [{ what, now, next: next[at]![1], first: typed[what] && typed[what] !== now ? typed[what] : null }])
 }
 
-const text = (typed: string) => typedText(typed).replace(/\s+/g, ' ')
-/** Who answers for the patient: a child's adult by name, or the patient. */
-const answers = (draft: Draft) => !isChild(draft) ? 'patient' : isAlone(draft) ? 'child' : `adult: ${text(draft.adult)}`
+/** Who answers for the patient: a child's adult by name, or the patient. `signed`: whoever it was that signed. */
+const answers = (draft: Draft, signed?: WalkInPerson | null) => signed ? `adult: ${signed.name}` : !isChild(draft) ? 'patient' : isAlone(draft) ? 'child' : `adult: ${text(draft.adult)}`
 
 /** They sign again: somebody else answers now, or more people may hear of the result than they signed for. */
 export function signsAgain(before: Draft, after: Draft): boolean {
   const was = requestOf(before).agreed, is = requestOf(after).agreed
-  return answers(before) !== answers(after) || (is.tellDoctor === true && was.tellDoctor !== true) || (is.collector !== null && is.collector.name !== was.collector?.name)
+  return answers(before, adultOn(before)) !== answers(after) || (is.tellDoctor === true && was.tellDoctor !== true) || (is.collector !== null && is.collector.name !== was.collector?.name)
 }
 /** Another number for the patient: a file goes there while they are away only once they have signed for it. */
 export function newPhone(before: Draft, after: Draft): boolean {

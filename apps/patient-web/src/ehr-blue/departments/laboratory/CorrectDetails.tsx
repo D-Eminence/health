@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, FlaskConical, Printer } from 'lucide-react'
 import { formatDateTime } from '@hid/ui/display'
 import { ConfirmSheet, FormActions, FormPage, PageState } from '../../../kasuwa/parts'
@@ -84,6 +84,8 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
   const { print, notPrinted, area } = usePrint()
   const gone = useRef(false)
   useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
+  // This page stands in another place than the one that said it was loading, and the focus went with that one.
+  useLayoutEffect(() => focus('lab-details-title', true), [focus])
   useAskBeforeLeaving((sending || unsure) && !done, go => setLeaving(() => go))
 
   const { request } = base

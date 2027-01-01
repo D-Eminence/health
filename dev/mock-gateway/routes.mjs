@@ -1275,9 +1275,10 @@ const labPaid = n => ({ billId: `bill-lab-paid-${n}`, status: 'paid', dueKobo: 0
 /** The requests of people who walked in, by their id: what was asked, and how to reach them. */
 const walkIns = new Map()
 /** The tests of one person who walked in, each `[id, test, tube, more]`: one row on the work list for each. */
-function labWalkIn(number, [fullName, sex, dateOfBirth, age, phone], tests, { ago, priority = 'routine', outside = null, clinicalNote = null, guardian = null, collector = null, secondContact = null, noPhoneReason = null } = {}) {
+function labWalkIn(number, [fullName, sex, dateOfBirth, age, phone], tests, { ago, priority = 'routine', outside = null, clinicalNote = null, guardian = null, collector = null, secondContact = null, noPhoneReason = null, noAdultReason = null, tellDoctor = outside ? true : null, firstTyped = {}, detailsVersion = 1 } = {}) {
   const id = `lr-${number.replace(/\D+0*/g, '')}`, acceptedAt = iso(-ago * MIN)
-  walkIns.set(id, { request: { id, number, takenAt: acceptedAt, priority, outside, clinicalNote }, detailsVersion: 1, details: { name: fullName, sex, dateOfBirth, age, phone, noPhoneReason, secondContact, guardian, collector },
+  walkIns.set(id, { request: { id, number, takenAt: acceptedAt, priority, outside, clinicalNote }, detailsVersion, firstTyped: { name: fullName, sex, dateOfBirth, age, ...firstTyped },
+    details: { name: fullName, sex, dateOfBirth, age, phone, noPhoneReason, secondContact, guardian, noAdultReason, collector, tellDoctor, doctorPhone: outside?.prescriberPhone ?? null },
     laboratory: { name: 'Demo Laboratory', phone: '+2348030000000' }, swap: null, handOvers: [] })
   const rows = tests.map(([workItemId, testName, tube, more = {}]) => ({ id: workItemId, origin: 'counter', patientId: null, testName, acceptedAt, priority,
     patient: { fullName, sex, dateOfBirth, healthIdLast4: null }, request: { id, number }, outside, sample: null, ...more,
@@ -1322,7 +1323,7 @@ labWalkIn('L-000099', ['Ifeoma Nwankwo', 'female', '1997-03-15', null, '+2348035
 labWalkIn('L-000101', ['Tope Balogun', 'female', null, { value: 34, unit: 'years' }, '+2348035551100'],
   [['lw-14', 'Full blood count', PURPLE, { sample: walkInSample(200, { fasting: 'no' }) }], ['lw-15', 'Malaria parasite test', PURPLE, { sample: walkInSample(200, { fasting: 'no' }) }],
     ['lw-16', 'Pregnancy test', 'Urine cup', { sample: walkInSample(198, { fasting: 'no', lastPeriod: '2026-11-28' }), walkIn: { private: true } }]],
-  { ago: 210, collector: { name: 'Bola Balogun', relation: 'sister' } })
+  { ago: 210, collector: { name: 'Bola Balogun', relation: 'sister' }, detailsVersion: 2, firstTyped: { name: 'Tokpe Balogun' } })
 pocBills.push(Object.assign(pocBill('bill-lr-101', 'lab', null, [['cat-fbc', 1, 'lw-14'], ['cat-mp', 1, 'lw-15'], ['cat-preg', 1, 'lw-16']], { ago: 210 }), { displayName: 'Tope Balogun' }))
 // Months ago: only the search finds it, and each of its tests is read by itself.
 labWalkIn('L-000007', ['Yetunde Alabi', 'female', '1979-04-18', null, '+2348035551007'],
@@ -1578,7 +1579,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
     const rows = labWalkIn(request.number, [who.name.trim(), who.sex, who.dateOfBirth ?? null, who.age ?? null, who.phone ?? null],
       rules.map((test, index) => [workItemIds[index], test.name, test.tube, { walkIn: { private: test.private } }]),
       { ago: 0, priority: body.priority === 'urgent' ? 'urgent' : 'routine', outside: body.outside ?? null, clinicalNote: body.clinicalNote ?? null, guardian: body.guardian ?? null, collector: body.agreed.collector ?? null,
-        secondContact: who.secondContact ?? null, noPhoneReason: who.noPhoneReason ?? null })
+        secondContact: who.secondContact ?? null, noPhoneReason: who.noPhoneReason ?? null, noAdultReason: body.noAdultReason ?? null, tellDoctor: body.agreed.tellDoctor })
     labWork.splice(labWork.length - rows.length, rows.length)
     labWork.unshift(...rows)
     const bill = pocBill(`bill-${request.id}`, 'lab', null, items.map((item, index) => [item.id, 1, workItemIds[index]]), { ago: 0 })
@@ -1604,7 +1605,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
     })
     return [200, { items, nextPage: page * size < found.length ? page + 1 : null }]
   }
-  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/collect|\/sample-no-good|\/cancel|\/contacts|\/hand-overs(?:\/([^/]+)\/wrong-address)?)?$/.exec(path)
+  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/details|\/collect|\/sample-no-good|\/cancel|\/contacts|\/hand-overs(?:\/([^/]+)\/wrong-address)?)?$/.exec(path)
   if (counter) {
     const made = walkIns.get(decodeURIComponent(counter[1]))
     if (!made) return pocProblem(404, 'WALK_IN_REQUEST_NOT_FOUND', 'No such request.')
@@ -1638,6 +1639,35 @@ function labRoute(method, path, { body, query, headers } = {}) {
       return [200, of]
     }
     const keep = answer => { if (key) walkInsMade.set(key, { sent: JSON.stringify(body), answer }); return [200, answer] }
+    if (counter[2] === '/details') {
+      const { patient: who, guardian, noAdultReason, doctorPhone, tellDoctor, collector } = body, was = made.details, paper = Boolean(made.request.outside)
+      const named = person => Boolean(person && String(person.name ?? '').trim()), words = name => name.toLowerCase().split(/\s+/)
+      const age = who ? ageOfWalkIn(who) : null, reason = String(body.reason ?? '').trim()
+      if (!named(who) || !['female', 'male'].includes(who.sex) || age === null || Boolean(who.dateOfBirth) === Boolean(who.age) || reason.length < 3 || reason.length > 500 || typeof body.slipSigned !== 'boolean'
+        || (who.phone ? !/^\+\d{10,15}$/.test(who.phone) : !who.noPhoneReason || !named(who.secondContact)) || (paper ? typeof tellDoctor !== 'boolean' : tellDoctor !== null || doctorPhone !== null)) {
+        return pocProblem(400, 'VALIDATION_FAILED', 'A field is missing or wrong.')
+      }
+      if (body.expectedVersion !== made.detailsVersion) return pocProblem(412, 'VERSION_CONFLICT', 'These details were changed since.')
+      const born = ['dateOfBirth', 'age'].some(field => JSON.stringify(who[field] ?? null) !== JSON.stringify(was[field] ?? null))
+      // No word of the name is left, and the age is another one: that is somebody else.
+      if (born && !words(who.name).some(word => words(was.name).includes(word))) return pocProblem(409, 'USE_WRONG_PERSON', 'This looks like another person.')
+      if (age < 18 && !named(guardian) && !(paper && noAdultReason)) return pocProblem(422, 'GUARDIAN_NEEDED', 'Under 18.')
+      const moreMayHear = (tellDoctor && !was.tellDoctor) || (named(collector) && collector.name !== was.collector?.name) || (guardian?.name ?? null) !== (was.guardian?.name ?? null)
+      if (moreMayHear && !body.slipSigned) return pocProblem(422, 'SLIP_NEEDED', 'A new slip is needed.')
+      const sent = made.handOvers.filter(entry => entry.form === 'file').at(-1)
+      const changed = born || who.sex !== was.sex, open = rows.filter(work => !work.walkIn.ended)
+      const youngest = work => pocCatalogue.filter(entry => entry.kind === 'lab_test' && entry.name === work.testName).map(entry => walkInTest(entry).minAgeYears)[0] ?? 0
+      const again = changed ? open.filter(resultOf) : [], young = open.filter(work => age < youngest(work))
+      const answer = { version: made.detailsVersion + 1, checkAgain: again.map(work => work.id), notForAge: young.map(work => work.id),
+        reprintNeeded: (changed || who.name !== was.name) && rows.some(work => work.sample), fileSentAt: who.phone !== was.phone ? sent?.at ?? null : null }
+      Object.assign(made, { detailsVersion: answer.version, details: { name: who.name.trim(), sex: who.sex, dateOfBirth: who.dateOfBirth ?? null, age: who.age ?? null, phone: who.phone ?? null, noPhoneReason: who.noPhoneReason ?? null,
+        secondContact: who.secondContact ?? null, guardian: guardian ?? null, noAdultReason: noAdultReason ?? null, collector: collector ?? null, tellDoctor, doctorPhone } })
+      for (const work of rows) {
+        work.patient = { ...work.patient, fullName: made.details.name, sex: who.sex, dateOfBirth: made.details.dateOfBirth }
+        Object.assign(work.walkIn, { age: made.details.age, checkAgain: work.walkIn.checkAgain || again.includes(work), notForAge: young.includes(work) })
+      }
+      return keep(answer)
+    }
     const about = (status, code, works) => [status, { ...pocProblem(status, code, 'These tests.')[1], errors: [{ field: 'tests', messages: works.map(work => work.id) }] }]
     const asked = counter[2] === '/collect' ? body.samples?.map(sample => sample.workItemId) : counter[2] === '/contacts' ? body.tests?.map(test => test.workItemId) : counter[2] === '/hand-overs' ? body.results?.map(result => result.workItemId) : body.workItemIds
     const works = (asked ?? []).map(id => rows.find(work => work.id === id))
