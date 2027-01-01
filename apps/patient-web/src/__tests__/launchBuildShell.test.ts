@@ -101,6 +101,29 @@ describe('the launch build check refuses a shell staging refuses', () => {
   })
 })
 
+// Every page of every site loads what index.html names before anything shows, so the build keeps it in a few files
+// (vite.config.ts, codeSplitting): without that, each page loaded only when it is opened splits it into more.
+describe('what every page loads at the start', () => {
+  /** The shell naming `count` files of the build in all, its entry and its stylesheet among them. */
+  const naming = (count: number) => {
+    const more = Array.from({ length: count - 2 }, (_, index) => `assets/part${index}-AbCdEf12.js`)
+    return launchBuildCheck(built.replace('</head>', `${more.map(path => `<link rel="modulepreload" crossorigin href="/${path}">`).join('')}</head>`),
+      Object.fromEntries(more.map(path => [path, 'export {}\n'])))
+  }
+
+  it('accepts up to eight files', () => {
+    const result = naming(8)
+    expect(result.output).not.toMatch(/failed/)
+    expect(result.status).toBe(0)
+  })
+
+  it('refuses more', () => {
+    const result = naming(9)
+    expect(result.status).toBe(1)
+    expect(result.output).toMatch(/index\.html names 9 files that every page loads at the start/)
+  })
+})
+
 const PUSH_WORKER = readFileSync(join(publicFiles, 'sw.js'), 'utf8')
 // What Vite makes of apps/patient-web/src/pushDevice.ts, minified as it is: the one chunk allowed the worker API.
 const PUSH_DEVICE_CHUNK = 'assets/pushDevice-Qr5tUv78.js'

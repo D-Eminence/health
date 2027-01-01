@@ -37,11 +37,11 @@ export default defineConfig(async env => {
     plugins: [mockGatewayShim()],
     build: { outDir: fileURLToPath(new URL('./dist', import.meta.url)), emptyOutDir: true },
   })
+  // How the portal groups its files has to go: one file means one chunk, and the repository's own Vite, which builds this, doesn't know the setting.
+  const output = merged.build?.rollupOptions?.output
+  if (output && !Array.isArray(output)) delete (output as Record<string, unknown>).codeSplitting
   if (!single) return merged
   const { viteSingleFile } = await import('vite-plugin-singlefile')
-  // One file means one chunk: the portal's vendor split has to go.
-  const output = merged.build?.rollupOptions?.output
-  if (output && !Array.isArray(output)) delete output.manualChunks
   merged.plugins = [...(merged.plugins ?? []), viteSingleFile({ removeViteModuleLoader: true })]
   merged.build = { ...merged.build, assetsInlineLimit: 100_000_000, chunkSizeWarningLimit: 100_000 }
   return merged

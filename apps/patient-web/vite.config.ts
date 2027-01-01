@@ -56,11 +56,23 @@ export default defineConfig(({ mode }) => {
       cssTarget: ['chrome111', 'edge111', 'firefox114', 'safari15.4', 'ios15.4'],
       rollupOptions: {
         output: {
-          manualChunks(id: string) {
-            if (!id.includes('node_modules')) return undefined
-            if (id.includes('/react-router')) return 'vendor-router'
-            if (id.includes('/react-dom/') || id.includes('/react/')) return 'vendor-react'
-            return undefined
+          codeSplitting: {
+            groups: [
+              // React and the router, each in a file of its own: it stays the same from one release to the next, and a browser keeps it.
+              {
+                name(id: string) {
+                  if (!id.includes('node_modules')) return null
+                  if (id.includes('/react-router')) return 'vendor-router'
+                  if (id.includes('/react-dom/') || id.includes('/react/')) return 'vendor-react'
+                  return null
+                },
+              },
+              // Everything else that main.tsx needs before a page can show, in one file: index.html names it, so every page of
+              // every site loads all of it in any case. Left to itself, the build makes a file of its own of each piece that a page
+              // loaded only when it is opened needs too, and the more such pages there are, the more files everybody waits for
+              // (scripts/check-launch-build.mjs counts them).
+              { name: 'start', tags: ['$initial'] },
+            ],
           },
         },
       },
