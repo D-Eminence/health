@@ -133,6 +133,10 @@ is refused. The types are in `apps/patient-web/src/staff/labWalkIns.ts`.
 - `POST /api/v1/lab/walk-in-requests/:id/cancel` with an `Idempotency-Key` and `{ workItemIds, reason }` → `{ linesTakenOff, linesStay,
   refundDueKobo }`: tests that won't be done. Before its sample a test comes off the bill, also when it was paid; after it, it stays. Refused
   once a result is saved (`RESULT_ENTERED`).
+- `POST /api/v1/lab/walk-in-requests/:id/details` (`lab.walk-in.create`) with an `Idempotency-Key`, the `detailsVersion` that is corrected, all
+  details as they should be, whether a new slip was signed, and why → the new version, the tests to check again (`checkAgain`), those not done at the
+  new age (`notForAge`), and whether the labels and papers must be printed again (`reprintNeeded`). Only for the same person: what looks
+  like another person is refused (`USE_WRONG_PERSON`), and so is a correction of what somebody else corrected meanwhile (`VERSION_CONFLICT`).
 - `GET /api/v1/lab/work-items/:id` opens a test that the work list doesn't go back to.
 - **An unpaid bill never holds the sample or a result** here: the page offers "Pay later" beside the payment.
 

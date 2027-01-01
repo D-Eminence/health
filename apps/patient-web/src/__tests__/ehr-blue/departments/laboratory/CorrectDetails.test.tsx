@@ -312,6 +312,8 @@ describe('where it isn’t saved', () => {
     api.correctLabWalkIn.mockRejectedValueOnce(lost())
     await press('Save')
     expect(document.body.textContent).toContain('We don’t know yet if this was saved')
+    // Also where it was another number that they tried to save first.
+    await press('Back'); type('Phone', '0803 765 4322'); await press('Continue'); sign()
     atServer = { ...atServer, detailsVersion: 2, details: { ...atServer.details, name: 'Ada Other' } }
     await press('Save')
     await waitFor(() => expect(focused()).toContain('Look at what changes now, then save again.'))
