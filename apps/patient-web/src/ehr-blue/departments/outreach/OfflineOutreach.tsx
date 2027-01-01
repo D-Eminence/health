@@ -3,6 +3,7 @@ import '../../frame/frame.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CloudOff, LogOut, UserPlus } from 'lucide-react'
 import { BrandLogo } from '../../../BrandLogo'
+import { ScreenLayers } from '../../../kasuwa/screenLayer'
 import { Alert, Button, Card, CardHeader } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
 import { offlineShellSite } from '../../../productHostname'
@@ -106,7 +107,7 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
   return (<>
     {/* The same banner, with the same words, as the open workspace with no signal (staff/App.tsx); "this device" on the EHR's site. */}
     <NoSignalBanner>{signal ? SIGNAL_BACK : hospital ? NO_SIGNAL_DEVICE_TEXT : undefined}</NoSignalBanner>
-    <main className="hid-ehr hid-ehr-host min-h-dvh bg-canvas p-4 @container">
+    <main className="hid-ehr hid-ehr-host min-h-dvh bg-canvas p-4"><ScreenLayers><div className="@container">
       <div className="mx-auto flex max-w-3xl flex-col gap-4">
         <BrandLogo className="h-7 w-auto self-start" />
         {keptEntry ? (
@@ -151,7 +152,7 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
           </DeptPage>
         )}
       </div>
-    </main>
+    </div></ScreenLayers></main>
   </>)
 }
 
