@@ -13,13 +13,15 @@ import { foundWords, useRequestFinder } from './requestFinder'
 import { keepSearch, keptSearch, requestHref, searchedFor, SEARCH_BY, SEARCH_MAX } from './requestSearch'
 import { ageWords, ENDED, sexWord } from './stage'
 import { WhoseSample } from './WhoseSample'
+import { WrongPerson } from './WrongPerson'
 
-/** What is open by its address: a request, and of its own pages the one where its details are corrected, or whose sample it is. */
-function opened(pathname: string): { readonly id: string | null; readonly part: 'details' | 'whose-sample' | '' } {
-  const match = /\/laboratory\/requests\/([^/]+)(?:\/(details|whose-sample))?\/?$/.exec(pathname)
-  return { id: match ? decodeURIComponent(match[1]!) : null, part: (match?.[2] ?? '') as 'details' | 'whose-sample' | '' }
+/** What is open by its address: a request, and of its own pages the one where its details are corrected, whose sample it is, or where it is ended. */
+type Part = 'details' | 'whose-sample' | 'wrong-person' | ''
+function opened(pathname: string): { readonly id: string | null; readonly part: Part } {
+  const match = /\/laboratory\/requests\/([^/]+)(?:\/(details|whose-sample|wrong-person))?\/?$/.exec(pathname)
+  return { id: match ? decodeURIComponent(match[1]!) : null, part: (match?.[2] ?? '') as Part }
 }
-const TITLES = { details: 'lab-details-title', 'whose-sample': 'lab-whose-title', '': 'lab-record-title' } as const
+const TITLES = { details: 'lab-details-title', 'whose-sample': 'lab-whose-title', 'wrong-person': 'lab-wrong-title', '': 'lab-record-title' } as const
 
 /**
  * Find a request (laboratory/requests): one made at the counter, by its number, a phone number or a name, however old. The work list

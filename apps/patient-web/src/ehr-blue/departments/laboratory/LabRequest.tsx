@@ -30,6 +30,7 @@ import { useLabRecord } from './labRecord'
 import { Labels, usePrint } from './labPrint'
 import { RequestLink } from './RequestLinks'
 import { useWhoseSample, WhoseSampleLink } from './MaySwapped'
+import { WrongPersonLink } from './WrongPersonLink'
 import { SampleNoGood } from './SampleNoGood'
 import { numberToCall, tubeLabels, tubeOf, useWalkInRequest } from './walkInRequest'
 import { callText, MAY_BE_SWAPPED, walkInSays } from './walkInRow'
@@ -562,6 +563,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       checking={Boolean(stands?.changed) && record.loading} canCorrect={canCorrect(target) && !besideWork.some(execution => execution.id === target.id)}
       onCorrect={() => { setWithdrawing(null); setCorrecting(resultShown(target)); focus(`lab-value-${target.id}`) }}
       onClose={() => setWithdrawing(null)} onWithdraw={(reason, critical) => void withdraw(target, reason, critical)}
+      wrongPerson={checkedFor && counter ? <WrongPersonLink requestId={counter.request.id} from="Back to the test" /> : undefined}
       askCritical={checkedFor !== undefined && target.result.status === 'entered_unverified'} /> : null}
     {area}
   </FormPage>

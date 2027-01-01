@@ -10,14 +10,16 @@ export const NEEDS_DOCTOR = 'Does this result need a doctor now?'
 export const ANSWER_FIRST = 'Answer this first.'
 
 /** Nothing is chosen for them. `wrong`: pressed without an answer. */
-export function NeedsDoctor({ id, answer, onAnswer, wrong, result }: {
+export function NeedsDoctor({ id, answer, onAnswer, wrong, result, test }: {
   readonly id: string; readonly answer: boolean | null; readonly onAnswer: (critical: boolean) => void; readonly wrong: boolean
   /** The result being checked, whose flag “No” leaves as it is; null where it is taken back. */
   readonly result: LabResult | null
+  /** Where more than one result is asked about: of which test, for who can't see it stand there. */
+  readonly test?: string
 }) {
   const flagged = answer === false && result !== null && isCritical(result.revisions.find(({ version }) => version === result.currentVersion))
   return <div role="radiogroup" aria-labelledby={`${id}-question`} aria-invalid={wrong || undefined} aria-describedby={wrong ? `${id}-wrong` : undefined} className="flex flex-col gap-2">
-    <p id={`${id}-question`} className="m-0 text-[15px] font-medium text-ink">{NEEDS_DOCTOR}</p>
+    <p id={`${id}-question`} className="m-0 text-[15px] font-medium text-ink">{NEEDS_DOCTOR}{test ? <span className="sr-only"> {test}</span> : null}</p>
     {wrong ? <p id={`${id}-wrong`} className="m-0 text-[13px] font-medium text-danger-ink">{ANSWER_FIRST}</p> : null}
     <div className="grid grid-cols-2 gap-2">
       {[true, false].map(critical => <Choose key={String(critical)} id={critical ? id : `${id}-no`} name={id} on={answer === critical} describedBy={wrong ? `${id}-wrong` : undefined}

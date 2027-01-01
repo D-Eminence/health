@@ -1,0 +1,236 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ArrowRight, FlaskConical, Plus } from 'lucide-react'
+import { ConfirmSheet, FormActions, FormPage, PageState } from '../../../kasuwa/parts'
+import { Alert, Button, Card, CardHeader, EmptyState, Field, Textarea } from '../../../kasuwa/ui'
+import { staffApi, type LabResult } from '../../../staff/api'
+import { useFocusById } from '../../../staff/focus'
+import { ageOf, type WalkInRequest, type WalkInRequestTest, type WrongPersonEnded, type WrongPersonInput } from '../../../staff/labWalkIns'
+import { isLostAnswer, type CommerceResult } from '../commerce/api'
+import { useAttemptKey } from '../commerce/attemptKey'
+import { naira } from '../commerce/money'
+import { NotSaved } from '../commerce/NotSaved'
+import { reasonOf, settles } from '../commerce/stillUnsure'
+import { useCommerceRead } from '../commerce/useCommerceRead'
+import { useDeptAccess } from '../parts/access'
+import { useAskBeforeLeaving } from '../parts/askBeforeLeaving'
+import { CALLS_PERMISSION } from './calls'
+import { readRecord } from './labRecord'
+import { requestBanner } from './LabRequest'
+import { ResultValue } from './labSteps'
+import { useStaysInView } from './listFocus'
+import { WhoseSampleLink } from './MaySwapped'
+import { ANSWER_FIRST, NeedsDoctor } from './NeedsDoctor'
+import { Refused } from './Refused'
+import { detailsHref, requestHref } from './requestSearch'
+import { wholeYears } from './walkInForm'
+import { walkInAnswer, WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS } from './walkInAnswer'
+import { readWalkInRequest } from './walkInRequest'
+import { stepsFor } from './WithdrawResult'
+import { ASK_WHO_ENDS, useEndsForWrongPerson, WRONG_PERSON } from './WrongPersonLink'
+
+const WORDS: Readonly<Record<string, string>> = {
+  ...WALK_IN_WORDS,
+  IDEMPOTENCY_CONFLICT: 'An earlier try was already saved with other answers. Look at the request before you press again.',
+  WORK_ENDED: 'Nothing was saved: a test of this request was cancelled or ended already.',
+  CRITICAL_ANSWER_NEEDED: 'Nothing was saved. Say first of each result below whether it needs a doctor now.',
+}
+/** What ends here is never more than was looked at. */
+const LOOK_AGAIN = 'The request changed while this page was open, so nothing was saved. Look at it again before you press.'
+const REASON_MIN = 8
+const REASON_MAX = 500
+
+/** A request with the results of its tests as the laboratory has them; one that couldn't be read isn't among them. */
+interface Opened { readonly request: WalkInRequest; readonly results: ReadonlyMap<string, LabResult> }
+
+async function readResults(facilityId: string, { tests }: WalkInRequest): Promise<Opened['results']> {
+  const found = await Promise.all(tests.filter(test => test.resultId && !test.ended).map(async test => {
+    try {
+      const { accessionId } = await staffApi.labWorkItem(facilityId, test.workItemId)
+      const { executions } = await readRecord(facilityId, accessionId!, true)
+      const result = executions.find(execution => execution.result?.id === test.resultId)?.result
+      return result ? [[test.workItemId, result] as const] : []
+    } catch { return [] }
+  }))
+  return new Map(found.flat())
+}
+async function readOpened(facilityId: string, requestId: string, signal?: AbortSignal): Promise<CommerceResult<Opened>> {
+  const came = await readWalkInRequest(facilityId, requestId, signal)
+  return came.ok ? { ok: true, data: { request: came.data, results: await readResults(facilityId, came.data) } } : came
+}
+
+const open = ({ tests }: WalkInRequest) => tests.filter(test => !test.ended)
+const namesOf = (tests: readonly WalkInRequestTest[]) => tests.map(({ testName }) => testName).join(', ')
+const standing = ({ detailsVersion, tests }: WalkInRequest) => JSON.stringify([detailsVersion, tests.map(({ workItemId, ended, sample, resultId }) => [workItemId, Boolean(ended), sample?.collectedAt ?? null, resultId])])
+const version = (result: LabResult) => `${result.currentVersion} ${result.status}`
+/** Whether it isn't as it was looked at: who it is for, its tests, their samples or their results. */
+const moved = (was: Opened, now: Opened) => standing(was.request) !== standing(now.request)
+  || [...now.results].some(([id, result]) => was.results.has(id) && version(was.results.get(id)!) !== version(result))
+
+/**
+ * Wrong person (laboratory/requests/:id/wrong-person): the whole request was made for somebody else than the person who was here. All of
+ * its tests are ended in one press, and the results that are there are taken back. A mistake about the same person is corrected instead.
+ */
+export function WrongPerson({ facilityId, requestId }: { readonly facilityId: string; readonly requestId: string }) {
+  const may = useEndsForWrongPerson()
+  const read = useCommerceRead<Opened>(may ? `walk-in-wrong-person:${facilityId}:${requestId}` : null, signal => readOpened(facilityId, requestId, signal))
+  const back = { to: requestHref(requestId), label: 'Back to the request' }
+  const title = <span id="lab-wrong-title" tabIndex={-1} className="outline-none">{WRONG_PERSON}</span>
+  if (!may) return <FormPage title={title} back={back}>
+    <EmptyState icon={FlaskConical} title="Your role can’t end this request" description={ASK_WHO_ENDS} />
+  </FormPage>
+  if (!read.data) return <FormPage wide title={title} back={back}>
+    <PageState loading={read.status === 'loading'} error={read.status === 'off' ? 'This request can’t be read here.' : read.error} hasData={false} onRetry={read.reload} what="the request">{null}</PageState>
+  </FormPage>
+  return <End facilityId={facilityId} opened={read.data} page={children => <FormPage wide title={title} back={back} description={`Request ${read.data!.request.request.number}`}>{children}</FormPage>} />
+}
+
+function End({ facilityId, opened, page }: { readonly facilityId: string; readonly opened: Opened; readonly page: (children: ReactNode) => ReactNode }) {
+  const focus = useFocusById()
+  const [now, setNow] = useState(opened)
+  /** Whether each needs a doctor now, by the version of the result that was looked at. */
+  const [answers, setAnswers] = useState<ReadonlyMap<string, boolean>>(new Map())
+  /** Those the laboratory's server asks about too. */
+  const [also, setAlso] = useState<readonly string[]>([])
+  const [reason, setReason] = useState('')
+  const [lacks, setLacks] = useState('')
+  const [sending, setSending] = useState(false)
+  const [refused, setRefused] = useState('')
+  /** The answer to the last press never came: it may have been saved. Until that is known, only the same press can be sent. */
+  const [unsure, setUnsure] = useState(false)
+  const [ended, setEnded] = useState<WrongPersonEnded | null>(null)
+  const [leaving, setLeaving] = useState<(() => void) | null>(null)
+  const keyFor = useAttemptKey()
+  const gone = useRef(false)
+  useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
+  // This page stands in another place than the one that said it was loading, and the focus went with that one.
+  useLayoutEffect(() => focus('lab-wrong-title', true), [focus])
+  useStaysInView(unsure && !sending)
+  useAskBeforeLeaving(sending || unsure, go => setLeaving(() => go))
+
+  const { request, results } = now, { request: { id, number } } = request, tests = open(request)
+  const keyOf = ({ workItemId }: WalkInRequestTest) => `${workItemId} ${results.get(workItemId)?.currentVersion ?? ''}`
+  /** Nobody had checked these. Where the result can't be read, the request says at least that it wasn't released. */
+  const asked = tests.filter(test => test.resultId && (also.includes(test.workItemId)
+    || (results.has(test.workItemId) ? results.get(test.workItemId)!.status === 'entered_unverified' : test.giveOut?.paper === 'RESULT_NOT_RELEASED')))
+  const locked = sending || unsure
+  const change = (apply: () => void) => { if (locked) return; apply(); setLacks(''); setRefused('') }
+  /** It isn't as it was: what it is now is shown, with why nothing was saved. */
+  function show(next: Opened, why: string) {
+    setNow(next)
+    setRefused(why)
+    if (open(next.request).length === 0) focus('lab-wrong-over')
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (sending) return
+    const typed = reason.trim().replace(/\s+/g, ' ')
+    const unanswered = asked.find(test => !answers.has(keyOf(test)))
+    if (unanswered) { setLacks(unanswered.workItemId); setRefused(''); focus(`lab-wrong-${unanswered.workItemId}`); return }
+    if (typed.length < REASON_MIN) { setLacks('reason'); setRefused(''); focus('lab-wrong-reason'); return }
+    const input: WrongPersonInput = { reason: typed, criticalAnswers: asked.map(test => ({ workItemId: test.workItemId, critical: answers.get(keyOf(test))! })) }
+    setSending(true); setLacks(''); setRefused('')
+    if (!unsure) {
+      const next = await readOpened(facilityId, id)
+      if (gone.current) return
+      if (next.ok && moved(now, next.data)) { setSending(false); setLeaving(null); show(next.data, LOOK_AGAIN); return }
+    }
+    const came = await walkInAnswer(staffApi.endLabWalkInForWrongPerson(facilityId, id, input, keyFor(JSON.stringify(input))), WORDS)
+    if (gone.current) return
+    const doubt = isLostAnswer(came) || (unsure && !settles(came, WORDS, WALK_IN_BEFORE_THE_KEY))
+    setUnsure(doubt)
+    if (!doubt) setLeaving(null)
+    if (came.ok) { setSending(false); setEnded(came.data); focus('lab-wrong-done'); return }
+    // Refused, so nothing is kept under its key: the next press is a new one.
+    if (!doubt) keyFor.next()
+    const code = came.notAvailable ? undefined : came.code
+    if (!came.notAvailable && code === 'CRITICAL_ANSWER_NEEDED') setAlso(before => [...new Set([...before, ...came.named ?? []])])
+    if (code === 'WORK_ENDED' || code === 'CRITICAL_ANSWER_NEEDED') {
+      const next = await readOpened(facilityId, id)
+      if (gone.current) return
+      show(next.ok ? next.data : now, reasonOf(came))
+    } else if (!isLostAnswer(came)) setRefused(reasonOf(came))
+    setSending(false)
+  }
+
+  if (ended) return page(<Ended answer={ended} now={now} />)
+  const toRequest = <Button variant="primary" className="self-start" to={requestHref(id)}>Back to the request</Button>
+  if (tests.length === 0) return page(<>
+    {requestBanner(request.details)}
+    <Card><div className="flex flex-col gap-4 p-5">
+      <p id="lab-wrong-over" tabIndex={-1} className="m-0 text-[15px] text-ink outline-none">{now === opened ? 'Every test of this request is cancelled or ended already.'
+        : 'This request was ended already, by a colleague or in an earlier try. What you wrote was not saved.'}</p>
+      {toRequest}
+    </div></Card>
+  </>)
+  const why = sending ? null : unsure ? <NotSaved lost unknown="We don’t know yet if this was saved">{refused} Press the same button again: it can’t be saved twice. Your answers stay as they are until we know.</NotSaved>
+    : refused ? <Refused focused text={refused} /> : null
+  return page(<>
+    {requestBanner(request.details)}
+    <Alert intent="warning" live={false} title="This ends the whole request" action={<Button size="sm" to={detailsHref(id)}>Correct the details</Button>}>
+      Use it only if it was made for somebody else than the person who was here. Is it the same person, with a mistake in the name or the age? Then correct the details.</Alert>
+    <Card aria-labelledby="lab-wrong-tests">
+      <CardHeader as="h2" titleId="lab-wrong-tests" title={tests.length === 1 ? 'What happens to its test' : 'What happens to its tests'} />
+      <ul aria-labelledby="lab-wrong-tests" className="m-0 list-none divide-y divide-line p-0">
+        {tests.map(test => <li key={test.workItemId} className="px-5 py-3">
+          <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{test.testName}</p>
+          <p className="m-0 text-[14px] text-ink-2">{test.resultId ? 'It has a result: that is taken back, and the test ends.' : test.sample ? 'The sample was taken: the test ends, and stays on the bill.' : 'No sample yet: the test ends, and comes off the bill.'}</p>
+        </li>)}
+      </ul>
+    </Card>
+    <Card>
+      <form className="flex flex-col gap-5 p-5" noValidate onSubmit={event => void save(event)}>
+        <fieldset disabled={locked} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
+          {asked.map(test => { const result = results.get(test.workItemId); return <section key={test.workItemId} aria-labelledby={`lab-wrong-${test.workItemId}-test`} className="flex flex-col gap-3">
+            <div>
+              <h2 id={`lab-wrong-${test.workItemId}-test`} className="m-0 text-title-3 text-ink [overflow-wrap:anywhere]">{test.testName}</h2>
+              {result ? <ResultValue result={result} /> : <p className="m-0 text-[14px] text-ink-2">The result can’t be shown just now. Open the test to see it.</p>}
+            </div>
+            <NeedsDoctor id={`lab-wrong-${test.workItemId}`} test={test.testName} result={null} answer={answers.get(keyOf(test)) ?? null} wrong={lacks === test.workItemId}
+              onAnswer={critical => change(() => setAnswers(before => new Map(before).set(keyOf(test), critical)))} />
+          </section> })}
+          <Field label="What happened?" htmlFor="lab-wrong-reason" error={lacks === 'reason' ? `Write at least ${REASON_MIN} characters.` : undefined} errorId="lab-wrong-reason-wrong">
+            <Textarea id="lab-wrong-reason" rows={3} value={reason} maxLength={REASON_MAX} aria-invalid={lacks === 'reason' || undefined} aria-describedby={lacks === 'reason' ? 'lab-wrong-reason-wrong' : undefined}
+              onChange={event => { const { value } = event.target; change(() => setReason(value)) }} />
+          </Field>
+        </fieldset>
+        <p className="m-0 text-[15px] text-ink"><strong className="font-medium">This can’t be undone.</strong> The right person needs a new request and a new sample.</p>
+        {why}
+        <FormActions sticky={false}><Button type="submit" variant="destructive" size="lg" aria-busy={sending || undefined} aria-disabled={sending || undefined}>{sending ? 'Saving…' : 'End the whole request'}</Button></FormActions>
+      </form>
+    </Card>
+    <ConfirmSheet open={leaving !== null} onClose={() => setLeaving(null)} title="Leave this page?" confirmLabel="Leave this page" onConfirm={() => { setLeaving(null); leaving?.() }}
+      effect={`We don’t know yet if this was saved. Request ${number} shows if its tests are ended.`} />
+  </>)
+}
+
+/** It is written down: what was ended and taken back, what it leaves on the bill, and what is to be done now. */
+function Ended({ answer, now: { request, results } }: { readonly answer: WrongPersonEnded; readonly now: Opened }) {
+  const id = useId()
+  const calls = useDeptAccess().permissions.includes(CALLS_PERMISSION)
+  const { request: { id: requestId, outside }, details } = request
+  const of = (ids: readonly string[]) => namesOf(request.tests.filter(test => ids.includes(test.workItemId)))
+  const asked = { walkIn: true, doctor: outside !== null, adult: (wholeYears(ageOf(details), details.dateOfBirth) ?? 0) >= 18 }
+  const back = request.tests.filter(test => answer.withdrawn.includes(test.workItemId))
+  // As after any result that was another person's, once each; the new request is one for all, below.
+  const steps = [...new Set(back.flatMap(test => {
+    const result = results.get(test.workItemId)
+    return result ? stepsFor(result, new Set(['other_person']), result.currentReleasedVersion != null, asked, false) : []
+  }))]
+  const said: readonly (readonly [string, string])[] = [['Ended', of(answer.ended)], ['Taken back', namesOf(back)], ['Still on the bill', of(answer.linesStay)],
+    ['Money to give back', answer.refundDueKobo > 0 ? naira(answer.refundDueKobo) : '']]
+  return <Card aria-labelledby="lab-wrong-done">
+    <CardHeader as="h2" title={<span id="lab-wrong-done" tabIndex={-1} className="outline-none">The request is ended</span>} />
+    <div className="flex flex-col gap-4 p-5 text-[15px] text-ink">
+      <div className="flex flex-col gap-1">{said.filter(([, what]) => what).map(([what, which]) => <p key={what} className="m-0 [overflow-wrap:anywhere]">{what}: {which}.</p>)}</div>
+      <section aria-labelledby={`${id}-steps`} className="flex flex-col gap-3">
+        <h3 id={`${id}-steps`} className="m-0 text-[15px] font-semibold text-ink">What to do now</h3>
+        {answer.swapQuestion ? <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-2"><span className="min-w-0 flex-[1_1_14rem]">Its sample may be someone else’s, and another request may have the wrong one too.</span><WhoseSampleLink requestId={requestId} variant="primary" /></p> : null}
+        {steps.length > 0 ? <ul className="m-0 flex flex-col gap-1.5 pl-5">{steps.map(step => <li key={step}>{step}</li>)}</ul> : null}
+        {back.length > 0 && calls ? <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-2"><span className="min-w-0 flex-[1_1_14rem]">Who is still to be called about it stands on the list of calls.</span><Button size="sm" to="/provider/laboratory" iconRight={ArrowRight}>Open the calls</Button></p> : null}
+        <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-2"><span className="min-w-0 flex-[1_1_14rem]">The right person needs a new request and a new sample.</span><Button size="sm" variant={answer.swapQuestion ? undefined : 'primary'} icon={Plus} to="/provider/laboratory/new">New request</Button></p>
+      </section>
+      <Button className="self-start" to={requestHref(requestId)}>Back to the request</Button>
+    </div>
+  </Card>
+}
