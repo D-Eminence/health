@@ -105,6 +105,8 @@ describe('an audit event in words', () => {
     expect(what('ehr.record.read', { resourceType: 'offline-chart-section' })).toBe('Viewed part of a patient\'s record on a device while offline')
     expect(what('ehr.record.read', { resourceType: 'offline-chart-section', outcome: 'denied' }))
       .toBe('Tried to view part of a patient\'s record on a device while offline')
+    expect(what('ehr.record.read', { resourceType: 'outreach-record' })).toBe('Opened what was recorded at an outreach')
+    expect(what('ehr.record.read', { resourceType: 'outreach-record', outcome: 'denied' })).toBe('Tried to open what was recorded at an outreach')
     expect(what('pharmacy.work-item.list', { resourceType: 'pharmacy-work-item-collection' })).toBe('Viewed the pharmacy worklist')
     expect(what('pharmacy.work-item.list', { resourceType: 'pharmacy-work-item' })).toBe('Pharmacy worklist showed a patient from another facility\'s order')
     // No label ever shows its "if refused" part.
