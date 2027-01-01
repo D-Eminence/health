@@ -20,7 +20,7 @@ import { NotSaved } from './NotSaved'
 import { NOT_SET_UP_UNSAVED } from './NotSwitchedOn'
 import { reasonOf, useStillUnsure } from './stillUnsure'
 import {
-  canChoosePayer, HMO_REFERENCE_WORDS, hmoReferenceOk, otherPayer, PAYER_NOT_KNOWN, payerNote, payerOf, paysAsSent, referredTest,
+  canChoosePayer, HMO_REFERENCE_WORDS, HMO_WHOLE_BILL, hmoReferenceOk, otherPayer, PAYER_NOT_KNOWN, payerNote, payerOf, paysAsSent, referredTest,
 } from './payer'
 import { holdPayerUnsure, payerUnsure, settlePayer, usePayerUnsure } from './payerUnsure'
 import { useCommerceRead } from './useCommerceRead'
@@ -446,7 +446,7 @@ const SHEET_WORDS: Readonly<Record<Sheet['kind'], { title: string; confirm: stri
   'add-line': { title: 'Add an item to this bill', confirm: 'Add to bill',
     effect: 'At today’s cash price from the price list.', undo: 'A billing officer can cancel a line added by mistake.' },
   payer: { title: 'Who pays this bill?', confirm: 'Save who pays',
-    effect: 'This names who owes the whole bill. No payment is recorded.', undo: 'It can’t change once a payment is recorded on the bill.' },
+    effect: 'This names who owes the whole bill. No payment is recorded.', undo: 'It can’t change once a payment or a waiver is recorded on the bill, even a cancelled one.' },
 }
 
 type PayerOption = { readonly kind: PayerChoice['kind']; readonly label: string }
@@ -484,6 +484,7 @@ function PayerFields({ ids, options, hmos, value, onChange, problem, refused }: 
       {problem?.at === 'kind' ? <p id={`${ids}-payer-kind-error`} className="m-0 text-xs font-medium text-danger-ink">{problem.words}</p> : null}
     </fieldset>
     {value.kind === 'hmo' ? <>
+      <p className="m-0 text-body text-ink">{HMO_WHOLE_BILL}</p>
       <Field label="HMO" htmlFor={`${ids}-payer-hmo`} error={hmoError} errorId={`${ids}-payer-hmo-error`}>
         <Select id={`${ids}-payer-hmo`} value={hmos.some(entry => entry.id === value.hmoId) ? value.hmoId : ''} onChange={event => onChange({ ...value, hmoId: event.target.value })}
           aria-invalid={Boolean(hmoError)} aria-describedby={hmoError ? `${ids}-payer-hmo-error` : undefined}>
@@ -491,8 +492,8 @@ function PayerFields({ ids, options, hmos, value, onChange, problem, refused }: 
           {hmos.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
         </Select>
       </Field>
-      <Field label="HMO reference" htmlFor={`${ids}-payer-reference`} error={referenceError} errorId={`${ids}-payer-reference-error`} hintId={`${ids}-payer-reference-hint`}
-        hint="The member number or approval code. At least three letters or digits.">
+      <Field label="Member number or approval code" htmlFor={`${ids}-payer-reference`} error={referenceError} errorId={`${ids}-payer-reference-error`} hintId={`${ids}-payer-reference-hint`}
+        hint="At least three letters or digits.">
         <Input id={`${ids}-payer-reference`} autoComplete="off" maxLength={LIMITS.reference} value={value.reference} onChange={event => onChange({ ...value, reference: event.target.value })}
           aria-invalid={Boolean(referenceError)} aria-describedby={referenceError ? `${ids}-payer-reference-error` : `${ids}-payer-reference-hint`} />
       </Field>

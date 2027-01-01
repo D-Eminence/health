@@ -8,6 +8,7 @@ import type { Bill, BillLine, BillPayer } from '../../../../ehr-blue/departments
 import { forgetPayerUnsure } from '../../../../ehr-blue/departments/commerce/payerUnsure'
 import { DEMO_HOSPITAL_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { billOf, HMO_ID, off, ok, refused, settingsOf, unpaidBill } from './billingFixtures'
+import { HMO_WHOLE_BILL } from '../../../../ehr-blue/departments/commerce/payer'
 
 /**
  * Who pays a bill (hid-system 0183 and 0184): named and chosen on the bill, said where money is asked for, and apart on
@@ -109,7 +110,10 @@ describe('who pays, on a bill', () => {
   it('offers the referring facility only with a referred test on the bill, and only the HMOs in use', async () => {
     const sheet = await openChoice(referredBill())
     expect(within(sheet).getAllByRole('radio').map(radio => radio.closest('label')!.textContent)).toEqual(['The patient', 'The facility that referred the test', 'An HMO'])
+    // An HMO that pays a part is not the payer: said as soon as it is chosen, and not before.
+    expect(within(sheet).queryByText(HMO_WHOLE_BILL)).toBeNull()
     fireEvent.click(within(sheet).getByLabelText('An HMO'))
+    expect(within(sheet).getByText(HMO_WHOLE_BILL)).toBeTruthy()
     expect(within(sheet).getAllByRole('option').map(option => option.textContent)).toEqual(['Choose the HMO', 'Demo HMO'])
     document.body.innerHTML = ''
     // Its test came off, or the bill never had one.
@@ -140,11 +144,11 @@ describe('who pays, on a bill', () => {
     save(sheet)
     expect(within(sheet).getByText('Choose the HMO.')).toBeTruthy()
     fireEvent.change(within(sheet).getByLabelText('HMO'), { target: { value: HMO_ID } })
-    const reference = within(sheet).getByLabelText('HMO reference')
+    const reference = within(sheet).getByLabelText('Member number or approval code')
     for (const typed of ['', 'A-1', '- / -']) {
       fireEvent.change(reference, { target: { value: typed } })
       save(sheet)
-      expect(within(sheet).getByText('Type the HMO number as on the card. It needs at least three letters or digits.')).toBeTruthy()
+      expect(within(sheet).getByText('Type the member number as on the card, or the approval code. It needs at least three letters or digits.')).toBeTruthy()
     }
     expect(setPayer).not.toHaveBeenCalled()
     fireEvent.change(reference, { target: { value: '  AUTH-77 ' } })
@@ -176,7 +180,7 @@ describe('who pays, on a bill', () => {
     commerceApi.setPayer = vi.fn().mockImplementationOnce(async () => refused('VALIDATION_FAILED', 'This wasn’t accepted.', 400, 'payer')).mockImplementation(async () => off())
     const sheet = await openChoice(referredBill({ payer: HMO }))
     save(sheet)
-    await waitFor(() => expect(within(sheet).getByLabelText('HMO reference').getAttribute('aria-invalid')).toBe('true'))
+    await waitFor(() => expect(within(sheet).getByLabelText('Member number or approval code').getAttribute('aria-invalid')).toBe('true'))
     save(sheet)
     expect(await within(sheet).findByText('This isn’t set up for your facility, so nothing was saved. Contact support.')).toBeTruthy()
   })

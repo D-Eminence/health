@@ -84,8 +84,10 @@ export const PAYER_NOT_KNOWN = 'We don’t know yet who pays this bill'
 /** Under each box of free text on a bill with a referred test ("From Texts only"). */
 export const NO_PATIENT_NAME = 'Don’t write the patient’s name here.'
 
+/** Under “An HMO”: what it pays must be the whole bill, as the payer named owes all of it. A part is HMO cover on a line. */
+export const HMO_WHOLE_BILL = 'Choose the HMO only if it pays the whole bill. If it pays a part, choose the patient, and record the HMO’s part as HMO cover.'
 /** What an HMO's reference must have, as the server checks it: 3 to 60 characters, at least three of them letters or digits. */
-export const HMO_REFERENCE_WORDS = 'Type the HMO number as on the card. It needs at least three letters or digits.'
+export const HMO_REFERENCE_WORDS = 'Type the member number as on the card, or the approval code. It needs at least three letters or digits.'
 export function hmoReferenceOk(reference: string): boolean {
   const typed = reference.trim()
   return typed.length <= 60 && (typed.match(/[0-9A-Za-z]/g) ?? []).length >= 3
