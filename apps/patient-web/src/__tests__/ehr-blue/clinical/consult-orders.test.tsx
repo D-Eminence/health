@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RELOAD_FAILED } from '../../../ehr-blue/clinical/consult/encounters'
 import { CONNECTED_ORDERS_NOTE, EncounterOrderPages, EncounterOrders, orderPath } from '../../../ehr-blue/clinical/consult/orders'
 import { OVERRIDES_NOT_SHOWN } from '../../../ehr-blue/clinical/consult/orders/AllergyOverrides'
+import { readDiscussionList } from '../../../ehr-blue/clinical/consult/orders/discussed'
 import { learnFrom, ownDepartment } from '../../../ehr-blue/clinical/consult/orders/orders'
 import {
   ACK_REFUSED_ERROR, ALLERGY_CHANGED_ERROR, ALLERGY_CHECK_FAILED_ERROR, ALLERGY_TICK_AGAIN_ERROR, ALLERGY_TICK_AND_REASON_ERROR,
@@ -51,6 +52,9 @@ vi.mock('../../../staff/api', async () => ({
   orderRoutesApi: routes,
   isAllowedPatientLookup: (await import('./harness')).isAllowedPatientLookup,
 }))
+// "Discussed with the patient" (hid-system #466): no backend serves its list by default (null, as for a 404).
+const discussed = vi.hoisted(() => ({ list: vi.fn(), mark: vi.fn(), withdraw: vi.fn() }))
+vi.mock('../../../ehr-blue/clinical/consult/orders/discussedApi', () => ({ discussedApi: discussed }))
 vi.mock('../../../staff/App', async () => {
   const harness = await import('./harness')
   return { useStaff: () => harness.staffValue(staff as never) }
@@ -101,6 +105,7 @@ beforeEach(() => {
   staff.roles = undefined
   staff.signedIn = undefined
   vi.clearAllMocks()
+  discussed.list.mockResolvedValue(null)
   forgetWrongPatientServed()
   forgetLateCorrectionServed()
   forgetListsChanged()
@@ -1264,6 +1269,72 @@ describe('A lab request’s page', () => {
     expect(api.labReleasedResultsForOrder).toHaveBeenCalledWith(FACILITY_ID, LAB, 'direct-care')
     fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
     await waitFor(() => expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(2))
+  })
+
+  describe('"Discussed with the patient"', () => {
+    const answer = {
+      workItemId: 'w1', sourceEhrOrderId: LAB, sourceEhrOrderVersion: 3, patientId: PATIENT_ID, acceptedAt: '2026-10-30T10:00:00.000Z',
+      test: { codeSystem: 'LOINC', code: '718-7', name: 'Haemoglobin' },
+      results: [{ id: 'r1', executionId: 'x1', status: 'released', verificationStatus: 'verified', currentVersion: 1, currentReleasedVersion: 1,
+        revisions: [
+          { version: 1, resultType: 'numeric', numericValue: 9.8, textValue: null, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'low', entrySource: 'manual',
+            verificationStatus: 'verified', releaseStatus: 'released', enteredAt: '2026-10-30T11:00:00.000Z', releasedAt: '2026-10-30T11:30:00.000Z', correctionReason: null },
+        ] }],
+    }
+    const held = (fields: Record<string, unknown> = {}) => readDiscussionList({ results: [{ resultId: 'r1', resultVersion: 1, test: answer.test,
+      releasedAt: '2026-10-30T11:30:00.000Z', gate: { sensitive: false, critical: true, earlierVersion: false }, finishedVisit: true, discussion: null,
+      fromMergedRecord: false, visibleToPatient: false, ...fields }], nextCursor: null })
+    async function openResults(request: Record<string, unknown>, ...permissions: string[]) {
+      staff.permissions = [...READ_WRITE, 'lab.result.released.read', ...permissions]
+      setLists([], [labRequest({ rowVersion: 3, ...request })])
+      api.labReleasedResultsForOrder.mockResolvedValue(answer)
+      await openOrder('laboratory', LAB)
+      fireEvent.click(screen.getByRole('button', { name: 'View released results' }))
+      expect(await screen.findByText('9.8 g/dL · low')).toBeTruthy()
+      await act(async () => {})
+    }
+
+    it('is offered on the order page only for a held result, once the routes are served', async () => {
+      // Today's backends do not serve the list: nothing is said.
+      await openResults({ status: 'active' }, 'lab.result.discuss')
+      expect(discussed.list).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID)
+      expect(document.body.textContent).not.toMatch(/discussed/i)
+      discussed.list.mockResolvedValue(held())
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
+      expect(await screen.findByRole('button', { name: 'Mark as discussed with the patient' })).toBeTruthy()
+      expect(discussed.list).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([
+      ['cancelled', /This request was cancelled, so the patient's chat doesn't use its results\.$/],
+      ['entered_in_error', /This request was marked entered in error, so the patient's chat doesn't use its results\.$/],
+    ])('says of a %s request’s result that the patient’s chat doesn’t use it', async (status, words) => {
+      discussed.list.mockResolvedValue(held())
+      await openResults({ status }, 'lab.result.discuss')
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as discussed with the patient' }))
+      expect(within(screen.getByRole('alertdialog')).getByText(words)).toBeTruthy()
+    })
+
+    it('says what to do where the laboratory withdrew the result while the page was open, also once the request is read again for it', async () => {
+      discussed.list.mockResolvedValue(held())
+      await openResults({ status: 'active' }, 'lab.result.discuss')
+      discussed.mark.mockRejectedValue(new HidApiError(409, 'This result was entered in error', { code: 'RESULT_ENTERED_IN_ERROR' }))
+      api.labReleasedResultsForOrder.mockResolvedValue({ ...answer, results: [{ ...answer.results[0]!, status: 'entered_in_error',
+        withdrawal: { at: '2026-10-31T09:00:00.000Z', reason: 'other_person', releasedAt: '2026-10-30T11:30:00.000Z', wasCritical: false } }] })
+      setLists([], [labRequest({ rowVersion: 3, status: 'active', labProgress: 'result_entered_in_error' })])
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as discussed with the patient' }))
+      await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Mark as discussed with the patient' })) })
+      await act(async () => {})
+      expect(screen.getByText('Result 1, version 1: the laboratory withdrew this result, so it can\'t be marked. Do not use it. See below what to tell the patient.')).toBeTruthy()
+      expect(screen.getByText(/If the patient was told this result, tell them it was withdrawn\.$/)).toBeTruthy()
+      expect(screen.queryByText('9.8 g/dL · low')).toBeNull()
+    })
+
+    it('asks for nothing while the account has no right to mark, as every account before the backend serves it', async () => {
+      await openResults({ status: 'active' })
+      expect(discussed.list).not.toHaveBeenCalled()
+      expect(document.body.textContent).not.toMatch(/discussed/i)
+    })
   })
 
   it('names released results for a test with no name by its code, with no More details, and prints it by its code', async () => {

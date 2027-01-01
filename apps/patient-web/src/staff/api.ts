@@ -526,7 +526,7 @@ export function isRequestLogEvent(event: { readonly action: string; readonly res
 }
 
 /**
- * Whether a lab.result.verify event was a One-person lab self-check (hid-system 0111): its details carry selfCheck: true.
+ * Whether a lab.result.verify event was a One-person lab self-check (hid-system 0187): its details carry selfCheck: true.
  * Nothing else of the details is kept.
  */
 function wasSelfCheck(event: FacilityAuditEvent): boolean {
@@ -1003,7 +1003,7 @@ export interface LabResultRevision {
   releasedAt?: string | null
   correctionReason: string | null
   /**
-   * One-person lab (owner decision 33.3, hid-system 0111). Lab staff reads only: whether the reader entered this
+   * One-person lab (owner decision 33.3, hid-system 0187). Lab staff reads only: whether the reader entered this
    * revision, and the typed reason of a self-check (null otherwise). Missing on an older image.
    */
   enteredByYou?: boolean
@@ -1026,7 +1026,7 @@ export interface LabResult {
   correctionPending?: boolean
   revisions: LabResultRevision[]
   /**
-   * Whether the reader's own facility works as a one-person lab (hid-system 0111), on Lab staff reads only. Missing on an
+   * Whether the reader's own facility works as a one-person lab (hid-system 0187), on Lab staff reads only. Missing on an
    * older image, which is read as off with today's screen.
    */
   onePersonLab?: boolean
@@ -2764,7 +2764,7 @@ export const outreachOrganiserApi = {
 export type StaffDeliveryOutcome = 'accepted' | 'definitive_failure' | 'unknown' | 'pending'
 
 /**
- * GET /api/v1/identity/facility-settings (hid-system 0111): the facility's One-person lab switch (owner decision 33.3),
+ * GET /api/v1/identity/facility-settings (hid-system 0187): the facility's One-person lab switch (owner decision 33.3),
  * off until its administrator turns it on, with who last changed it, when and why.
  */
 export interface FacilitySettings {
@@ -2989,8 +2989,8 @@ export const staffApi = {
     } catch (error) { if (endsStaffSession(error)) reportStaffSessionEnded(sentIn); throw error }
   },
 
-  // The facility's own settings (hid-system 0111): today One-person lab. organization.manage at the facility; a 404 is an
-  // image before 0111, and the page then shows nothing of it.
+  // The facility's own settings (hid-system 0187): today One-person lab. organization.manage at the facility; a 404 is an
+  // image before 0187, and the page then shows nothing of it.
   facilitySettings: (facilityId: string) =>
     client.get<FacilitySettings>('/api/v1/identity/facility-settings',
       { headers: facilityHeaders(facilityId, 'healthcare-operations'), dedupe: false }),
@@ -3404,8 +3404,8 @@ export const staffApi = {
       { expectedExecutionVersion: execution.version, expectedResultVersion: result.currentVersion,
         ...value, reason, revisionKind },
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders() } }),
-  // A self-check (One-person lab, hid-system 0111) sends selfCheck: true with the reason exactly as typed. An image
-  // before 0111 refuses the field, so it is sent only when the result read says onePersonLab: true.
+  // A self-check (One-person lab, hid-system 0187) sends selfCheck: true with the reason exactly as typed. An image
+  // before 0187 refuses the field, so it is sent only when the result read says onePersonLab: true.
   verifyLabResult: (facilityId: string, result: LabResult, reason: string, options?: { selfCheck: true }) =>
     client.post<LabResult>(`/api/v1/lab/results/${encodeURIComponent(result.id)}/verify`,
       { expectedResultVersion: result.currentVersion, occurredAt: new Date().toISOString(), reason,

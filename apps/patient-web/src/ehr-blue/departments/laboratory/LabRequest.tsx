@@ -27,7 +27,7 @@ import { PaidLine, PaymentStep } from '../pharmacy/pointOfCare'
 import { billHoldsWork, billNow, billOf, billOwing, outsideOf, paysFirst, type TakenBill } from '../pharmacy/pocFields'
 import { useLabRecord } from './labRecord'
 import { Labels, usePrint } from './labPrint'
-import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabStepOn, type LabSubject } from './labSteps'
+import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type AfterRefusal, type LabStepOn, type LabSubject } from './labSteps'
 import { asShown, CHANGED_FIRST, changedMeanwhile, correctionWaiting, LAB_RESULTS_HIDDEN, labResultsReadDoubt, MOVED_ON, TYPED_BEFORE, stampText } from './labText'
 import {
   ageSex, clinicalIndicationOf, factsOfItem, factsOfRecord, personOf, requestOf, stageFrom, STAGE_LABEL, STAGES, stageText, waitedText, walkInOf, withdrawnItem,
@@ -175,6 +175,9 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const typedBefore = record.hidden || record.error ? [] : executions
     .filter(execution => lost.has(execution.id) && execution.id !== notKept && !(execution.result && isWithdrawn(execution.result)))
   const [waitingFor, setWaitingFor] = useState<number | null>(null)
+  // What a check or a release with no clear answer says while the record can't be read again; its step says the rest.
+  const [unread, setUnread] = useState('')
+  useLayoutEffect(() => { if (!record.hidden && !record.error) setUnread('') }, [record.reads, record.hidden, record.error])
   const [correcting, setCorrecting] = useState<string | null>(null)
   const focus = useFocusById()
   const { print, notPrinted, area } = usePrint()
@@ -258,10 +261,10 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   /**
    * A step `on` a sample or a test was refused, or its answer never came: the record is read again where that leaves access
    * in doubt, or where the request moved on. One refused because the result was withdrawn meanwhile says that alone: a
-   * value typed for it is not shown again.
+   * value typed for it is not shown again. `then` is what a check or a release asks for besides (hid-system 0187).
    */
-  function onRefused(caught: unknown, on: LabStepOn) {
-    setProblem(null)
+  function onRefused(caught: unknown, on: LabStepOn, then: AfterRefusal = {}) {
+    setProblem(null); setUnread(then.unread ?? '')
     if (isHidApiError(caught) && caught.code === 'LAB_RESULT_WITHDRAWN') {
       setRefused(errorText(caught, ''))
       if (on) setNotKept(on.id)
@@ -274,8 +277,9 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       return
     }
     setRefused('')
-    record.recheck(caught)
-    const moved = changedMeanwhile(caught)
+    if (then.readAgain) record.reload()
+    else record.recheck(caught)
+    const moved = then.readAgain || changedMeanwhile(caught)
     const doubt = labResultsReadDoubt(caught)
     if (!moved && !doubt) { setMovedFrom(null); return }
     // The step's form goes with its words once the request is no longer as it was, so the page says it then.
@@ -289,7 +293,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   /** A step was recorded `on` a sample or a test. */
   function done(message: string, on: LabStepOn) {
     own.current.add(on ? asShown(on) : '')
-    setProblem(null); setRefused('')
+    setProblem(null); setRefused(''); setUnread('')
     setNotice(message); setMovedFrom(null)
     if (on) setLost(previous => new Map([...previous].filter(([test]) => test !== on.id)))
     setWaitingFor(record.reads)
@@ -356,6 +360,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {refused ? <Alert intent="error">{refused}</Alert> : null}
     {/* No answer came and the record can't be read since, so the button it stood beside is gone: still said. */}
     {stands && !about && !withdrawing ? <Alert intent="error" live={false} title={stands.critical}>{stands.text}</Alert> : null}
+    {unread && !record.loading && (record.hidden || record.error) ? <Alert intent="warning">{unread}</Alert> : null}
     {movedOn || typedBefore.length > 0 ? <Alert intent="warning">{!movedOn ? TYPED_BEFORE : perhapsOwn ? MOVED_ON : CHANGED_FIRST}
       {typedBefore.map(execution => <span key={execution.id} className="mt-1 block break-words whitespace-pre-line">
         {record.executions.length > 1 ? `${execution.test.name}\n` : ''}{lost.get(execution.id)?.join('\n')}</span>)}</Alert> : null}
@@ -416,7 +421,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
           </div> : overWithdrawn(execution) ? <>
             <Alert intent="warning" size="sm" live={false}>An earlier version of this result was withdrawn, so this one can’t be checked or released. Withdraw it too.</Alert>
             <div className="flex flex-col gap-1"><p className="m-0 text-title-3 text-ink break-words">{execution.test.name}</p><ResultValue result={execution.result!} /></div>
-          </> : <CheckStep {...step} execution={execution} />}
+          </> : <CheckStep {...step} execution={execution} reads={record.reads} />}
           {!isCorrecting(execution) ? <div className="flex flex-wrap gap-2 empty:hidden">
             {canCorrect(execution) ? <Button variant="ghost" icon={Pencil} onClick={() => setCorrecting(resultShown(execution))}>
               Correct<span className="sr-only">: {execution.test.name}</span></Button> : null}

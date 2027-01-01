@@ -15,11 +15,11 @@ import { sameScientistCheck } from '../../../staff/labRevisions'
 import { isWithdrawn, WITHDRAWN, withdrawnVersion } from '../../../staff/labWithdrawal'
 import { hasComma, typedNumber } from '../../../typedNumber'
 import { BILLING_WORDS } from '../commerce/api'
-import { errorText } from '../parts/errors'
+import { errorText, STEP_REFUSALS } from '../parts/errors'
 import { dateText } from '../parts/format'
 import {
-  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, noFlagBecause, reasonLength, reasonProblem,
-  RESULT_WORDS, revisionText, SPECIMEN_WORDS, typedResult,
+  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, changedMeanwhile, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, labResultsReadDoubt,
+  noFlagBecause, reasonLength, reasonProblem, RESULT_WORDS, revisionText, SPECIMEN_WORDS, typedResult,
 } from './labText'
 
 /*
@@ -45,7 +45,15 @@ interface StepBase {
   /** A step was saved: what to say, and the record is read again. */
   readonly onDone: (message: string, on: LabStepOn) => void
   /** A step was refused or got no answer. */
-  readonly onRefused: (caught: unknown, on: LabStepOn) => void
+  readonly onRefused: (caught: unknown, on: LabStepOn, then?: AfterRefusal) => void
+}
+
+/** What a refused check or release asks of the page, beyond what every refused step does. */
+export interface AfterRefusal {
+  /** Read the record again whatever the refusal was. */
+  readonly readAgain?: boolean
+  /** Said for as long as the record can't be read again: the step, which would say it, isn't shown then. */
+  readonly unread?: string
 }
 
 function Problem({ text }: { readonly text: string }) {
@@ -409,14 +417,31 @@ function FinishForm({ facilityId, permissions, routed, onDone, onRefused, execut
 
 // --------------------------------------------------------------- results --
 /**
- * One-person lab (owner decision 33.3, hid-system 0111). Lab's result reads say whether the facility works as a
+ * One-person lab (owner decision 33.3, hid-system 0187). Lab's result reads say whether the facility works as a
  * one-person lab (onePersonLab) and, per version, whether the reader entered it (enteredByYou). At a two-person lab the
  * one who entered a result is told before they try that someone else checks it; at a one-person lab they may check it
- * themselves with a typed reason of 10 to 500 characters. Lab decides every check; with neither key, today's screen.
+ * themselves with a typed reason of 10 to 500 characters. A version they checked themselves is theirs to release only while
+ * the facility works as a one-person lab; after that, anyone else at the lab who can release results does it. Lab decides
+ * every check and release; with neither key, today's screen.
  */
 const SECOND_PERSON = 'A second person must check this result.'
 const SECOND_PERSON_AFTER_SAVE = 'A second person must check this result after it is saved.'
 const SELF_CHECK_HINT = 'You entered this result. Your lab works as a one-person lab, so you can check it yourself. Say why.'
+const SECOND_PERSON_RELEASES = STEP_REFUSALS.LAB_RESULT_SECOND_PERSON_RELEASE_REQUIRED!
+/** Beside it where the result waits: nobody else may work there, and the switch may be off by mistake. */
+const WORKS_ALONE = 'If you work alone, ask your administrator to turn One-person lab on again.'
+const READING_AGAIN = 'Reading the result again…'
+/** A self-check or a release with no clear answer: said neither to have worked nor to have failed until the result is read again. */
+const UNCONFIRMED = {
+  selfCheck: {
+    said: 'Health ID did not confirm the check.', still: 'Health ID did not confirm the check, and this result is still not checked. Check it again.',
+    unread: (test: string) => `Health ID did not confirm the check of ${test}, so it isn’t known whether it was recorded.`,
+  },
+  release: {
+    said: 'Health ID did not confirm the release.', still: 'Health ID did not confirm the release, and this result is still not released. Release it again.',
+    unread: (test: string) => `Health ID did not confirm the release of ${test}, so it isn’t known whether it was released.`,
+  },
+} as const
 const SELF_CHECK_MIN = 10
 const SELF_CHECK_MAX = 500
 
@@ -613,7 +638,7 @@ export function ResultValue({ result, version, range = true }: { readonly result
 }
 
 /**
- * The one-person lab's refusals of a verify (owner decision 33.3, hid-system 0111), which classic has no screen for: said
+ * The one-person lab's refusals of a verify (owner decision 33.3, hid-system 0187), which classic has no screen for: said
  * in plain words by their code, which is never shown.
  */
 const SELF_CHECK_REFUSED: Readonly<Record<string, string>> = {
@@ -658,8 +683,14 @@ const DECISIONS = {
  * verify by the person who entered it: someone else checks), then release the verified one to authorized readers, as
  * classic says it. Each is its own request with its own permission and its own typed reason, so the
  * audit says why each was done; one press never does both. Confirmed against the patient first.
+ *
+ * Where Lab says how the facility works (hid-system 0187), a step it refused or didn't answer is offered again only once the
+ * result has been read again (`reads`, how many reads of the record have settled): the switch may have changed since, or
+ * somebody else may have done the step.
  */
-export function CheckStep({ facilityId, permissions, subject, routed, onDone, onRefused, execution }: StepBase & { readonly execution: LabExecution }) {
+export function CheckStep({ facilityId, permissions, subject, routed, onDone, onRefused, execution, reads }: StepBase & {
+  readonly execution: LabExecution; readonly reads: number
+}) {
   const result = execution.result!
   const needsVerify = result.status === 'entered_unverified'
   const current = result.revisions.find(revision => revision.version === result.currentVersion)
@@ -668,6 +699,8 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
   const selfCheck = needsVerify && enteredByYou && result.onePersonLab === true
   const secondPerson = needsVerify && enteredByYou && result.onePersonLab === false
   const checkedBySame = !needsVerify && current ? sameScientistCheck(current) : null
+  const secondRelease = !needsVerify && enteredByYou && current?.checkedBySamePerson === true && result.onePersonLab === false
+  const served = typeof result.onePersonLab === 'boolean'
   const decision = selfCheck ? 'selfCheck' : needsVerify ? 'verify' : 'release'
   const words = DECISIONS[decision]
   const can = permissions.includes(words.permission)
@@ -676,8 +709,16 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
   const [reasonError, setReasonError] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  // The self-check or release that got no clear answer, and the read of the record that the next press waits for.
+  const [unconfirmed, setUnconfirmed] = useState<keyof typeof UNCONFIRMED | null>(null)
+  const [waitingFor, setWaitingFor] = useState<number | null>(null)
+  const settled = useRef(reads)
+  useLayoutEffect(() => { settled.current = reads }, [reads])
+  const rereading = waitingFor !== null && reads <= waitingFor
   const reasonId = `lab-${decision === 'selfCheck' ? 'self-check' : decision}-reason-${execution.id}`
   const typed = reasonLength(reason)
+  // The long reason of a self-check that got no clear answer is still there for the next press.
+  function openStep() { if (!(unconfirmed && selfCheck)) setReason(''); setReasonError(''); setAsking(true) }
   async function run() {
     if (busy) return
     // A self-check needs a longer one, said below.
@@ -686,7 +727,7 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
     if (selfCheck && (typed < SELF_CHECK_MIN || typed > SELF_CHECK_MAX)) {
       setReasonError('Enter a reason of 10 to 500 characters.'); document.getElementById(reasonId)?.focus(); return
     }
-    setBusy(true); setProblem('')
+    setBusy(true); setProblem(''); setUnconfirmed(null)
     try {
       // A self-check sends the reason exactly as typed (Lab counts it after trimming); the other two as today.
       if (decision === 'selfCheck') await staffApi.verifyLabResult(facilityId, result, reason, { selfCheck: true })
@@ -695,12 +736,19 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
       setAsking(false); onDone(words.done, execution)
     } catch (caught) {
       const said = decisionProblem(caught, routed)
+      const doubt = labResultsReadDoubt(caught)
+      const unanswered = served && decision !== 'verify' && doubt === 'unverified' ? decision : null
       if (selfCheck && isHidApiError(caught) && REASON_REFUSED.has(caught.code)) {
         setReasonError(said); document.getElementById(reasonId)?.focus()
-      } else { setAsking(false); setProblem(said) }
-      onRefused(caught, execution)
+      } else { setAsking(false); setProblem(unanswered ? '' : said); setUnconfirmed(unanswered) }
+      const readAgain = served && decision === 'release'
+      if (served && (readAgain || doubt || changedMeanwhile(caught))) setWaitingFor(settled.current)
+      onRefused(caught, execution, { readAgain, unread: unanswered ? UNCONFIRMED[unanswered].unread(execution.test.name) : undefined })
     } finally { setBusy(false) }
   }
+  // Somebody else's step now, as Lab says it: said once, and nothing beside it says that a press failed.
+  const others = secondPerson ? `${SECOND_PERSON} You entered it, so a colleague who can verify results checks it.` : secondRelease ? `${SECOND_PERSON_RELEASES} ${WORKS_ALONE}` : ''
+  const failed = problem || (unconfirmed && !rereading ? UNCONFIRMED[unconfirmed].still : '')
   return <div className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-inset ring-line">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
@@ -711,9 +759,10 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
     </div>
     {checkedBySame ? <p className="m-0 text-[14px] text-ink-2">{checkedBySame.text}.</p> : null}
     {selfCheck && can ? <p className="m-0 text-[14px] text-ink-2">{SELF_CHECK_HINT}</p> : null}
-    <Problem text={problem} />
-    {secondPerson ? <Alert intent="info" size="sm">{SECOND_PERSON} You entered it, so a colleague who can verify results checks it.</Alert>
-      : can ? <FormActions sticky={false}><Button variant="primary" size="lg" icon={CheckCheck} onClick={() => { setReason(''); setReasonError(''); setAsking(true) }}>{words.action}</Button></FormActions>
+    <Problem text={others ? '' : failed} />
+    {others ? <Alert intent="info" size="sm">{others}</Alert>
+      : rereading ? <p role="status" className="m-0 text-[14px] text-ink-2">{unconfirmed ? `${UNCONFIRMED[unconfirmed].said} ` : ''}{READING_AGAIN}</p>
+      : can ? <FormActions sticky={false}><Button variant="primary" size="lg" icon={CheckCheck} onClick={openStep}>{words.action}</Button></FormActions>
         : <p className="m-0 text-[14px] text-ink-2">{needsVerify ? 'Waiting for someone who can verify results.' : 'Waiting for someone who can release results.'}</p>}
     <ConfirmSheet open={asking} onClose={() => setAsking(false)} title={words.action} subject={subject.banner} busy={busy}
       effect={selfCheck
@@ -723,7 +772,7 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
           : <>Release verified version {result.currentVersion} to authorized readers.</>}
       undo={selfCheck
         ? 'Your reason is kept with the check, and the result’s history shows it was checked by the same scientist who entered it.'
-        : needsVerify ? 'The person who entered it cannot verify it.' : undefined}
+        : needsVerify && result.onePersonLab !== true ? 'The person who entered it cannot verify it.' : undefined}
       confirmLabel={words.action} onConfirm={() => void run()}>
       <Field label={words.reason} htmlFor={reasonId} error={reasonError} errorId={`${reasonId}-error`}
         hint={selfCheck ? `${SELF_CHECK_HINT} ${typed} of ${SELF_CHECK_MAX} characters; at least ${SELF_CHECK_MIN}.` : undefined}

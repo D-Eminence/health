@@ -1,15 +1,18 @@
 import { formatDateTime } from '@hid/ui/display'
 import { isHidApiError } from '@hid/http'
 import { EhrBadge, EhrButton, EhrCard } from '@hid/ui/ehr'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useNotPrinted } from '../../../../print/notPrinted'
 import type { PdfLost } from '../../../../print/printPaper'
 import { staffApi, type LabOrderReleasedResults, type LabResultRevision } from '../../../../staff/api'
 import { BEING_CORRECTED, LAB_CORRECTING, NOT_PRINTED, correctionOf, revisionValue, sameScientistCheck, skipsVersions } from '../../../../staff/labRevisions'
-import { NEVER_RELEASED, VERSION_WITHDRAWN, WITHDRAWN, criticalWithdrawn, isWithdrawn, neverReleased, withdrawnByLab, withdrawnVersion } from '../../../../staff/labWithdrawal'
+import { NEVER_RELEASED, VERSION_WITHDRAWN, WITHDRAWN, criticalWithdrawn, isWithdrawn, neverReleased, savedOverWithdrawn, withdrawnByLab, withdrawnVersion } from '../../../../staff/labWithdrawal'
+import type { Chart } from '../../parts/chart'
 import { labPaperLines, type LabPaperLine } from '../../parts/clinicalPrint'
 import { codeText, MoreDetails } from '../../parts/MoreDetails'
 import { Banner, ErrorBox } from '../../parts/Notices'
+import { afterNoAnswer, DISCUSSED_WORDS, type RequestEnded } from './discussed'
+import { DiscussedWithPatient, useDiscussions, type DiscussedChange } from './Discussed'
 import { releasedResultsRefusal } from './words'
 
 /** A date as classic's released results print it (staff/labRevisions.tsx dateText, Clinical.tsx:931). */
@@ -75,6 +78,20 @@ const canPrint = (read: LabOrderReleasedResults) => labPaperLines(read.results).
  */
 const READ_AGAIN_MS = 15_000
 
+/** The results as read that a mark can be on, each at its version. */
+const versionsOf = (read: LabOrderReleasedResults) => read.results.filter(result => !isWithdrawn(result)).map(({ id, currentReleasedVersion }) => `${id}-${currentReleasedVersion}`)
+
+/** A mark, or its withdrawal, on a version that got no clear answer, until the marks read after it say what became of it. */
+interface Unsure {
+  readonly change: DiscussedChange
+  readonly resultId: string
+  /** N of its "Result N". */
+  readonly result: number
+  readonly version: number
+  /** The read of the results (`revision`) after which they are read again for it. */
+  readonly since: number
+}
+
 /** Everything the paper would hold of the results as read. */
 const onPaper = (read: LabOrderReleasedResults) => JSON.stringify([nameOf(read), labPaperLines(read.results)])
 
@@ -85,7 +102,7 @@ const onPaper = (read: LabOrderReleasedResults) => JSON.stringify([nameOf(read),
  * "Print result" reads the results again first, as a paper lasts longer than a page left open, and prints only what the
  * page shows: where they have changed since, the page shows them as they are now, and the next press prints them.
  */
-export function ReleasedResults({ facilityId, requestId, revision, withdrew = false, onRefresh, onShown, onFailed, onPrint }: {
+export function ReleasedResults({ facilityId, requestId, revision, withdrew = false, onRefresh, onShown, onFailed, onPrint, chart, request }: {
   facilityId: string
   requestId: string
   revision: number
@@ -101,6 +118,10 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
    * Called in the press itself, as a browser opens the paper's tab only then.
    */
   onPrint?: () => ResultPrint
+  /** The open chart, for "Discussed with the patient" (Discussed.tsx); without it that is never offered. */
+  chart?: Chart
+  /** The request was cancelled, or marked entered in error: "Discussed with the patient" says that the patient's chat doesn't use its results. */
+  request?: RequestEnded
 }) {
   const [released, setReleased] = useState<LabOrderReleasedResults | null>(null)
   const [loading, setLoading] = useState(false)
@@ -113,8 +134,38 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
   const printButton = useRef<HTMLButtonElement>(null)
   // Whether "Print result" had the focus as its read ended.
   const focused = useRef(false)
+  const headingId = useId()
+  // What became of a mark on a version, said until the results are asked for again: the read after it may fail, or show a newer version.
+  const [said, setSaid] = useState('')
+  const [unsure, setUnsure] = useState<Unsure | null>(null)
+  // A result that the laboratory withdrew while it was on the page: which one, until the results read for it say so.
+  const withdrawn = useRef<{ readonly resultId: string; readonly words: string } | null>(null)
+  // An answer can come after the results were asked for again, to what was on the page before.
+  const latest = useRef(revision)
+  latest.current = revision
+  /** Reads all of it again. What was pressed goes with what was shown, so the focus is kept on the button that stays. */
+  const readAgain = (words = '') => {
+    setSaid(words)
+    refreshButton.current?.focus()
+    onRefresh()
+  }
+  // The held results and their marks, read with the results (and again with them) for a member who may mark only.
+  const discussions = useDiscussions(chart, revision)
+  useEffect(() => {
+    if (!unsure || revision === unsure.since || !discussions.settled) return
+    setUnsure(null)
+    setSaid(afterNoAnswer(unsure.change, unsure.result, unsure.version, discussions.failed ? undefined : discussions.list?.results.get(unsure.resultId)))
+  }, [unsure, revision, discussions.settled])
   useEffect(() => {
     let active = true
+    // What the read came to for a result withdrawn meanwhile: what to tell the patient stands under it, or is still to be read.
+    const settled = (value: LabOrderReleasedResults | null) => {
+      const gone = withdrawn.current
+      if (!gone) return
+      withdrawn.current = null
+      const below = value?.results.some(result => result.id === gone.resultId && isWithdrawn(result))
+      setSaid(`${gone.words} ${below ? DISCUSSED_WORDS.labWithdrewBelow : DISCUSSED_WORDS.labWithdrewUnread}`)
+    }
     setReleased(null)
     setLoading(true)
     setError('')
@@ -123,11 +174,13 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
       .then(value => {
         if (!active) return
         setReleased(value)
+        settled(value)
         onShown?.(value)
       })
       .catch(caught => {
         if (!active) return
         setError(releasedResultsRefusal(caught))
+        settled(null)
         onFailed?.()
       })
       .finally(() => { if (active) setLoading(false) })
@@ -175,6 +228,8 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
     }
     setReleased(read)
     onShown?.(read)
+    // A mark is on one version of a result: another one's is read before anything is said of it.
+    if (versionsOf(read).some(version => !versionsOf(shown).includes(version))) void discussions.again()
     if (onPaper(read) === onPaper(shown)) return job.print(nameOf(read), labPaperLines(read.results), lost)
     job.cancel()
     setError(`These results have changed since you opened them, so they were not printed. Check them${canPrint(read) ? ', then press Print result again' : ''}.`)
@@ -185,12 +240,15 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
   return (
     <EhrCard title="Released results">
       <p>
-        <EhrButton ref={refreshButton} variant="quiet" size="sm" busy={loading} onClick={() => { if (!loading) onRefresh() }}>Refresh released results</EhrButton>
+        <EhrButton ref={refreshButton} variant="quiet" size="sm" busy={loading} onClick={() => { if (!loading) readAgain() }}>Refresh released results</EhrButton>
         {onPrint && released && canPrint(released) && !loading ? (
           <EhrButton ref={printButton} variant="secondary" size="sm" onClick={() => printAsRead(released, onPrint())}>Print result</EhrButton>
         ) : null}
       </p>
-      <div role="status">{loading ? <p>Loading released results…</p> : checking ? <p>Reading the results again before printing…</p> : null}</div>
+      <div role="status">
+        {unsure ? <p>{DISCUSSED_WORDS[unsure.change === 'mark' ? 'markChecking' : 'withdrawChecking']}</p> : said ? <p>{said}</p> : null}
+        {loading ? <p>Loading released results…</p> : checking ? <p>Reading the results again before printing…</p> : null}
+      </div>
       {released && canPrint(released) ? notPrinted : null}
       {error ? <ErrorBox>{error}</ErrorBox> : null}
       {released && withdrew && neverReleased(released.results) ? (
@@ -204,6 +262,7 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
           <p>{nameOf(released)} · accepted by Lab {dateText(released.acceptedAt)}</p>
           {/* The test's code under More details, not inline (owner decision 33.4). */}
           {named && code ? <MoreDetails about={named}><span>Code: {code}</span></MoreDetails> : null}
+          {discussions.failed ? <ErrorBox>{DISCUSSED_WORDS.listFailed}</ErrorBox> : null}
           {released.results.map((result, index) => isWithdrawn(result) ? (
             <div key={result.id} className="hid-ehr-clinical-orders-result">
               <div className="hid-ehr-clinical-orders-row">
@@ -216,7 +275,7 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
           ) : (
             <div key={result.id} className="hid-ehr-clinical-orders-result">
               <div className="hid-ehr-clinical-orders-row">
-                <strong>Result {index + 1}</strong>
+                <strong id={`${headingId}-${index}`}>Result {index + 1}</strong>
                 <EhrBadge tone="positive">Released</EhrBadge>
                 {correctionOf(result).pending ? <EhrBadge tone="caution">{BEING_CORRECTED}</EhrBadge> : null}
               </div>
@@ -226,6 +285,22 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
               </> : null}
               {skipsVersions(result.revisions) ? <p className="hid-ehr-clinical-orders-muted">Version numbers skip revisions that were never released; those are not shown.</p> : null}
               <Revisions revisions={result.revisions} />
+              {/* "Discussed with the patient" (owner Q24): only on a result the patient's chat holds back (hid-system #466). */}
+              {chart && !discussions.settled && !savedOverWithdrawn(result) ? <p className="hid-ehr-clinical-orders-muted">{DISCUSSED_WORDS.reading}</p> : null}
+              {chart && discussions.list ? (
+                <DiscussedWithPatient key={`${result.id}-${result.currentReleasedVersion}-${revision}`} chart={chart} result={result} item={discussions.list.results.get(result.id) ?? null}
+                  test={nameOf(released)} request={request} onMarked={discussions.marked} onReadMarks={discussions.again}
+                  onUnconfirmed={(change, version) => {
+                    setUnsure({ change, resultId: result.id, result: index + 1, version, since: latest.current })
+                    readAgain()
+                  }}
+                  onWithdrawn={version => readAgain(DISCUSSED_WORDS.withdrawnNow(index + 1, version))}
+                  onLabWithdrew={version => {
+                    const words = DISCUSSED_WORDS.labWithdrew(index + 1, version)
+                    withdrawn.current = { resultId: result.id, words }
+                    readAgain(words)
+                  }} describedBy={`${headingId}-${index}`} />
+              ) : null}
             </div>
           ))}
         </>
