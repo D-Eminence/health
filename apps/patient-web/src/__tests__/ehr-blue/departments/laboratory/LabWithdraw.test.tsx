@@ -467,11 +467,28 @@ describe('a result that was withdrawn', () => {
     })
 
     it('with a doctor on the form: phones them, and the lab makes the new request', async () => {
-      await open(gone(released()), [item({ walkIn, outside } as Listed)])
+      // The form comes with the request: the list doesn't carry it.
+      api.labWalkInRequest.mockResolvedValue(walkInRequest({}, undefined, { outside: { ...outside, paperReference: null } }))
+      await open(gone(released()), [item({ walkIn } as Listed)])
       await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
       expect(steps()[0]).toBe(PHONE)
       expect(text()).toContain('If this patient still needs the test, make a new request')
       expect(text()).not.toMatch(/ask the doctor for a new request/)
+    })
+
+    it('doesn’t say that no doctor asked while the request can’t be read', async () => {
+      api.labWalkInRequest.mockRejectedValue(new Error('offline'))
+      await open(critical(), [item({ walkIn })])
+      const sheet = await openWindow()
+      expect(sheet.textContent).toContain('This value was critical. If a doctor asked for this test, phone that doctor now. If not, phone the patient now. Tell them not to use the result, and to go to a hospital now if they feel unwell.')
+      expect(sheet.textContent).not.toMatch(/No doctor asked/)
+    })
+
+    it('nor once it is withdrawn', async () => {
+      api.labWalkInRequest.mockRejectedValue(new Error('offline'))
+      await open(gone(released()), [item({ walkIn })])
+      await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
+      expect(steps()[0]).toBe('If a doctor asked for this test, phone that doctor now. If not, phone the patient, and tell them not to use the result.')
     })
 
     it('the window names no doctor either', async () => {

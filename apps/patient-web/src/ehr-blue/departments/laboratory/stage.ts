@@ -133,8 +133,10 @@ export function stageOf(item: LabWorkItem): LabStage {
 /** Whether nothing is left to do on the request because the laboratory withdrew its result: there is no result to give. */
 export const withdrawnItem = (item: LabWorkItem): boolean => item.withdrawn === true && stageOf(item) === 'done'
 
+/** Of a walk-in's test that is over without a result of its own. */
+export const ENDED = 'Cancelled or ended'
 /** The request's stage in the words of the lists. */
-export const stageText = (item: LabWorkItem): string => withdrawnItem(item) ? WITHDRAWN : STAGE_LABEL[stageOf(item)]
+export const stageText = (item: LabWorkItem): string => withdrawnItem(item) ? WITHDRAWN : item.walkIn?.ended ? ENDED : STAGE_LABEL[stageOf(item)]
 
 /**
  * Whether the work list says this item's stage past the sample: its tests' or results' statuses, or Lab's openWork

@@ -1,10 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Ban } from 'lucide-react'
 import { ConfirmSheet } from '../../../kasuwa/parts'
-import { Alert, Button, Field, Input, cx } from '../../../kasuwa/ui'
+import { Button, Field, Input, cx } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
 import type { NoGoodReason, SampleNoGoodInput } from '../../../staff/labWalkIns'
 import { isLostAnswer } from '../commerce/api'
+import { Refused } from './Refused'
 import { Tick } from './Tick'
 import { walkInAnswer } from './walkInAnswer'
 
@@ -30,7 +31,10 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
   /** Every test of the request, by which the server's answer is named. */
   readonly known: readonly Test[]
   readonly subject: ReactNode
-  /** At least one is no good now, and this sheet is closed: what is shown is read again. */
+  /**
+   * This sheet is closed, and what is shown is to be read again: those that are no good now, or none where it isn't known
+   * (the answer never came) or a colleague was there first.
+   */
   readonly onSaved: (workItemIds: readonly string[]) => void
 }) {
   const id = useId()
@@ -46,6 +50,8 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
   const lost = useRef<{ said: string; key: string } | null>(null)
   /** What is no good now. Told once the sheet closes, as the page may have no place for it any more. */
   const saved = useRef<readonly string[]>([])
+  /** What the page shows may not be so any more: an answer never came, or the sample isn't as it was. */
+  const doubt = useRef(false)
   const gone = useRef(false)
   useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
   const offered = also ?? tests
@@ -61,9 +67,9 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
   }
   function close() {
     setOpen(false)
-    const done = saved.current
-    saved.current = []
-    if (done.length > 0) onSaved(done)
+    const done = saved.current, unsure = doubt.current
+    saved.current = []; doubt.current = false
+    if (done.length > 0 || unsure) onSaved(done)
   }
   const pick = (workItemId: string, on: boolean) => { setProblem(null); setChosen(current => { const next = new Set(current); if (on) next.add(workItemId); else next.delete(workItemId); return next }) }
   function missing(at: 'reason' | 'note' | 'tests', text: string, box: string) { setProblem({ at, text }); document.getElementById(box)?.focus() }
@@ -84,6 +90,7 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
     if (gone.current) return
     setBusy(false)
     if (!result.ok) {
+      if (lost.current || (!result.notAvailable && (result.status === 404 || result.status === 409))) doubt.current = true
       setProblem({ at: 'save', text: lost.current ? 'We don’t know yet if this was saved. Press the button again: it can’t be saved twice.'
         : result.notAvailable ? 'This can’t be saved here yet.' : result.error })
       return
@@ -98,7 +105,7 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
     <Button variant="ghost" icon={Ban} onClick={start}>Sample no good<span className="sr-only">: {names(tests)}</span></Button>
     <ConfirmSheet open={open} onClose={close} busy={busy} subject={subject} title={also ? 'These too?' : 'Sample no good'}
       effect={also ? <span id={`${id}-also`}>These were in the same tube as the one you marked. Tick each one that can’t be used either, or press Cancel.</span>
-        : <>Nothing more can be entered on this sample{tests.length === 1 ? <> for <strong>{tests[0]!.testName}</strong></> : null}. A new one is needed, with nothing more to pay.</>}
+        : <>Nothing more can be entered on this sample{tests.length === 1 ? <> for <strong>{tests[0]!.testName}</strong></> : null}. A new one is needed. It costs nothing extra.</>}
       confirmLabel="Mark as no good" onConfirm={() => void save()}>
       {also ? null : <fieldset aria-describedby={problem?.at === 'reason' ? `${id}-wrong` : undefined} className="m-0 flex min-w-0 flex-col border-0 p-0">
         <legend className="mb-2 p-0 text-[15px] font-semibold text-ink">Why can’t it be used?</legend>
@@ -119,7 +126,7 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
         {offered.map(test => <Tick key={test.workItemId} id={`${id}-${test.workItemId}`} on={chosen.has(test.workItemId)} describedBy={problem?.at === 'tests' ? `${id}-none` : also ? `${id}-also` : undefined}
           onTick={on => pick(test.workItemId, on)}>{test.testName}</Tick>)}
       </fieldset> : null}
-      {problem?.at === 'save' ? <Alert intent="error" size="sm">{problem.text}</Alert> : null}
+      {problem?.at === 'save' ? <Refused focused text={problem.text} /> : null}
     </ConfirmSheet>
   </>
 }

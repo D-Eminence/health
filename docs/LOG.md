@@ -4588,13 +4588,18 @@ coordinator's points on health#460.
   questions (fasting, medicines, pregnant, last period) are there, and none of them holds the sample up.
 - **Then the labels,** one for each tube, before the page goes on to the test. They can be printed again from the same page.
 - **"Sample no good"** says why and for which tests; the other tests of the same tube are asked about next. The test then waits
-  for a new sample, with nothing more to pay and the number to call. It takes the place of Reject for somebody who walked in.
+  for a new sample, which costs nothing extra, with the number to call. It takes the place of Reject for somebody who walked in.
+- **A test that isn't for this age** is named and not asked for. A test that was cancelled or ended says so, and still shows a
+  call that is open for it.
+- **A result that may not be given out now** (the sample may be someone else's, the sex or age was corrected after it, not for
+  this age, ended) says why, and has no "Print" and no file.
+- **Withdrawing a result** no longer says that no doctor asked for it while the request can't be read.
 - **A save whose answer is lost** is looked up by the page itself. Until it knows, the same press sends the same request again.
 - **The number on a result** ("Give the result") comes from the request, as the list doesn't carry it: nothing is shared before
   it is read.
 - **Order:** nothing to go before it. The laboratory's server doesn't have these routes yet; the page says so. Real facilities
   don't see any of it.
-- **Code:** `laboratory/TakeSample.tsx`, `SampleNoGood.tsx`, `walkInRow.ts`, `walkInRequest.ts`, `Tick.tsx` (new),
-  `Laboratory.tsx`, `LabRequest.tsx`, `GiveResult.tsx`, `Results.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of
+- **Code:** `laboratory/TakeSample.tsx`, `SampleNoGood.tsx`, `Refused.tsx`, `walkInRow.ts`, `walkInRequest.ts`, `Tick.tsx` (new),
+  `Laboratory.tsx`, `LabRequest.tsx`, `GiveResult.tsx`, `Results.tsx`, `WithdrawResult.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of
   routes (`packages/contracts`), a refusal's `rule` (`packages/http`), the stand-in server.
 - **Tests:** `TakeSample.test.tsx` (new), and the neighbours that used the old form of a walk-in. Made-up people only.

@@ -407,6 +407,30 @@ describe('where it isn’t offered', () => {
     expect(screen.queryByRole('heading', { name: 'Give the result' })).toBeNull()
   })
 
+  it.each<[string, Parameters<typeof walkInRow>[0], string]>([
+    ['its sample may be someone else’s', { swap: 'asked' }, 'The sample may be someone else’s.'],
+    ['another request says that this one may be swapped', { swap: 'named' }, 'The sample may be someone else’s.'],
+    ['the sex or the age was corrected after it', { checkAgain: true }, 'Sex or age changed. Save, check and release it again.'],
+    ['it isn’t for this age', { notForAge: true }, 'Not for somebody under 18. Ask the clinical lead.'],
+    ['it was ended', { ended: {} }, 'This test was ended.'],
+  ])('while %s: nor on paper', async (_what, row, words) => {
+    device(async () => {})
+    session.facility = fakeFacility(MAY)
+    api.labWorkItems.mockResolvedValue({ items: [item({ walkIn: walkInRow({ number: 'LR-000121', age: { value: 34, unit: 'years' }, ...row }) })] })
+    renderDept(<Results />, { route: '/provider/laboratory/results/work-item-1' })
+    expect(await screen.findByText('7.1')).toBeTruthy()
+    expect(screen.getByText('Don’t give this out now').closest('[data-intent]')!.textContent).toContain(words)
+    for (const name of ['Print', 'Share the file', /it’s ready/]) expect(screen.queryByRole('button', { name }), String(name)).toBeNull()
+  })
+
+  it('lists no test that was cancelled', async () => {
+    session.facility = fakeFacility(MAY)
+    api.labWorkItems.mockResolvedValue({ items: [item({ id: 'work-item-2', testName: 'Urinalysis', accessionId: null, walkIn: walkInRow({ ended: {} }) }), item({ resultStatuses: ['released'] })] })
+    renderDept(<Results />, { route: '/provider/laboratory/results' })
+    expect(await screen.findByText('Full blood count')).toBeTruthy()
+    expect(screen.queryByText('Urinalysis')).toBeNull()
+  })
+
   it('while a correction waits to be checked', async () => {
     device(async () => {})
     const waiting = execution()
