@@ -84,7 +84,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   const id = useId()
   const { details } = request
   const [canShare] = useState(() => canSharePdf())
-  const { print, start, notPrinted, area } = usePrint()
+  const { print, start, quiet, notPrinted, area } = usePrint()
   const focus = useFocusById()
   const [asking, setAsking] = useState<HandOverForm | null>(null)
   const [draft, setDraft] = useState<Draft>(EMPTY)
@@ -99,7 +99,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   const [refused, setRefused] = useState('')
   const [said, setSaid] = useState('')
   /** The paper was sent to the printer, and nothing says that it wasn't printed. */
-  const [onPaper, setOnPaper] = useState(false)
+  const [onPaper, setOnPaper] = useState<PrintJob | null>(null)
   /** The last paper, for a printer that jammed. */
   const [printed, setPrinted] = useState<Press | null>(null)
   /** What the file is being made of. */
@@ -110,7 +110,17 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   /** The print whose paper is being asked for; leaving the page drops it. */
   const printing = useRef<PrintJob | null>(null)
   const gone = useRef(false)
-  useEffect(() => { gone.current = false; return () => { gone.current = true; printing.current?.cancel(); printing.current = null } }, [])
+  /** The press whose answer is awaited: where the card goes before it comes, nobody knows what became of it until it does. */
+  const awaited = useRef<Press | null>(null), { note } = tries
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+      printing.current?.cancel(); printing.current = null
+      const now = awaited.current
+      if (now && !now.written) { now.unsure = true; note(now) }
+    }
+  }, [note])
 
   const shareWord = canShare ? SHARE_WORD : SAVE_WORD
   const phone = formatPhone(details.phone)
@@ -147,9 +157,9 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   function ask(form: HandOverForm) {
     if (busy) return
     // One whose answer was lost is asked about again as it was sent, and as nothing else.
-    const again = tries.begin().filter(press => press.unsure && press.body.form === form && sentAs(form, press.draft).sent === press.sent).at(-1) ?? null
+    const again = tries.begin().filter(press => press.unsure && sentAs(form, press.draft).sent === press.sent).at(-1) ?? null
     made.current = null
-    setSaid(''); setPrinted(null); setAsking(form); onRefused(null)
+    setSaid(''); setPrinted(null); quiet(); setAsking(form); onRefused(null)
     setDoubt(again); setDraft(again?.draft ?? EMPTY); setProblem(null); setRefused(again ? stillUnknown(form) : '')
     setOpening(again !== null)
     if (again) focus(`${id}-refused`)
@@ -180,7 +190,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
       return
     }
     const { body, sent } = sentAs(open, draft)
-    give(tries.again(sent) ?? { sent, body, draft, key: crypto.randomUUID(), sheet: tries.sheet, unsure: false, written: false, out: false, sharing: 0 })
+    give(tries.again(sent) ?? { sent, body, draft, key: crypto.randomUUID(), sheet: tries.sheet, unsure: false, written: false, out: 0, sharing: 0 })
   }
   function give(now: Press) {
     now.sheet = tries.sheet
@@ -189,7 +199,9 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
 
   async function send(now: Press) {
     setBusy(true); setOpening(false); setRefused(''); setSaid('')
+    awaited.current = now
     const came = await walkInAnswer(staffApi.handOverLabResult(facilityId, request.request.id, now.body, now.key), HAND_OVER_WORDS)
+    awaited.current = null
     tries.answered(now, came)
     if (!now.unsure) setDoubt(null)
     return came
@@ -218,7 +230,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
 
   async function printNow(now: Press) {
     // In the press: Safari opens the paper's own tab only then.
-    const job = start('slip', () => setOnPaper(false))
+    const job: ReturnType<typeof start> = start('slip', () => { now.out -= 1; tries.note(now); setOnPaper(current => current === job ? null : current) })
     printing.current = job
     const came = await send(now)
     if (printing.current !== job) return
@@ -227,10 +239,10 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
     const content = came.ok ? came.data.content : null
     if (!stands(now) || (content && !isOfThem(content, latest.current.details))) { job.cancel(); drop(now); return }
     if (!came.ok || !content) { job.cancel(); notGiven(came, now); return }
-    print('slip', <HandOverPaper content={content} />, job)
-    now.out = true
+    now.out += 1
     tries.note(now)
-    setAsking(null); setPrinted(now); setOnPaper(true)
+    print('slip', <HandOverPaper content={content} />, job)
+    setAsking(null); setPrinted(now); setOnPaper(job)
     setSaid(`Written down at ${formatTime(came.data.handedOverAt)}.`)
     onReread()
   }
@@ -261,7 +273,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
     tries.note(now)
     const outcome = await shareFile(file, ready)
     now.sharing -= 1
-    now.out ||= outcome === 'shared' || outcome === 'saved'
+    if (outcome === 'shared' || outcome === 'saved') now.out += 1
     tries.note(now)
     // It says nothing over a later sheet, nor over one that was begun anew.
     if (gone.current || latest.current.sheet !== now.sheet || !stands(now)) return
@@ -289,8 +301,8 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   /** The last paper, while the page still stands for it. */
   const again = printed && sentAs('paper', printed.draft).sent === printed.sent ? printed : null
   const asTicked = open ? sentAs(open, draft).sent : ''
-  /** The other tries: pressed as it is ticked now, the sheet would send this one again. */
-  const others = leftText(open ? tries.left.filter(press => !isAgain(press, asTicked, tries.sheet)) : tries.left)
+  /** The other tries: pressed as it is ticked now, the sheet would send this one again, and the last paper has its own button. */
+  const others = leftText(tries.left.filter(press => open ? !isAgain(press, asTicked, tries.sheet) : press !== again))
 
   return <Card>
     <CardHeader as="h2" title="Give the result" description="Health ID writes down who takes it. It sends nothing itself." />

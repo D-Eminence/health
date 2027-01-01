@@ -34,7 +34,7 @@ const REAL_LAB = 'f7000000-0000-4000-8000-0000000000aa'
 const MAY = ['lab.work-item.read', 'lab.accession.read', 'lab.execution.read', 'lab.result.share', 'lab.result.enter']
 const row = walkInRow({ age: { value: 34, unit: 'years' } })
 const item = (overrides: Record<string, unknown> = {}) => ({ id: 'work-item-1', patientId: null, version: 1, status: 'accepted', testName: 'Full blood count',
-  accessionId: 'accession-1', accessionNumber: 'ACC/2026 000123', acceptedAt: '2026-10-09T08:00:00.000Z', specimenStatuses: ['received'],
+  accessionId: 'accession-1', accessionNumber: 'ACC/2026 000123', acceptedAt: '2026-10-09T08:00:00.000Z', releasedAt: '2026-10-09T12:00:00.000Z', specimenStatuses: ['received'], executionStatuses: ['completed'], resultStatuses: ['released'], openWork: false,
   patient: { fullName: 'Ada Example (fictional)', sex: 'female', dateOfBirth: null, healthIdLast4: null }, walkIn: row, ...overrides }) as unknown as LabWorkItem
 const revision = (overrides: Partial<LabResultRevision> = {}): LabResultRevision => ({ version: 2, resultType: 'numeric', numericValue: 7.1, textValue: null, unit: 'g/dL',
   referenceRange: '12.0-15.5', abnormalFlag: 'low', entrySource: 'manual', verificationStatus: 'verified', releaseStatus: 'released', enteredAt: '2026-10-09T10:00:00.000Z',
@@ -101,20 +101,28 @@ function device(share?: (data: ShareData) => Promise<void>) {
   Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
   return spy
 }
+/** Safari, where a paper opens in a tab of its own; `closes` is somebody who closes it. */
+function safari() {
+  vi.spyOn(navigator, 'vendor', 'get').mockReturnValue('Apple Computer, Inc.')
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15')
+  const tab = { document: document.implementation.createHTMLDocument(''), closed: false, close: vi.fn(), opener: {}, location: { replace: vi.fn() } }
+  const opened = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+  return { tab, opened, closes: () => { tab.closed = true } }
+}
 const fails = (name: string) => () => Promise.reject(new DOMException('', name))
 const saves: string[] = []
 /** What came out of the printer. */
 let papers: string[] = []
 
-async function show(overrides: Record<string, unknown> = {}, facility: Partial<FakeFacility> = {}) {
+async function show(overrides: Record<string, unknown> = {}, facility: Partial<FakeFacility> = {}, others: readonly LabWorkItem[] = []) {
   session.facility = fakeFacility(MAY, facility)
-  api.labWorkItems.mockResolvedValue({ items: [item(overrides)] })
+  api.labWorkItems.mockResolvedValue({ items: [item(overrides), ...others] })
   const view = renderDept(<Results />, { route: '/provider/laboratory/results/work-item-1' })
   await screen.findByText('Haemoglobin')
   return view
 }
-async function open(overrides: Record<string, unknown> = {}) {
-  const view = await show(overrides)
+async function open(overrides: Record<string, unknown> = {}, others: readonly LabWorkItem[] = []) {
+  const view = await show(overrides, {}, others)
   await screen.findByRole('button', { name: 'Print and hand over' })
   return view
 }
@@ -146,6 +154,14 @@ const TRY_BEFORE = 'We don’t know yet if an earlier try was written down. Look
 const CHANGED = 'This was changed a moment ago. Check it all again.'
 /** Everything the page says by itself, where no sheet is open. */
 const said = () => screen.getAllByRole('status').map(one => one.textContent).filter(Boolean).join(' | ')
+/** Whether it shows: the list stays on the page, hidden, behind an open result. */
+const shownText = (text: string | RegExp) => screen.queryAllByText(text).some(one => one.closest('[hidden]') === null)
+/** Back to the list of results, and in again. */
+async function backAndOpen(testName = 'Full blood count') {
+  await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Back to results' })) })
+  await act(async () => { fireEvent.click(screen.getByRole('link', { name: new RegExp(testName) })) })
+  await screen.findByRole('button', { name: PAPER })
+}
 const back = async () => { await act(async () => { fireEvent(document, new Event('visibilitychange')); await Promise.resolve() }) }
 
 beforeEach(() => {
@@ -269,6 +285,7 @@ describe('on paper', () => {
 
   it.each<[string, Partial<WalkInRequestTest>]>([
     ['private', { private: true }], ['sensitive', { sensitive: true }], ['talked over first', { privateTalkNeeded: true }],
+    ['of a test that isn’t an everyday one', { testName: 'Hepatitis B surface antigen' }],
   ])('doesn’t offer whoever collects a result that is %s', async (_what, test) => {
     request({ collector: { name: 'Bola Example', relation: 'sister' } }, [ready('work-item-1', test)])
     await open()
@@ -451,10 +468,7 @@ describe('on paper', () => {
   })
 
   it('opens the paper’s own tab in the press, as Safari allows it only then, and closes it if they leave before the answer', async () => {
-    vi.spyOn(navigator, 'vendor', 'get').mockReturnValue('Apple Computer, Inc.')
-    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15')
-    const tab = { document: document.implementation.createHTMLDocument(''), closed: false, close: vi.fn(), opener: {}, location: { replace: vi.fn() } }
-    const opened = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+    const { tab, opened } = safari()
     const view = await open()
     await forPaper()
     let answer: () => void = () => {}
@@ -796,7 +810,7 @@ describe('what was asked of one says nothing of another', () => {
     await open()
     change({ details: { ...atServer.details, name: 'Ada Corrected (fictional)', age: { value: 35, unit: 'years' } } }); await back()
     await press(PAPER)
-    expect(document.body.textContent).not.toContain('Ada Example')
+    expect([shownText(/Ada Example/), shownText(/Ada Corrected/)]).toEqual([false, true])
     expect(sheet().textContent).toContain('Ada Corrected (fictional)')
     expect(screen.getAllByText(/35 years/).length).toBeGreaterThan(1)
   })
@@ -942,10 +956,62 @@ describe('a press whose answer was lost', () => {
     expect(document.activeElement?.textContent).toBe(PAPER)
   })
 
+  it('is still known after the result went out in the other way, and is written down once', async () => {
+    device(async () => {})
+    await lostOne()
+    await press('Cancel', sheet())
+    await forFile(); await confirm(FILE)
+    await waitFor(() => expect(closed()).toBe(true))
+    expect(said()).toContain(TRY_BEFORE)
+    await press(PAPER)
+    expect(alertWords()).toContain('We don’t know yet if this was written down.')
+    await confirm()
+    expect([papers.length, kept.map(({ body }) => body.form)]).toEqual([1, ['paper', 'file']])
+  })
+
+  it('is still known when they come back to the result', async () => {
+    await lostOne()
+    await press('Cancel', sheet())
+    await backAndOpen()
+    expect(said()).toContain(TRY_BEFORE)
+    await press(PAPER)
+    expect(alertWords()).toContain('We don’t know yet if this was written down.')
+    await confirm()
+    expect([papers.length, kept.length, new Set(keys()).size]).toEqual([1, 1, 1])
+  })
+
+  it('is nothing of another result’s, unless that one was to go on the same paper', async () => {
+    const SECOND = { id: 'work-item-2', testName: 'Malaria parasite test' }, THIRD = { id: 'work-item-3', testName: 'Urinalysis' }
+    request({}, [ready(), ready('work-item-2', { testName: SECOND.testName }), ready('work-item-3', { testName: THIRD.testName })])
+    await open({}, [item(SECOND), item(THIRD)]); await forPaper(); tick('Malaria parasite test'); loseTheAnswer(); await confirm()
+    await press('Cancel', sheet())
+    await backAndOpen(THIRD.testName)
+    expect(said()).not.toContain('We don’t know yet')
+    await forPaper(); await confirm()
+    expect(papers).toHaveLength(1)
+    await backAndOpen(SECOND.testName)
+    expect(said()).toContain(TRY_BEFORE)
+    await backAndOpen()
+    await press(PAPER); await confirm()
+    expect([papers.length, kept.length]).toEqual([2, 2])
+  })
+
+  it('says it on their return where they left while the answer was on its way', async () => {
+    await open(); await forPaper()
+    let answer = () => {}
+    api.handOverLabResult.mockImplementationOnce((...asked: Parameters<typeof serve>) => new Promise(resolve => { answer = () => resolve(serve(...asked)) }))
+    await confirm()
+    await backAndOpen()
+    expect(said()).toContain(TRY_BEFORE)
+    await act(async () => { answer() })
+    expect([papers.length, said()]).toEqual([0, expect.stringContaining(NEVER_PRINTED)])
+    expect(said()).not.toContain('We don’t know yet')
+  })
+
   it('has the focus on what may stand on the list, once they start again', async () => {
     await lostOne()
     await press('Start again', sheet())
-    expect(document.activeElement?.textContent).toContain(TRY_BEFORE)
+    expect([document.activeElement?.tagName, document.activeElement?.textContent]).toEqual(['DIV', expect.stringContaining(TRY_BEFORE)])
   })
 
   it('says where it may stand when it is given out in the other way instead', async () => {
@@ -986,6 +1052,15 @@ describe('a press whose answer was lost', () => {
     await confirm()
     expect([papers.length, kept.length, new Set(keys()).size]).toEqual([1, 1, 1])
     await waitFor(() => expect(screen.queryByText('Couldn’t load the request again')).toBeNull())
+  })
+
+  it('of a file is sent once from a later sheet too, which closes once it is shared', async () => {
+    const share = device(async () => {})
+    await open(); await forFile(); loseTheAnswer(); await confirm(FILE)
+    await press('Cancel', sheet()); await press(FILE); await confirm(FILE)
+    await waitFor(() => expect(closed()).toBe(true))
+    expect([share.mock.calls.length, kept.length, new Set(keys()).size]).toEqual([1, 1, 1])
+    expect(said()).toMatch(/^The share list was opened/)
   })
 
   it('of a file is sent once', async () => {
@@ -1192,6 +1267,41 @@ describe('what the page says afterwards', () => {
     expect((await screen.findByText('Not shared')).closest('[role]')!.textContent).toBe('Warning: Not sharedThe sample may be someone else’s.')
     expect(await screen.findByText(NEVER_SENT)).toBeTruthy()
     expect(screen.queryByText('Not given out')).toBeNull()
+  })
+
+  it('says that a paper which wasn’t printed is on the list, once another is asked for', async () => {
+    await open(); await forPaper()
+    vi.mocked(window.print).mockImplementationOnce(() => { throw new Error('refused') })
+    await confirm()
+    await screen.findByText('Not printed. Print it again.')
+    // Beside its own button nothing more is needed.
+    expect(said()).not.toContain(NEVER_PRINTED)
+    await press(PAPER)
+    expect(alertWords()).toBe(NEVER_PRINTED)
+    await press('Cancel', sheet())
+    expect([said().includes(NEVER_PRINTED), screen.queryByRole('button', { name: 'Print it again' }), shownText('Not printed. Print it again.')]).toEqual([true, null, false])
+  })
+
+  it('says it also where the paper’s tab is closed before it is ready, and another sheet is open by then', async () => {
+    const { closes } = safari()
+    await open(); await forPaper()
+    const go = holdTheFile()
+    await confirm()
+    expect(said()).toContain('Hand the paper over now.')
+    await press(PAPER)
+    expect(within(sheet()).queryByRole('alert')).toBeNull()
+    closes(); await go()
+    await waitFor(() => expect(alertWords()).toBe(NEVER_PRINTED))
+    expect(shownText(/^Not printed/)).toBe(false)
+  })
+
+  it('knows that the first one came out where only printing it again was refused', async () => {
+    await open(); await forPaper(); await confirm()
+    vi.mocked(window.print).mockImplementationOnce(() => { throw new Error('refused') })
+    await press('Print it again')
+    await screen.findByText('Not printed. Print it again.')
+    await press(PAPER); await press('Cancel', sheet())
+    expect(said()).not.toContain('though nothing was printed')
   })
 
   it('doesn’t ask for a paper to be handed over that wasn’t printed', async () => {

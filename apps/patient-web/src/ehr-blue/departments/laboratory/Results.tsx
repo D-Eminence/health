@@ -22,7 +22,7 @@ import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampTe
 import { useEveryMinute, useLasting } from './calls'
 import { NOT_NOW, whyNot } from './handOver'
 import { HandOvers } from './HandOvers'
-import { leftText, useTries } from './handOverTries'
+import { leftText, useTries, type Tries } from './handOverTries'
 import { useWalkInRequest } from './walkInRequest'
 import { GiveResult, Said } from './GiveResult'
 import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem } from './stage'
@@ -58,6 +58,7 @@ export function Results() {
   // Today's work list sends no stage past the sample, so it can't say which results are released: then this list says so, not "none".
   const listsResults = (read.value?.items ?? []).some(listSaysStage)
   const chosen = id ? read.value?.items.find(item => item.id === id) ?? null : null
+  const triesOf = useTries()
   const last = useRef(id)
   useLayoutEffect(() => {
     const was = last.current
@@ -75,7 +76,7 @@ export function Results() {
   }).sort((a, b) => Date.parse(releasedAtOf(b) ?? b.acceptedAt ?? '') - Date.parse(releasedAtOf(a) ?? a.acceptedAt ?? ''))
 
   return <div>
-    {chosen ? <ResultView key={chosen.id} facilityId={facilityId} item={chosen} permissions={permissions} /> : null}
+    {chosen ? <ResultView key={chosen.id} facilityId={facilityId} item={chosen} permissions={permissions} tries={triesOf(chosen.id)} /> : null}
     <div hidden={Boolean(chosen)} className="flex flex-col gap-5">
       <PageHeader title={<span id="lab-results-title" tabIndex={-1} className="outline-none">Results</span>}
         actions={<Button icon={RotateCcw} loading={read.loading && read.value !== null} onClick={() => void read.refresh()}>Refresh</Button>} />
@@ -137,7 +138,7 @@ const READ_AGAIN_MS = 15_000
  * left open, and only what the page shows is printed: a result withdrawn, corrected or being corrected since is shown as it is now
  * instead.
  */
-function ResultView({ facilityId, item, permissions }: { readonly facilityId: string; readonly item: LabWorkItem; readonly permissions: readonly string[] }) {
+function ResultView({ facilityId, item, permissions, tries }: { readonly facilityId: string; readonly item: LabWorkItem; readonly permissions: readonly string[]; readonly tries: Tries }) {
   const { facility } = useDeptAccess()
   const person = personOf(item)
   const record = useLabRecord(facilityId, item.accessionId, permissions.includes('lab.accession.read'), permissions.includes('lab.execution.read'))
@@ -155,7 +156,6 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   const test = request.data?.tests.find(({ workItemId }) => workItemId === item.id) ?? null
   const held = !walkIn ? '' : !request.data ? heldBack(walkIn) : !test ? NOT_NOW
     : SAID_BY_THE_RESULT.has(test.giveOut?.paper ?? '') && (correcting.length > 0 || released.length === 0) ? '' : whyNot(test, 'paper') ?? ''
-  const tries = useTries()
   const given = walkIn && shown.givable && !held && gives && request.data && test ? { walkIn, request: request.data, test } : null
   const withdrawn = record.executions.filter(execution => execution.result && isWithdrawn(execution.result))
   const { print, start, notPrinted: lost, area } = usePrint()
