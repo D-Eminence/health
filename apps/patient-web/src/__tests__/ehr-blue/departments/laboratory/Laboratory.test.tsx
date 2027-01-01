@@ -13,6 +13,7 @@ import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewReque
 import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
 import { CHANGED_FIRST, MOVED_ON, TYPED_BEFORE } from '../../../../ehr-blue/departments/laboratory/labText'
 import { labPages, laboratoryPage } from '../../../../ehr-blue/departments/laboratory/page'
+import { asBrowsersFocus, Frame } from '../framed'
 import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { SAID_CHANGED, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_UNAVAILABLE } from '../../../said'
 
@@ -2917,6 +2918,36 @@ describe('ending an order from its request', () => {
     await waitFor(() => expect(document.activeElement).toBe(ended))
     expect(routes.reportWrongPatient).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'lab', { id: ROUTE_ID, version: 3 },
       { reason: 'wrong_order_chosen', note: 'Wrong order picked' }, expect.any(String))
+  })
+
+  it('leaves the focus on what is said of an order that was ended, while the list is read and after', async () => {
+    asBrowsersFocus()
+    as(RECEIVE)
+    let read: (came: unknown) => void = () => {}
+    api.labWorkItems.mockResolvedValueOnce(answer([routed(), local])).mockImplementation(() => new Promise(resolve => { read = resolve }))
+    routes.reportWrongPatient.mockResolvedValue({ route: { id: ROUTE_ID, version: 4, effectiveState: 'cancelled', endedKind: 'wrong_patient' },
+      resultsVoided: 0, resultReportsMarked: 0, dispensingReversed: false, replayed: false })
+    renderDept(<Frame><Laboratory /></Frame>, { route: WORK_LIST })
+    await openRecord()
+    fireEvent.click(await screen.findByRole('button', { name: WP }))
+    fireEvent.click(screen.getByRole('radio', { name: 'I picked another patient’s order from the list' }))
+    fireEvent.change(screen.getByLabelText('What happened, for Health ID support'), { target: { value: 'Wrong order picked' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'The person I accepted this order for is not Patient One.' }))
+    const end = screen.getByRole('button', { name: 'End this order' })
+    end.focus(); fireEvent.click(end)
+    const ended = await screen.findByText(/^Ended: Haemoglobin, reference 9C1B2D3E\. Patient One is told in the Health ID app\./)
+    await waitFor(() => expect(document.activeElement).toBe(ended))
+    expect(cardButton('Haemoglobin')).toBeTruthy()
+    await act(async () => { read(answer([local])) })
+    await waitFor(() => expect(screen.queryByRole('button', { name: /, Haemoglobin$/ })).toBeNull())
+    expect(document.activeElement).toBe(ended)
+    // It takes the card's place that once: from the next test, back leads to its card again.
+    const other = screen.getAllByRole('button').find(button => /^lab-.*-record$/.test(button.id))!
+    other.focus(); fireEvent.click(other)
+    await waitFor(() => expect(document.activeElement?.id).toBe('lab-record-title'))
+    const back = screen.getByRole('link', { name: 'Back to the work list' })
+    back.focus(); fireEvent.click(back)
+    await waitFor(() => expect(document.activeElement?.id).toBe(other.id))
   })
 
   it('keeps a refusal in the request, with focus, when the list read again no longer offers the form', async () => {

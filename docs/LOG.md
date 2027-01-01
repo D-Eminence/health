@@ -4717,13 +4717,14 @@ coordinator's points on health#460.
 - **What was searched for** can be a name or a phone number. It is never in the address and never stored: in memory only, until they sign out.
 - **"Not taken at the counter at this age"** now says where to cancel it.
 - **The keyboard's place** goes along when a test is opened from another page, and back to its card in the list afterwards. This holds at every
-  facility: before, it was lost on the page, or went to the list's heading.
+  facility: before, it was lost on the page, or went to the list's heading. If that card is gone once the list is read, it goes on to the heading;
+  and where an order was just ended, to what is said of it.
 - **Order:** after giving out a result. The laboratory's server doesn't have these routes yet. Real facilities see nothing else of it.
 - **Code:** `laboratory/Requests.tsx`, `OneRequest.tsx`, `CancelTests.tsx`, `Owing.tsx`, `RequestLinks.tsx`, `olderItem.tsx`,
-  `requestSearch.ts` (new), `GiveResult.tsx`, `LabRequest.tsx`, `Laboratory.tsx`, `Results.tsx`, `TakeSample.tsx`, `stage.ts`, `page.tsx`, `returnPaths.ts`,
+  `listFocus.ts`, `requestSearch.ts` (new), `GiveResult.tsx`, `LabRequest.tsx`, `Laboratory.tsx`, `Results.tsx`, `TakeSample.tsx`, `stage.ts`, `page.tsx`, `returnPaths.ts`,
   `kasuwa/parts.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`,
   the stand-in server.
-- **Tests:** `Requests.test.tsx` (new). Made-up people only.
+- **Tests:** `Requests.test.tsx` (new), `Laboratory.test.tsx`. Made-up people only.
 
 ## 2027-01-01: Correct the details of a request (demo facilities only)
 
@@ -4733,8 +4734,10 @@ coordinator's points on health#460.
 - **A new slip** is printed and signed where somebody else answers for the patient, where the doctor may be told now, or where somebody new may
   collect the paper. For a new phone number it is offered, not asked for.
 - **After it is saved** the page says which results have to be checked again, which tests aren't done at the new age, and what to print again.
-- **If somebody else corrected it meanwhile,** nothing is saved: the page shows what it says now beside what they typed, and asks them to look
-  again. A signature is asked for again too. After a lost answer the same press can't save twice.
+- **If somebody else corrected it meanwhile,** nothing is saved: the page shows what it says now beside what they typed, each detail as a whole,
+  and asks them to look again. A signature is asked for again too. It says "corrected" only where all of theirs is what the request says now.
+- **After a lost answer** the same press can't save twice, and what an earlier try saved can be put back.
+- **The doctor's number** stands on the request's page too.
 - **Order:** after finding a request again. The laboratory's server doesn't have this route yet. Real facilities don't see any of it.
 - **Code:** `laboratory/CorrectDetails.tsx`, `correctDetails.ts`, `personFields.tsx` (new; the last was part of `NewRequest.tsx`), `Requests.tsx`,
   `OneRequest.tsx`, `NewRequest.tsx`, `requestSearch.ts`, `walkInForm.ts`, `walkInSlip.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list
