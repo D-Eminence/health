@@ -600,7 +600,7 @@ describe('in any order of saves, lost answers and colleagues', () => {
     }
     const shown = held()
     /** Sent with no answer, and on its way yet: taken when it arrives, if nobody has saved since. */
-    let onTheWay: { tests: readonly OutreachSensitiveTestInput[]; on: number | null }[] = []
+    const onTheWay: { tests: readonly OutreachSensitiveTestInput[]; on: number | null }[] = []
     const arrive = () => {
       const first = onTheWay.shift()
       if (first && first.on === health.version()) change('here', () => health.store(first.tests, first.on))
