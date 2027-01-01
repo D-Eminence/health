@@ -161,7 +161,7 @@ describe('the launch build check refuses a build staging refuses', () => {
       /index-GhIjKl34\.css has a size rule older Safari leaves out/],
     ['a service worker', { 'service-worker.js': 'self.skipWaiting()' }, /service-worker\.js is a service worker/],
     ['a Workbox worker', { 'workbox-1a2b3c4d.js': 'self.skipWaiting()' }, /workbox-1a2b3c4d\.js is a service worker/],
-    ['a regular expression older Safari can\'t read', { [ENTRY]: 'const y=/(?<!x)y/g;document.title=document.title.replace(y,"")\n' },
+    ['a regular expression with a lookbehind', { [ENTRY]: 'const y=/(?<!x)y/g;document.title=document.title.replace(y,"")\n' },
       /index-AbCdEf12\.js has a lookbehind/],
     ['the same in a string', { 'assets/pdf-AbCdEf12.js': 'export const y=new RegExp(`(?<=${"x"})y`)\n' }, /pdf-AbCdEf12\.js has a lookbehind/],
     ['a manifest that names a file other than its icons', { 'health-id.webmanifest': JSON.stringify({ ...JSON.parse(manifest),
