@@ -3,6 +3,8 @@
  * slip of a walk-in's request. Only the paper prints, in black on white whatever the screen's theme; the frame and the page around it are left off. The page
  * has no margin (print.css: so the browser prints no web address round it), so the paper's padding is its margin.
  */
+/* What a result's PDF says where its font lacks a letter: filled by print/paperPdf.ts, and never an empty line before. */
+[data-lab-print] [data-pdf-lost] { display: none; }
 @media print {
   body:has([data-lab-print]) * { visibility: hidden !important; }
   /* As specific as the rule above, and after it, so the paper itself shows (a bare [data-lab-print] is less specific

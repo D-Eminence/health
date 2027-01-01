@@ -25,7 +25,7 @@ export const PORTAL_ROUTE_WORDS: readonly string[] = [
   'platform-roles', 'policies', 'prescriptions', 'preview', 'price-list', 'prices', 'pricing', 'principals',
   'procurement', 'products', 'profile', 'provider', 'publications', 'quality', 'radiology', 'read', 'reading-quality',
   'receipt', 'receive', 'records', 'recover', 'referrals', 'register', 'registration', 'release', 'released-results',
-  'reported-health-profile', 'requests', 'resend', 'reset-password', 'result-shares', 'results', 'retry', 'reversals',
+  'reported-health-profile', 'requests', 'resend', 'reset-password', 'results', 'retry', 'reversals',
   'reviews', 'revisions', 'revoke', 'role', 'sales', 'screening', 'search', 'security', 'selection',
   'self-service-facilities', 'sell', 'services', 'session', 'sessions', 'settings', 'share', 'shifts', 'sign-in',
   'signin', 'signup', 'simulation', 'sources', 'specimens', 'staff', 'start', 'start-outreach',
