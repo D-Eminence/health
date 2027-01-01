@@ -38,8 +38,10 @@ const Said = ({ children }: { readonly children: string }) => <div role="status"
  * page what changed: the file is made only where it answers true. `slip` is the paper the file is made from. `changed`: the page
  * shows something else than when the sheet was opened, so the sheet is closed and the page says it.
  */
-export function GiveResult({ laboratory, person, phone: given, ageYears, requestNumber, fileNumber, lines, released, subject, slip, readAgain, changed }: {
+export function GiveResult({ laboratory, person, phone: given, ageYears, critical = false, requestNumber, fileNumber, lines, released, subject, slip, readAgain, changed }: {
   readonly laboratory: string; readonly person: LabPerson; readonly ageYears: number | null
+  /** There is a critical call to make about it. */
+  readonly critical?: boolean
   /** The patient's number on the request. */
   readonly phone: string | null
   /** The number on the patient's own slip, and the one on the result: the file is named by that. */
@@ -73,7 +75,7 @@ export function GiveResult({ laboratory, person, phone: given, ageYears, request
   const gone = useRef(false)
   useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
   /** What the page shows of the result and the person, now and when the sheet was opened; and which opening it is. */
-  const shown = JSON.stringify([lines, released, person, given, ageYears, requestNumber, fileNumber])
+  const shown = JSON.stringify([lines, released, person, given, ageYears, critical, requestNumber, fileNumber])
   const now = useRef(shown)
   const asked = useRef({ of: '', turn: 0 })
   useLayoutEffect(() => { now.current = shown })
@@ -89,7 +91,7 @@ export function GiveResult({ laboratory, person, phone: given, ageYears, request
   const phone = formatPhone(given)
   const words = `Your result from ${laboratory} is ready. Please come with your slip.`
   const whatsapp = /^\+\d{10,15}$/.test(normalizePhone(given ?? '')) ? normalizePhone(given!).slice(1) : null
-  const onPaper = onPaperOnly(ageYears, lines)
+  const onPaper = onPaperOnly(ageYears, lines, critical)
   const checks = [
     { key: 'name', text: `Name: ${person.name}` }, { key: 'age', text: `Age: ${person.age ?? 'not known'}` },
     ...(phone ? [{ key: 'phone', text: `Phone: ${phone}` }] : []), ...(requestNumber ? [{ key: 'number', text: `Request number: ${requestNumber}` }] : []),

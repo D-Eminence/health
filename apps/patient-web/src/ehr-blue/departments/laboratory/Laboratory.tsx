@@ -377,8 +377,8 @@ function RequestCard({ group, settings, onOpen, below, taken, counter, onTakePay
   const action = ended ? 'See what was recorded' : group.withdrawn ? 'See what to do'
     : walkIns.length > 0 && group.stage === 'collect' ? walkIns.some(row => row.takeAgain) ? 'Take a new sample' : 'Take the sample' : nextAction(group.stage, factsOfItem(first), owing)
   // Beside an owing bill, unless the card's own step already leads to the payment, and never on an order from another
-  // facility that has ended. A rejected sample comes before payment first, so the button stays beside it then.
-  const take = onTakePayment && listed && action !== 'Take payment' && billOwing(bill) && !routeClosedForWork(first.orderRoute)
+  // facility that has ended, or for a test that was ended. A rejected sample comes before payment first, so the button stays beside it then.
+  const take = onTakePayment && listed && action !== 'Take payment' && billOwing(bill) && !ended
   const billRow = `lab-${first.id}-bill`
   const waited = ended || group.stage === 'done' ? null : waitedText(first.acceptedAt)
   const says = new Map(group.items.flatMap(item => counter ? walkInSays(walkInOf(item)) : []).map(words => [words.text, words]))

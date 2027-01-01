@@ -21,7 +21,7 @@ import { personOf, walkInOf, waitedText } from './stage'
 import { Tick } from './Tick'
 import { walkInAnswer, WALK_IN_WORDS } from './walkInAnswer'
 import type { YesNo } from './walkInForm'
-import { byTube, numberToCall, tubeLabels, useWalkInRequest, waitsForSample } from './walkInRequest'
+import { byTube, numberToCall, readSince, readsSoFar, readWalkInRequest, tubeLabels, useWalkInRequest, waitsForSample } from './walkInRequest'
 
 /** What is ticked, chosen and typed before the samples are taken. Nobody is vouched for beforehand, and no question is answered. */
 interface Draft {
@@ -42,8 +42,8 @@ const EMPTY: Draft = {
 /** The ids of its boxes: `lab-take-<box>`. */
 type Box = 'person' | 'slip' | 'paper' | 'tests' | 'drawer' | 'taken' | 'receivedAt' | 'period' | `kind-${string}`
 interface Problem { readonly box: Box; readonly text: string }
-/** By test: its sample as it was taken here, or that it was marked as no good. */
-interface Here { readonly of: WalkInRequest | null; readonly tests: ReadonlyMap<string, { readonly sample: WalkInSample; readonly tube: string | null } | 'no good'> }
+/** What was done here to a test: its sample as it was taken, or that it was marked as no good. */
+type Done = { readonly sample: WalkInSample; readonly tube: string | null } | 'no good'
 
 const HOUR = 60 * 60_000
 const DAYS_BACK = 7
@@ -132,8 +132,11 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
   const [notice, setNotice] = useState('')
   const [late, setLate] = useState(false)
   const [sending, setSending] = useState<'only' | 'received' | null>(null)
-  /** What was done here to the samples of the request as it was read then: once it is read again it says so itself, and what a colleague did since. */
-  const [here, setHere] = useState<Here>({ of: null, tests: new Map() })
+  /**
+   * What was done here, by test, and when among the reads of the request. A read asked for since says it itself, and what a
+   * colleague did after it; one that was on its way may not know it yet.
+   */
+  const [here, setHere] = useState<ReadonlyMap<string, { readonly done: Done; readonly at: number }>>(new Map())
   /** What was sent and got no answer: the same press again goes as it went, with its key and its time. */
   const sent = useRef<{ said: string; key: string; body: TakeSamplesInput } | null>(null)
   const gone = useRef(false)
@@ -141,10 +144,14 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
   // Also where this page takes another's place on the same request: its last sample was no good.
   useLayoutEffect(() => focus('lab-record-title', true), [focus])
 
-  const doneHere = here.of === read.data ? here.tests : undefined
-  const addHere = (more: Here['tests']) => setHere(current => ({ of: read.data, tests: new Map([...(current.of === read.data ? current.tests : []), ...more]) }))
-  const request: WalkInRequest | null = read.data && { ...read.data, tests: read.data.tests.map(test => {
-    const done = test.ended ? undefined : doneHere?.get(test.workItemId)
+  function addHere(more: readonly (readonly [string, Done])[]) {
+    const at = readsSoFar()
+    setHere(current => new Map([...current, ...more.map(([id, done]) => [id, { done, at }] as const)]))
+  }
+  const asRead = read.data
+  const request: WalkInRequest | null = asRead && { ...asRead, tests: asRead.tests.map(test => {
+    const mine = test.ended ? undefined : here.get(test.workItemId)
+    const done = mine && !readSince(asRead, mine.at) ? mine.done : null
     return !done ? test : done === 'no good' ? { ...test, takeAgain: true } : { ...test, takeAgain: false, sample: done.sample, tube: done.tube }
   }) }
   const waits = request?.tests.filter(waitsForSample) ?? []
@@ -203,10 +210,10 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     if (result.ok) {
       const answered = new Map(result.data.tests.map(test => [test.workItemId, test]))
       const { body } = now
-      addHere(new Map(body.samples.filter(({ workItemId }) => answered.has(workItemId)).map(({ workItemId, tube }) => [workItemId, {
+      addHere(body.samples.filter(({ workItemId }) => answered.has(workItemId)).map(({ workItemId, tube }) => [workItemId, {
         tube: answered.get(workItemId)!.tube ?? tube ?? request.tests.find(test => test.workItemId === workItemId)?.tube ?? null,
         sample: { collectedAt: body.collectedAt, drawnBy: body.drawnBy, fasting: body.fasting, medicines: body.medicines, pregnant: body.pregnant, lastPeriod: body.lastPeriod },
-      }])))
+      }]))
       setNotice(received ? 'Drawn and received. Print the labels now, beside the patient.' : 'Drawn. Print the labels now, beside the patient.')
       setLate(result.data.lateSample); setDraft(EMPTY); setKinds(new Set())
       read.reload(); onChanged()
@@ -216,17 +223,19 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     if (sent.current) {
       setRefused('We don’t know yet if this was saved. Press the same button again: it can’t be saved twice.')
       // It may be there already: then there is nothing to press again.
-      const found = await walkInAnswer(staffApi.labWalkInRequest(facilityId, row.requestId))
+      const found = await readWalkInRequest(facilityId, row.requestId)
       if (gone.current || sent.current !== now || !found.ok) return
       read.replace(found.data)
       const theirs = found.data.tests.filter(test => now.body.samples.some(({ workItemId }) => workItemId === test.workItemId))
       if (theirs.some(waitsForSample)) return
       sent.current = null
+      // An earlier read still on its way doesn't know of it.
+      addHere(theirs.flatMap(({ workItemId, sample, tube }) => sample ? [[workItemId, { sample, tube }] as const] : []))
       // Taken at another time than was sent: it is a colleague's sample that is there, not this one.
       const others = theirs.filter(test => !test.sample || Date.parse(test.sample.collectedAt) !== Date.parse(now.body.collectedAt))
       setRefused(others.length > 0 ? `${WALK_IN_WORDS.SAMPLE_ALREADY_TAKEN!} ${others.map(test => test.testName).join(', ')}.` : '')
       setNotice(others.length > 0 ? '' : 'This was saved. Print the labels now, beside the patient.'); setDraft(EMPTY); setKinds(new Set())
-      onChanged()
+      read.reload(); onChanged()
       focus('lab-take-labels')
       return
     }
@@ -359,7 +368,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
         {byTube(taken).length > 1 ? 'Print labels' : 'Print label'}</Button>} />
       <div className="flex flex-col divide-y divide-line px-5">
         {notPrinted}
-        {byTube(taken).map(({ key, tube, tests }) => <div key={key} className="flex flex-wrap items-start justify-between gap-3 py-4">
+        {byTube(taken).map(({ tube, tests }) => <div key={tests[0]!.workItemId} className="flex flex-wrap items-start justify-between gap-3 py-4">
           <div className="min-w-0 flex-[1_1_14rem]">
             <p className="m-0 text-[15px] font-semibold text-ink break-words">{tests.map(test => test.testName).join(', ')}</p>
             <p className="m-0 text-[14px] text-ink-2 break-words">{[tube, `drawn ${formatDateTime(tests[0]!.sample!.collectedAt)}${tests[0]!.sample!.drawnBy ? ` by ${tests[0]!.sample!.drawnBy}` : ''}`].filter(Boolean).join(' · ')}</p>
@@ -368,7 +377,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
             onSaved={ids => {
               read.reload(); onChanged(); setRefused(''); setLate(false)
               if (ids.length === 0) { unsure.current = true; return }
-              addHere(new Map(ids.map(id => [id, 'no good'])))
+              addHere(ids.map(id => [id, 'no good']))
               setNotice('Marked as no good. A new sample is needed.'); focus('lab-record-title')
             }} /> : null}
         </div>)}

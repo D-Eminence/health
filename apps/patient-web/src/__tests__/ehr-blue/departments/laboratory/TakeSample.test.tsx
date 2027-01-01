@@ -5,6 +5,7 @@ import { HidApiError } from '@hid/http'
 import type { LabWorkItem } from '../../../../staff/api'
 import type { TakeSamplesInput, WalkInRequestTest, WalkInRow, WalkInSample } from '../../../../staff/labWalkIns'
 import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laboratory'
+import { tubeOf } from '../../../../ehr-blue/departments/laboratory/walkInRequest'
 import { walkInRank, walkInSays } from '../../../../ehr-blue/departments/laboratory/walkInRow'
 import { DEMO_LABORATORY_ID, fakeFacility, renderDept, walkInRequest, walkInRow, walkInTest, type FakeFacility } from '../harness'
 
@@ -139,6 +140,15 @@ describe('people who walk in, on the work list', () => {
     expect(where()).toBe('/provider/laboratory/work/w-2')
     // And beside it, on its request.
     expect((await screen.findByRole('link', { name: /^Full blood count/ })).textContent).toBe('Full blood countCancelled or ended')
+  })
+
+  it('offers the payment once, and not on the card of the cancelled test', async () => {
+    as([...ALL, 'billing.bill.read', 'billing.payment.record'])
+    commerceApi.paymentSettings = async () => ({ ok: true, data: { wherePaid: 'counter', methods: ['cash'], payBefore: { lab: false, pharmacy: false }, allowDeferredFor: [], hmos: [] } })
+    list(item('w-1', 'Full blood count', { ended: {} }, { bill: bill('unpaid') }), item('w-2', 'Malaria parasite test', {}, { bill: bill('unpaid'), resultStatuses: ['released'], executionStatuses: ['completed'] }))
+    render('/provider/laboratory/work?stage=done')
+    await screen.findByRole('button', { name: 'Give result: Ada Example (fictional), Malaria parasite test' })
+    expect(await screen.findAllByRole('button', { name: 'Take payment: Ada Example (fictional)' })).toHaveLength(1)
   })
 
   it('says on a request that was ended that they must be told', async () => {
@@ -589,6 +599,7 @@ describe('a sample that is refused, or whose answer is lost', () => {
     await click('Drawn and received')
     expect(screen.getByText('We don’t know yet if this was saved. Press the same button again: it can’t be saved twice.')).toBeTruthy()
     vi.setSystemTime(NOW + 5 * 60_000)
+    api.labWalkInRequest.mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample({ collectedAt: '2027-01-01T09:00:00.000Z' }) }]))
     await click('Drawn and received')
     expect(sent(1)).toEqual(sent(0))
     expect(await screen.findByRole('heading', { level: 1, name: 'Sample taken' })).toBeTruthy()
@@ -672,6 +683,96 @@ describe('a refusal, where the person is looking', () => {
     type('Kind of sample for Culture', 'Urine')
     await click('Drawn and received')
     expect(sent(2)[2].samples.map(({ specimenType }) => specimenType)).toEqual(['Blood', 'Urine'])
+  })
+})
+
+describe('on a slow or broken connection', () => {
+  const SAVED = new Date(NOW).toISOString()
+  const broken = () => api.labWalkInRequest.mockRejectedValue(refusal(503, 'SERVICE_UNAVAILABLE'))
+  /** The next read of the request answers only when it is told to. */
+  function slow() {
+    let land: (value: unknown) => void = () => undefined
+    api.labWalkInRequest.mockReturnValueOnce(new Promise(resolve => { land = resolve }))
+    return (...tests: WalkInRequestTest[]) => act(async () => { land(walkInRequest({}, tests)) })
+  }
+  const notAsked = () => [screen.getByRole('heading', { level: 1 }).textContent, screen.queryByRole('button', { name: /^Drawn/ }), screen.queryByText('A new sample is needed')]
+
+  it('never asks again for a sample saved by the second press, when the first was being looked up', async () => {
+    await open()
+    tick(...CHECKS)
+    api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
+    const looked = slow()
+    await click('Drawn and received')
+    let saved: (value: unknown) => void = () => undefined
+    api.takeLabWalkInSamples.mockReturnValueOnce(new Promise(resolve => { saved = resolve }))
+    await click('Drawn and received')
+    await looked(FBC)
+    broken()
+    await act(async () => { saved(taken(FBC)) })
+    expect(await screen.findByText('Couldn’t load this request')).toBeTruthy()
+    expect(notAsked()).toEqual(['Sample taken', null, null])
+    expect(screen.getByRole('button', { name: 'Print label' })).toBeTruthy()
+  })
+
+  it('never asks again for the second tube, when the read after the first lands while it is saved', async () => {
+    await open([FBC, SUGAR])
+    tick(...CHECKS, 'Fasting blood sugar')
+    const first = slow()
+    await click('Drawn and received')
+    tick(...CHECKS)
+    let saved: (value: unknown) => void = () => undefined
+    api.takeLabWalkInSamples.mockReturnValueOnce(new Promise(resolve => { saved = resolve }))
+    await click('Drawn and received')
+    await first({ ...FBC, sample: sample({ collectedAt: SAVED }) }, SUGAR)
+    broken()
+    await act(async () => { saved(taken(SUGAR)) })
+    expect(await screen.findByText('Couldn’t load this request')).toBeTruthy()
+    expect(notAsked()).toEqual(['Sample taken', null, null])
+    expect(screen.getByRole('button', { name: 'Print labels' })).toBeTruthy()
+  })
+
+  it('keeps a sample it found by itself, when an older read lands after it', async () => {
+    await open([FBC, SUGAR])
+    tick(...CHECKS, 'Fasting blood sugar')
+    const first = slow()
+    await click('Drawn and received')
+    tick(...CHECKS)
+    api.takeLabWalkInSamples.mockRejectedValueOnce(lost())
+    const blood = { ...FBC, sample: sample({ collectedAt: SAVED }) }
+    api.labWalkInRequest.mockResolvedValueOnce(walkInRequest({}, [blood, { ...SUGAR, sample: sample({ collectedAt: SAVED }) }]))
+    broken()
+    await click('Drawn and received')
+    expect(await screen.findByText('This was saved. Print the labels now, beside the patient.')).toBeTruthy()
+    await first(blood, SUGAR)
+    expect(notAsked()).toEqual(['Sample taken', null, null])
+  })
+
+  it('offers no label of a sample that was just marked, when an older read lands first', async () => {
+    await open()
+    tick(...CHECKS)
+    const first = slow()
+    await click('Drawn and received')
+    await click('Sample no good: Full blood count')
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('radio', { name: 'Clotted' }))
+    let marked: (value: unknown) => void = () => undefined
+    api.labWalkInSampleNoGood.mockReturnValueOnce(new Promise(resolve => { marked = resolve }))
+    await click('Mark as no good', screen.getByRole('dialog'))
+    await first({ ...FBC, sample: sample({ collectedAt: SAVED }) })
+    broken()
+    await act(async () => { marked({ takeAgain: ['w-1'], sameTube: [], swapQuestion: false }) })
+    expect(await screen.findByText('Marked as no good. A new sample is needed.')).toBeTruthy()
+    expect(screen.getByText('A new sample is needed')).toBeTruthy()
+    for (const name of ['Print label', 'Go on to the test']) expect(screen.queryByRole('button', { name }), name).toBeNull()
+  })
+
+  it('keeps the sheet open when the request is read again with the same time written in another way', async () => {
+    await open()
+    tick(...CHECKS)
+    const first = slow()
+    await click('Drawn and received')
+    await click('Sample no good: Full blood count')
+    await first({ ...FBC, sample: sample({ collectedAt: '2027-01-01T10:00:00+01:00' }) })
+    expect(screen.getByRole('dialog', { name: 'Sample no good' })).toBeTruthy()
   })
 })
 
@@ -912,6 +1013,34 @@ describe('the same request while it is tested', () => {
     await click('Print label')
     await waitFor(() => expect(document.body.textContent).toContain('Full blood count, Malaria parasite test'))
     expect(document.body.textContent).not.toMatch(/Malaria parasite test, Sickling test/)
+  })
+
+  it('names an ended test on no other test’s label, and no other test on its own', () => {
+    const ended = { ...MALARIA, sample: sample(), ended: {} }, tests = [{ ...FBC, sample: sample() }, ended]
+    expect([tubeOf(tests, 'w-1').map(({ testName }) => testName), tubeOf(tests, 'w-2')]).toEqual([['Full blood count'], []])
+  })
+
+  it('prints no label before it knows what else is in the tube', async () => {
+    api.labWalkInRequest.mockReset()
+    list(item('w-1', 'Full blood count', {}, { accessionId: 'acc-1', accessionNumber: 'ACC-1', specimenStatuses: ['collected'], executionStatuses: [] }))
+    api.labAccession.mockResolvedValue({ id: 'acc-1', accessionNumber: 'ACC-1', workItemId: 'w-1', status: 'open', specimens: [{ ...SPECIMEN, status: 'collected' }] })
+    api.labWalkInRequest.mockRejectedValueOnce(refusal(503, 'SERVICE_UNAVAILABLE')).mockResolvedValue(walkInRequest({}, [{ ...FBC, sample: sample() }, { ...MALARIA, sample: sample() }]))
+    render('/provider/laboratory/work/w-1')
+    expect(await screen.findByText(/no label can be printed/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Print label' })).toBeNull()
+    await click('Try again')
+    expect(await screen.findByRole('button', { name: 'Print label' })).toBeTruthy()
+  })
+
+  it('looks at the results too when Sample no good is closed after one was saved', async () => {
+    await testing()
+    await click('Sample no good: Full blood count')
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('radio', { name: 'Clotted' }))
+    api.labWalkInSampleNoGood.mockRejectedValueOnce(refusal(409, 'RESULT_ENTERED'))
+    await click('Mark as no good', screen.getByRole('dialog'))
+    const reads = api.labAccession.mock.calls.length
+    await click('Cancel', screen.getByRole('dialog'))
+    await waitFor(() => expect(api.labAccession.mock.calls.length).toBeGreaterThan(reads))
   })
 
   it('says when the number can’t be read, and reads it again', async () => {
