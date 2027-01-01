@@ -5,7 +5,8 @@ import { renderDept } from '../harness'
 import { AUTO_REFRESH_MS, Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import {
   agreedByText, FOLLOW_UP_CALL, FOLLOW_UP_GONE, FOLLOW_UP_LEAVE, FOLLOW_UP_NOT_ALLOWED, FOLLOW_UP_SCREEN, FOLLOW_UP_UNDER_18, FOLLOW_UPS_ABOUT, FOLLOW_UPS_ALL, FOLLOW_UPS_BUSY,
-  FOLLOW_UPS_CHANGED, FOLLOW_UPS_CHECK_AGAIN, FOLLOW_UPS_END, FOLLOW_UPS_FAILED, FOLLOW_UPS_NEED_SIGNAL, FOLLOW_UPS_NO_ONE, FOLLOW_UPS_NONE, FOLLOW_UPS_NONE_LEFT, FOLLOW_UPS_NOT_ALLOWED,
+  FOLLOW_UPS_CHANGED, FOLLOW_UPS_CHECK_AGAIN, FOLLOW_UPS_END, FOLLOW_UPS_END_HERE, FOLLOW_UPS_FAILED, FOLLOW_UPS_NEED_SIGNAL, FOLLOW_UPS_NO_ONE, FOLLOW_UPS_NO_ONE_HERE, FOLLOW_UPS_NONE,
+  FOLLOW_UPS_NONE_LEFT, FOLLOW_UPS_NONE_LEFT_HERE, FOLLOW_UPS_NOT_ALLOWED,
   FOLLOW_UPS_NOT_SERVED, FOLLOW_UPS_ON_PHONE, FOLLOW_UPS_SCOPE, FOLLOW_UPS_SLOW, FOLLOW_UPS_UNAVAILABLE,
 } from '../../../../ehr-blue/departments/outreach/OutreachFollowUps'
 import {
@@ -252,7 +253,8 @@ describe('the list', () => {
     expect(api.outreachFollowUps.mock.calls[1]![1]).toEqual({ campaignId: 'campaign-1' })
     expect(screen.queryByText('Patient Two')).toBeNull()
     await act(async () => { answer({ items: [waitingOne], total: 1 }) })
-    expect(screen.getByText('1 person is waiting.')).toBeTruthy()
+    // Others may be waiting elsewhere.
+    expect(announced()).toContain('1 person is waiting in this campaign.')
     // Finished campaigns are listed too: a follow-up outlives its campaign.
     expect(within(screen.getByRole('combobox', { name: 'Campaign' })).getAllByRole('option').map(option => option.textContent)).toEqual([FOLLOW_UPS_ALL, 'Demo health week', 'Demo market day'])
   })
@@ -345,7 +347,51 @@ describe('the list', () => {
     await act(async () => { answer() })
     expect(outreach.holds('syphilis').referredTo).toBe('Another clinic')
     expect(within(list()).getAllByRole('button').map(button => button.textContent)).toEqual([expect.stringContaining('Patient Two')])
-    expect(screen.getByText('1 person is waiting.')).toBeTruthy()
+    expect(screen.getByText('1 person is waiting in this campaign.')).toBeTruthy()
+  })
+
+  describe('with one campaign chosen, where nobody waits while others do', () => {
+    const choose = (id: string) => act(async () => { fireEvent.change(screen.getByRole('combobox', { name: 'Campaign' }), { target: { value: id } }) })
+
+    it('says so of that campaign only, as the heading and to a screen reader', async () => {
+      await openList()
+      expect(announced()).toContain('2 people are waiting.')
+      api.outreachFollowUps.mockResolvedValueOnce({ items: [], total: 0 })
+      await choose('campaign-2')
+      expect(FOLLOW_UPS_NO_ONE_HERE).toBe('No one you can see in this campaign is waiting')
+      expect(screen.getByText(FOLLOW_UPS_NO_ONE_HERE)).toBeTruthy()
+      expect(announced()).toContain(`${FOLLOW_UPS_NO_ONE_HERE}.`)
+      expect(document.body.textContent).not.toContain(FOLLOW_UPS_NO_ONE)
+      expect(document.body.textContent).not.toContain(FOLLOW_UPS_NONE)
+      await choose('')
+      expect(announced()).toContain('2 people are waiting.')
+    })
+
+    it('and once the last of its people was recorded here', async () => {
+      outreachHolding(row('syphilis', { resultGivenInPerson: true, referredTo: 'Demo clinic' }))
+      await openList()
+      api.outreachFollowUps.mockResolvedValueOnce({ items: [waitingOne], total: 1 })
+      await choose('campaign-1')
+      await press(person('Patient One'))
+      await waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
+      tick('Post-test counselling given')
+      await save()
+      await press(screen.getAllByRole('button', { name: 'Back to Follow-up needed' })[0]!)
+      expect(FOLLOW_UPS_NONE_LEFT_HERE).toBe('No one in this campaign is left on this list')
+      expect(screen.getByText(FOLLOW_UPS_NONE_LEFT_HERE)).toBeTruthy()
+      expect(announced()).toContain(`${FOLLOW_UPS_NONE_LEFT_HERE}.`)
+      expect(document.body.textContent).not.toContain(FOLLOW_UPS_NONE_LEFT)
+    })
+
+    it('and at the end of its list', async () => {
+      await openList()
+      api.outreachFollowUps.mockResolvedValueOnce({ items: [waitingOne], total: 2, nextCursor: 'next' }).mockResolvedValueOnce({ items: [{ ...waitingTwo, campaignId: 'campaign-1' }], total: 2 })
+      await choose('campaign-1')
+      await press(screen.getByRole('button', { name: 'Show more' }))
+      expect(FOLLOW_UPS_END_HERE).toBe('Everyone waiting in this campaign is shown.')
+      expect(document.activeElement?.textContent).toBe(FOLLOW_UPS_END_HERE)
+      expect(announced()).toContain('2 people are waiting in this campaign.')
+    })
   })
 
   it('says the list changed, never “everyone is shown”, when more wait than are shown', async () => {

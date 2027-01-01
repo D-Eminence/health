@@ -49,13 +49,16 @@ export const FOLLOW_UPS_ALL = 'Everyone you can see'
 /** Never "No one is waiting": someone in a campaign this membership isn't in may be. */
 export const FOLLOW_UPS_NO_ONE = 'No one you can see is waiting'
 export const FOLLOW_UPS_NONE = 'Everyone this list can show you has their follow-up recorded.'
-export const FOLLOW_UPS_NONE_HERE = 'No one you can see in this campaign is waiting.'
+/** With one campaign chosen: others may be waiting in another. */
+export const FOLLOW_UPS_NO_ONE_HERE = 'No one you can see in this campaign is waiting'
 /** Everyone left the list by what was recorded here since it was read: others may have been added, and only a new read can say. */
 export const FOLLOW_UPS_NONE_LEFT = 'No one is left on this list'
+export const FOLLOW_UPS_NONE_LEFT_HERE = 'No one in this campaign is left on this list'
 export const FOLLOW_UPS_CHECK_AGAIN = 'Press Refresh to see if anyone else is waiting.'
 /** While this phone holds sensitive results not sent yet: whose they are, and what they say, isn't said. */
 export const FOLLOW_UPS_ON_PHONE = 'Results still on this phone aren’t on this list yet. Send them, then press Refresh.'
 export const FOLLOW_UPS_END = 'Everyone waiting is shown.'
+export const FOLLOW_UPS_END_HERE = 'Everyone waiting in this campaign is shown.'
 export const FOLLOW_UPS_PRIVATE = 'Keep this list private. Don’t leave it open where other people can see your screen.'
 export const FOLLOW_UPS_BUSY = 'Many people are opening this list right now. Try again in a moment.'
 /**
@@ -286,10 +289,12 @@ export function OutreachFollowUpsPage({ list, unsent, onPhone, campaigns, onOpen
   const none = items?.length === 0 && !list.nextCursor
   // Nobody was on it, and it is being read again or couldn't be: who is waiting now isn't known, so nothing is said of it.
   const unknown = items === null || (none && (loading === 'list' || problem?.of === 'list'))
-  const noOne = unsent ? FOLLOW_UPS_ON_PHONE : list.behind ? FOLLOW_UPS_CHECK_AGAIN : `${list.recorded ? FOLLOW_UPS_NONE_LEFT : FOLLOW_UPS_NO_ONE}.`
+  // With one campaign chosen, all of these are about its people only.
+  const nobody = list.recorded ? (campaignId ? FOLLOW_UPS_NONE_LEFT_HERE : FOLLOW_UPS_NONE_LEFT) : campaignId ? FOLLOW_UPS_NO_ONE_HERE : FOLLOW_UPS_NO_ONE
+  const noOne = unsent ? FOLLOW_UPS_ON_PHONE : list.behind ? FOLLOW_UPS_CHECK_AGAIN : `${nobody}.`
   // Nothing more to show, but Outreach counts more than are shown: someone was added before where this list had got to.
   const short = items !== null && !none && !list.nextCursor && items.length < total
-  const count = total === 1 ? '1 person is waiting.' : `${total} people are waiting.`
+  const count = `${total === 1 ? '1 person is' : `${total} people are`} waiting${campaignId ? ' in this campaign' : ''}.`
   const more = async () => {
     if (loading) return
     setSaid('')
@@ -324,8 +329,7 @@ export function OutreachFollowUpsPage({ list, unsent, onPhone, campaigns, onOpen
         <PageState loading={loading === 'list'} error={unknown && problem ? problem.text : null} hasData={!unknown} what="this list"
           onRetry={() => retry(() => read(campaignId))} retryRef={button}
           empty={!none ? null : unsent || list.behind ? { icon: ClipboardList, title: noOne }
-            : list.recorded ? { icon: CircleCheck, title: FOLLOW_UPS_NONE_LEFT, description: FOLLOW_UPS_CHECK_AGAIN }
-              : { icon: CircleCheck, title: FOLLOW_UPS_NO_ONE, description: campaignId ? FOLLOW_UPS_NONE_HERE : FOLLOW_UPS_NONE }}>
+            : { icon: CircleCheck, title: nobody, description: list.recorded ? FOLLOW_UPS_CHECK_AGAIN : campaignId ? undefined : FOLLOW_UPS_NONE }}>
           <ul aria-label="People waiting for a follow-up" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
             {(items ?? []).map(item => {
               const campaign = campaigns.find(other => other.id === item.campaignId)
@@ -355,7 +359,7 @@ export function OutreachFollowUpsPage({ list, unsent, onPhone, campaigns, onOpen
               {loading === 'more' ? 'Loading more…' : 'Show more'}</Button>
             {problem?.of === 'more' ? <Alert intent="error" live={false}>{problem.text}</Alert> : null}
           </div>
-        ) : (ended || short) && !none && items !== null ? <p id="outreach-follow-ups-end" tabIndex={-1} className="m-0 text-body text-ink-2 outline-none">{short ? FOLLOW_UPS_CHANGED : FOLLOW_UPS_END}</p> : null}
+        ) : (ended || short) && !none && items !== null ? <p id="outreach-follow-ups-end" tabIndex={-1} className="m-0 text-body text-ink-2 outline-none">{short ? FOLLOW_UPS_CHANGED : campaignId ? FOLLOW_UPS_END_HERE : FOLLOW_UPS_END}</p> : null}
         <p role="status" className="sr-only">{said || (problem?.of === 'more' ? problem.text : '')}</p>
       </div>
     </DeptPage>
