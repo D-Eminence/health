@@ -134,7 +134,9 @@ export function wasCriticalWords(result: LabResult): string | null {
 }
 
 /** Who asked for the test: a walk-in's new request is made by the laboratory itself, and there may be no doctor to phone. */
-export interface AskedBy { readonly walkIn: boolean; /** Null while it isn't known: the request couldn't be read, or not yet. */ readonly doctor: boolean | null }
+export interface AskedBy { readonly walkIn: boolean; /** Null while it isn't known: the request couldn't be read, or not yet. */ readonly doctor: boolean | null
+  /** Known to be 18 or older: else there may be an adult to phone for the child. */
+  readonly adult?: boolean }
 
 /**
  * What a critical value asks of its laboratory once it is withdrawn, first of all and by the reasons given, one line each; none where it wasn't
@@ -148,7 +150,7 @@ export function criticalSteps(result: LabResult, reasons: readonly WithdrawReaso
     reasons.some(reason => reason === 'other_person' || reason === 'sample_mix_up')
       ? 'Find out whose sample it was, and phone that patient’s clinician now, or the patient if no doctor asked for it.' : '',
     // Nobody else will see a patient no doctor asked for: the laboratory's call is all there is.
-    again ? `It may still be true for this patient. ${asked.doctor ? '' : 'Phone them now: they should go to a hospital now if they feel unwell. '}${
+    again ? `It may still be true for this patient. ${asked.doctor ? '' : `Phone them${asked.adult ? '' : ', or the adult named for a child,'} now: they should go to a hospital now if they feel unwell. `}${
       asked.walkIn ? 'Make' : 'Ask the doctor for'} a new request now, and take a new sample at once.` : '',
     reasons.includes('wrong_test_or_double') ? 'Check now that the right result is there.' : '',
   ].filter(Boolean)

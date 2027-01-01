@@ -4643,7 +4643,8 @@ coordinator's points on health#460.
   page says so, and the note stays. Of two tests in one call, it names the one that changed or needs no call any more.
 - **If it may be someone else's sample** (the server says so of each call, `swapOpen`), a critical result becomes a warning,
   without the value: at once where the result is released, else after the half hour and once the test was repeated. Of a
-  changed result nothing is said before it is settled whose sample it is: the call stays on the list.
+  changed result nothing is said before it is settled whose sample it is: the call stays on the list. What was ticked before
+  that question came up doesn't count after it.
 - **Nobody reached:** it stays on the list, with how often and when it was tried. Only a call in which the right person was told
   takes it off, and the server decides that.
 - **Before the check** the patient may be warned, once the test was repeated. The full call is made after the check.
@@ -4656,13 +4657,16 @@ coordinator's points on health#460.
 - **What the page says stands only for what it was said about:** a refusal goes when the result moves on. A save's answer takes
   away only the calls it was asked about, so one that came in meanwhile stays on the list.
 - **A sample taken "now" is sent without a time:** the server's clock counts, not this device's. After a lost answer, where the
-  request has a sample, the same press goes once more by itself: the server says whether it is this one or a colleague's.
+  request has a sample, the same press goes once more by itself: the server says whether it is this one or a colleague's. An
+  answer that says nothing of it (too many tries, signed out) leaves that open, and the same press stays the same. Pressed again
+  more than 5 minutes later, and not saved, "now" would be wrong: the page asks for the time it was taken.
 - **A result that was taken back, of a child or of somebody whose age isn't known:** the page says to phone the patient, or the
   adult named for a child.
 - **Order:** nothing before it. The laboratory's server doesn't have these routes yet; until then no list shows. Real
   facilities don't see any of it.
 - **Code:** `laboratory/calls.ts`, `CallsCard.tsx`, `CallPage.tsx` (new), `LabRequest.tsx`, `TakeSample.tsx`, `WithdrawResult.tsx`,
-  `Laboratory.tsx`, `page.tsx`, `commerce/EndOfDay.tsx`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes
+  `walkInRow.ts`, `Laboratory.tsx`, `page.tsx`, `commerce/EndOfDay.tsx`, `staff/labWalkIns.ts`, `staff/labWithdrawal.ts`,
+  `staff/routes/Operations.tsx`, `staff/api.ts`, the browser's list of routes
   (`packages/contracts`), a refusal's `allowedAt` (`packages/http`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
 - **Tests:** `LabCalls.test.tsx` (new). Made-up people only.
 

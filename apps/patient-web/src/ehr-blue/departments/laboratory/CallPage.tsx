@@ -14,7 +14,7 @@ import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useTabReturn } from '../commerce/useTabReturn'
 import { useDeptAccess } from '../parts/access'
-import { callAddress, callGroups, dueWords, mayWarn, repeatFirst, saidWords, STEP_WORDS, stepOf, triedWords, warnableFrom, warnAddress, useEveryMinute, useLabCalls, useLasting, useNow, whoText, withAnswer, type CallGroup } from './calls'
+import { callAddress, callGroups, dueWords, inDoubt, mayWarn, repeatFirst, saidWords, STEP_WORDS, stepOf, triedWords, warnableFrom, warnAddress, useEveryMinute, useLabCalls, useLasting, useNow, whoText, withAnswer, type CallGroup } from './calls'
 import { CallRow } from './CallsCard'
 import { ResultValue, takenMoment } from './labSteps'
 import { personBanner } from './LabRequest'
@@ -117,7 +117,7 @@ const valueOf = ({ resultId, resultVersion }: LabCall) => `${resultId}:${resultV
 /** One thing to tell about one test: a newer result is another. */
 const tellOf = (call: LabCall) => JSON.stringify([call.about, call.workItemId, valueOf(call)])
 /** What a press was refused about: a call, and where it stood. */
-const pressed = ({ first, calls }: CallGroup) => JSON.stringify([first.state, ...calls.map(tellOf)])
+const pressed = ({ first, calls }: CallGroup) => JSON.stringify([first.state, inDoubt(first), ...calls.map(tellOf)])
 const ONE_CLOSED = 'One of these tests needs no call any more. Look at what is left, then save again.'
 const NOT_NEEDED = 'This call isn’t needed any more. There is more about this patient below.'
 const WHO_FIRST = 'Who is speaking can’t be checked until the request is loaded. Save it then.'
@@ -194,7 +194,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
 
   const shown = group !== null && callable
   const stands: Stands | null = first ? { about: first.about, tests: group!.calls.map(call => ({ id: call.workItemId, name: call.testName, value: valueOf(call) })),
-    people: first.people.map(({ person, name }) => JSON.stringify([person, name])), who: details && JSON.stringify([first.name, born, details.guardian?.name ?? null]), swap } : null
+    people: first.people.map(({ person, name }) => JSON.stringify([person, name])), who: details && JSON.stringify([first.name, born, details.guardian?.name ?? null]), swap: inDoubt(first) } : null
   const standing = stands && JSON.stringify(stands), begun = draft.who !== '' || draft.repeated
   const before = useRef<Stands | null>(null)
   /** The tests with a call, whatever it is about. */
@@ -240,6 +240,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
   async function save() {
     if (busy || !group) return
     const no = (text: string) => setRefused({ text, of: pressed(group) })
+    const known = items.current
     setRefused(null); setNotice(null)
     let sending = doubt
     if (!sending) {
@@ -267,7 +268,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
       if (left.length === 0) before.current = null
       setDraft(EMPTY); setDoubt(null); setChanged(UNCHANGED); setOver([])
       // What the server says is open now, until the list is read again.
-      read.replace({ items: withAnswer(items.current, group.calls, result.data.calls) }); read.reload()
+      read.replace({ items: withAnswer(items.current, group.calls, result.data.calls, known) }); read.reload()
       focus('lab-call-title')
       return
     }
@@ -277,7 +278,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
     if (result.code === 'TIME_NOT_ALLOWED') { goTo({ box: 'at', text: result.error }); return }
     // The page says so itself, and turns into the warning, or says what comes first: by the server's word until the list is read again.
     if (result.code === 'SWAP_OPEN') read.replace({ items: items.current.map(of => group.calls.some(mine => tellOf(mine) === tellOf(of)) ? { ...of, swapOpen: true } : of) })
-    else if (result.code === 'WARNING_TOO_EARLY' && result.allowedAt) no(`${result.error} A warning is possible from ${formatTimeOrDateTime(result.allowedAt)}.`)
+    else if (result.code === 'WARNING_TOO_EARLY') no([group.first.state === 'release_first' ? 'It is too early for a warning.' : result.error, result.allowedAt ? `A warning is possible from ${formatTimeOrDateTime(result.allowedAt)}.` : ''].filter(Boolean).join(' '))
     else no(result.code === 'CALL_NOT_OPEN' && group.calls.length > 1 ? ONE_CLOSED : result.error)
     // There is a newer result, or a colleague was there first: what is true now is read.
     if (result.status === 404 || result.status === 409) { read.reload(); request.reload() }
@@ -297,7 +298,8 @@ function OneCall({ facilityId, workItemId, about, early }: {
   // What a press or a save said is said only as long as it is so: the list is read again every minute, and others work on it.
   const nothing = WALK_IN_WORDS.CALL_NOT_OPEN!
   // Gone for good: should the same call be open again one day, that is another one.
-  if (refused && (!group || (refused.of !== pressed(group) && refused.text !== ONE_CLOSED))) setRefused(null)
+  // That one of several was closed is said for what is left, and never again once that one is back.
+  if (refused && (!group || (refused.of !== pressed(group) && refused.of !== ''))) setRefused(group && refused.text === ONE_CLOSED ? { text: ONE_CLOSED, of: '' } : null)
   const refusal = !refused || !group || refused.of !== pressed(group) || (refused.text === WHO_FIRST && details) || (refused.text === SAY_FIRST && loaded) ? '' : refused.text
   const did = notice && (!group || notice.did === 'over' || group.calls.every(of => notice.left.includes(tellOf(of)))) ? notice.did : null
   const said = did === 'over' ? first ? '' : more.length > 0 ? 'Saved. There is more about this patient.' : 'Saved. Nothing more to call about here.'
@@ -316,7 +318,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
     <div role="status" aria-live="polite">{did === 'over' && first ? <p className="m-0 text-[15px] font-semibold text-ink">There is a new call about this patient.</p>
       : said ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{said}</p>
         : closed && first ? <p className="m-0 text-[15px] font-semibold text-ink">{closed}: no call is needed any more.{refused?.text === ONE_CLOSED && callable ? ' Look at what is left, then save again.' : ''}</p> : null}</div>
-    {first ? <Alert intent={first.about === 'critical' ? 'error' : 'warning'} live={false} title={first.state === 'check_first' ? 'Critical, and not checked yet.' : callText(first)}>
+    {first ? <Alert intent={first.about === 'critical' ? 'error' : 'warning'} live={false} title={first.state === 'check_first' ? 'Critical, and not checked yet.' : callText(first, step === 'settle')}>
       {[due?.text, tried, first.carriedOnBy ? `${first.carriedOnBy} goes on with this.` : null, first.warned ? 'The patient was warned.' : null].filter(Boolean).join(' ')}</Alert>
       : read.data && !refusal && !said ? <Alert intent="info" live={had}>{more.length > 0 ? NOT_NEEDED : nothing}</Alert> : null}
     {changed.times > 0 && first ? <Refused key={changed.times} focused text={[changed.here || !apart ? 'What there is to tell changed while this page was open.' : '',

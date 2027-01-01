@@ -12,8 +12,8 @@ import { callText } from './walkInRow'
 
 const testsOf = ({ calls }: CallGroup) => calls.map(call => call.testName).join(', ')
 
-/** What was sent with one save, and what the server answered. */
-interface Answered { readonly sent: readonly LabCall[]; readonly calls: readonly LabCall[] }
+/** What was sent with one save, what the server answered, and the list at the press. */
+interface Answered { readonly sent: readonly LabCall[]; readonly calls: readonly LabCall[]; readonly known: readonly LabCall[] }
 
 /**
  * Who must still be called, the first to call first: on the work list, and again on the page where the day is closed. It is
@@ -49,7 +49,7 @@ export function CallsCard({ facilityId, again }: {
     <CardHeader as="h2" titleId="lab-calls-title" title={groups.length > 0 ? `Calls to make (${groups.length})` : 'Calls to make'} description="This list is the only reminder. Nobody gets an alarm."
       actions={groups.length > 0 || handing ? <HandOn facilityId={facilityId} groups={groups} onOpen={open => { setHanding(open); if (!open) focus('lab-calls-said', true) }}
         onRead={list => { items.current = list; read.replace({ items: list }) }}
-        onAnswers={answers => { read.replace({ items: answers.reduce<readonly LabCall[]>((list, { sent, calls }) => withAnswer(list, sent, calls), items.current) }); read.reload() }}
+        onAnswers={answers => { read.replace({ items: answers.reduce<readonly LabCall[]>((list, { sent, calls, known }) => withAnswer(list, sent, calls, known), items.current) }); read.reload() }}
         onDone={name => setNotice({ name })} /> : undefined} />
     <div id="lab-calls-said" tabIndex={-1} role="status" aria-live="polite" className="outline-none">{undone ? <p className="m-0 px-5 pt-4 text-[15px] font-medium text-danger-ink">{undone}</p> : said ? <p className="m-0 px-5 pt-4 text-[15px] font-medium text-success-ink">{said}</p> : waiting ? <p className="m-0 px-5 py-4 text-[15px] text-ink-2">Loading the calls…</p> : null}</div>
     {read.error ? <div className="p-5"><Alert intent="error" title="Couldn’t load the calls" action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>
@@ -67,7 +67,7 @@ export function CallRow({ group, now }: { readonly group: CallGroup; readonly no
   const own = `/provider/laboratory/work/${encodeURIComponent(first.workItemId)}`
   return <li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-5 py-4">
     <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-0.5">
-      <p className={cx('m-0 text-[15px] font-semibold', first.about === 'critical' ? 'text-danger-ink' : 'text-warn-ink')}>{callText(first)}</p>
+      <p className={cx('m-0 text-[15px] font-semibold', first.about === 'critical' ? 'text-danger-ink' : 'text-warn-ink')}>{callText(first, step === 'settle')}</p>
       <p className="m-0 break-words text-[15px] font-medium text-ink">{first.name} · {testsOf(group)}</p>
       <p className="m-0 text-[14px] text-ink-2"><span className="tabular">{first.number}</span>{due ? <> · <span className={due.tone === 'danger' ? 'font-semibold text-danger-ink' : undefined}>{due.text}</span></> : null}</p>
       {tried ? <p className="m-0 text-[14px] text-ink-2">{tried}</p> : null}
@@ -133,6 +133,7 @@ function HandOn({ facilityId, groups, onOpen, onRead, onAnswers, onDone }: {
   /** Each of them that isn't handed on yet. Gives back what wasn't saved, what the server answered, and whether `some` are handed on. */
   async function hand(list: readonly CallGroup[]) {
     const not: string[] = [], answers: Answered[] = []
+    const known = list.flatMap(({ calls }) => calls)
     let unsure = false, old = false, some = false
     for (const row of list) {
       const calls = row.calls.filter(call => call.carriedOnBy !== typed || !handed.current.has(keyOf(call))), group = { ...row, calls }
@@ -149,7 +150,7 @@ function HandOn({ facilityId, groups, onOpen, onRead, onAnswers, onDone }: {
         for (const call of now) handed.current.add(keyOf(call))
         if (now.some(({ carriedOnBy }) => carriedOnBy === typed)) some = true
         if (now.some(({ carriedOnBy }) => carriedOnBy !== typed)) not.push(`${about}: not handed on yet.`)
-        answers.push({ sent: calls, calls: result.data.calls })
+        answers.push({ sent: calls, calls: result.data.calls, known })
         continue
       }
       if (came.unsure) unsure = true
