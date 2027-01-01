@@ -14,6 +14,14 @@ export const WALK_IN_WORDS: Readonly<Record<string, string>> = {
   TEST_NEEDS_REQUEST: 'Needs a doctor’s paper.',
   TEST_NOT_FOR_AGE: 'Not taken at the counter at this age.',
   GUARDIAN_NEEDED: 'Under 18: who is the adult?',
+  WALK_IN_REQUEST_NOT_FOUND: 'This request isn’t at this laboratory.',
+  WORK_ENDED: 'This test was cancelled or ended.',
+  SAMPLE_CHECKS_NEEDED: 'Answer each check first.',
+  SAMPLE_TIME_NOT_ALLOWED: 'The time of this sample can’t be right. Check it, and the date and time of this device.',
+  SPECIMEN_TYPE_NEEDED: 'Type the kind of sample.',
+  SAMPLE_ALREADY_TAKEN: 'This sample was taken already. Can’t it be used? Press Sample no good.',
+  SAMPLE_NOT_TAKEN: 'No sample was taken for this test yet.',
+  RESULT_ENTERED: 'A result is saved. Correct it, or withdraw it first.',
 }
 /** Said before the server looks for the key, so these say nothing of what became of a press before. */
 export const WALK_IN_BEFORE_THE_KEY: ReadonlySet<string> = new Set(['WALK_IN_ACCESS_DENIED'])
@@ -35,7 +43,7 @@ export async function walkInAnswer<T>(asked: Promise<T>): Promise<CommerceResult
   } catch (caught) {
     if (!isHidApiError(caught)) return commerceRefusal(caught)
     if (Object.hasOwn(WALK_IN_WORDS, caught.code)) {
-      return { ok: false, error: WALK_IN_WORDS[caught.code]!, code: caught.code, status: caught.status, named: namedIn(caught.details, caught.code === 'VALIDATION_FAILED') }
+      return { ok: false, error: WALK_IN_WORDS[caught.code]!, code: caught.code, status: caught.status, named: namedIn(caught.details, caught.code === 'VALIDATION_FAILED'), rule: caught.rule }
     }
     return caught.status === 404 || caught.status === 501 ? { ok: false, notAvailable: true } : commerceRefusal(caught)
   }

@@ -1,0 +1,14 @@
+import type { ReactNode } from 'react'
+import { cx } from '../../../kasuwa/ui'
+
+/** One thing to tick, large enough for a thumb. What somebody vouches for is never ticked beforehand. */
+export function Tick({ id, on, onTick, describedBy, children }: {
+  readonly id: string; readonly on: boolean; readonly onTick: (on: boolean) => void; readonly describedBy?: string; readonly children: ReactNode
+}) {
+  return <label htmlFor={id} className={cx('flex min-h-12 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 ring-1 ring-inset transition-colors',
+    on ? 'bg-success-soft ring-success/40' : 'bg-surface ring-line-strong hover:bg-subtle')}>
+    <input id={id} type="checkbox" checked={on} aria-describedby={describedBy} onChange={event => onTick(event.target.checked)}
+      className="m-0 size-6 shrink-0 cursor-pointer accent-[var(--color-success)]" />
+    <span className="min-w-0 text-[15px] text-ink [overflow-wrap:anywhere]">{children}</span>
+  </label>
+}

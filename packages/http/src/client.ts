@@ -514,6 +514,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         withdrawnReason: envelope.withdrawnReason,
         field: envelope.field,
         limit: envelope.limit,
+        rule: envelope.rule,
       })
 
       // Attach transport hints the retry loop needs without widening HidApiError.

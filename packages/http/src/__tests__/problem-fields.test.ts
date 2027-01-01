@@ -230,3 +230,18 @@ describe('problem limit', () => {
     expect(new HidApiError(429, 'x').limit).toBeNull()
   })
 })
+
+/** A laboratory walk-in's 422 SAMPLE_TIME_NOT_ALLOWED says which of its rules was broken as the problem's `rule` member (`future`). */
+describe('problem rule', () => {
+  it('keeps the rule on the error the client throws', async () => {
+    const problem = new Response(JSON.stringify({ status: 422, code: 'SAMPLE_TIME_NOT_ALLOWED', rule: 'too_old', detail: 'x' }), { status: 422, headers: { 'Content-Type': 'application/problem+json' } })
+    const error = await client(problem).post('/api/v1/lab/walk-in-requests/x/collect', {}).catch((e: unknown) => e)
+    expect(error).toMatchObject({ status: 422, code: 'SAMPLE_TIME_NOT_ALLOWED', rule: 'too_old' })
+  })
+
+  it('is null when absent, or anything but a code', () => {
+    expect(parseErrorEnvelope({ code: 'SAMPLE_TIME_NOT_ALLOWED' }, { status: 422 }).rule).toBeNull()
+    for (const value of ['too old', 60, null, ['future'], { name: 'future' }]) expect(parseErrorEnvelope({ rule: value }, { status: 422 }).rule).toBeNull()
+    expect(new HidApiError(422, 'x').rule).toBeNull()
+  })
+})

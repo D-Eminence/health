@@ -50,6 +50,8 @@ export interface SampleLabel {
   readonly name: string
   readonly ageSex: string | null
   readonly test: string
+  /** The tube, where the laboratory names one: a label is stuck on the right one by it. */
+  readonly tube?: string | null
   readonly requestNumber: string
   readonly date: string
 }
@@ -60,6 +62,7 @@ export function Labels({ labels }: { readonly labels: readonly SampleLabel[] }) 
       <p className="m-0 text-[14px] leading-tight font-semibold">{label.name}</p>
       {label.ageSex ? <p className="m-0 text-[12px] leading-tight">{label.ageSex}</p> : null}
       <p className="m-0 text-[13px] leading-tight font-medium">{label.test}</p>
+      {label.tube ? <p className="m-0 text-[12px] leading-tight">{label.tube}</p> : null}
       <p className="m-0 text-[12px] leading-tight tracking-[.04em]">{label.requestNumber} · {label.date}</p>
     </div>)}
   </div>

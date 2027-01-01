@@ -1,5 +1,5 @@
-import { formatPhone } from '@hid/ui/display'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { formatDate } from '@hid/ui/display'
 import { isHidApiError } from '@hid/http'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Ban, Check, Pencil, Printer, RotateCcw, Wallet } from 'lucide-react'
@@ -16,7 +16,7 @@ import { ImportedFromPaper, IMPORTS_PERMISSION } from '../../../staff/routes/Imp
 import { useCannotCompleteServed } from '../../../cannotCompleteServed'
 import { commerce, type CatalogueItem, type ListPage, type PaymentSettings, type WorkItemBill } from '../commerce/api'
 import { BillBadge } from '../commerce/BillBadge'
-import { pointOfCareOpen } from '../commerce/served'
+import { labCounterOpen, pointOfCareOpen } from '../commerce/served'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { DeptEmbedded } from '../parts/DeptEmbedded'
 import { DeptNotice } from '../parts/DeptNotice'
@@ -27,6 +27,9 @@ import { PaidLine, PaymentStep } from '../pharmacy/pointOfCare'
 import { billHoldsWork, billNow, billOf, billOwing, outsideOf, paysFirst, type TakenBill } from '../pharmacy/pocFields'
 import { useLabRecord } from './labRecord'
 import { Labels, usePrint } from './labPrint'
+import { SampleNoGood } from './SampleNoGood'
+import { numberToCall, tubeLabels, tubeOf, useWalkInRequest } from './walkInRequest'
+import { walkInSays } from './walkInRow'
 import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabStepOn, type LabSubject } from './labSteps'
 import { asShown, CHANGED_FIRST, changedMeanwhile, correctionWaiting, LAB_RESULTS_HIDDEN, labResultsReadDoubt, MOVED_ON, TYPED_BEFORE, stampText } from './labText'
 import {
@@ -49,13 +52,23 @@ const RECORD_BILL = 'lab-record-bill'
 
 /** The patient's banner: name, Health ID (or none), age and sex. */
 export function personBanner(person: LabPerson, compact = false): ReactNode {
-  const hid = person.dateOfBirth ? person.hidText : [person.hidText, person.age].filter(Boolean).join(' · ')
-  return <PatientBanner compact={compact} name={person.name} hid={hid} dateOfBirth={person.dateOfBirth} sex={person.sex} />
+  // The banner counts in whole years: a baby would read "(0)", where the age is what tells two people apart.
+  const born = person.dateOfBirth && person.age && !person.age.endsWith(' y') ? `born ${formatDate(person.dateOfBirth)} (${person.age})` : null
+  const hid = person.dateOfBirth && !born ? person.hidText : [person.hidText, born ?? person.age].filter(Boolean).join(' · ')
+  return <PatientBanner compact={compact} name={person.name} hid={hid} dateOfBirth={born ? null : person.dateOfBirth} sex={person.sex} />
 }
 
 export function subjectOf(item: LabWorkItem): LabSubject {
   const person = personOf(item)
-  return { name: person.name, banner: personBanner(person, true), named: Boolean((walkInOf(item)?.name ?? item.patient?.fullName)?.trim()) }
+  return { name: person.name, banner: personBanner(person, true), named: Boolean(item.patient?.fullName.trim()) }
+}
+
+/** The request's bill in a word, with Take payment where it may be taken here. */
+export function RequestBill({ bill, onTake }: { readonly bill: WorkItemBill; readonly onTake?: (returnTo: string) => void }) {
+  return <span id={RECORD_BILL} tabIndex={-1} className="inline-flex flex-wrap items-center gap-2 outline-none">
+    <BillBadge bill={bill} />
+    {onTake ? <Button size="sm" icon={Wallet} onClick={() => onTake(RECORD_BILL)}>Take payment</Button> : null}
+  </span>
 }
 
 /** The five stages as a track, the current one marked: where this request is, and how far it has to go. */
@@ -117,13 +130,18 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   readonly onReread: (routeId: string, mode: OrderEndingMode, said?: string) => Promise<void>
 }) {
   const route = item.orderRoute
-  const closed = ended || routeClosedForWork(route)
-  const permissions = useMemo(() => closed ? granted.filter(permission => !LAB_WRITE_PERMISSIONS.has(permission)) : granted, [closed, granted])
+  const walkIn = walkInOf(item)
+  const atCounter = walkIn !== null
+  const closed = ended || routeClosedForWork(route) || Boolean(walkIn?.ended)
+  // A walk-in's sample that can't be used has its own step (Sample no good), which the server takes in place of Reject.
+  const permissions = useMemo(() => granted.filter(permission => closed ? !LAB_WRITE_PERMISSIONS.has(permission) : !atCounter || permission !== 'lab.specimen.reject'), [closed, atCounter, granted])
   const person = personOf(item)
   const subject = useMemo(() => subjectOf(item), [item])
-  const walkIn = walkInOf(item)
-  const outside = outsideOf(item)
-  const asked = { walkIn: walkIn !== null, doctor: walkIn === null || outside !== null }
+  const counterRead = useWalkInRequest(facilityId, walkIn && labCounterOpen(facilityId) ? walkIn.requestId : null)
+  const counter = counterRead.data
+  const outside = counter?.request.outside ?? outsideOf(item)
+  // Only the request says that no doctor asked: until it is read, nobody is told so.
+  const asked = { walkIn: atCounter, doctor: walkIn === null || outside !== null ? true : counter ? false : null }
   const test = item.testName ?? 'Lab test'
   // An accession made here before the list says so.
   const [made, setMade] = useState<LabAccession | null>(null)
@@ -146,7 +164,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const listed = billOf(item)
   const bill = cleared ?? billNow(listed, taken)
   const collects = permissions.includes('lab.accession.create') || permissions.includes('lab.specimen.collect')
-  const waitsForPayment = stage === 'collect' && collects && !closed && paysFirst(settings, 'lab') && billHoldsWork(bill)
+  const waitsForPayment = stage === 'collect' && collects && !closed && !atCounter && paysFirst(settings, 'lab') && billHoldsWork(bill)
   // Take payment beside an owing bill (2A, 3A), never in the way of the work: not while payment first already leads to
   // it, nor on an order from another facility that has ended. Drawn only where the work item carries its bill.
   const takeHere = onTakePayment && listed && !cleared && !waitsForPayment && !closed && billOwing(bill)
@@ -297,7 +315,8 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     onListChanged()
   }
 
-  const labels = (accession?.specimens ?? []).map(specimen => ({
+  // A label names every test in its tube, also when it is printed again from one of them.
+  const labels = counter && !walkIn?.ended ? tubeLabels(counter, person, tubeOf(counter.tests, item.id)) : atCounter && !counter && counterRead.status !== 'off' ? [] : (accession?.specimens ?? []).map(specimen => ({
     key: specimen.id, name: person.name, ageSex: ageSex(person), test: `${test} · ${specimen.specimenType}`,
     // When it was taken; before that, now.
     requestNumber: accession?.accessionNumber ?? requestOf(item)?.number ?? '', date: stampText(specimen.collectedAt),
@@ -350,7 +369,8 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {said && route ? <DeptNotice id={`lab-${item.id}-said`} tone="critical" role="alert" tabIndex={-1}>{said}</DeptNotice> : null}
     {route ? <DeptEmbedded className="hid-ehr-dept-laboratory-routed"><RoutedWorkLines route={route} /></DeptEmbedded> : null}
     {/* Not announced while the page says the ending this page has just made, with focus on it. */}
-    {closed ? <Alert intent="warning" live={!ended}>This order from another facility has ended, so nothing more can be recorded on it. You can still read what was recorded.</Alert> : null}
+    {closed ? <Alert intent="warning" live={!ended}>{walkIn?.ended ? 'This test was cancelled or ended' : 'This order from another facility has ended'}, so nothing more can be recorded on it. You can still read what was recorded.</Alert> : null}
+    {walkInSays(walkIn).filter(({ tone }) => tone !== 'neutral').map(({ text, tone }) => <Alert key={text} intent={tone === 'danger' ? 'error' : 'warning'} live={false}>{text}</Alert>)}
     <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink">
       <Check className="size-4" aria-hidden />{notice}</p> : null}</div>
     {refused ? <Alert intent="error">{refused}</Alert> : null}
@@ -426,6 +446,12 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
           {isCorrecting(execution) ? <ResultForm {...formOf(execution)} execution={execution} result={execution.result} onCancel={() => setCorrecting(null)}
             onDone={(message, on) => { setCorrecting(null); done(message, on) }} /> : null}
         </div>) : null}
+        {counter && (stage === 'testing' || stage === 'enter') && !closed && !record.hidden && granted.includes('lab.specimen.reject') && accession && executions.every(execution => !execution.result)
+          ? <div className="flex flex-wrap border-t border-line pt-4"><SampleNoGood facilityId={facilityId} requestId={counter.request.id} tests={counter.tests.filter(other => other.workItemId === item.id)}
+            known={counter.tests} subject={subject.banner} onSaved={ids => {
+              if (ids.length > 0) setNotice('Marked as no good. A new sample is needed.')
+              focus('lab-record-title', true); counterRead.reload(); record.reload(); onListChanged()
+            }} /></div> : null}
         {stage === 'done' && !record.hidden ? <>
           {released.length > 0 ? <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
             {released.map(execution => <li key={execution.id} className="flex flex-col gap-3 py-3 first:pt-0">
@@ -455,11 +481,10 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {permissions.includes('lab.result.released.read') ? executions.filter(execution => execution.result && !record.hidden).map(execution =>
       <ResultHistory key={execution.id} facilityId={facilityId} execution={execution} showWithdrawn={granted.includes(WITHDRAW_PERMISSION)} onRefused={record.recheck} />) : null}
 
+    {counterRead.error ? <Alert intent="warning" title="Couldn’t load the number on the request" action={<Button size="sm" icon={RotateCcw} onClick={counterRead.reload}>Try again</Button>}>
+      Who to call, and whether a doctor asked for it, isn’t shown until then, and no label can be printed.</Alert> : null}
     <Card>
-      <CardHeader as="h2" title="Request" actions={bill !== undefined ? <span id={RECORD_BILL} tabIndex={-1} className="inline-flex flex-wrap items-center gap-2 outline-none">
-        <BillBadge bill={bill} />
-        {takeHere ? <Button size="sm" icon={Wallet} onClick={() => onTakePayment(listed, RECORD_BILL)}>Take payment</Button> : null}
-      </span> : undefined} />
+      <CardHeader as="h2" title="Request" actions={bill !== undefined ? <RequestBill bill={bill} onTake={takeHere ? returnTo => onTakePayment(listed, returnTo) : undefined} /> : undefined} />
       <DescriptionList items={[
         ['Test', test],
         // Why the test was asked for, as written on the request (once Lab sends it).
@@ -468,8 +493,9 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
         ['Priority', isUrgent(item.priority) ? <Badge size="sm" tone="warn">Urgent</Badge> : 'Routine'],
         requestOf(item) ? ['Request', requestOf(item)!.number] : null,
         accession ? ['Sample number', accession.accessionNumber] : item.accessionNumber ? ['Sample number', item.accessionNumber] : null,
-        person.phone ? ['Phone', formatPhone(person.phone)] : null,
-        walkIn?.clinicalNote ? ['Clinical note', walkIn.clinicalNote] : null,
+        counter ? ['Phone', numberToCall(counter) ?? 'None'] : null,
+        counter?.details.guardian ? ['Adult', `${counter.details.guardian.name} (${counter.details.guardian.relation})`] : null,
+        counter?.request.clinicalNote ? ['Clinical note', counter.request.clinicalNote] : null,
         outside ? ['Referred by', [outside.prescriberName, outside.facilityName].filter(Boolean).join(', ')] : null,
         route?.ordererName ? ['Ordered by', route.ordererName + (route.ordererLicence ? ` · ${licenceLine(route.ordererLicence.body, route.ordererLicence.number)}` : '')] : null,
         stage === 'done' || closed ? null : ['Waiting', waited ?? 'Not known'],
@@ -478,11 +504,11 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
 
     {/* Its result documents, beside what is known of the request, once the backend serves them (dormant until then):
         never written once its order from another facility has closed. */}
-    <WorkItemDocuments kind="lab" facilityId={facilityId} workItemId={item.id} patientId={item.patientId} permissions={permissions}
-      writable={!closed} />
+    {item.patientId ? <WorkItemDocuments kind="lab" facilityId={facilityId} workItemId={item.id} patientId={item.patientId} permissions={permissions}
+      writable={!closed} /> : null}
 
     {/* The patient's lab results imported from paper, read only for a role that may read them. */}
-    {permissions.includes(IMPORTS_PERMISSION.lab)
+    {item.patientId && permissions.includes(IMPORTS_PERMISSION.lab)
       ? <ImportedFromPaper key={`${facilityId}:${item.patientId}`} kind="lab" facilityId={facilityId} patientId={item.patientId} /> : null}
 
     {others.length > 0 ? <Card>
