@@ -164,10 +164,10 @@ export function MyAppointments() {
             return <li key={item.appointmentId} tabIndex={-1} className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
               <div className="min-w-0 flex-[1_1_16rem]">
                 <p className="m-0 text-sm font-semibold text-ink">{appointmentWhen(item)}</p>
-                <p className="m-0 mt-0.5 text-[13px] text-ink-2">{where}</p>
-                <p className="m-0 mt-0.5 text-[13px] text-ink-3">{[VISIT[item.visitType] ?? 'Visit', item.clinicianName ? `with ${item.clinicianName}` : null,
+                <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-2">{where}</p>
+                <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-3">{[VISIT[item.visitType] ?? 'Visit', item.clinicianName ? `with ${item.clinicianName}` : null,
                   `${item.lengthMinutes} minutes`].filter(Boolean).join(' · ')}</p>
-                {item.reason?.trim() ? <p className="m-0 mt-0.5 text-[13px] text-ink-3">Reason: {item.reason.trim()}</p> : null}
+                {item.reason?.trim() ? <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-3">Reason: {item.reason.trim()}</p> : null}
               </div>
               <Badge tone={status.tone} size="sm">{status.label}</Badge>
             </li>

@@ -241,7 +241,7 @@ function ShareFlow() {
   const number = STEP_NUMBER[step]
   const heading = (text: string, hint?: ReactNode) => <div className="flex flex-col gap-1">
     <h2 ref={stepFocus.target} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">{text}</h2>
-    {hint && <p className="m-0 text-[13px] text-ink-3">{hint}</p>}
+    {hint && <p className="m-0 text-[0.8125rem] text-ink-3">{hint}</p>}
   </div>
   const who = provider ? `${provider.clinicianName} at ${provider.facilityName}` : ''
   // A field's problem line is an alert only when focus could not move to it (problemAlert), and then new for each refusal.
@@ -255,7 +255,7 @@ function ShareFlow() {
   const frame = (key: string, body: ReactNode, footer?: ReactNode) => <Card key={key} as="div" className={footer ? 'overflow-visible!' : undefined}>
     {number && <Stepper at={number} />}
     <div className="flex flex-col gap-5 p-5" onFocus={clearOfButtons}>{body}</div>
-    {footer && <div data-form-actions="" data-held-over-menu="" className="flex flex-col gap-2 rounded-b-xl border-t border-line bg-surface px-5 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto [@media(min-height:32em)]:@min-[17rem]:max-sm:sticky max-sm:bottom-[calc(64px+env(safe-area-inset-bottom))] max-sm:z-[var(--z-sticky)] max-sm:[:root:has(.hid-chat-launcher)_&]:pr-[60px]">{footer}</div>}
+    {footer && <div data-form-actions="" data-held-over-menu="" className="flex flex-col gap-2 rounded-b-xl border-t border-line bg-surface px-5 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto [@media(min-height:32em)]:@min-[17rem]:max-sm:sticky max-sm:bottom-[calc(4rem+env(safe-area-inset-bottom))] max-sm:z-[var(--z-sticky)] max-sm:[:root:has(.hid-chat-launcher)_&]:pr-[60px]">{footer}</div>}
   </Card>
 
   if (step === 'search') {
@@ -274,7 +274,7 @@ function ShareFlow() {
             <Button type="submit" loading={searching} disabled={searching}>{searching ? 'Searching…' : 'Search'}</Button>
           </div>
         </Field>
-        <div role="status" className="empty:hidden">{results && <p ref={resultsFocus.target} tabIndex={-1} className="m-0 text-[13px] text-ink-2 outline-none">{items.length === 0
+        <div role="status" className="empty:hidden">{results && <p ref={resultsFocus.target} tabIndex={-1} className="m-0 text-[0.8125rem] text-ink-2 outline-none">{items.length === 0
           ? `No one matched “${results.query}”. Check the spelling, or invite them by email.`
           : `${items.length} found for “${results.query}”. Choose who to share with.`}</p>}</div>
         {!choosing && alert}
@@ -285,16 +285,16 @@ function ShareFlow() {
           {items.map(item => <label key={item.membershipId} className={cx(TILE, chosenId === item.membershipId ? TILE_ON : TILE_OFF)}>
             <input type="radio" name="share-provider" value={item.membershipId} checked={chosenId === item.membershipId}
               onChange={() => setChosenId(item.membershipId)} className="sr-only" />
-            <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[13px] font-semibold text-brand-ink">{initials(item.clinicianName)}</span>
+            <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[0.8125rem] font-semibold text-brand-ink">{initials(item.clinicianName)}</span>
             <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-ink">{item.clinicianName}</span>
-              <span className="block text-[13px] text-ink-3">{[SHARE_ROLE_LABELS[item.role], item.facilityName, item.organizationName].filter(Boolean).join(' · ')}</span>
-              {item.newOnHealthId && <span className="mt-1 inline-flex rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn-ink">New on Health ID</span>}</span>
+              <span className="block text-[0.8125rem] text-ink-3">{[SHARE_ROLE_LABELS[item.role], item.facilityName, item.organizationName].filter(Boolean).join(' · ')}</span>
+              {item.newOnHealthId && <span className="mt-1 inline-flex rounded-full bg-warn-soft px-2 py-0.5 text-[0.6875rem] font-medium text-warn-ink">New on Health ID</span>}</span>
             <Radio on={chosenId === item.membershipId} />
           </label>)}
         </fieldset>}
         {choosing && alert}
       </form>
-      <button type="button" className="-mx-2 inline-flex min-h-11 cursor-pointer items-center gap-2 self-start border-0 bg-transparent px-2 text-[13px] font-semibold text-brand-ink hover:underline" onClick={() => go('invite')}><Mail className="size-4" aria-hidden />Can’t find them? Invite them by email</button>
+      <button type="button" className="-mx-2 inline-flex min-h-11 cursor-pointer items-center gap-2 self-start border-0 bg-transparent px-2 text-[0.8125rem] font-semibold text-brand-ink hover:underline" onClick={() => go('invite')}><Mail className="size-4" aria-hidden />Can’t find them? Invite them by email</button>
     </>, <><Button to="/access" variant="ghost">Cancel</Button>
       {items.length > 0 && <Button type="submit" form="share-choose" variant="primary" iconRight={ArrowRight}>Continue</Button>}</>)
   }
@@ -311,26 +311,26 @@ function ShareFlow() {
     {heading('Check and share', <>Sharing with <strong className="font-medium text-ink">{who}</strong>.</>)}
     {/* The email isn't promised, and what it holds is said, so nobody takes it that the card or the allergies went with it (Lane D's
         words). Above the summary: after it, on a phone, this lay under the buttons that stay in place. */}
-    <div className="flex gap-2 text-[13px] text-ink-3"><Mail className="mt-0.5 size-3.5 shrink-0" aria-hidden /><div className="flex min-w-0 flex-col gap-2">
+    <div className="flex gap-2 text-[0.8125rem] text-ink-3"><Mail className="mt-0.5 size-3.5 shrink-0" aria-hidden /><div className="flex min-w-0 flex-col gap-2">
       <p className="m-0">We also email them if we can. It’s best to tell them yourself too. The email doesn’t show your name, your card or any
         health details. They sign in to Health ID to see your record.</p>
       <p className="m-0 font-medium text-ink">{TELL_THEM}</p></div></div>
     <div className="flex items-center gap-3 rounded-xl p-3 ring-1 ring-line">
       <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand-ink">{initials(provider.clinicianName)}</span>
       <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-ink">{provider.clinicianName}, {SHARE_ROLE_LABELS[provider.role]}</span>
-        <span className="block text-[13px] text-ink-3">{[provider.facilityName, provider.organizationName].filter(Boolean).join(', ')}</span></span>
+        <span className="block text-[0.8125rem] text-ink-3">{[provider.facilityName, provider.organizationName].filter(Boolean).join(', ')}</span></span>
       <button type="button" disabled={busy} onClick={() => go('search')} className={CHANGE}>Change<span className="sr-only"> who</span></button>
     </div>
     <dl className="m-0 divide-y divide-line rounded-xl ring-1 ring-line">
-      <div className="flex items-start gap-3 px-4 py-3"><Eye className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden /><div className="min-w-0 flex-1"><dt className="text-[12px] text-ink-3">What they can do</dt>
-        <dd className="m-0 text-sm font-medium text-ink">{shareLevelLabel(level)}</dd>{level === 'clinical_collaboration' && <dd className="m-0 mt-1 text-[13px] text-warn-ink">{COLLABORATION_WARNING}</dd>}</div>
+      <div className="flex items-start gap-3 px-4 py-3"><Eye className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden /><div className="min-w-0 flex-1"><dt className="text-[0.75rem] text-ink-3">What they can do</dt>
+        <dd className="m-0 text-sm font-medium text-ink">{shareLevelLabel(level)}</dd>{level === 'clinical_collaboration' && <dd className="m-0 mt-1 text-[0.8125rem] text-warn-ink">{COLLABORATION_WARNING}</dd>}</div>
         <button type="button" disabled={busy} onClick={() => go('level')} className={CHANGE}>Change<span className="sr-only"> what they can do</span></button></div>
-      <div className="flex items-start gap-3 px-4 py-3"><Clock className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden /><div className="min-w-0 flex-1"><dt className="text-[12px] text-ink-3">How long</dt>
+      <div className="flex items-start gap-3 px-4 py-3"><Clock className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden /><div className="min-w-0 flex-1"><dt className="text-[0.75rem] text-ink-3">How long</dt>
         <dd className="m-0 text-sm font-medium text-ink">{shareDurationLabel(duration)}</dd></div>
         <button type="button" disabled={busy} onClick={() => go('level')} className={CHANGE}>Change<span className="sr-only"> how long</span></button></div>
     </dl>
-    <p className="m-0 flex gap-2 text-[13px] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />If you already share with them, this replaces it. {SAY.everyViewRecorded}</p>
-    {adult && shareCoversPaper(level) && <p className="m-0 text-[13px] text-ink-3">{shareCoversPaperText(level)}</p>}
+    <p className="m-0 flex gap-2 text-[0.8125rem] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />If you already share with them, this replaces it. {SAY.everyViewRecorded}</p>
+    {adult && shareCoversPaper(level) && <p className="m-0 text-[0.8125rem] text-ink-3">{shareCoversPaperText(level)}</p>}
     {alert}
   </form>, <><Button disabled={busy} onClick={() => go('level')} icon={ArrowLeft}>Back</Button>
     <Button type="submit" form="share-confirm" variant="primary" icon={Share2} loading={busy} disabled={busy}>{busy ? 'Sharing…' : 'Share my records'}</Button></>)
@@ -347,10 +347,10 @@ function ShareFlow() {
       can open your records {shareUntil(created.duration, created.expiresAt)}.</p>
     {created.emailsClinician === false && <p className="m-0 max-w-md text-sm text-ink-2">We couldn’t email them, so let them know yourself.</p>}
     <p className="m-0 max-w-md text-sm font-medium text-ink">{TELL_THEM}</p>
-    {created.replacedConsentGrantId && <p className="m-0 text-[13px] text-ink-3">This replaces the share you had with them before.</p>}
+    {created.replacedConsentGrantId && <p className="m-0 text-[0.8125rem] text-ink-3">This replaces the share you had with them before.</p>}
     {/* Only once a card's link opens the card (CARD_LINK_OPENS), with the share just made (HCS-03). */}
     {CARD_LINK_OPENS && <Link to="/card/preview" state={{ level: created.level, expiresAt: created.expiresAt }}
-      className="text-[13px] font-semibold text-brand-ink no-underline hover:underline">Preview what they see when they open your card</Link>}
+      className="text-[0.8125rem] font-semibold text-brand-ink no-underline hover:underline">Preview what they see when they open your card</Link>}
   </div>, <><Button onClick={() => startAgain('search')}>Share with someone else</Button>
     <Button to="/access?tab=granted" variant="primary">See who has access</Button></>)
 
@@ -371,8 +371,8 @@ function ShareFlow() {
     </Field>
     <LevelChoice name="invite-level" value={level} onChange={setLevel} />
     <DurationChoice name="invite-duration" value={duration} onChange={setDuration} />
-    <p className="m-0 flex gap-2 text-[13px] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />Nothing is shared until they join Health ID, accept, and you confirm.</p>
-    {adult && shareCoversPaper(level) && <p className="m-0 text-[13px] text-ink-3">{shareCoversPaperText(level)}</p>}
+    <p className="m-0 flex gap-2 text-[0.8125rem] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />Nothing is shared until they join Health ID, accept, and you confirm.</p>
+    {adult && shareCoversPaper(level) && <p className="m-0 text-[0.8125rem] text-ink-3">{shareCoversPaperText(level)}</p>}
     {alert}
   </form>, <><Button disabled={busy} onClick={() => go('search')} icon={Search}>Search instead</Button>
     <Button type="submit" form="share-invite" variant="primary" icon={Mail} loading={busy} disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</Button></>)
@@ -384,7 +384,7 @@ function ShareFlow() {
       {heading('Invitation saved')}
       <p className="m-0 max-w-md text-sm [overflow-wrap:anywhere] text-ink-2">We don’t know if our email to {invited.email} went out. Tell them yourself: they join or sign in to Health ID
         with this email address and accept. You then confirm before they can see anything.</p>
-      <p className="m-0 text-[13px] text-ink-3">The invitation stays open until {shareDay(invited.expiresAt)}, and you can cancel it in Access & sharing.</p>
+      <p className="m-0 text-[0.8125rem] text-ink-3">The invitation stays open until {shareDay(invited.expiresAt)}, and you can cancel it in Access & sharing.</p>
     </> : <>
       {heading('Invitation sent')}
       <p className="m-0 max-w-md text-sm text-ink-2">We’ll email {invited.email}. When they accept, you’ll get a notice and confirm before they can see anything.</p>
@@ -400,7 +400,7 @@ function ShareFlow() {
 const TELL_THEM = 'If you have an allergy, tell them yourself too.'
 
 /** A text button in the check step: its tap area 44px high without moving the row; still while the share is sending. */
-const CHANGE = '-mx-2 -my-3 min-h-11 cursor-pointer border-0 bg-transparent px-2 text-[13px] font-semibold text-brand-ink hover:underline disabled:cursor-not-allowed disabled:text-ink-3 disabled:no-underline'
+const CHANGE = '-mx-2 -my-3 min-h-11 cursor-pointer border-0 bg-transparent px-2 text-[0.8125rem] font-semibold text-brand-ink hover:underline disabled:cursor-not-allowed disabled:text-ink-3 disabled:no-underline'
 /**
  * Keyboard: the whole of what has the focus (a choice's tile, with its radio out of sight in it) comes out from under the held
  * buttons. The room for them is the page's scroll-padding (index.css), which Safari doesn't keep to for Tab. A frame later, once
@@ -435,9 +435,9 @@ function Stepper({ at }: { at: number }) {
     {steps.map((label, i) => { const n = i + 1, done = n < at, now = n === at
       return <li key={label} aria-current={now ? 'step' : undefined}
         className={cx('flex min-w-0 items-center gap-1.5 sm:gap-2', n === 1 ? 'flex-[1_0_auto]' : n < steps.length ? 'flex-auto' : 'flex-none')}>
-        <span className={cx('inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold', done ? 'bg-success text-white' : now ? 'bg-brand-fill text-white' : 'bg-surface text-ink-3 ring-1 ring-line-control')}>
+        <span className={cx('inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[0.75rem] font-semibold', done ? 'bg-success text-white' : now ? 'bg-brand-fill text-white' : 'bg-surface text-ink-3 ring-1 ring-line-control')}>
           {done ? <Check className="size-3.5" aria-hidden /> : n}</span>
-        <span className={cx('truncate text-[13px]', now ? 'font-semibold text-ink' : 'text-ink-3')}>{label}</span>
+        <span className={cx('truncate text-[0.8125rem]', now ? 'font-semibold text-ink' : 'text-ink-3')}>{label}</span>
         {n < steps.length && <span aria-hidden="true" className={cx('h-px flex-1', done ? 'bg-success' : 'bg-line-strong')} />}
       </li> })}
   </ol>
@@ -447,14 +447,14 @@ const LEVEL_ICON: Record<ShareLevel, typeof Eye> = { view_only: Eye, clinical_re
 
 function LevelChoice({ name, value, onChange }: { name: string; value: ShareLevel; onChange: (value: ShareLevel) => void }) {
   return <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-    <legend className="mb-2 p-0 text-[13px] font-medium text-ink-2">What they can do</legend>
+    <legend className="mb-2 p-0 text-[0.8125rem] font-medium text-ink-2">What they can do</legend>
     {SHARE_LEVELS.map(option => { const I = LEVEL_ICON[option.value], on = value === option.value
       return <label key={option.value} className={cx(TILE, '!items-start', on ? TILE_ON : TILE_OFF)}>
         <input type="radio" name={name} value={option.value} checked={on} onChange={() => onChange(option.value)} className="sr-only"
           aria-describedby={`${name}-${option.value}-hint`} />
         <span className={cx('inline-flex size-9 shrink-0 items-center justify-center rounded-lg', on ? 'bg-brand-fill text-white' : 'bg-subtle text-ink-2')}><I className="size-[18px]" aria-hidden /></span>
         <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-ink">{option.label}</span>
-          <span id={`${name}-${option.value}-hint`} className="block text-[13px] text-ink-3">{option.description}{option.value === 'clinical_collaboration' && ` ${COLLABORATION_WARNING}`}</span></span>
+          <span id={`${name}-${option.value}-hint`} className="block text-[0.8125rem] text-ink-3">{option.description}{option.value === 'clinical_collaboration' && ` ${COLLABORATION_WARNING}`}</span></span>
         <Radio on={on} />
       </label> })}
   </fieldset>
@@ -462,15 +462,15 @@ function LevelChoice({ name, value, onChange }: { name: string; value: ShareLeve
 
 function DurationChoice({ name, value, onChange }: { name: string; value: ShareDuration; onChange: (value: ShareDuration) => void }) {
   return <fieldset className="m-0 border-0 p-0">
-    <legend className="mb-2 p-0 text-[13px] font-medium text-ink-2">How long</legend>
+    <legend className="mb-2 p-0 text-[0.8125rem] font-medium text-ink-2">How long</legend>
     <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-tray p-1.5 @lg:grid-cols-4">
       {SHARE_DURATIONS.map(option => { const on = value === option.value
-        return <label key={option.value} className={cx('flex min-h-11 cursor-pointer items-center justify-center rounded-xl px-2 py-2 text-center text-[13px] font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand',
+        return <label key={option.value} className={cx('flex min-h-11 cursor-pointer items-center justify-center rounded-xl px-2 py-2 text-center text-[0.8125rem] font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand',
           on ? 'bg-surface text-brand-ink shadow-[var(--shadow-xs)] ring-[1.5px] ring-brand' : 'text-ink-2 hover:bg-surface/70')}>
           <input type="radio" name={name} value={option.value} checked={on} onChange={() => onChange(option.value)} className="sr-only" />
           {option.value === 'until_revoked' ? 'Until I end it' : option.label}
         </label> })}
     </div>
-    {value === 'until_revoked' && <p className="m-0 mt-2 text-[12px] text-ink-3">Up to 1 year at most, never forever.</p>}
+    {value === 'until_revoked' && <p className="m-0 mt-2 text-[0.75rem] text-ink-3">Up to 1 year at most, never forever.</p>}
   </fieldset>
 }

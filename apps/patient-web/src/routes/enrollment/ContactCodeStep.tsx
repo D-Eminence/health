@@ -32,6 +32,6 @@ export function ContactCodeStep({ focusTarget, busy, invalid, errorId, problem, 
     <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || !codeComplete(code)}>{busy ? 'Checking…' : 'Verify code'}</Button>
     {/* The note on a refused code is about that code: a new one starts without it. */}
     <Button variant="link" className="self-start" disabled={busy} onClick={onAnotherCode}>Get another code or change contact</Button>
-    {budgetNote && <p className="m-0 text-[13px] text-ink-3">{CODE_BUDGET_HINT}</p>}
+    {budgetNote && <p className="m-0 text-[0.8125rem] text-ink-3">{CODE_BUDGET_HINT}</p>}
   </form>
 }

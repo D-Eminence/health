@@ -305,7 +305,7 @@ function CheckDesk({ facilityId }: { facilityId: string }) {
           </Select>
         </Field>
         <fieldset id="in-person-document" name="document" className="m-0 flex flex-col gap-4 border-0 p-0">
-          <legend className="mb-2 p-0 text-[13px] text-ink-3">Type the details exactly as they are on the ID.</legend>
+          <legend className="mb-2 p-0 text-[0.8125rem] text-ink-3">Type the details exactly as they are on the ID.</legend>
           <div className="staff-form-row">
             <Field label="First name" htmlFor="in-person-first-name" required error={problems.error('in-person-first-name')}>
               <Input {...problems.control('in-person-first-name')} id="in-person-first-name" name="firstName" value={values.firstName}

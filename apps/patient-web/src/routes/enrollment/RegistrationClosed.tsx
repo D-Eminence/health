@@ -14,6 +14,6 @@ export function RegistrationClosed({ focusTarget }: { focusTarget: (element: HTM
     <h2 id="enroll-closed-title" ref={focusTarget} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">New sign-ups are paused</h2>
     <p role="status" className="m-0 text-sm text-ink-2">{REGISTRATION_CLOSED}</p>
     <Button to="/sign-in" variant="primary" size="lg" block>Sign in</Button>
-    <Link className="inline-flex min-h-11 items-center self-center text-[13px] font-medium text-brand-ink" to="/recover">Forgot password?</Link>
+    <Link className="inline-flex min-h-11 items-center self-center text-[0.8125rem] font-medium text-brand-ink" to="/recover">Forgot password?</Link>
   </section>
 }

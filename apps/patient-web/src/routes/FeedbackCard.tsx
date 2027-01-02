@@ -30,7 +30,7 @@ export function FeedbackCard() {
     <Card className="flex flex-col gap-4 p-5">
       <p className="m-0 text-body text-ink-2">Tell our customer care team what went well, what went wrong, or what we should change. We reply by email.</p>
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-        <legend className="mb-2 p-0 text-[13px] font-medium text-ink-2">What are you sending?</legend>
+        <legend className="mb-2 p-0 text-[0.8125rem] font-medium text-ink-2">What are you sending?</legend>
         <div className="flex flex-wrap gap-2">
           {KINDS.map(item => <label key={item.value} className={cx('inline-flex min-h-11 cursor-pointer items-center rounded-full px-4 text-sm font-medium ring-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand',
             kind === item.value ? 'bg-brand-soft text-brand-ink ring-brand-line' : 'bg-surface text-ink-2 ring-line-strong hover:bg-tray')}>

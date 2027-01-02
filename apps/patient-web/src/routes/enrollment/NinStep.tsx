@@ -34,7 +34,7 @@ export function NinStep({ focusTarget, busy, invalid, errorId, problem, nin, onN
         aria-invalid={invalid} aria-describedby={describedBy('enroll-nin-hint', errorId)} />
       {problem && <p id={errorId} className="m-0 text-xs font-medium text-danger-ink">{problem}</p>}
     </Field>
-    {routes && <section className="flex flex-col gap-2 rounded-xl bg-subtle p-4 text-[13px] text-ink-2 ring-1 ring-line [&_a]:font-medium [&_a]:text-brand-ink [&_p]:m-0" aria-labelledby="enroll-routes-title">
+    {routes && <section className="flex flex-col gap-2 rounded-xl bg-subtle p-4 text-[0.8125rem] text-ink-2 ring-1 ring-line [&_a]:font-medium [&_a]:text-brand-ink [&_p]:m-0" aria-labelledby="enroll-routes-title">
       <h2 id="enroll-routes-title" className="m-0 text-sm font-semibold text-ink">How you’ll prove this NIN is yours</h2>
       <p>No Health ID is made until you do.</p>
       <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5">

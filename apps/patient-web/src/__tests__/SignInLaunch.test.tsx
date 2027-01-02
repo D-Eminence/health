@@ -223,9 +223,9 @@ describe('the identifier field on a 320px phone (SO-17)', () => {
 })
 
 describe('the Forgot password link (SO-13)', () => {
-  it('is at least 44px tall to tap, keeping its text style', () => {
+  it('is at least 44px tall to tap, keeping its text style (13px, written in rem)', () => {
     openSignIn(path => problem(500, 'UNEXPECTED', path))
     const link = screen.getByRole('link', { name: 'Forgot password?' })
-    expect(link.className.split(' ')).toEqual(expect.arrayContaining(['inline-flex', 'min-h-11', 'items-center', 'text-[13px]']))
+    expect(link.className.split(' ')).toEqual(expect.arrayContaining(['inline-flex', 'min-h-11', 'items-center', 'text-[0.8125rem]']))
   })
 })

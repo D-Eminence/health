@@ -97,9 +97,9 @@ export function ToastProvider({ children, connection = true }: {
           <div className="min-w-0 flex-1 leading-snug">
             <span className="sr-only">{it.label}: </span>
             {t.title && <p className={cx('m-0 text-sm font-medium', t.intent === 'loading' ? 'text-ink' : it.text)}>{t.title}</p>}
-            {t.message && <p className={cx('m-0 text-[13.5px]', t.title ? 'mt-0.5 text-notice-body' : 'text-ink')}>{t.message}</p>}
+            {t.message && <p className={cx('m-0 text-[0.84375rem]', t.title ? 'mt-0.5 text-notice-body' : 'text-ink')}>{t.message}</p>}
             {t.action && <button type="button" onClick={() => { dismiss(t.id); t.action?.onClick() }}
-              className="mt-2 cursor-pointer rounded-md border-0 bg-transparent p-0 text-[13px] font-semibold text-brand-ink hover:underline">{t.action.label}</button>}
+              className="mt-2 cursor-pointer rounded-md border-0 bg-transparent p-0 text-[0.8125rem] font-semibold text-brand-ink hover:underline">{t.action.label}</button>}
           </div>
           {t.intent !== 'loading' && <button type="button" onClick={() => dismiss(t.id)} aria-label="Dismiss"
             className="-mr-2 -my-1 inline-flex size-10 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-notice-body hover:text-ink"><X className="size-4" /></button>}

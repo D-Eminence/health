@@ -118,7 +118,7 @@ export function ShareInvitationsCard({ onShared, activeGrants }: {
     <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
       <div className="min-w-0">
         <h2 ref={heading} id="share-invitations-heading" tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Invitations to share</h2>
-        <p className="m-0 text-[13px] text-ink-3">Nothing is shared until they accept and you confirm.</p>
+        <p className="m-0 text-[0.8125rem] text-ink-3">Nothing is shared until they accept and you confirm.</p>
       </div>
       <Button to="/access/share?by=email" size="sm" icon={Mail}>Invite</Button>
     </div>
@@ -136,10 +136,10 @@ export function ShareInvitationsCard({ onShared, activeGrants }: {
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
           <div className="min-w-0 flex-[1_1_12rem]">
             <p className="m-0 text-sm font-semibold [overflow-wrap:anywhere] text-ink">{invitee(item)}</p>
-            <p className="m-0 mt-0.5 text-[13px] text-ink-3">{[shareLevelLabel(item.level), shareDurationLabel(item.duration)].filter(Boolean).join(' · ')}</p>
-            <p className="m-0 text-[13px] text-ink-3">{item.deliveryOutcome === 'not_confirmed' ? 'Invited' : 'Sent'} {sentAt(item.createdAt)}{item.status === 'pending' || item.status === 'accepted' ? ` · Ends ${shareDay(item.expiresAt)}` : ''}
+            <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-3">{[shareLevelLabel(item.level), shareDurationLabel(item.duration)].filter(Boolean).join(' · ')}</p>
+            <p className="m-0 text-[0.8125rem] text-ink-3">{item.deliveryOutcome === 'not_confirmed' ? 'Invited' : 'Sent'} {sentAt(item.createdAt)}{item.status === 'pending' || item.status === 'accepted' ? ` · Ends ${shareDay(item.expiresAt)}` : ''}
               {item.status === 'pending' && item.deliveryOutcome === 'not_confirmed' ? ' · We don’t know if the email went out' : ''}</p>
-            {item.status === 'accepted' && item.offer && <p className="m-0 mt-1 text-[13px] text-ink-2">
+            {item.status === 'accepted' && item.offer && <p className="m-0 mt-1 text-[0.8125rem] text-ink-2">
               {item.offer.clinicianName ?? 'A health worker'}, {SHARE_ROLE_LABELS[item.offer.role]} at {[item.offer.facilityName, item.offer.organizationName].filter(Boolean).join(', ')}.
               {item.offer.newOnHealthId && <> <Badge size="sm" tone="warn">New on Health ID</Badge></>}</p>}
           </div>
@@ -149,7 +149,7 @@ export function ShareInvitationsCard({ onShared, activeGrants }: {
           <Button id={`cancel-invitation-${item.invitationId}`} size="sm" variant="danger" disabled={busy} loading={pressed(item, 'cancel')}
             onClick={() => void act(item, 'cancel')}>{pressed(item, 'cancel') ? BUSY_WORDS.cancel : 'Cancel invitation'} <ItemName>to {item.inviteeEmail}</ItemName></Button></Actions>}
         {item.status === 'accepted' && adult && shareCoversPaper(item.level)
-          && <p id={`invitation-paper-${item.invitationId}`} className="m-0 text-[13px] text-ink-3">{shareCoversPaperText(item.level)}</p>}
+          && <p id={`invitation-paper-${item.invitationId}`} className="m-0 text-[0.8125rem] text-ink-3">{shareCoversPaperText(item.level)}</p>}
         {item.status === 'accepted' && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2">
           <Button id={`decline-invitation-${item.invitationId}`} block disabled={busy} loading={pressed(item, 'decline')}
             onClick={() => void act(item, 'decline')}>{pressed(item, 'decline') ? BUSY_WORDS.decline : 'Decline'} <ItemName>the invitation to {item.inviteeEmail}</ItemName></Button>
@@ -157,6 +157,6 @@ export function ShareInvitationsCard({ onShared, activeGrants }: {
             aria-describedby={adult && shareCoversPaper(item.level) ? `invitation-paper-${item.invitationId}` : undefined}
             onClick={() => void act(item, 'confirm')}>{pressed(item, 'confirm') ? BUSY_WORDS.confirm : 'Confirm and share'} <ItemName>with {item.offer?.clinicianName ?? item.inviteeEmail}</ItemName></Button></div>}
       </li>)}</ul>)}
-    {list?.limits && <p className="m-0 border-t border-line px-5 py-3 text-[13px] text-ink-3">You can send {list.limits.remainingToday} more {list.limits.remainingToday === 1 ? 'invitation' : 'invitations'} today.</p>}
+    {list?.limits && <p className="m-0 border-t border-line px-5 py-3 text-[0.8125rem] text-ink-3">You can send {list.limits.remainingToday} more {list.limits.remainingToday === 1 ? 'invitation' : 'invitations'} today.</p>}
   </Card>
 }

@@ -219,7 +219,7 @@ const LAST_ALERT: Readonly<Record<string, string>> = {
 
 function LastAlert({ notice }: { notice: EmergencyContact['lastNotification'] }) {
   if (!notice || !LAST_ALERT[notice.status]) return null
-  return <p className="m-0 mt-1 text-[13px] text-ink-3">Last emergency alert ({dateTime(notice.createdAt)}): {LAST_ALERT[notice.status]}</p>
+  return <p className="m-0 mt-1 text-[0.8125rem] text-ink-3">Last emergency alert ({dateTime(notice.createdAt)}): {LAST_ALERT[notice.status]}</p>
 }
 
 /** What a refused or failed send means for the contact. Main's gateway passes its 5xx codes through; Novu's does not. */
@@ -497,7 +497,7 @@ export function EmergencyContactsCard({ alone = false }: { alone?: boolean }) {
           {/* A real width (as ListRow's), so on a phone the status wraps under the details instead of squeezing them (HE-02). */}
           <div className="min-w-0 flex-[1_1_12rem]">
             <p className="m-0 text-sm font-semibold [overflow-wrap:anywhere] text-ink">{contact.name}</p>
-            <p className="m-0 text-[13px] [overflow-wrap:anywhere] text-ink-3">{RELATIONSHIP_LABELS[contact.relationship]} · {CHANNEL_LABELS[contact.channel]} {contact.destinationHint}</p>
+            <p className="m-0 text-[0.8125rem] [overflow-wrap:anywhere] text-ink-3">{RELATIONSHIP_LABELS[contact.relationship]} · {CHANNEL_LABELS[contact.channel]} {contact.destinationHint}</p>
             {reachable(contact) && contact.status === 'unverified' && contact.pendingVerification && verifying?.contactId !== contact.contactId
               && <Hint className="mt-1">{pendingCode(contact.pendingVerification)}</Hint>}
             {!paused && !reachable(contact) && contact.status === 'unverified'

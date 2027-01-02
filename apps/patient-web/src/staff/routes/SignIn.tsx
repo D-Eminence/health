@@ -37,7 +37,7 @@ function StaffMfaButton({ primary, className, type = 'button', ...rest }: { prim
 /** The authenticator steps, drawn as the rest of the provider sign-in page is. */
 const STAFF_MFA_LOOK: StaffMfaLook = {
   headingAs: 'h1',
-  classNames: { step: 'staff-form staff-mfa', note: 'm-0 text-[13px] text-ink-3', error: 'm-0 text-[13px] font-medium text-danger-ink', status: 'm-0 text-[13px] text-success-ink' },
+  classNames: { step: 'staff-form staff-mfa', note: 'm-0 text-[0.8125rem] text-ink-3', error: 'm-0 text-[0.8125rem] font-medium text-danger-ink', status: 'm-0 text-[0.8125rem] text-success-ink' },
   Button: StaffMfaButton,
 }
 
@@ -144,8 +144,8 @@ function TurnstileChallenge({ onToken, resetKey }: { onToken: (token: string) =>
   return <div ref={check} role="group" aria-label="Security check" tabIndex={-1} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand">
     <div ref={host} />
     {problem && <>
-      <p role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{problem.words}</p>
-      {problem.code && <p className="m-0 mt-1 text-[12px] text-ink-3">Code {problem.code}</p>}
+      <p role="alert" className="m-0 text-[0.8125rem] font-medium text-danger-ink">{problem.words}</p>
+      {problem.code && <p className="m-0 mt-1 text-[0.75rem] text-ink-3">Code {problem.code}</p>}
       <button ref={retryButton} type="button" className={buttonClass({ size: 'sm', className: 'mt-2' })} onClick={retry}>Try again</button>
     </>}
   </div>
@@ -230,14 +230,14 @@ export function SignIn() {
         <Field label="Work email" htmlFor="staff-email" required><Input id="staff-email" type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} required /></Field>
         <Field label="Password" htmlFor="staff-password" required><PasswordInput id="staff-password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required /></Field>
         <TurnstileChallenge onToken={setToken} resetKey={turnstileResetKey} />
-        {error && <p className="m-0 text-[13px] font-medium text-danger-ink" role="alert">{error}</p>}
-        {error && noFacility && servesClinicianApplications() && <p className="m-0 text-[13px] text-ink-3">Applied as a doctor or nurse? You can sign in
+        {error && <p className="m-0 text-[0.8125rem] font-medium text-danger-ink" role="alert">{error}</p>}
+        {error && noFacility && servesClinicianApplications() && <p className="m-0 text-[0.8125rem] text-ink-3">Applied as a doctor or nurse? You can sign in
           once your application is approved. <PageLink path={CLINICIAN_STATUS_PATH}>Check your application</PageLink>.</p>}
         <Button type="submit" variant="primary" block loading={busy} disabled={busy || !!siteKey && !token}>{busy ? 'Signing in…' : 'Sign in'}</Button>
       </form>
       <RecoveryLink />
       <PatientLink />
-      <ClinicianSignUpEntry className="m-0 text-[13px] text-ink-3" />
+      <ClinicianSignUpEntry className="m-0 text-[0.8125rem] text-ink-3" />
     </>}
   </AuthLayout>
 }
@@ -245,7 +245,7 @@ export function SignIn() {
 /** This site's own staff password recovery: each product site has its own, which hid-system accepts there (staff-reset). */
 function RecoveryLink() {
   const href = staffRecoveryHref(window.location.hostname)
-  return <p className="m-0 text-[13px] text-ink-3">
+  return <p className="m-0 text-[0.8125rem] text-ink-3">
     {href === STAFF_RECOVERY_PATH ? <Link to={href}>Forgot your password?</Link> : <a href={href}>Forgot your password?</a>}
     {' '}Need a staff account? Ask your facility administrator.
   </p>
@@ -254,7 +254,7 @@ function RecoveryLink() {
 /** For a patient who opened the staff sign-in: the patient portal's own sign-in (app. is for patients). */
 function PatientLink() {
   const href = patientSignInHref(window.location.hostname)
-  return <p className="m-0 text-[13px] text-ink-3">
+  return <p className="m-0 text-[0.8125rem] text-ink-3">
     Are you a patient? {/^https?:\/\//.test(href) ? <a href={href}>Sign in to Health ID</a> : <Link to={href}>Sign in to Health ID</Link>}
   </p>
 }

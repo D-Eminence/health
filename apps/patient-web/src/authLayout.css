@@ -34,7 +34,7 @@
 
 .auth-bar-link {
   color: var(--color-ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   text-decoration: none;
 }
@@ -59,7 +59,7 @@
 .auth-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(36px, 5vw, 48px);
+  font-size: clamp(2.25rem, 5vw, 3rem);
   font-weight: 400;
   line-height: 1.05;
   letter-spacing: -0.02em;
@@ -70,7 +70,7 @@
 .auth-lede {
   margin: 0;
   color: var(--color-muted);
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.6;
 }
 
@@ -82,7 +82,7 @@
   padding: 0;
   list-style: none;
   color: var(--color-faint);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .auth-steps li {
@@ -113,7 +113,7 @@
   gap: 28px;
   min-width: 0;
   max-width: 520px;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .auth-panel > * { margin-block: 0; }
@@ -130,7 +130,7 @@
   margin: 0;
   color: var(--color-ink);
   font-family: var(--font-sans);
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 600;
   letter-spacing: 0;
 }
@@ -138,7 +138,7 @@
 /* Labels: quiet, above their control. (A shared Field's label holds only its text.) */
 .auth-panel .staff-form label {
   color: var(--color-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 
@@ -148,7 +148,7 @@
   flex-direction: column;
   gap: 8px;
   color: var(--color-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 
@@ -158,7 +158,7 @@
   align-items: center;
   gap: 10px;
   color: var(--color-ink);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .auth-panel :is(.patient-form, .staff-form) :is(input:not([type='checkbox']):not([type='radio']), select) {
@@ -172,7 +172,7 @@
   background: var(--color-surface);
   color: var(--color-ink);
   font: inherit;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 400;
 }
 
@@ -186,7 +186,7 @@
 
 /* A six-digit code (CodeBoxes.tsx): a box a digit, not the column's full-width field. Drawn whatever the step's form
    is called: the sign-up, password reset and NIN code steps have no .patient-form, and their boxes showed as blank space. */
-.auth-panel .patient-code-field legend { margin-bottom: 8px; padding: 0; color: var(--color-muted); font-size: 13px; font-weight: 500; }
+.auth-panel .patient-code-field legend { margin-bottom: 8px; padding: 0; color: var(--color-muted); font-size: 0.8125rem; font-weight: 500; }
 .auth-panel .patient-code-boxes input:not([type='checkbox']):not([type='radio']) {
   box-sizing: border-box;
   flex: 1 1 0;
@@ -202,7 +202,7 @@
   color: var(--color-ink);
   text-align: center;
   font: inherit;
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: 500;
 }
 .auth-panel .patient-code-boxes input:not([type='checkbox']):not([type='radio'])[aria-invalid='true'] { border-color: var(--color-danger); }
@@ -215,33 +215,33 @@
   width: 100%;
   min-height: 50px;
   border-radius: 8px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 500;
 }
 
-.auth-panel .patient-text-button { align-self: flex-start; font-size: 14px; font-weight: 500; }
+.auth-panel .patient-text-button { align-self: flex-start; font-size: 0.875rem; font-weight: 500; }
 
 .auth-panel :is(.patient-field-hint, .staff-muted) {
   margin: 0;
   color: var(--color-faint);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.6;
 }
 
-.auth-panel .patient-form-aside { margin-top: -8px; text-align: right; font-size: 13px; }
+.auth-panel .patient-form-aside { margin-top: -8px; text-align: right; font-size: 0.8125rem; }
 .auth-panel .patient-form-aside a { font-weight: 500; text-decoration: none; }
 
 .auth-panel :is(.patient-inline-error, .patient-inline-success, .staff-notice) {
   margin: 0;
   border-left: 0;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .auth-panel .staff-notice { padding: 12px 14px; }
 /* An error with what to do about it, read as one alert. */
 .auth-panel .auth-alert { display: flex; flex-direction: column; gap: 12px; }
-.auth-panel .staff-error { font-size: 13px !important; }
+.auth-panel .staff-error { font-size: 0.8125rem !important; }
 
 .auth-panel .patient-success {
   display: flex;
@@ -264,7 +264,7 @@
 .auth-panel .patient-auth-footer {
   margin: 0;
   color: var(--color-faint);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .auth-panel .patient-auth-footer a { font-weight: 500; }
 
@@ -272,14 +272,14 @@
   .auth-bar { padding-block: 20px; }
   .auth-body { padding-block: 24px 72px; }
   .auth-intro, .auth-panel { max-width: none; }
-  .auth-steps { flex-direction: row; flex-wrap: wrap; gap: 10px 20px; margin-top: 16px; font-size: 13px; }
+  .auth-steps { flex-direction: row; flex-wrap: wrap; gap: 10px 20px; margin-top: 16px; font-size: 0.8125rem; }
 }
 
 /* Step hints written as page copy inside a form. */
 .auth-panel :is(.patient-form, .patient-success) .patient-page-copy {
   margin: 0;
   color: var(--color-muted);
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.6;
 }
 
@@ -295,19 +295,19 @@
   margin: 0;
   color: var(--color-ink);
   font-family: var(--font-sans);
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 600;
   letter-spacing: 0;
 }
 
-.auth-panel .admin-auth-form > p { margin: 0; color: var(--color-muted); font-size: 14px; line-height: 1.6; }
+.auth-panel .admin-auth-form > p { margin: 0; color: var(--color-muted); font-size: 0.875rem; line-height: 1.6; }
 
 .auth-panel .admin-auth-form label {
   display: flex;
   flex-direction: column;
   gap: 8px;
   color: var(--color-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 
@@ -321,7 +321,7 @@
   background: var(--color-surface);
   color: var(--color-ink);
   font: inherit;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .auth-panel .admin-auth-form :is(input, select):focus { border-color: var(--color-ink); outline: none; }
@@ -330,12 +330,12 @@
   width: 100%;
   min-height: 50px;
   border-radius: 8px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 500;
 }
 
 .auth-panel .admin-warning { margin: 0; border-radius: 8px; }
-.auth-panel .admin-auth-form > p a { color: var(--color-brand); font-size: 13px; font-weight: 500; }
+.auth-panel .admin-auth-form > p a { color: var(--color-brand); font-size: 0.8125rem; font-weight: 500; }
 
 /* ==========================================================================
    Rebuild: paytrail's sign-in world (source of truth: paytrail auth-layout.js and the .auth-skin rules in
@@ -405,8 +405,8 @@
 .auth-aside { display: none; flex-direction: column; padding: 32px 48px; }
 @media (min-width: 1024px) { .auth-aside { display: flex; } }
 .auth-aside-body { margin-block: auto; padding-block: 40px; text-align: center; }
-.auth-aside-overline { margin: 0; color: var(--color-hero-accent); font-size: 13px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
-.auth-aside-headline { max-width: 460px; margin: 16px auto 0; font-family: 'Orbitron', var(--font-sans); font-size: clamp(30px, 3vw, 42px); font-weight: 700; font-synthesis: none; letter-spacing: -0.02em; line-height: 1.05; }
+.auth-aside-overline { margin: 0; color: var(--color-hero-accent); font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
+.auth-aside-headline { max-width: 460px; margin: 16px auto 0; font-family: 'Orbitron', var(--font-sans); font-size: clamp(1.875rem, 3vw, 2.625rem); font-weight: 700; font-synthesis: none; letter-spacing: -0.02em; line-height: 1.05; }
 
 .auth-main { display: flex; flex-direction: column; padding: 24px 16px; }
 @media (min-width: 640px) { .auth-main { padding: 24px 40px; } }
@@ -436,15 +436,15 @@
 :root[data-theme='dark'] .auth-card { box-shadow: 0 30px 60px -30px rgb(0 0 0 / 70%), inset 0 0 0 1px rgb(255 255 255 / 6%); }
 
 .auth-skin .auth-intro { max-width: none; flex: none; gap: 10px; }
-.auth-skin .auth-title { font-family: 'Orbitron', var(--font-sans); font-size: 28px; font-weight: 700; font-synthesis: none; line-height: 1.05; letter-spacing: -0.02em; color: var(--color-hero-ink); }
-.auth-skin .auth-lede { color: var(--color-hero-ink-2); font-size: 14px; }
-.auth-skin .auth-panel { max-width: none; flex: none; gap: 22px; font-size: 14px; }
+.auth-skin .auth-title { font-family: 'Orbitron', var(--font-sans); font-size: 1.75rem; font-weight: 700; font-synthesis: none; line-height: 1.05; letter-spacing: -0.02em; color: var(--color-hero-ink); }
+.auth-skin .auth-lede { color: var(--color-hero-ink-2); font-size: 0.875rem; }
+.auth-skin .auth-panel { max-width: none; flex: none; gap: 22px; font-size: 0.875rem; }
 
 /* Steps: numbered pills, done ones ticked. */
-.auth-skin .auth-steps { flex-direction: row; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; font-size: 12px; }
+.auth-skin .auth-steps { flex-direction: row; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; font-size: 0.75rem; }
 .auth-skin .auth-steps li { gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--color-hero-tint); color: var(--color-hero-ink-2); }
 .auth-skin .auth-steps li::before { display: none; }
-.auth-step-dot { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 50%; background: var(--color-hero-paper); font-size: 11px; font-weight: 700; }
+.auth-step-dot { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 50%; background: var(--color-hero-paper); font-size: 0.6875rem; font-weight: 700; }
 .auth-skin .auth-steps li[aria-current] { background: #175cd3; color: #fff; }
 .auth-skin .auth-steps li[aria-current] .auth-step-dot { background: #fff; color: #175cd3; }
 .auth-skin .auth-steps li[data-done] .auth-step-dot { background: var(--color-success); color: #fff; }
@@ -477,28 +477,28 @@
 .auth-skin .auth-panel .patient-inline-error { color: var(--color-intent-error); }
 .auth-skin .auth-panel .patient-inline-success { color: var(--color-intent-success); }
 
-.auth-trust { display: flex; align-items: flex-start; justify-content: center; gap: 6px; margin: 0; color: var(--color-hero-ink-2); font-size: 12.5px; }
+.auth-trust { display: flex; align-items: flex-start; justify-content: center; gap: 6px; margin: 0; color: var(--color-hero-ink-2); font-size: 0.78125rem; }
 /* The lock lines up with the first line when the line wraps (320px). */
 .auth-trust svg { flex: none; margin-top: 2px; }
 
 /* The Health ID card that prints out of its slot (paytrail's welcome receipt). */
 .auth-printer { width: 100%; max-width: 380px; margin: 40px auto 0; }
-.auth-printer-slot { position: relative; z-index: 1; display: flex; height: 48px; align-items: center; justify-content: space-between; padding: 0 20px; border-radius: 16px; background: var(--color-hero-ink); color: var(--color-hero); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; box-shadow: 0 18px 40px -20px rgb(20 16 8 / 60%); }
+.auth-printer-slot { position: relative; z-index: 1; display: flex; height: 48px; align-items: center; justify-content: space-between; padding: 0 20px; border-radius: 16px; background: var(--color-hero-ink); color: var(--color-hero); font-size: 0.6875rem; letter-spacing: 0.16em; text-transform: uppercase; box-shadow: 0 18px 40px -20px rgb(20 16 8 / 60%); }
 .auth-printer-status { display: inline-flex; align-items: center; gap: 8px; }
 .auth-printer-led { width: 6px; height: 6px; border-radius: 50%; background: #5a9dff; animation: auth-led 1.4s ease-in-out infinite; }
 @keyframes auth-led { 50% { opacity: 0.3; } }
 .auth-printer-out { margin: -8px 16px 0; overflow: hidden; }
 .auth-print { animation: auth-print 1.6s cubic-bezier(.22, .9, .3, 1) .25s both; filter: drop-shadow(0 18px 30px rgb(20 16 8 / 14%)); }
 @keyframes auth-print { from { transform: translateY(-100%); } to { transform: translateY(0); } }
-.auth-print-card { padding: 28px 24px 22px; border-radius: 0 0 18px 18px; background: linear-gradient(160deg, #0f2a55 0%, #101828 70%); color: #fff; text-align: left; font-size: 12px; }
-.auth-print-head { display: flex; align-items: center; justify-content: space-between; color: rgb(255 255 255 / 70%); font-size: 10.5px; font-weight: 600; letter-spacing: 0.18em; }
+.auth-print-card { padding: 28px 24px 22px; border-radius: 0 0 18px 18px; background: linear-gradient(160deg, #0f2a55 0%, #101828 70%); color: #fff; text-align: left; font-size: 0.75rem; }
+.auth-print-head { display: flex; align-items: center; justify-content: space-between; color: rgb(255 255 255 / 70%); font-size: 0.65625rem; font-weight: 600; letter-spacing: 0.18em; }
 .auth-print-chip { width: 34px; height: 26px; border-radius: 6px; background: linear-gradient(135deg, #f6d27a, #c9973a); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 15%); }
-.auth-print-id { margin: 18px 0 14px; font-family: 'Orbitron', var(--font-sans); font-size: 22px; font-weight: 700; letter-spacing: 0.04em; }
+.auth-print-id { margin: 18px 0 14px; font-family: 'Orbitron', var(--font-sans); font-size: 1.375rem; font-weight: 700; letter-spacing: 0.04em; }
 .auth-print-card ul { display: grid; gap: 7px; margin: 0; padding: 14px 0; border-block: 1px dashed rgb(255 255 255 / 22%); list-style: none; }
 .auth-print-card li { display: flex; align-items: baseline; gap: 8px; color: rgb(255 255 255 / 88%); }
 .auth-print-leader { flex: 1; min-width: 12px; transform: translateY(-3px); border-bottom: 1px dotted rgb(255 255 255 / 25%); }
 .auth-print-tick { color: #84b6ff; }
-.auth-print-foot { display: flex; justify-content: space-between; margin-top: 12px; color: rgb(255 255 255 / 60%); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; }
+.auth-print-foot { display: flex; justify-content: space-between; margin-top: 12px; color: rgb(255 255 255 / 60%); font-size: 0.65625rem; letter-spacing: 0.1em; text-transform: uppercase; }
 
 @media (prefers-reduced-motion: reduce) { .auth-dots, .auth-print, .auth-printer-led { animation: none; } }
 
@@ -552,20 +552,20 @@
 .auth-skin .auth-aside { margin: 16px 0 16px 16px; border-radius: 4px; background: #0a1f4d url('./assets/brand/blue-1.webp') center / cover no-repeat; color: #fff; }
 .auth-skin .auth-aside .auth-brand { filter: brightness(0) invert(1); }
 .auth-skin .auth-aside-overline { color: rgb(255 255 255 / 75%); letter-spacing: .02em; text-transform: none; font-weight: 500; }
-.auth-skin .auth-aside-headline { font-family: 'HID Forum', 'Forum', Georgia, serif; font-weight: 400; font-size: clamp(34px, 3.2vw, 48px); letter-spacing: 0; line-height: 1.1; color: #fff; }
+.auth-skin .auth-aside-headline { font-family: 'HID Forum', 'Forum', Georgia, serif; font-weight: 400; font-size: clamp(2.125rem, 3.2vw, 3rem); letter-spacing: 0; line-height: 1.1; color: #fff; }
 .auth-skin .auth-printer-slot { border-radius: 4px; background: rgb(255 255 255 / 92%); color: #0b1220; }
 .auth-skin .auth-print-card { border-radius: 0 0 4px 4px; }
 .auth-skin .auth-print-id { font-family: 'HID Inter', 'Inter', sans-serif; font-weight: 600; letter-spacing: .08em; }
 
 /* Top bar: flat, 4px controls */
-.auth-skin .auth-bar-link { height: 40px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--site-line-control); font-size: 14px; }
+.auth-skin .auth-bar-link { height: 40px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--site-line-control); font-size: 0.875rem; }
 .auth-skin .auth-theme { border-radius: 4px !important; }
 
 /* The form card: white, a fine line, 4px corners, no glow */
 .auth-skin .auth-card { border-radius: 4px; background: var(--site-bg); box-shadow: inset 0 0 0 1px var(--site-line); -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-theme='dark'] .auth-skin .auth-card { box-shadow: inset 0 0 0 1px var(--site-line); }
-.auth-skin .auth-title { font-family: 'HID Forum', 'Forum', Georgia, serif; font-weight: 400; font-size: clamp(30px, 7vw, 38px); letter-spacing: 0; line-height: 1.1; color: var(--site-ink); }
-.auth-skin .auth-lede { font-size: 15px; color: var(--site-muted); }
+.auth-skin .auth-title { font-family: 'HID Forum', 'Forum', Georgia, serif; font-weight: 400; font-size: clamp(1.875rem, 7vw, 2.375rem); letter-spacing: 0; line-height: 1.1; color: var(--site-ink); }
+.auth-skin .auth-lede { font-size: 0.9375rem; color: var(--site-muted); }
 
 /* Steps: quiet numbered text; the current one is dark, done ones ticked */
 .auth-skin .auth-steps li { border-radius: 4px; background: transparent; padding: 3px 8px 3px 0; color: var(--site-muted); }
@@ -584,7 +584,7 @@
 .auth-skin .auth-panel .auth-primary,
 .auth-skin .auth-panel .admin-auth-form .admin-primary {
   width: auto; min-width: 128px; min-height: 44px; align-self: flex-end; margin-left: auto; padding: 0 22px;
-  border-radius: 4px; background: var(--site-metal); font-size: 15px;
+  border-radius: 4px; background: var(--site-metal); font-size: 0.9375rem;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 25%), 0 6px 18px -10px rgb(29 78 216 / 70%);
 }
 .auth-skin .auth-panel :is(.patient-form, .patient-success) .patient-primary-button:hover:not(:disabled),
@@ -610,6 +610,6 @@
 }
 .auth-skin .auth-panel :is(input, select, textarea) { border-radius: 4px !important; }
 /* Fewer lines under the form (owner, 2026-12-19): "Forgot your password?" sits under its field, on the right; one line below */
-.auth-skin .auth-forgot { align-self: flex-end; margin-top: 8px; font-size: 13px; }
+.auth-skin .auth-forgot { align-self: flex-end; margin-top: 8px; font-size: 0.8125rem; }
 .auth-skin .auth-field-label:has(.auth-forgot) { display: flex; flex-direction: column; }
 .auth-skin .auth-elsewhere { margin: 0; text-align: center; line-height: 1.5; }

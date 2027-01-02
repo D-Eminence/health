@@ -30,6 +30,6 @@ export function SignInAgainButton({ back, id }: { back: string; id?: string }) {
   }
   return <div className="flex flex-col items-start gap-1">
     <Button id={id} size="sm" variant="primary" loading={busy} disabled={busy} onClick={() => void go()}>{busy ? 'Signing out…' : 'Sign in again'}</Button>
-    {failed && <p role="alert" className="m-0 text-[13px] text-danger-ink">Couldn’t sign you out. Check your connection and try again.</p>}
+    {failed && <p role="alert" className="m-0 text-[0.8125rem] text-danger-ink">Couldn’t sign you out. Check your connection and try again.</p>}
   </div>
 }

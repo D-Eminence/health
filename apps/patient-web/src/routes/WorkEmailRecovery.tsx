@@ -181,7 +181,7 @@ export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout 
           invalid={invalid} describedBy={describedBy('work-recovery-code-hint', errorId)} errorId={errorId} />
         {fieldError && <p id="work-recovery-error" className="m-0 text-xs font-medium text-danger-ink">{problem}</p>}
         <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || !codeComplete(code)}>{busy ? 'Checking…' : 'Verify code'}</Button>
-        {budget.shown && <p className="m-0 text-[13px] text-ink-3">{CODE_BUDGET_HINT}</p>}
+        {budget.shown && <p className="m-0 text-[0.8125rem] text-ink-3">{CODE_BUDGET_HINT}</p>}
       </form>}
       {step === 'password' && <form onSubmit={complete} noValidate className="flex flex-col gap-4">
         <Field label="New password" htmlFor="work-recovery-password" hintId="work-recovery-password-hint" hint="At least 8 characters. Tap Show to check it."
@@ -204,8 +204,8 @@ export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout 
       {(step === 'code' || step === 'password') && <div className="flex flex-col items-start gap-2">
         <Button variant="link" onClick={restart} disabled={busy}
           aria-describedby={resend.ready ? undefined : 'work-recovery-wait-hint'}>Use a different email</Button>
-        {!resend.ready && <p id="work-recovery-wait-hint" className="m-0 text-[13px] text-ink-3">Wait for a new code before starting again with the same email.</p>}
-        <div role="status">{resend.ready && <><p className="m-0 text-[13px] text-ink-3">No code? Start again to get a new one.</p>
+        {!resend.ready && <p id="work-recovery-wait-hint" className="m-0 text-[0.8125rem] text-ink-3">Wait for a new code before starting again with the same email.</p>}
+        <div role="status">{resend.ready && <><p className="m-0 text-[0.8125rem] text-ink-3">No code? Start again to get a new one.</p>
           <Button variant="link" onClick={restart} disabled={busy}>Start again for a new code</Button></>}</div>
       </div>}
       {step !== 'complete' && <p className="m-0 text-center text-sm">

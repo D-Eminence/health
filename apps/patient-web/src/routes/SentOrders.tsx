@@ -281,7 +281,7 @@ export function SentOrdersCard() {
   return <Card aria-busy={(routes.loading && routes.data !== null) || undefined} aria-labelledby="sent-orders-heading">
     <div className="border-b border-line px-5 py-4">
       <h2 ref={heading} id="sent-orders-heading" tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Medical information shared</h2>
-      <p className="m-0 text-[13px] text-ink-3">Tests and prescriptions your healthcare providers shared with a lab or pharmacy, and exactly what was shared.</p>
+      <p className="m-0 text-[0.8125rem] text-ink-3">Tests and prescriptions your healthcare providers shared with a lab or pharmacy, and exactly what was shared.</p>
     </div>
     {routes.loading && routes.data === null && <LoadingRows rows={2} label="Loading your orders" />}
     {(routes.error || error) && <div className="flex flex-col gap-3 px-5 pt-4">
@@ -305,7 +305,7 @@ export function SentOrdersCard() {
         // D18: the receiving facility couldn't complete it; with a report, wrongPatientParagraph says this once already.
         const notCompleted = route.endedKind === 'receiving_unable' && route.effectiveState === 'cancelled' && !wrongPatient
           && !wrongPatientReportOf(route)
-        return <li key={route.id} className="flex flex-col gap-3 px-5 py-4"><div className="flex flex-col gap-2 text-[13px] text-ink-2 [&_p]:m-0">
+        return <li key={route.id} className="flex flex-col gap-3 px-5 py-4"><div className="flex flex-col gap-2 text-[0.8125rem] text-ink-2 [&_p]:m-0">
           <p className="text-sm font-semibold text-ink">{whatWasSent(route)} from {ordering} to {receiving}: {patientRouteState(route)}</p>
           {route.receivingRegisteredAddress && <p className="text-ink-3">{receiving}’s registered office: {route.receivingRegisteredAddress}</p>}
           <p className="text-ink-3">Sent on {day(route.createdAt)}{route.reference ? ` · Reference ${route.reference}` : ''}</p>

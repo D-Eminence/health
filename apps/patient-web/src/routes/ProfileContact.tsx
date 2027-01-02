@@ -254,7 +254,7 @@ export function ContactDetails({ profile, onChanged }: { profile: PatientProfile
       aria-invalid={invalid('password')} aria-describedby={describedBy('contact-password-hint', errorFor('password'))} />
   </KField>
   const row = (label: string, value: ReactNode, actions: ReactNode) => <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-    <dt className="w-16 shrink-0 text-[13px] text-ink-3">{label}</dt>
+    <dt className="w-16 shrink-0 text-[0.8125rem] text-ink-3">{label}</dt>
     {/* At least 8rem beside its name, not an equal share of none: where that and the buttons do not fit on one line, as
         at 320 and 360px, the buttons go to a line of their own instead of over the value, which a long address left
         under Change. The value keeps its line beside its name, and a value longer still wraps within it. */}

@@ -86,11 +86,11 @@ function LabRecord({ item }: { readonly item: LabImport }) {
   const inError = item.status === 'entered_in_error'
   return <li className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
     {inError ? <div><Badge tone="danger" size="sm">{ENTERED_IN_ERROR}</Badge></div> : null}
-    <p className="m-0 text-[15px] font-medium text-ink">{day ? `Report date: ${day}` : 'Report date not written'}</p>
-    <p className="m-0 text-[13px] text-ink-3">{`Source: ${item.externalLabName?.trim() || 'paper record'}`}</p>
-    {item.status === 'amended' ? <p className="m-0 text-[13px] text-ink-3">Amended</p> : null}
+    <p className="m-0 text-[0.9375rem] font-medium text-ink">{day ? `Report date: ${day}` : 'Report date not written'}</p>
+    <p className="m-0 text-[0.8125rem] text-ink-3">{`Source: ${item.externalLabName?.trim() || 'paper record'}`}</p>
+    {item.status === 'amended' ? <p className="m-0 text-[0.8125rem] text-ink-3">Amended</p> : null}
     {/* Values entered in error are not shown, so none is read as a result. */}
-    {inError ? null : observations.length > 0 ? <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5 text-[14px] text-ink-2">
+    {inError ? null : observations.length > 0 ? <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5 text-[0.875rem] text-ink-2">
       {observations.map(observation => {
         const result = [observation.value && `${observation.value}${observation.unit ? ` ${observation.unit}` : ''}`, observation.valueText]
           .filter(Boolean).join(' · ')
@@ -99,7 +99,7 @@ function LabRecord({ item }: { readonly item: LabImport }) {
           observation.referenceRange && `Reference range ${observation.referenceRange}`].filter(Boolean).join(' · ')
         return <li key={observation.id} className="break-words">{line}</li>
       })}
-    </ul> : <p className="m-0 text-[14px] text-ink-3">No values recorded.</p>}
+    </ul> : <p className="m-0 text-[0.875rem] text-ink-3">No values recorded.</p>}
   </li>
 }
 
@@ -108,10 +108,10 @@ function MedicineRecord({ item }: { readonly item: PharmacyImport }) {
     item.frequencyText && `How often: ${item.frequencyText}`].filter(Boolean).join(' · ')
   const added = writtenDay(item.createdAt)
   return <li className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
-    <p className="m-0 text-[15px] font-medium break-words text-ink">{item.medicationText}</p>
-    {details ? <p className="m-0 text-[14px] break-words text-ink-2">{details}</p> : null}
-    <p className="m-0 text-[13px] break-words text-ink-3">{`Source: ${item.historicalContext?.trim() || 'paper record'}`}</p>
-    {added ? <p className="m-0 text-[13px] text-ink-3">{`Added on ${added}`}</p> : null}
+    <p className="m-0 text-[0.9375rem] font-medium break-words text-ink">{item.medicationText}</p>
+    {details ? <p className="m-0 text-[0.875rem] break-words text-ink-2">{details}</p> : null}
+    <p className="m-0 text-[0.8125rem] break-words text-ink-3">{`Source: ${item.historicalContext?.trim() || 'paper record'}`}</p>
+    {added ? <p className="m-0 text-[0.8125rem] text-ink-3">{`Added on ${added}`}</p> : null}
   </li>
 }
 
@@ -180,14 +180,14 @@ export function ImportedFromPaper({ kind, facilityId, patientId, waiting }: {
     <CardHeader as="h2" titleId={titleId} title={IMPORTED_FROM_PAPER_TITLE[kind]} />
     <div className="flex flex-col gap-3 p-5">
       {waiting}
-      {state.status === 'loading' ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
-      {state.status === 'consent' ? <p className="m-0 text-[14px] text-ink-2">{CONSENT_REQUIRED_TEXT}</p> : null}
-      {state.status === 'notFound' ? <p className="m-0 text-[14px] text-ink-3">{IMPORTS_NOT_FOUND}</p> : null}
+      {state.status === 'loading' ? <p role="status" className="m-0 text-[0.875rem] text-ink-3">Loading…</p> : null}
+      {state.status === 'consent' ? <p className="m-0 text-[0.875rem] text-ink-2">{CONSENT_REQUIRED_TEXT}</p> : null}
+      {state.status === 'notFound' ? <p className="m-0 text-[0.875rem] text-ink-3">{IMPORTS_NOT_FOUND}</p> : null}
       {state.status === 'failed' ? <Alert intent="error" size="sm"
         action={<Button size="sm" icon={RotateCcw} onClick={() => setReads(value => value + 1)}>Retry</Button>}>{IMPORTS_FAILED}</Alert> : null}
-      {state.status === 'ok' && state.items.length === 0 && !waiting ? <p className="m-0 text-[14px] text-ink-3">{NONE_IMPORTED}</p> : null}
+      {state.status === 'ok' && state.items.length === 0 && !waiting ? <p className="m-0 text-[0.875rem] text-ink-3">{NONE_IMPORTED}</p> : null}
       {state.status === 'ok' && state.items.length > 0 ? <>
-        <p className="m-0 text-[13px] text-ink-3">Read from paper records. Check against the paper before relying on them.</p>
+        <p className="m-0 text-[0.8125rem] text-ink-3">Read from paper records. Check against the paper before relying on them.</p>
         <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
           {inOrder(state.items).map(item => kind === 'lab'
             ? <LabRecord key={item.id} item={item as LabImport} />
