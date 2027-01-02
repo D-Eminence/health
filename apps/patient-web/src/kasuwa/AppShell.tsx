@@ -47,6 +47,8 @@ export interface Switcher {
   readonly avatar?: ReactNode
   /** What the switcher opens (other facilities, a link to the profile); none makes it a plain card. */
   readonly menu?: (close: () => void) => ReactNode
+  /** Why the last switch failed, shown under it on the phone Menu page (the page itself is hidden there). */
+  readonly problem?: ReactNode
 }
 
 /**
@@ -219,7 +221,7 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
     </div>
     {rail ? null : sidebarTop}
     <div className={cx('relative pt-2 pb-2', rail ? 'flex justify-center px-2' : 'px-3')}>
-      <button ref={switcherButton} type="button" onClick={() => switcher.menu && setSwitching(v => !v)} aria-expanded={switcher.menu ? switching : undefined}
+      <button ref={switcherButton} id="hid-switcher" type="button" onClick={() => switcher.menu && setSwitching(v => !v)} aria-expanded={switcher.menu ? switching : undefined}
         aria-controls={switcher.menu && switching ? switcherId : undefined} disabled={!switcher.menu}
         title={rail ? `${switcher.name} · ${switcher.subtitle}` : undefined}
         className={cx('flex items-center gap-3 rounded-xl border-0 bg-transparent text-left', rail ? 'p-1' : 'w-full p-2', switcher.menu && 'cursor-pointer hover:bg-hover', !switcher.menu && 'cursor-default')}>
@@ -285,6 +287,7 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
         <div className="min-w-0 flex-1"><p className="m-0 truncate text-[16px] font-semibold text-ink">{switcher.name}</p><p className="m-0 truncate text-[13px] text-ink-3">{switcher.subtitle}</p></div></div>
       {switcher.menu && <div className="border-t border-line p-1.5">{switcher.menu(() => undefined)}</div>}
     </div>
+    {switcher.problem}
     {nav.map((group, i) => <div key={group.title ?? i}>
       {group.title && <p className="m-0 px-1 pb-2 text-[13px] font-medium text-ink-3">{group.title}</p>}
       <ul className="m-0 list-none divide-y divide-line overflow-hidden rounded-2xl bg-surface p-0 ring-1 ring-line">

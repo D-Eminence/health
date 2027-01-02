@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { BLUE_PAGES, basePath, collectPages, matchBluePage, pageAllowed, pageTabs } from '../../../ehr-blue/routes'
 import { navigationGroups } from '../../../ehr-blue/frame/BlueFrame'
 import { pages as framePages } from '../../../ehr-blue/frame/pages'
@@ -285,6 +285,43 @@ describe('the blue frame', () => {
     expect(sent.filter(call => call.route === FACILITY).map(call => call.body)).toEqual([{ facilityId: DEMO_LABORATORY }, { facilityId: DEMO_LABORATORY }])
   })
 
+  /** Demo Hospital, with Demo Laboratory to choose: a switch to it is refused. */
+  const refusedSwitch = () => openDemo('/provider/whats-left', ['identity.consent.write'], {
+    [FACILITY]: [() => problem(403, 'FACILITY_ACCESS_DENIED', 'The actor is not active at the facility.')],
+  })
+  /** Presses it as the keyboard does: with the focus on it. */
+  const press = (button: HTMLElement) => { act(() => button.focus()); fireEvent.click(button) }
+
+  it('takes the keyboard along as a facility is chosen, left and refused, and says which one this is (walk, 24)', async () => {
+    await refusedSwitch()
+    const opener = screen.getByRole('button', { name: /^Demo Hospital/ })
+    press(opener)
+    const laboratory = () => screen.getByRole('button', { name: 'Demo Laboratory' })
+    expect(laboratory().getAttribute('aria-current')).toBeNull()
+    expect(screen.getAllByRole('button', { name: /^Demo Hospital/ }).filter(button => button.getAttribute('aria-current') === 'true')).toHaveLength(1)
+    press(laboratory())
+    expect(document.activeElement?.textContent).toMatch(/^You are working at Demo Hospital\. Switch to Demo Laboratory\?/)
+    press(within(screen.getByRole('group', { name: /^You are working at Demo Hospital/ })).getByRole('button', { name: 'Cancel' }))
+    expect(document.activeElement).toBe(laboratory())
+    press(laboratory())
+    press(screen.getByRole('button', { name: 'Switch facility' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('You are no longer active at Demo Laboratory. Choose another facility.')
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('says a refused switch on a phone’s Menu page, which hides the page that says it (walk, 24)', async () => {
+    await refusedSwitch()
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    const menu = document.querySelector('[data-hid-menu-page]') as HTMLElement
+    press(within(menu).getByRole('button', { name: 'Demo Laboratory' }))
+    press(within(menu).getByRole('button', { name: 'Switch facility' }))
+    const refused = await within(menu).findByRole('alert')
+    expect(refused.textContent).toContain('You are no longer active at Demo Laboratory. Choose another facility.')
+    // Once: the page's own is not there meanwhile.
+    expect(screen.getAllByRole('alert')).toEqual([refused])
+    expect(document.activeElement).toBe(within(menu).getByRole('button', { name: 'Demo Laboratory' }))
+  })
+
   it('asks where the person works, in blue, when every facility they could choose is a demo one', async () => {
     const demo = facility(DEMO_HOSPITAL, 'Demo Hospital', ['identity.consent.write'])
     const lab = facility(DEMO_LABORATORY, 'Demo Laboratory', ['lab.work-item.read'])
@@ -311,6 +348,34 @@ describe('the blue frame', () => {
     expect(within(results).getAllByRole('link').map(link => link.textContent)).toEqual(['Access requestsClinical'])
     fireEvent.click(within(results).getByRole('link'))
     await waitFor(() => expect(where()).toBe('/provider/requests'))
+  })
+
+  it('says what the words typed in search give, once the typing pauses, in a line that was there (walk, 33)', async () => {
+    await openDemo('/provider/whats-left', ['identity.consent.write', 'identity.patient.read'])
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const drawer = screen.getByRole('dialog', { name: 'Search' })
+    const box = within(drawer).getByRole('searchbox', { name: 'Health ID or page' })
+    const line = within(drawer).getByRole('status')
+    expect(line.textContent).toBe('')
+    vi.useFakeTimers()
+    try {
+      const type = (value: string) => fireEvent.change(box, { target: { value } })
+      const pause = () => act(() => { vi.advanceTimersByTime(1000) })
+      type('bl')
+      type('blood')
+      expect(line.textContent).toBe('')
+      pause()
+      expect(line.textContent).toBe('No page matches. Try another word.')
+      type('requests')
+      pause()
+      expect(line.textContent).toBe('1 page')
+      type('HID-ZDEMAAA2')
+      pause()
+      expect(line.textContent).toBe('Find patient HID-ZDEMAAA2')
+      type('')
+      pause()
+      expect(line.textContent).toBe('')
+    } finally { vi.useRealTimers() }
   })
 
   it('counts pending access requests on the bell from landing, away from Home, without opening its drawer', async () => {
