@@ -302,6 +302,94 @@ describe('an Enter that was meant for what was there before', () => {
   })
 })
 
+describe('a list that one key changes', () => {
+  beforeEach(() => { page('<h1 id="h1">Blood sugar</h1><label>Value <input id="value"></label><label>Unit <select id="unit"><option>mmol/L</option><option>mg/dL</option></select></label><fieldset><legend>Taken</legend><label><input type="radio" id="fasting" name="when"> Fasting</label></fieldset><button id="send">Send</button>')
+  })
+  const off = async (control: HTMLSelectElement | HTMLInputElement) => { control.blur(); control.disabled = true; control.setAttribute('aria-busy', 'true'); await settled() }
+  const on = async (control: HTMLSelectElement | HTMLInputElement) => { control.disabled = false; control.removeAttribute('aria-busy'); await settled() }
+
+  it.each(['unit', 'fasting'])('isn’t given the keyboard back where a key was pressed while it was off: %s', async id => {
+    const control = at(id) as HTMLSelectElement
+    control.focus(); await off(control)
+    expect(has()).toBe('nothing')
+    key('m')
+    await on(control)
+    expect(has()).toBe('h1')
+  })
+
+  it('has it back as before where nothing was typed meanwhile', async () => {
+    const unit = at('unit') as HTMLSelectElement
+    unit.focus(); await off(unit); await on(unit)
+    expect(has()).toBe('unit')
+  })
+
+  it('takes no key so soon after it has it back, and takes them a moment later', async () => {
+    const unit = at('unit') as HTMLSelectElement
+    unit.focus(); await off(unit); await on(unit)
+    expect([has(), key('m'), key('ArrowDown')]).toEqual(['unit', false, false])
+    later(600)
+    expect([key('m'), key('ArrowDown')]).toEqual([true, true])
+  })
+
+  it('has it back where the key came before it went off, and every time after a key took it to the heading', async () => {
+    const unit = at('unit') as HTMLSelectElement
+    unit.focus(); key('m'); await off(unit); await on(unit)
+    expect(has()).toBe('unit')
+    // The page takes the keyboard away first and switches the list off a moment later.
+    unit.blur(); key('m'); await off(unit); await on(unit)
+    expect(has()).toBe('h1')
+    // And the next time, with nothing typed, it is back on the list: the rule doesn't stay on.
+    unit.focus(); await off(unit); await on(unit)
+    expect(has()).toBe('unit')
+  })
+
+  it('takes a held key on a list it has just been put back on, and keys that change nothing never cost it its place', async () => {
+    const unit = at('unit') as HTMLSelectElement
+    unit.focus(); await off(unit); await on(unit)
+    later(600)
+    expect([has(), key('ArrowDown', true), key('m', true)]).toEqual(['unit', true, true])
+    for (const name of ['Escape', 'F5', 'Backspace', 'ContextMenu']) {
+      unit.focus(); await off(unit); key(name); await on(unit)
+      expect([name, has()]).toEqual([name, 'unit'])
+    }
+  })
+
+  it('holds for a list by role too: nothing it hears so soon chooses another answer', async () => {
+    page('<h1 id="h1">Blood sugar</h1><div id="units" role="listbox" tabindex="0"><div role="option">mmol/L</div></div><div id="amount" role="spinbutton" tabindex="0">5</div><input id="free" type="text">')
+    for (const [id, typed] of [['units', false], ['amount', false], ['free', true]] as const) {
+      at(id).focus()
+      // A notice closes over it and the keyboard comes back by itself.
+      document.body.insertAdjacentHTML('beforeend', '<div id="notice" data-notice><button id="dismiss">Dismiss</button></div>')
+      press('dismiss'); at('notice').remove(); await settled()
+      expect([id, has()]).toEqual([id, id])
+      expect([id, key('m'), key('ArrowDown')]).toEqual([id, typed, typed])
+      later(600)
+      expect([id, key('m')]).toEqual([id, true])
+      vi.spyOn(performance, 'now').mockRestore()
+    }
+  })
+
+  it('leaves a button and a box as they were: what is typed there is seen', async () => {
+    const send = at('send') as HTMLButtonElement
+    press('send'); send.blur(); send.disabled = true; send.setAttribute('aria-busy', 'true'); await settled()
+    key('m'); send.disabled = false; send.removeAttribute('aria-busy'); await settled()
+    expect(has()).toBe('send')
+    const value = at('value') as HTMLInputElement
+    value.focus(); await off(value); key('9'); await on(value)
+    expect([has(), key('9')]).toEqual(['value', true])
+  })
+
+  it('keeps the page’s own handing on, and what the person does themselves', async () => {
+    const unit = at('unit') as HTMLSelectElement
+    unit.focus(); await off(unit); key('m'); at('value').focus(); await on(unit)
+    expect(has()).toBe('value')
+    unit.focus(); await off(unit); key('m'); await on(unit)
+    expect(has()).toBe('h1')
+    unit.focus()
+    expect([has(), key('m')]).toEqual(['unit', true])
+  })
+})
+
 describe('a slow answer', () => {
   const said = () => document.querySelector('[role="status"]')!.textContent
   const works = (id: string, text: string) => { const control = at(id) as HTMLButtonElement; control.textContent = text; control.disabled = true; control.setAttribute('aria-busy', 'true') }
