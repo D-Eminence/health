@@ -367,6 +367,19 @@ describe('a result that can’t be shown', () => {
     expect([kept.length, /^This value was critical\./.test(steps()[0]!)]).toEqual([1, true])
   })
 
+  it('sends nobody to a hospital where only an earlier version was critical, and the value now was answered with “No”', async () => {
+    const corrected = (now: Partial<LabResultRevision>) => entered('result-3', { currentVersion: 2, revisions: [revision({ abnormalFlag: 'critical_candidate' }), revision({ version: 2, numericValue: 4.1, ...now })] })
+    results['w-3'] = corrected({}); await open([POTASSIUM]); say('Potassium', 'No'); why(); await press()
+    expect([steps()[0]!.startsWith('An earlier version of this result was critical.'), steps().includes(NOT_FOUND)]).toEqual([true, false])
+  })
+
+  it.each([['the value now', () => entered('result-3', {}, { abnormalFlag: 'critical_candidate' })],
+    ['the value that was released, with a correction waiting', () => ({ ...released('result-3'), currentVersion: 2, revisions: [{ ...released('result-3').revisions[0]!, abnormalFlag: 'critical_candidate' as const }, revision({ version: 2, numericValue: 4.1 })] })],
+  ])('says what to do where nobody can tell, also after a “No”, where %s is flagged critical', async (_what, result) => {
+    results['w-3'] = result(); await open([POTASSIUM]); if (screen.queryByRole('radiogroup')) say('Potassium', 'No'); why(); await press()
+    expect(steps()[1]).toBe(NOT_FOUND)
+  })
+
   it('any more, and was released meanwhile: those who have a copy are told', async () => {
     results['w-3'] = checked('result-3'); await open([POTASSIUM]); why()
     unread(); atServer = { ...atServer, tests: [{ ...POTASSIUM, giveOut: { paper: null, file: null } }] }; await press(); await press()
@@ -447,14 +460,14 @@ describe('a “Yes” about a result that a colleague took back first', () => {
 
   it.each(['Yes', 'No'] as const)('is not lost with the page, where every test is over (%s)', async said => {
     await open([POTASSIUM]); say('Potassium', said); why(); ended(); await press()
-    expect(focused()).toBe(`This request was ended already, by a colleague or in an earlier try. What you wrote was not saved.${said === 'Yes' ? LINE('Potassium') : ''}`)
+    expect(focused()).toBe(`This request was ended already, by a colleague or in an earlier try. What you wrote was not saved.${said === 'Yes' ? LINE('Potassium') + NOT_FOUND : ''}`)
   })
 
   it.each([['ended', (test: WalkInRequestTest) => ({ ...test, ended: {} })], ['taken back', (test: WalkInRequestTest) => ({ ...test, giveOut: { paper: 'RESULT_WITHDRAWN', file: 'RESULT_WITHDRAWN' } })], ['gone', (test: WalkInRequestTest) => ({ ...test, resultId: null })]] as const)(
     'stays on the page, and comes first once the rest is ended (its result was %s)', async (_what, now) => {
       await open([POTASSIUM, SODIUM]); say('Potassium', 'Yes'); say('Sodium', 'Yes'); why()
       atServer = { ...atServer, tests: [now(POTASSIUM), SODIUM] }; results['w-3'] = entered('result-3', { status: 'entered_in_error' }); await press()
-      expect(screen.getByText(LINE('Potassium')).closest('[data-intent]')?.getAttribute('data-intent')).toBe('warning')
+      expect(screen.getByText(`${LINE('Potassium')} ${NOT_FOUND}`).closest('[data-intent]')?.getAttribute('data-intent')).toBe('warning')
       expect(text()).not.toContain(LINE('Sodium'))
       why('The form was given to another patient'); await press()
       expect(steps()[0]).toBe(LINE('Potassium'))
@@ -468,7 +481,7 @@ describe('a “Yes” about a result that a colleague took back first', () => {
     await press()
     expect([kept.length, text().includes('The request changed while this page was open'), text().includes(LINE('Potassium'))]).toEqual([0, true, true])
     answer = { withdrawn: [] }; await press()
-    expect([kept.length, steps()[0]]).toEqual([1, LINE('Potassium')])
+    expect([kept.length, steps()[0], steps()[1]]).toEqual([1, LINE('Potassium'), NOT_FOUND])
   })
 
   it('counts as well where it was checked first, and then ended', async () => {

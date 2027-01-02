@@ -5,10 +5,11 @@ import { Ban } from 'lucide-react'
 import { Modal } from '../../../kasuwa/interactive'
 import { Alert, Button, Card, CardHeader } from '../../../kasuwa/ui'
 import type { LabExecution, LabResult, LabResultWithdrawal } from '../../../staff/api'
-import { criticalSteps, REASON_WORDS, wasCriticalWords, WITHDRAW_REASONS, WITHDRAWN, withdrawReason, type AskedBy, type LabWithdrawal, type WithdrawReason } from '../../../staff/labWithdrawal'
+import { criticalSteps, FIND_WHOSE_NOW, REASON_WORDS, wasCriticalWords, WITHDRAW_REASONS, WITHDRAWN, withdrawReason, type AskedBy, type LabWithdrawal, type WithdrawReason } from '../../../staff/labWithdrawal'
 import { correctionWaiting, LAB_RESULTS_HIDDEN, type LabResultsHiddenReason } from './labText'
 import { ResultValue, stepProblem, type LabSubject } from './labSteps'
 import { CANT_SEE_IT, NeedsDoctor } from './NeedsDoctor'
+import { ASK_WHO_ENDS, useEndsForWrongPerson } from './WrongPersonLink'
 
 /*
  * A laboratory withdraws its own result, at any step (INTERFACE_CONTRACT.md, "Withdrawing a result"): the window that asks
@@ -45,6 +46,9 @@ const phoneNow = ({ doctor, adult }: Asked, released: boolean) => doctor ? 'Phon
 const WHOLE_REQUEST = 'This request was made here, so use Wrong person instead: it ends the whole request, and takes back each result.'
 /** The person and the sample can be right: ending the whole request would take back good results, and mean another needle. */
 const ONLY_THIS_ONE = `Is only this result on the wrong request? Then choose “${REASON_WORDS.wrong_test_or_double}”.`
+
+/** Before what is to be done only then, where the reason doesn't say. */
+const IF_ANOTHERS = 'If it was another person’s result:'
 
 /** Whether an error leaves open what became of the request: nothing came back, or the service failed. */
 const noAnswer = (caught: unknown) => !isHidApiError(caught) || caught.status === 0 || caught.status === 408 || caught.status >= 500
@@ -127,7 +131,10 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
   const correction = correctionWaiting(result)
   const critical = criticalWarning(result, asked, marked)
   const phone = whomToPhone(asked, released)
+  // Not once it was sent and not answered: the same answer is sent again then, and it was given to a value that could be seen.
+  const unseen = askCritical && hidden !== null && !problem?.unknown
   const waiting = busy || checking
+  const ends = useEndsForWrongPerson()
   const close = () => { if (!busy) onClose() }
   function press() {
     if (waiting) return
@@ -168,9 +175,9 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
             onChange={() => { setReason(value); setMissing(false) }} />{REASON_WORDS[value]}
         </label>)}
       </div>
-      {wrongPerson && reason === 'other_person' ? <div role="status"><Alert intent="warning" size="sm" live={false} action={wrongPerson}>{WHOLE_REQUEST} {ONLY_THIS_ONE}</Alert></div> : null}
-      {askCritical && hidden ? <p id={`${id}-unseen`} className="m-0 text-[14px] font-medium text-ink">{CANT_SEE_IT}</p> : null}
-      {askCritical ? <NeedsDoctor id={`${id}-doctor`} about={hidden ? `${id}-unseen` : undefined} answer={needsDoctor} wrong={unanswered} busy={busy} result={null}
+      {wrongPerson && reason === 'other_person' ? <div role="status"><Alert intent="warning" size="sm" live={false} action={ends ? wrongPerson : undefined}>{WHOLE_REQUEST} {ends ? '' : `${ASK_WHO_ENDS} `}{ONLY_THIS_ONE}</Alert></div> : null}
+      {unseen ? <p id={`${id}-unseen`} className="m-0 text-[14px] font-medium text-ink">{CANT_SEE_IT}</p> : null}
+      {askCritical ? <NeedsDoctor id={`${id}-doctor`} about={unseen ? `${id}-unseen` : undefined} answer={needsDoctor} wrong={unanswered} busy={busy} result={null}
         onAnswer={critical => { setSaid({ version: result.currentVersion, critical }); setUnanswered(false) }} /> : null}
       <p className="m-0 text-[14px] text-ink-2">{released ? ONCE_WITHDRAWN
         : `${NOT_RELEASED}${asked.doctor ? ' The doctor will see that the lab can’t give this result.' : ''}`} The lab keeps a record.</p>
@@ -203,16 +210,19 @@ export const isMixUp = (withdrawal: Pick<LabWithdrawal, 'reason'> | undefined, a
 export function stepsFor(result: LabResult, reasons: ReadonlySet<WithdrawReason>, released: boolean, asked: Asked, said: boolean, newRequest = true): string[] {
   const critical = criticalSteps(result, [...reasons], asked, said)
   const mixed = [...reasons].some(reason => MIXED_UP.has(reason))
+  // At a laboratory's own counter this reason is also the one for a result on the wrong request (ONLY_THIS_ONE), which may be somebody else's.
+  const perhaps = asked.walkIn && reasons.has('wrong_test_or_double') && !mixed
   // The sample of another person's result is most likely that person's too.
   const again = reasons.has('sample_unusable') || reasons.has('sample_mix_up') ? ', and take a new sample.'
     : `${reasons.has('other_person') ? ', and take a new sample. Use the same sample only if you are sure that just the typing was mixed up, and that it is this patient’s and still good.'
       : '. The same sample may be used, but only if you are sure that it is this patient’s and still good.'} Then enter when it was really taken, not today’s time.`
   return [
     ...critical.steps,
+    perhaps && critical.steps.length > 0 ? `${IF_ANOTHERS} ${FIND_WHOSE_NOW}` : '',
     whomToPhone(asked, released),
     released ? '' : NOT_RELEASED,
     released && asked.doctor ? 'Phone the ward or clinic too. Ask the doctor looking after this patient today to check what was done because of it.' : '',
-    mixed && released ? 'Phone the clinical lead and the data protection officer now. Do not write any patient’s name in a message.' : '',
+    (mixed || perhaps) && released ? `${mixed ? '' : `${IF_ANOTHERS} `}Phone the clinical lead and the data protection officer now. Do not write any patient’s name in a message.` : '',
     mixed ? `${newRequest ? 'Make sure the right person gets their result: withdrawing this one does not give it to them. ' : ''}Check the tests ordered or handled with it.` : '',
     reasons.has('result_not_reliable') ? 'Check the other results from the same run.' : '',
     reasons.has('wrong_test_or_double') && critical.steps.length === 0 ? 'Check that the right result is there.' : '',

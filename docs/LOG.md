@@ -4844,10 +4844,15 @@ coordinator's points on health#460.
 
 ## 2027-01-02: laboratory, four sentences after the clinical read of "Wrong person"
 
-- **After a "Yes", when nobody can tell whose sample it was,** the page says whom to phone: the person named on the request, without giving the result.
-- **A result that can't be shown:** "If you can't see it, answer Yes." stands at the question, on this page and where one result is withdrawn.
+- **When nobody can tell whose sample it was,** and the result needs a doctor now (answered "Yes", or flagged critical as it stands), the page says whom to
+  phone: the person named on the request, or the adult named for a child, without giving the result. It also says so where a colleague ended the request first
+  and that "Yes" may not be saved. It doesn't where only an earlier version was critical: nobody is sent to a hospital for a value that was corrected.
+- **A result that can't be shown:** "If you can't see it, answer Yes." stands at the question, on this page and where one result is withdrawn. Not after a press that wasn't
+  answered: then the same answer is sent again.
 - **Where one result is withdrawn because it belongs to another person,** the window also says what to choose if only this result is on the wrong request.
+  That reason can now mean another person's result, so at the laboratory's counter its steps say what to do then: find that person, and, if it was released,
+  phone the clinical lead and the data protection officer.
 - **What to do after the whole request is ended** no longer says "Make sure the right person gets their result", which could be read as "hand them this
   paper". The rest of that sentence stays. Where one result is withdrawn it stands as it was.
 - **Order:** any. Real facilities see none of it.
-- **Code:** `laboratory/WrongPerson.tsx`, `WithdrawResult.tsx`, `NeedsDoctor.tsx`. **Tests:** `WrongPerson.test.tsx`, `NeedsDoctor.test.tsx`.
+- **Code:** `laboratory/WrongPerson.tsx`, `WithdrawResult.tsx`, `NeedsDoctor.tsx`. **Tests:** `WrongPerson.test.tsx`, `NeedsDoctor.test.tsx`, `LabWithdraw.test.tsx`.
