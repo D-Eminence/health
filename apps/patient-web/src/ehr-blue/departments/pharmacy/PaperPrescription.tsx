@@ -13,6 +13,7 @@ import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useOrderPhotoUpload } from '../commerce/orderPhoto'
 import { useDeptAccess } from '../parts/access'
+import { Holds } from '../../frame/typedIn'
 import { walkInQueueServed } from '../commerce/served'
 import { ItemCover } from './pointOfCare'
 import { drugFormFromCatalogue } from './pocFields'
@@ -124,6 +125,7 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
   }
 
   return <FormPage title="Paper prescription" back={BACK} wide>
+    <Holds what={[...lines.map(({ item, quantity }) => `${item.id} ${quantity}`), name.trim(), phone.trim()].filter(Boolean).join(' ')} />
     <Step n={1} title="Prescription" hint="As written on the paper.">
       <OutsideFields idBase="paper-rx" outside={outside} errors={outsideErrors} contact={false} paper="prescription" photoUpload={photoUpload} photo={false}
         onPhoto={photo => { setOutside(current => ({ ...current, photo })); setOutsideErrors({}) }}
