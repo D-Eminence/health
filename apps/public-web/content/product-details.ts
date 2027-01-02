@@ -218,7 +218,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
     integrations: [
       { name: "Health ID EHR", body: "Receive investigation requests and return verified results through the authorised ordering workflow." },
       { name: "Health ID Identity", body: "Attach every result to the right patient." },
-      { name: "Health ID API", body: "Connect an existing laboratory information system." },
+      { name: "Health ID API", body: "Coming soon: connect an existing laboratory information system." },
     ],
     closingTitle: "Turn your laboratory into a connected part of the patient’s journey.",
     closingBody: "From hospital laboratories to multi-branch diagnostic networks and screening programmes.",
@@ -281,7 +281,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
     integrations: [
       { name: "Health ID EHR", body: "Receive prescriptions for authorised dispensing workflows after a clinician issues them." },
       { name: "Health ID Identity", body: "Dispense against a verified patient, not a name on a slip." },
-      { name: "Health ID API", body: "Connect existing pharmacy or POS software." },
+      { name: "Health ID API", body: "Coming soon: connect existing pharmacy or POS software." },
     ],
     closingTitle: "Manage your pharmacy and build a more complete medication history.",
     closingBody: "For teams that need a connected prescription and dispensing workflow.",
@@ -338,7 +338,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
     integrations: [
       { name: "Health ID EHR", body: "Verify the patient before a clinical record is written." },
       { name: "Health ID Migrate", body: "Match digitised historical files to the right person." },
-      { name: "Health ID API", body: "Expose identity verification to your existing systems." },
+      { name: "Health ID API", body: "Coming soon: check a Health ID from your existing systems." },
     ],
     closingTitle: "Connect every healthcare interaction to the right patient.",
     closingBody: "The layer everything else in HID is built on.",
@@ -392,7 +392,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
     integrations: [
       { name: "Health ID Identity", body: "Match each digitised file to the right person." },
       { name: "Health ID EHR", body: "Deliver historical context into authorised clinical workflows." },
-      { name: "Health ID API", body: "Bring migrated history into systems your team already runs through the applicable access controls." },
+      { name: "Health ID API", body: "Coming soon: bring migrated history into systems your team already runs." },
     ],
     closingTitle: "Don’t leave your medical history behind when your facility goes digital.",
     closingBody: "Begin with supported document-level extraction, validation and publication.",
@@ -402,8 +402,8 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
     name: "Health ID API",
     eyebrow: "Integration layer",
     title: "Keep your software and add connected patient identity.",
-    sub: "Explore gateway endpoints for patient identity, authorisation checks, supported clinical records and audit. Integration requires an approved facility context, staff permissions and a defined care purpose.",
-    cta: "Connect your stack",
+    sub: "Coming soon: connect the software you already use to Health ID. Look up patients, ask for their approval, and read or send records. Request access today.",
+    cta: "Request access",
     dash: "Developer console",
     metrics: [
       { label: "Identity", value: "API", footLabel: "Patient", footValue: "Lookup", tone: "neutral" },
@@ -412,7 +412,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
       { label: "Audit", value: "API", footLabel: "Events", footValue: "Recorded", tone: "neutral" },
     ],
     table: {
-      title: "Supported route examples",
+      title: "Planned routes",
       columns: ["Route", "Purpose"],
       rows: [
         { primary: "/identity/patient-lookup", secondary: "POST", detail: "Identity", tone: "ok" },
@@ -424,9 +424,9 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
       {
         title: "Route families",
         items: [
-          { label: "Identity", value: "Available", tone: "ok" },
-          { label: "EHR and laboratory", value: "Available", tone: "ok" },
-          { label: "Pharmacy and OCR", value: "Available", tone: "ok" },
+          { label: "Identity", value: "Planned", tone: "pending" },
+          { label: "EHR and laboratory", value: "Planned", tone: "pending" },
+          { label: "Pharmacy and OCR", value: "Planned", tone: "pending" },
         ],
       },
       {
@@ -441,15 +441,15 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
     ],
     narrativeTitle: "You don’t need another dashboard just to use HID.",
     narrativeBody: [
-      "If your organisation already runs an EHR, hospital management system, laboratory platform or custom infrastructure, HID can work behind it.",
-      "Approved integrations can use the supported gateway routes with facility-scoped sessions and permissions.",
+      "If your organisation already runs an EHR, hospital management system, laboratory platform or custom infrastructure, HID will be able to work behind it.",
+      "Approved software will connect for its own facility only, with that facility's permissions.",
     ],
     workflows: [
       { title: "Patient identity", body: "Create, verify and retrieve Health ID identities." },
       { title: "Patient lookup", body: "Look up a Health ID in an authorised facility context." },
       { title: "Consent", body: "Initiate and manage supported patient access flows." },
       { title: "Health records", body: "Retrieve patient information only when the applicable consent or access mechanism, organisation, professional role, permissions and purpose allow it." },
-      { title: "Record contribution", body: "Use supported EHR, laboratory and pharmacy write routes within the authorised workflow." },
+      { title: "Record contribution", body: "Send consultations, laboratory results and dispensing back to the record." },
       { title: "Access logs", body: "Record and retrieve access activity for audit." },
     ],
     integrations: [
@@ -459,7 +459,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
       { name: "Outreach teams", body: "Link a registration case to an existing patient identity after review." },
     ],
     closingTitle: "Add connected health identity to your existing infrastructure.",
-    closingBody: "Discuss supported integration routes for hospital networks, EHR vendors, laboratories and pharmacy systems.",
+    closingBody: "Coming soon for hospital networks, EHR vendors, laboratories and pharmacy systems.",
   },
   {
     slug: "outreach",
@@ -511,7 +511,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
     integrations: [
       { name: "Health ID Identity", body: "Resolve a registration case to an existing identity through authorised review." },
       { name: "Health ID EHR", body: "The linked identity can be used for separate, authorised clinical workflows." },
-      { name: "Health ID API", body: "Read campaigns and registration cases through supported gateway routes." },
+      { name: "Health ID API", body: "Coming soon: read campaigns and registrations from your own system." },
     ],
     closingTitle: "Take registration where the patients are.",
     closingBody: "For public health programmes, screening campaigns and community registration drives.",

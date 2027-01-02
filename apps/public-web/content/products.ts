@@ -143,15 +143,15 @@ export const PRODUCTS: readonly Product[] = [
     slug: 'api',
     mark: 'AP',
     name: 'Health ID API',
-    summary: 'Gateway routes for approved integrations.',
-    body: 'Use supported patient identity and health record routes within an authorised facility context.',
-    headline: 'Explore supported Health ID integrations.',
+    summary: 'Coming soon: connect the software you already use.',
+    body: 'Coming soon: patient identity and health records from the software your facility already uses.',
+    headline: 'Connect your software to Health ID, coming soon.',
     intro:
-      'Approved facility integrations can use supported gateway routes for identity lookup, access checks and selected clinical workflows. Access requires the appropriate session, facility, purpose and permissions.',
+      'Software that facilities already use will be able to look up a Health ID, ask the patient for approval, and read or send records. Request access and we will tell you when you can connect.',
     capabilities: [
       { title: 'Identity lookup', body: 'Resolve patients against the Health ID identity layer.' },
       { title: 'Authorised exchange', body: 'Exchange information within the scope a patient has approved.' },
-      { title: 'Facility verification', body: 'Requests are attributable to a verified facility.' },
+      { title: 'Facility verification', body: 'Tie every request to a verified facility.' },
     ],
   },
 ]

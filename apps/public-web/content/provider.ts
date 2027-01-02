@@ -46,7 +46,7 @@ export const PROVIDER_PRODUCTS = {
     { id: 'outreach', icon: 'people', name: 'Community Outreach', slug: 'outreach', link: 'Explore Community Outreach',
       text: 'Register people at outreaches and campaigns, then link each one to their Health ID so the visit joins their record.' },
     { id: 'api', icon: 'code', name: 'API Integration', slug: 'api', link: 'Explore API Integration',
-      text: 'Keep the system you already use. Approved integrations reach Health ID through our gateway, with every request scoped to your facility.' },
+      text: 'Coming soon: keep the system you already use and connect it to Health ID, with every request tied to your facility. You can request access now.' },
   ],
 } as const
 

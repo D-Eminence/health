@@ -12,6 +12,7 @@ import { NotSaved } from '../commerce/NotSaved'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useDeptAccess } from '../parts/access'
+import { Holds } from '../../frame/typedIn'
 import { ItemCover } from './pointOfCare'
 import { drugFormFromCatalogue } from './pocFields'
 import { isDay, useAttemptKey, useCatalogueSearch } from './walkIn'
@@ -135,6 +136,7 @@ function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
 
   const supplierMarks = supplierRefused ? { 'aria-invalid': true as const, 'aria-describedby': 'receive-supplier-error' } : {}
   return <FormPage title="Receive stock" back={BACK} wide description="A delivery, line by line, as written on the packs and the invoice.">
+    <Holds what={lines.flatMap(({ item }) => item?.id ?? []).join(' ')} />
     <Step n={1} title="Delivery" hint="Optional, but helps find it later.">
       <div className="grid gap-4 @md:grid-cols-2">
         <Field label="Supplier" htmlFor="receive-supplier" optional error={supplierRefused ? NOT_ACCEPTED : undefined} errorId="receive-supplier-error">

@@ -406,6 +406,21 @@ describe('a paper prescription', () => {
     expect(walkIn).not.toHaveBeenCalled()
     expect(screen.queryByText(/Take or choose a photo/)).toBeNull()
   })
+
+  // The side drawer asks before it closes with something in the form, also where that stands in no box (frame/typedIn.tsx).
+  it('tells of the drugs chosen, and of a name typed before “Find by Health ID”', async () => {
+    commerceApi.catalogueItems = async () => ok({ items: [PARACETAMOL], nextPage: null })
+    commerceApi.stock = async () => ok({ items: [], nextPage: null })
+    renderDept(<PaperPrescription />)
+    const holds = () => document.querySelector<HTMLInputElement>('[data-holds]')!.value
+    expect(holds()).toBe('')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ada Example' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Find by Health ID' }))
+    expect(holds()).toBe('Ada Example')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'para' } })
+    fireEvent.click(await screen.findByRole('button', { name: /^Add: Paracetamol/ }))
+    expect(holds()).toBe(`${PARACETAMOL.id} 1 Ada Example`)
+  })
 })
 
 describe('receiving stock', () => {
@@ -416,7 +431,11 @@ describe('receiving stock', () => {
     commerceApi.receiveStock = receive
     renderDept(<ReceiveStock />)
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'para' } })
+    // The side drawer asks before it closes with a chosen item, which stands in no box (frame/typedIn.tsx).
+    const holds = () => document.querySelector<HTMLInputElement>('[data-holds]')!.value
+    const before = holds()
     fireEvent.click(await screen.findByRole('button', { name: /Paracetamol/ }))
+    expect([before, holds()]).toEqual(['', PARACETAMOL.id])
     fireEvent.click(screen.getByRole('button', { name: 'Save stock received' }))
     expect(await screen.findByText(/Stock is not counted for this item yet/)).toBeTruthy()
     expect(receive).not.toHaveBeenCalled()

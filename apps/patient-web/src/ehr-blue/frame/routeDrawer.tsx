@@ -3,7 +3,7 @@ import { UNSAFE_LocationContext, useLocation, useNavigate, useNavigationType, ty
 import { Drawer } from '../../kasuwa/interactive'
 import { ConfirmSheet } from '../../kasuwa/parts'
 import { useAskBeforeLeaving } from '../departments/parts/askBeforeLeaving'
-import { useTypedIn } from './typedIn'
+import { useSavingIn, useTypedIn } from './typedIn'
 
 /**
  * Short forms and single records open in a side drawer over the page they were opened from (owner, 18 Nov 2026: "instead
@@ -110,7 +110,8 @@ export function AtLocation({ location, children }: { location: Location; childre
  * its Back arrow: the drawer closes instead). The page inside keeps its own address, buttons and messages.
  *
  * With something typed in it, every way out asks first (Escape, Close, a press beside it, Back, a link in it): Escape is an
- * everyday key for whoever works without a mouse, and one press took a whole note away.
+ * everyday key for whoever works without a mouse, and one press took a whole note away. So does it while something is being
+ * saved or sent, with or without a word typed: the answer would go unseen.
  */
 export function RouteDrawerPanel({ drawer, fallbackTitle, children }: { drawer: RouteDrawerState; fallbackTitle: string; children: ReactNode }) {
   const body = useRef<HTMLDivElement>(null)
@@ -129,19 +130,26 @@ export function RouteDrawerPanel({ drawer, fallbackTitle, children }: { drawer: 
     return () => watcher.disconnect()
   }, [fallbackTitle, drawer.drawn.key])
   const at = drawer.drawn.key
-  const typed = useTypedIn(body, !LOOKS_UP.test(drawer.drawn.pathname))
+  const keeps = !LOOKS_UP.test(drawer.drawn.pathname)
+  const [typed, typedNow] = useTypedIn(body, keeps)
+  const saving = useSavingIn(body, keeps)
   /** The way out that waits for the answer, and the one taken; each for the address it was asked at. */
   const [asked, setAsked] = useState<{ readonly at: string; readonly go: () => void } | null>(null)
   const [leaving, setLeaving] = useState<{ readonly at: string; readonly go: () => void } | null>(null)
   const ask = (go: () => void) => setAsked({ at, go })
-  useAskBeforeLeaving(typed && leaving?.at !== at, ask)
+  useAskBeforeLeaving((typed || saving) && leaving?.at !== at, ask)
+  // An answer is for that time alone: who comes back to the same address and writes again is asked again. Nor does a question wait
+  // for the next thing typed, where what it was about was saved or has gone meanwhile.
+  useEffect(() => { setLeaving(null) }, [at])
+  useEffect(() => { if (!typed && !saving) setAsked(null) }, [typed, saving])
   // Once nothing holds the page any more.
   useEffect(() => { leaving?.go() }, [leaving])
   return (<>
-    <Drawer open size="lg" onClose={() => { if (typed) ask(drawer.close); else drawer.close() }} title={title}>
+    <Drawer open size="lg" onClose={() => { if (typedNow() || saving) ask(drawer.close); else drawer.close() }} title={title}>
       <div ref={body} className="hid-route-drawer">{children}</div>
     </Drawer>
-    <ConfirmSheet open={asked?.at === at} onClose={() => setAsked(null)} title="Close without saving?" effect="What you typed here isn’t saved. It will be lost."
-      closeLabel="Keep writing" confirmLabel="Close without saving" destructive onConfirm={() => { setLeaving(asked); setAsked(null) }} />
+    <ConfirmSheet open={asked?.at === at} onClose={() => setAsked(null)} onConfirm={() => { setLeaving(asked); setAsked(null) }}
+      {...saving ? { title: 'Close before it’s finished?', effect: `This is being saved or sent now. ${typed ? 'It may still go through if you close. If it doesn’t, what you typed is lost.' : 'It may still go through if you close.'} Check before you do it again.`, closeLabel: 'Wait', confirmLabel: 'Close anyway' }
+        : { title: 'Close without saving?', effect: 'What you typed here will be lost.', closeLabel: 'Keep writing', confirmLabel: 'Close without saving', destructive: true }} />
   </>)
 }

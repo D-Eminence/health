@@ -48,3 +48,12 @@ export function focusLost(): boolean {
   return !(active instanceof HTMLElement) || active === document.body || !active.isConnected
     || (active instanceof HTMLButtonElement && active.disabled) || isLent(active)
 }
+
+/**
+ * For the moment an answer is asked for. What it returns says, once the answer is there, whether the person is still where
+ * they pressed, or nowhere: only then does the keyboard go on to the answer. Who went on meanwhile, and may be typing, stays.
+ */
+export function waitingHere(): () => boolean {
+  const from = document.activeElement
+  return () => document.activeElement === from || focusLost()
+}
