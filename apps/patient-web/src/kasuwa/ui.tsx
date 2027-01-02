@@ -56,7 +56,8 @@ export const TONE_DOT: Record<Tone, string> = {
   info: 'bg-info', violet: 'bg-violet', danger: 'bg-danger',
 }
 
-const BUTTON_BASE = 'inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium transition-[background,color,box-shadow] select-none disabled:opacity-45 disabled:pointer-events-none aria-disabled:opacity-45 aria-disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)] no-underline'
+// The words wrap and the button grows with them: at a large text size they would otherwise run out of it, over the next button.
+const BUTTON_BASE = 'inline-flex max-w-full items-center justify-center gap-2 text-center [overflow-wrap:anywhere] font-medium transition-[background,color,box-shadow] select-none disabled:opacity-45 disabled:pointer-events-none aria-disabled:opacity-45 aria-disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)] no-underline'
 const BUTTON_VARIANT = {
   primary: 'bg-primary-gradient text-white',
   dark: 'bg-contrast text-white hover:bg-contrast-hover',
@@ -66,10 +67,10 @@ const BUTTON_VARIANT = {
   danger: 'text-danger-ink hover:bg-danger-soft',
   destructive: 'bg-danger-fill text-white shadow-[var(--shadow-xs)] hover:bg-danger-fill-hover',
   // A text button ("Send a new code", "Use a different NIN"): its words' size, but never under 24px tall (WCAG 2.5.8).
-  link: 'text-brand-ink hover:underline underline-offset-4 !h-auto min-h-6 !px-0',
+  link: 'text-brand-ink hover:underline underline-offset-4 !h-auto min-h-6 !px-0 !py-0',
 } as const
 // 44px on phones (Fitts, WCAG 2.5.5), a little tighter where a pointer is precise.
-const BUTTON_SIZE = { sm: 'h-9 sm:h-8 px-3 text-[13px] rounded-sm', md: 'h-11 sm:h-10 px-4 text-sm rounded-md', lg: 'h-12 px-5 text-[15px] rounded-lg' } as const
+const BUTTON_SIZE = { sm: 'min-h-9 sm:min-h-8 px-3 py-1 text-[13px] rounded-sm', md: 'min-h-11 sm:min-h-10 px-4 py-1.5 text-sm rounded-md', lg: 'min-h-12 px-5 py-2 text-[15px] rounded-lg' } as const
 const ICON_SIZE = { sm: 'size-3.5', md: 'size-4', lg: 'size-[18px]' } as const
 export type ButtonVariant = keyof typeof BUTTON_VARIANT
 export type ButtonSize = keyof typeof BUTTON_SIZE
