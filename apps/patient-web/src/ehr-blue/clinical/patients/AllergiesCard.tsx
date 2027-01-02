@@ -1,6 +1,6 @@
 import { isHidApiError } from '@hid/http'
 import { AlertTriangle } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Badge, Button, Card, CardHeader, Field, Input, Select, type Tone } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
 import {
@@ -8,6 +8,7 @@ import {
   isNoKnownAllergy, type AllergySeverity, type RecordedAllergy,
 } from '../../../staff/allergies'
 import { refusalText } from '../../../staff/fieldProblem'
+import { focusLost } from '../../../pageFocus'
 import { NOT_A_SUBSTANCE, fromOldHealthIdWords, isNotASubstanceRefusal } from '../parts/allergyWarning'
 import type { Chart } from '../parts/chart'
 import { formatWhen } from '../parts/format'
@@ -192,16 +193,22 @@ export function AllergyLines({ allergies, lineClassName }: { allergies: Allergie
  */
 export function AllergiesCard({ chart }: { chart: Chart }) {
   const { state: allergies, reload } = useAllergies(chart)
-  // Said when a change was refused because the allergy changed since it was shown: above the list, since the row it is
-  // about may be gone once the list is read again, and only for the patient and facility it was said for. It takes focus
-  // (the form it came from has closed), each time it is said.
+  // Said when an allergy was marked as entered in error, or that was refused because it changed since it was shown: above
+  // the list, since the row it is about may be gone once the list is read again, and only for the patient and facility it
+  // was said for. It takes focus, each time it is said, where that went with the form it came from; whoever is in another
+  // box by then stays there, and hears it from a line that is always there.
   const scope = JSON.stringify([chart.facilityId, chart.patientId])
-  const [changed, setChanged] = useState<{ text: string; scope: string; seq: number } | null>(null)
+  const [changed, setChanged] = useState<{ text: string; done: boolean; scope: string; seq: number } | null>(null)
   const changedRef = useRef<HTMLParagraphElement>(null)
-  useLayoutEffect(() => { if (changed) changedRef.current?.focus() }, [changed])
-  /** After a change: the list read again; `said`, the allergy changed since it was shown, else nothing to say. */
-  const onChanged = (said?: string) => {
-    setChanged(current => said ? { text: said, scope, seq: (current?.seq ?? 0) + 1 } : null)
+  const [heard, setHeard] = useState<typeof changed>(null)
+  useLayoutEffect(() => {
+    if (!changed) return
+    if (focusLost()) changedRef.current?.focus()
+    else setHeard(changed)
+  }, [changed])
+  /** After a change: the list read again; `said`, what became of the allergy (`done`, it was marked), else nothing to say. */
+  const onChanged = (said?: string, done = false) => {
+    setChanged(current => said ? { text: said, done, scope, seq: (current?.seq ?? 0) + 1 } : null)
     reload()
   }
   if (allergies.status === 'hidden' && !allergies.refused) return null
@@ -209,8 +216,9 @@ export function AllergiesCard({ chart }: { chart: Chart }) {
     <Card aria-labelledby="allergies-card-title">
       <CardHeader as="h2" titleId="allergies-card-title" title="Allergies" icon={AlertTriangle} iconTone="danger" />
       {changed && changed.scope === scope ? (
-        <p key={changed.seq} ref={changedRef} tabIndex={-1} className="m-0 px-5 pb-3 text-sm font-medium text-danger-ink">{changed.text}</p>
+        <p key={changed.seq} ref={changedRef} tabIndex={-1} className={`m-0 px-5 pb-3 text-sm font-medium ${changed.done ? 'text-ink' : 'text-danger-ink'}`}>{changed.text}</p>
       ) : null}
+      <p role="status" className="sr-only">{changed && changed === heard && changed.scope === scope ? changed.text : ''}</p>
       {allergies.status !== 'shown' ? (
         <p className="m-0 px-5 py-4 text-sm text-ink">
           {allergies.status === 'loading' ? ALLERGIES_LOADING : CARD_NOT_SHOWN}
@@ -226,7 +234,7 @@ export function AllergiesCard({ chart }: { chart: Chart }) {
 }
 
 function AllergyLists({ chart, allergies, onChanged }: {
-  chart: Chart; allergies: Extract<AllergiesState, { status: 'shown' }>; onChanged: (said?: string) => void
+  chart: Chart; allergies: Extract<AllergiesState, { status: 'shown' }>; onChanged: (said?: string, done?: boolean) => void
 }) {
   // Adding and marking are offered only where the EHR serves them, to a role that records notes, with access to add.
   const records = allergies.recordedOffered && chart.canWrite && chart.can('ehr.note.write')
@@ -254,6 +262,19 @@ function AllergyLists({ chart, allergies, onChanged }: {
       {records ? <AddAllergy chart={chart} onAdded={() => onChanged()} /> : null}
     </div>
   )
+}
+
+/**
+ * The focus for a form that opens and closes in place: to its first box as it opens or refuses, and back on the button
+ * that opens it once it has gone (`ifLost`: only when the focus went with it). In the commit that draws them, so that a
+ * box and the error it points to arrive together.
+ */
+function useFormFocus() {
+  const [request, setRequest] = useState<{ id: string; ifLost: boolean } | null>(null)
+  useLayoutEffect(() => {
+    if (request && (!request.ifLost || focusLost())) document.getElementById(request.id)?.focus()
+  }, [request])
+  return (id: string, ifLost = false) => setRequest({ id, ifLost })
 }
 
 /** The heading of the allergies clinicians recorded, with its source badge: the chart's card and the emergency summary alike. */
@@ -321,13 +342,16 @@ export function RecordedAllergyFacts({ item }: {
 }
 
 function RecordedRow({ chart, item, canMark, onChanged }: {
-  chart: Chart; item: RecordedAllergy; canMark: boolean; onChanged: (said?: string) => void
+  chart: Chart; item: RecordedAllergy; canMark: boolean; onChanged: (said?: string, done?: boolean) => void
 }) {
   const [marking, setMarking] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<ReactNode>('')
   const reasonId = useId()
+  const reasonErrorId = `${reasonId}-error`
+  const markId = `${reasonId}-mark`
+  const focus = useFormFocus()
 
   async function mark(event: FormEvent) {
     event.preventDefault()
@@ -335,6 +359,7 @@ function RecordedRow({ chart, item, canMark, onChanged }: {
     const trimmed = reason.trim()
     if (trimmed.length < REASON_MIN) {
       setError('Say why this allergy was recorded in error.')
+      focus(reasonId)
       return
     }
     setBusy(true)
@@ -344,7 +369,7 @@ function RecordedRow({ chart, item, canMark, onChanged }: {
       await staffApi.markAllergyEnteredInError(chart.facilityId, chart.patientId, item.id,
         { expectedRowVersion: item.rowVersion, reason: trimmed })
       setMarking(false)
-      onChanged()
+      onChanged(`The allergy to ${item.substance} was marked as entered in error.`, true)
     } catch (caught) {
       if (allergyChangedSinceShown(caught)) {
         // Not the allergy shown any more: the same version sent again would be refused every time. The form closes (what
@@ -354,7 +379,8 @@ function RecordedRow({ chart, item, canMark, onChanged }: {
         onChanged(allergyChangedText(item.substance, allergyAlreadyEnteredInError(caught)))
         return
       }
-      setError(refusalText(caught, 'The allergy could not be marked as entered in error. Please try again.'))
+      // Said as it comes: the focus is on the button. A missing reason is read out at its box instead.
+      setError(<span role="alert">{refusalText(caught, 'The allergy could not be marked as entered in error. Please try again.')}</span>)
     } finally {
       setBusy(false)
     }
@@ -364,16 +390,17 @@ function RecordedRow({ chart, item, canMark, onChanged }: {
     <li className="rounded-md border border-line px-3 py-2">
       <RecordedAllergyFacts item={{ ...item, recordedOn: item.createdAt }} />
       {canMark && !marking ? (
-        <Button size="sm" variant="ghost" className="mt-1" onClick={() => { setMarking(true); setError('') }}>Mark as entered in error</Button>
+        <Button id={markId} size="sm" variant="ghost" className="mt-1" onClick={() => { setMarking(true); setError(''); focus(reasonId) }}>Mark as entered in error</Button>
       ) : null}
       {canMark && marking ? (
         <form className="mt-2 flex flex-col gap-2" onSubmit={event => void mark(event)}>
-          <Field label="Why was this recorded in error?" htmlFor={reasonId} error={error || undefined}>
-            <Input id={reasonId} value={reason} maxLength={REASON_LIMIT} onChange={event => setReason(event.target.value)} />
+          <Field label="Why was this recorded in error?" htmlFor={reasonId} error={error || undefined} errorId={reasonErrorId}>
+            <Input id={reasonId} value={reason} maxLength={REASON_LIMIT} onChange={event => setReason(event.target.value)}
+              aria-invalid={error ? true : undefined} aria-describedby={error ? reasonErrorId : undefined} />
           </Field>
           <div className="flex gap-2">
             <Button type="submit" size="sm" variant="danger" aria-busy={busy || undefined} aria-disabled={busy || undefined}>Mark as entered in error</Button>
-            <Button size="sm" variant="ghost" onClick={() => { setMarking(false); setReason(''); setError('') }}>Cancel</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setMarking(false); setReason(''); setError(''); focus(markId, true) }}>Cancel</Button>
           </div>
         </form>
       ) : null}
@@ -390,20 +417,15 @@ function AddAllergy({ chart, onAdded }: { chart: Chart; onAdded: () => void }) {
   const [busy, setBusy] = useState(false)
   const [added, setAdded] = useState('')
   const key = useRef<{ signature: string; value: string } | null>(null)
-  // The field to move focus to once its error is drawn, so it is read out with the error it points to.
-  const [focusRequest, setFocusRequest] = useState<{ id: string } | null>(null)
+  const focus = useFormFocus()
   const substanceId = useId()
+  const addId = `${substanceId}-add`
   const reactionId = useId()
   const severityId = useId()
   const substanceErrorId = `${substanceId}-error`
   const reactionHintId = `${reactionId}-hint`
   const severityHintId = `${severityId}-hint`
   const severityErrorId = `${severityId}-error`
-
-  // In the commit that draws the error, so focus and the error it points to arrive together.
-  useLayoutEffect(() => {
-    if (focusRequest) document.getElementById(focusRequest.id)?.focus()
-  }, [focusRequest])
 
   async function add(event: FormEvent) {
     event.preventDefault()
@@ -416,7 +438,7 @@ function AddAllergy({ chart, onAdded }: { chart: Chart; onAdded: () => void }) {
     if (!input.severity) problems.severity = 'Choose how severe the reaction is, or “Severity not known”.'
     setErrors(problems)
     if (problems.substance || problems.severity) {
-      setFocusRequest({ id: problems.substance ? substanceId : severityId })
+      focus(problems.substance ? substanceId : severityId)
       return
     }
     // One Idempotency-Key per attempt: the same allergy sent again is the same record.
@@ -434,12 +456,13 @@ function AddAllergy({ chart, onAdded }: { chart: Chart; onAdded: () => void }) {
       setSeverity('')
       setOpen(false)
       setAdded(`Allergy to ${input.substance} recorded.`)
+      focus(addId, true)
       onAdded()
     } catch (caught) {
       if (isNotASubstanceRefusal(caught)) {
         // The EHR's own list may hold a phrase this page's copy does not: its words, said at the field, never its detail.
         setErrors({ substance: NOT_A_SUBSTANCE })
-        setFocusRequest({ id: substanceId })
+        focus(substanceId)
       } else {
         setErrors({ form: refusalText(caught, 'The allergy could not be recorded. Please try again.') })
       }
@@ -451,7 +474,7 @@ function AddAllergy({ chart, onAdded }: { chart: Chart; onAdded: () => void }) {
   return (
     <div>
       <div role="status">{added ? <p className="m-0 text-sm text-success-ink">{added}</p> : null}</div>
-      {!open ? <Button size="sm" variant="secondary" onClick={() => { setOpen(true); setAdded('') }}>Add allergy</Button> : (
+      {!open ? <Button id={addId} size="sm" variant="secondary" onClick={() => { setOpen(true); setAdded(''); focus(substanceId) }}>Add allergy</Button> : (
         <form className="flex flex-col gap-3" onSubmit={event => void add(event)} aria-label="Add allergy">
           <Field label="Medicine or substance" htmlFor={substanceId} error={errors.substance} errorId={substanceErrorId}>
             <Input id={substanceId} value={substance} maxLength={SUBSTANCE_LIMIT} onChange={event => setSubstance(event.target.value)}
@@ -471,7 +494,7 @@ function AddAllergy({ chart, onAdded }: { chart: Chart; onAdded: () => void }) {
           {errors.form ? <p className="m-0 text-sm font-medium text-danger-ink" role="alert">{errors.form}</p> : null}
           <div className="flex gap-2">
             <Button type="submit" size="sm" variant="primary" aria-busy={busy || undefined} aria-disabled={busy || undefined}>Record allergy</Button>
-            <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setErrors({}) }}>Cancel</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setErrors({}); focus(addId, true) }}>Cancel</Button>
           </div>
         </form>
       )}

@@ -1,6 +1,7 @@
 import '@hid/ui/ehr.css'
 import './frame/frame.css'
 import { useLayoutEffect } from 'react'
+import { ToastProvider } from '../kasuwa/toast'
 import { useStaff } from '../staff/App'
 import { facilityChoiceNeeded } from '../staff/facilitySelection'
 import { BlueFrame } from './frame/BlueFrame'
@@ -30,5 +31,6 @@ export default function EhrBlueApp() {
       </div>
     )
   }
-  return <RoleViewProvider><BlueFrame /></RoleViewProvider>
+  // Around the frame, so what a page says it saved shows over an open drawer and can be read beside one.
+  return <ToastProvider connection={false}><RoleViewProvider><BlueFrame /></RoleViewProvider></ToastProvider>
 }

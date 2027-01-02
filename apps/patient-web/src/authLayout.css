@@ -398,7 +398,8 @@
 @property --auth-y { syntax: '<percentage>'; inherits: false; initial-value: 40%; }
 @keyframes auth-drift { from { --auth-x: 22%; --auth-y: 34%; } to { --auth-x: 40%; --auth-y: 58%; } }
 
-.auth-columns { display: grid; min-height: 100svh; }
+/* minmax(0, …): a long line breaks instead of making the card wider than the screen, where its right side can't be reached. */
+.auth-columns { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 100svh; }
 @media (min-width: 1024px) { .auth-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 
 .auth-aside { display: none; flex-direction: column; padding: 32px 48px; }

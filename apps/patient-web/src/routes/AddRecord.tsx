@@ -156,6 +156,10 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
   const [places, setPlaces] = useState<string[]>([])
   const camera = useRef<HTMLInputElement>(null)
   const upload = useRef<HTMLInputElement>(null)
+  const uploadButton = useRef<HTMLButtonElement>(null)
+  const pickedList = useRef<HTMLUListElement>(null)
+  /** What was added or taken away, said once. */
+  const [filesSaid, setFilesSaid] = useState('')
   const example = KINDS.find(k => k.value === kind)?.example ?? 'What it was'
   // Once the Save is answered: the entry, and how far each photo or file has gone under it.
   const [saved, setSaved] = useState<Saved | null>(null)
@@ -205,7 +209,7 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
     const chosen = Array.from(list)
     preparingNow.current = true
     setPreparing(true)
-    setProblem(null)
+    setProblem(null); setFilesSaid('')
     let said: string | null = null
     const next: Array<{ id: string; file: File }> = []
     try {
@@ -232,16 +236,27 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
       return { id, file, preview }
     })
     setFiles(current => [...current, ...ready])
+    if (ready.length > 0) setFilesSaid(ready.length === 1 ? `${ready[0]!.file.name} added` : `${ready.length} files added`)
     setProblem(said)
     setPreparing(false)
   }
-  const remove = (id: string) => setFiles(current => current.filter(item => {
-    if (item.id === id && item.preview) { URL.revokeObjectURL(item.preview); urls.current.delete(item.preview) }
-    return item.id !== id
-  }))
+  const remove = (id: string) => {
+    const at = files.findIndex(item => item.id === id)
+    setFiles(current => current.filter(item => {
+      if (item.id === id && item.preview) { URL.revokeObjectURL(item.preview); urls.current.delete(item.preview) }
+      return item.id !== id
+    }))
+    // With how many are left: one named like it, removed next, is heard too.
+    setFilesSaid(`${files[at]?.file.name ?? 'File'} removed, ${files.length === 1 ? 'no files' : files.length === 2 ? '1 file' : `${files.length - 1} files`} left`)
+    // Its Remove is gone with it: on to the next file's, or to the last one's, or to where another is picked.
+    focusAfter(() => {
+      const left = pickedList.current?.querySelectorAll('button')
+      return left?.[Math.min(at, left.length - 1)] ?? uploadButton.current
+    })
+  }
   const reset = () => {
     files.forEach(item => { if (item.preview) { URL.revokeObjectURL(item.preview); urls.current.delete(item.preview) } })
-    setKind('visit'); setTitle(''); setFacility(''); setWhen(today()); setNotes(''); setFiles([]); setProblem(null); setNotSaved(null); setTitleProblem(false)
+    setKind('visit'); setTitle(''); setFacility(''); setWhen(today()); setNotes(''); setFiles([]); setFilesSaid(''); setProblem(null); setNotSaved(null); setTitleProblem(false)
     setSaved(null); setSending({}); setRetrying(false)
     entryKey.current = null; fileKeys.current = new Map()
   }
@@ -307,7 +322,7 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
       : when < '1900-01-01' ? 'Type the year in full, like 2026.' : ''
     if (dayProblem) { setWhenProblem(dayProblem); document.getElementById('own-record-when')?.focus(); return }
     const entry: OwnRecordInput = { kind, title: title.trim(), facilityName: facility.trim() || null, occurredOn: when, notes: notes.trim() || null }
-    setProblem(null)
+    setProblem(null); setFilesSaid('')
     // Production's edge refuses a body over 8000 bytes: one that would be is not sent at all (api.addOwnRecord checks again).
     if (jsonBodyBytes(entry) > EDGE_BODY_MAX_BYTES) {
       setNotSaved({ title: NOT_ADDED, message: TOO_LONG })
@@ -430,7 +445,7 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
             <button type="button" onClick={() => camera.current?.click()} disabled={files.length >= MAX_FILES || busy || locked || preparing}
               className="flex h-20 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface text-[13px] font-medium text-ink hover:border-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-50">
               <Camera className="size-5 text-brand" aria-hidden />Take a photo</button>
-            <button type="button" onClick={() => upload.current?.click()} disabled={files.length >= MAX_FILES || busy || locked || preparing}
+            <button ref={uploadButton} type="button" onClick={() => upload.current?.click()} disabled={files.length >= MAX_FILES || busy || locked || preparing}
               className="flex h-20 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface text-[13px] font-medium text-ink hover:border-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-50">
               <Upload className="size-5 text-brand" aria-hidden />Upload a file</button>
           </div>
@@ -438,7 +453,8 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
           <input ref={upload} type="file" accept={UPLOAD_TYPES} multiple className="sr-only" tabIndex={-1} aria-hidden="true" onChange={e => { void add(e.target.files); e.target.value = '' }} />
           <p className="m-0 mt-1.5 text-[12px] text-ink-3">Up to {MAX_FILES} photos (JPEG or PNG) or PDFs, 10 MB each, and {DAILY_FILES} a day. A photo of a result slip or prescription works well. Where a photo was taken and the camera’s details are removed before it’s sent.</p>
           {problem && <p role="alert" className="m-0 mt-2 text-[13px] font-medium text-danger-ink">{problem}</p>}
-          {files.length > 0 && <ul className="m-0 mt-3 grid list-none grid-cols-1 gap-2 p-0">
+          <p role="status" className="sr-only">{filesSaid}</p>
+          {files.length > 0 && <ul ref={pickedList} className="m-0 mt-3 grid list-none grid-cols-1 gap-2 p-0">
             {files.map(item => <li key={item.id} className="flex items-center gap-3 rounded-xl bg-surface p-2 ring-1 ring-line">
               {item.preview ? <img src={item.preview} alt="" className="size-12 shrink-0 rounded-lg object-cover" />
                 : <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger-ink"><FileText className="size-5" aria-hidden /></span>}

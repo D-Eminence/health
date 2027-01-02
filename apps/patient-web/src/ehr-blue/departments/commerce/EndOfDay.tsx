@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Banknote, BadgeCheck, CreditCard, Globe, Landmark, Store } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader, SectionHeader, StatCard, StatGroup, Textarea, cx, type Icon } from '../../../kasuwa/ui'
 import { ConfirmSheet, FormActions, LoadingRows } from '../../../kasuwa/parts'
+import { useRadioKeys } from '../../../kasuwa/useRadioKeys'
 import { useToast } from '../../../kasuwa/toast'
 import { useDeptAccess } from '../parts/access'
 import { commerce, isLostAnswer, METHOD_LABEL, type CommerceResult, type DayCloseBy, type ListPage, type PaymentSettings, type RecordedMethod, type Shift, type Till } from './api'
@@ -233,6 +234,7 @@ function TillDays({ tills, canManage, ownDay }: { readonly tills: readonly Till[
   const { facilityId, permissions } = useDeptAccess()
   const [round, setRound] = useState(0)
   const [picked, setPicked] = useState<string | null>(tills.length === 1 ? tills[0]!.id : null)
+  const radio = useRadioKeys(tills.map(entry => entry.id), picked, setPicked)
   const open = useCommerceRead<ListPage<Shift>>(canManage && facilityId ? `shifts-open:${facilityId}:${round}` : null,
     signal => commerce.shifts(facilityId!, { status: 'open' }, signal))
   useTabReturn(open.reload)
@@ -254,10 +256,10 @@ function TillDays({ tills, canManage, ownDay }: { readonly tills: readonly Till[
       {canManage && open.status === 'error' && open.data === null ? <Alert intent="error" size="sm" title="Couldn’t check which tills are open"
         action={<Button size="sm" onClick={open.reload}>Try again</Button>}>{open.error}</Alert> : null}
       {ownDay ? <div role="radiogroup" aria-labelledby="eod-tills" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-2">
-        {tills.map(entry => {
+        {tills.map((entry, index) => {
           const on = entry.id === picked
           const { line, badge } = state(entry)
-          return <button key={entry.id} type="button" role="radio" aria-checked={on} onClick={() => setPicked(entry.id)}
+          return <button key={entry.id} {...radio(index)} type="button" role="radio" aria-checked={on} onClick={() => setPicked(entry.id)}
             className={cx('flex min-h-[44px] cursor-pointer items-start justify-between gap-3 rounded-xl border-0 bg-surface px-4 py-3 text-left ring-1 ring-inset',
               on ? 'ring-2 ring-brand' : 'ring-line hover:ring-line-strong')}>
             <span className="min-w-0">
@@ -318,6 +320,7 @@ function OpenTheDay({ of, again, onOpened }: { readonly of: DayOf; readonly agai
   const keyFor = useAttemptKey()
   const stillUnsure = useStillUnsure()
   const toast = useToast()
+  const focus = useFocusById()
   const opening = text.trim() === '' ? 0 : parseNaira(text)
   const error = opening === null ? amountWords(text, 'Type an amount like 20,000 or 0.') : opening > CASH_MAX_KOBO ? CASH_TOO_MUCH : null
   const errorShown = (tried ? error : null) ?? (refused ? NOT_ACCEPTED : null)
@@ -325,7 +328,8 @@ function OpenTheDay({ of, again, onOpened }: { readonly of: DayOf; readonly agai
 
   async function open() {
     setTried(true)
-    if (!facilityId || busy || opening === null || error) return
+    if (!facilityId || busy) return
+    if (opening === null || error) { focus(`${ids}-open`); return }
     setBusy(true); setProblem(null); setRefused(false); setLost(false)
     again.working.current = true
     const key = keyFor(String(opening))
@@ -380,7 +384,6 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
   /** The box the server refused, until it is typed in again. */
   const [refused, setRefused] = useState<'counted' | 'note' | null>(null)
   const keyFor = useAttemptKey()
-  const toast = useToast()
   const focus = useFocusById()
   // A day that changed under the confirmation is counted against the new amount first.
   useEffect(() => { if (movedFrom !== null) setAsking(false) }, [movedFrom])
@@ -434,11 +437,7 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
     const now = read?.result
     again.working.current = false
     setBusy(false); setAsking(false); setLost(waiting() && !now?.ok)
-    if (result.ok) {
-      toast.success({ title: 'Day closed', message: differenceText(result.data.differenceKobo ?? difference ?? 0) })
-      onClosed(result.data)
-      return
-    }
+    if (result.ok) { onClosed(result.data); return }
     if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
     const box = namesField(result, 'countedCashKobo') ? 'counted' : namesField(result, 'note') ? 'note' : null
     setRefused(box)

@@ -47,6 +47,8 @@ export interface Switcher {
   readonly avatar?: ReactNode
   /** What the switcher opens (other facilities, a link to the profile); none makes it a plain card. */
   readonly menu?: (close: () => void) => ReactNode
+  /** Why the last switch failed, shown under it on the phone Menu page (the page itself is hidden there). */
+  readonly problem?: ReactNode
 }
 
 /**
@@ -219,7 +221,7 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
     </div>
     {rail ? null : sidebarTop}
     <div className={cx('relative pt-2 pb-2', rail ? 'flex justify-center px-2' : 'px-3')}>
-      <button ref={switcherButton} type="button" onClick={() => switcher.menu && setSwitching(v => !v)} aria-expanded={switcher.menu ? switching : undefined}
+      <button ref={switcherButton} id="hid-switcher" type="button" onClick={() => switcher.menu && setSwitching(v => !v)} aria-expanded={switcher.menu ? switching : undefined}
         aria-controls={switcher.menu && switching ? switcherId : undefined} disabled={!switcher.menu}
         title={rail ? `${switcher.name} · ${switcher.subtitle}` : undefined}
         className={cx('flex items-center gap-3 rounded-xl border-0 bg-transparent text-left', rail ? 'p-1' : 'w-full p-2', switcher.menu && 'cursor-pointer hover:bg-hover', !switcher.menu && 'cursor-default')}>
@@ -276,29 +278,31 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
     </div>
   </div>
 
-  const row = 'flex min-h-14 items-center gap-3.5 px-4 py-2.5 text-[15px] font-medium text-ink no-underline hover:bg-hover'
+  // The names may go on to a second line, and what stands around them keeps its size (px): with enlarged text they have the room.
+  const row = 'flex min-h-14 items-center gap-[14px] px-[16px] py-2.5 text-[15px] font-medium text-ink no-underline hover:bg-hover'
   const menuPage = <div data-hid-menu-page className="mx-auto flex max-w-xl flex-col gap-5 pb-4">
     <div className="flex items-center justify-between"><h1 ref={menuHeading} tabIndex={-1} className="m-0 text-title-1 text-ink outline-none">Menu</h1>
       <button type="button" onClick={closeMenu} aria-label="Close menu" className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-2 ring-1 ring-line-control ring-inset"><X className="size-5" /></button></div>
     <div className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
-      <div className="flex items-center gap-3.5 px-4 py-4">{switcher.avatar ?? <Avatar name={switcher.name} />}
-        <div className="min-w-0 flex-1"><p className="m-0 truncate text-[16px] font-semibold text-ink">{switcher.name}</p><p className="m-0 truncate text-[13px] text-ink-3">{switcher.subtitle}</p></div></div>
+      <div className="flex items-center gap-[14px] px-[16px] py-4">{switcher.avatar ?? <Avatar name={switcher.name} />}
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><p className="m-0 text-[16px] font-semibold text-ink">{switcher.name}</p><p className="m-0 text-[13px] text-ink-3">{switcher.subtitle}</p></div></div>
       {switcher.menu && <div className="border-t border-line p-1.5">{switcher.menu(() => undefined)}</div>}
     </div>
+    {switcher.problem}
     {nav.map((group, i) => <div key={group.title ?? i}>
       {group.title && <p className="m-0 px-1 pb-2 text-[13px] font-medium text-ink-3">{group.title}</p>}
       <ul className="m-0 list-none divide-y divide-line overflow-hidden rounded-2xl bg-surface p-0 ring-1 ring-line">
         {group.items.map(item => <li key={item.to}><Link to={item.to} state={MENU_STATE} className={row}>
-          <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-tray text-ink-2"><item.icon className="size-[18px]" aria-hidden /></span>
-          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+          <span className="inline-flex size-[36px] shrink-0 items-center justify-center rounded-lg bg-tray text-ink-2"><item.icon className="size-[18px]" aria-hidden /></span>
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{item.label}</span>
           {item.badge ? badge(item.badge) : null}
-          <ChevronRight className="size-4 shrink-0 text-ink-3" aria-hidden /></Link></li>)}
+          <ChevronRight className="size-[16px] shrink-0 text-ink-3" aria-hidden /></Link></li>)}
       </ul>
     </div>)}
     <ThemeSwitch />
-    <div className="flex items-center gap-3 rounded-2xl bg-surface px-4 py-3 ring-1 ring-line">
+    <div className="flex flex-wrap items-center gap-[12px] rounded-2xl bg-surface px-[16px] py-3 ring-1 ring-line">
       {person.avatar ?? <Avatar name={person.name} size="sm" />}
-      <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-medium text-ink">{person.name}</span><span className="block truncate text-[13px] text-ink-3">{person.detail}</span></span>
+      <span className="min-w-0 flex-[1_1_4.5rem] [overflow-wrap:anywhere]"><span className="block text-[15px] font-medium text-ink">{person.name}</span><span className="block text-[13px] text-ink-3">{person.detail}</span></span>
       {/* Busy while it runs, and still holding focus (aria-disabled: a disabled button drops focus to the page). */}
       <button type="button" onClick={() => { if (!signingOut) onSignOut() }} aria-disabled={signingOut || undefined} aria-busy={signingOut || undefined}
         className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border-0 bg-transparent px-3.5 text-[14px] font-medium text-danger-ink ring-1 ring-line ring-inset hover:bg-danger-soft aria-disabled:cursor-default aria-disabled:opacity-60"><LogOut className="size-4" aria-hidden />{signingOut ? 'Signing out…' : 'Sign out'}</button>

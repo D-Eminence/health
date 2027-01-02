@@ -9,21 +9,27 @@ import { focusOnWrapper } from '../wrapperFocus'
  * moves focus to the element `find` returns once the render showing the outcome
  * has committed, and only when focus was lost there (or fell to a wrapper
  * around it, as a second tap on the busy button leaves it: focusOnWrapper):
- * focus the person moved elsewhere in the meantime stays where it is.
+ * focus the person moved elsewhere in the meantime stays where it is. A button
+ * that is on again once the outcome is there may have kept the focus, as some
+ * browsers leave it there: for one, give `here`, a waitingHere() (pageFocus.ts)
+ * taken as it was pressed.
  */
 export function useActionFocus() {
-  const target = useRef<(() => HTMLElement | null) | null>(null)
+  const target = useRef<{ find: () => HTMLElement | null; here: () => boolean } | null>(null)
   const [request, setRequest] = useState(0)
   // In the commit that shows the outcome, not an effect a task later: a check
   // made as soon as it is shown finds the focus moved.
   useLayoutEffect(() => {
-    const find = target.current
+    const asked = target.current
     target.current = null
-    const element = find?.()
-    if (element?.isConnected && (focusLost() || focusOnWrapper(element))) element.focus()
+    const element = asked?.find()
+    if (asked && element?.isConnected && (asked.here() || focusOnWrapper(element))) element.focus()
   }, [request])
-  return useCallback((find: () => HTMLElement | null) => { target.current = find; setRequest(value => value + 1) }, [])
+  return useCallback((find: () => HTMLElement | null, here: () => boolean = focusLost) => { target.current = { find, here }; setRequest(value => value + 1) }, [])
 }
+
+/** Whether the button just pressed was pressed with the keyboard, not with a finger or the mouse. */
+export const withKeys = () => document.activeElement?.matches(':focus-visible') === true
 
 /**
  * Keyboard focus after 'Try again' (PR-04), which the loading state replaces.

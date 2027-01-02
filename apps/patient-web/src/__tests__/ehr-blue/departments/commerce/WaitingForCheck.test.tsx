@@ -149,13 +149,13 @@ describe('a transfer waiting for its check', () => {
     commerceApi.bill = async () => ok(waiting())
     const { unmount } = renderDept(<Payments />)
     fireEvent.click(await screen.findByRole('button', { name: /^Waiting for check/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Open bill' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Open bill/ }))
     expect((await screen.findByRole('dialog')).textContent).toContain('An administrator or a billing officer')
     unmount()
     as(OFFICER)
     renderDept(<Payments />)
     fireEvent.click(await screen.findByRole('button', { name: /^Waiting for check/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Open bill' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Open bill/ }))
     const drawer = await screen.findByRole('dialog')
     expect(drawer.textContent).toContain('Check the facility’s bank account')
     expect(within(drawer).getByRole('button', { name: 'Confirm transfer' })).toBeTruthy()
@@ -178,11 +178,11 @@ describe('a counter sale whose payment was given back', () => {
     renderDept(<Payments />)
     const card = (await screen.findByText('Counter sale')).closest('li')!
     expect(within(card).getAllByText('Refunded').length).toBeGreaterThan(0)
-    expect(within(card).queryByRole('button', { name: 'Take payment' })).toBeNull()
+    expect(within(card).queryByRole('button', { name: /^Take payment/ })).toBeNull()
     expect(card.textContent).toContain('Don’t ask for payment again')
     expect(card.textContent).not.toMatch(/Due₦|Unpaid/)
     expect(screen.getByRole('button', { name: /^To pay/ }).textContent).toBe('To pay0')
-    fireEvent.click(within(card).getByRole('button', { name: 'Open bill' }))
+    fireEvent.click(within(card).getByRole('button', { name: /^Open bill/ }))
     const drawer = await screen.findByRole('dialog')
     expect(within(drawer).queryByRole('button', { name: 'Take payment' })).toBeNull()
     expect(within(drawer).getByRole('button', { name: 'Cancel bill' })).toBeTruthy()
@@ -197,7 +197,7 @@ describe('a counter sale whose payment was given back', () => {
     commerceApi.bills = async () => ok({ items: [kept, mistake], nextPage: null })
     renderDept(<Payments />)
     expect(await screen.findByText('Part kept')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: 'Take payment' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: /^Take payment/ })).toHaveLength(2)
   })
 
   it('says so in the payment drawer instead of asking for the money', async () => {
@@ -636,14 +636,14 @@ describe('a payment whose answer was lost', () => {
     commerceApi.bill = async () => online ? ok(other) : lost()
     commerceApi.recordPayment = async () => { online = false; return lost() }
     renderDept(<Payments />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Take payment' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Take payment/ }))
     await send('2000')
     await screen.findByText(/We don’t know yet if this payment was saved/)
     closeDrawer()
-    const card = screen.getByRole('button', { name: 'Open bill' }).closest('li')!
+    const card = screen.getByRole('button', { name: /^Open bill/ }).closest('li')!
     expect(card.textContent).toContain('We don’t know yet if the last payment was saved')
     online = true
-    fireEvent.click(screen.getByRole('button', { name: 'Open bill' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Open bill/ }))
     await waitFor(() => expect(card.textContent).not.toContain('We don’t know yet'))
   })
 })
@@ -907,8 +907,8 @@ describe('where the keyboard is while a payment is sent and not saved', () => {
   })
 })
 
-describe('the note that a payment was recorded', () => {
-  it('names its bill and shows with Paid, never late over the next customer once the drawer is closed', async () => {
+describe('a payment recorded', () => {
+  it('is said by the drawer itself: no note over it says it again, nor over the next customer’s', async () => {
     const both = unpaidBill({ status: 'paid', dueKobo: 0, paidKobo: 650000, version: 6, payments: [transfer({ method: 'cash', reference: null, status: 'recorded' })] })
     let come!: () => void
     commerceApi.bill = async () => ok(unpaidBill())
@@ -919,10 +919,8 @@ describe('the note that a payment was recorded', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
     await waitFor(() => expect(come).toBeTruthy())
     // The receipt has not come yet.
-    const note = screen.getByText('Payment recorded').closest('[role]')!
-    expect(note.textContent).toContain('Bill B-000412')
-    fireEvent.click(within(note as HTMLElement).getByRole('button'))
-    await waitFor(() => expect(screen.queryByText('Payment recorded')).toBeNull())
+    expect(screen.getByRole('dialog', { name: 'Paid' }).textContent).toContain('B-000412')
+    expect(screen.queryByText('Payment recorded')).toBeNull()
     letPaidBeRead()
     closeDrawer()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -966,7 +964,7 @@ describe('an action on a bill, with the answer lost', () => {
     commerceApi.bills = async () => ok({ items: [bill], nextPage: null })
     renderDept(<Payments />)
     if (tab) fireEvent.click(await screen.findByRole('button', { name: tab }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Open bill' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Open bill/ }))
   }
   async function refund() {
     fireEvent.click(await screen.findByRole('button', { name: /^Cancel or refund/ }))
@@ -1108,7 +1106,7 @@ describe('where the keyboard goes as the payment drawer closes in Payments', () 
     commerceApi.bill = async () => ok(unpaidBill())
     commerceApi.recordPayment = async () => ok(answer)
     renderDept(<Payments />)
-    const take = await screen.findByRole('button', { name: 'Take payment' })
+    const take = await screen.findByRole('button', { name: /^Take payment/ })
     take.focus()
     fireEvent.click(take)
     fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
@@ -1121,12 +1119,12 @@ describe('where the keyboard goes as the payment drawer closes in Payments', () 
 
   it('to the page’s heading once the bill is paid in full, as its card has left To pay', async () => {
     await payOnList(unpaidBill({ status: 'paid', dueKobo: 0, paidKobo: 650000, version: 6, payments: recorded(650000) }))
-    expect(screen.queryByRole('button', { name: 'Take payment' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Take payment/ })).toBeNull()
     expect(document.activeElement?.textContent).toBe('Payments')
   })
 
   it('back to that bill’s button after a part payment', async () => {
     await payOnList(unpaidBill({ status: 'part_paid', dueKobo: 450000, paidKobo: 200000, version: 6, payments: recorded(200000) }))
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Take payment' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Take payment/ }))
   })
 })

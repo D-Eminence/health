@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { ToastProvider } from '../../../../kasuwa/toast'
 import { Sell } from '../../../../ehr-blue/departments/pharmacy/Sell'
 import { Sales } from '../../../../ehr-blue/departments/pharmacy/Sales'
@@ -248,6 +248,97 @@ describe('a payment just answered whose receipt is slow', () => {
     letPaidBeRead()
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(await screen.findByRole('button', { name: 'Handed over' })).toBeTruthy()
+  })
+})
+
+describe('a sale handed over', () => {
+  it('is said once, and the keyboard goes on from the sale’s title: the button is gone', async () => {
+    session.rest = `sale-${first}`
+    commerceApi.bill = async () => ok(paid())
+    commerceApi.handOverSale = async () => ok({ handedOverAt: '2026-11-26T09:10:00Z', bill: paid({ version: 3, handedOverAt: '2026-11-26T09:10:00Z' }) })
+    renderDept(<ToastProvider><Sales /></ToastProvider>)
+    const hand = await screen.findByRole('button', { name: 'Handed over' })
+    hand.focus()
+    fireEvent.click(hand)
+    expect((await screen.findByText('Bill B-000600', { selector: '[role=status] *' })).closest('[role=status]')!.textContent).toContain('Handed over')
+    await waitFor(() => expect(document.activeElement?.id).toBe('sale-title'))
+  })
+})
+
+describe('what a search of the sales found', () => {
+  it('is said, with how many sales, once the typing stops', async () => {
+    session.rest = ''
+    commerceApi.bills = async (...args: never[]) => ok({ items: (args[1] as unknown as { q?: string }).q ? [second()] : [sale(), second()], nextPage: null })
+    renderDept(<Sales />)
+    await screen.findByText('First Customer')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'second' } })
+    expect(await screen.findByText('1 sale', { selector: '[role=status]' })).toBeTruthy()
+  })
+})
+
+describe('what a search on Sell found', () => {
+  const said = (words: string | RegExp) => screen.findByText(words, { selector: '[role=status]' })
+
+  it('is said once the typing stops, and not again as the item is added and the box is empty', async () => {
+    commerceApi.catalogueItems = async (...args: never[]) => ok({ items: (args[1] as unknown as { q?: string }).q === 'zzz' ? [] : [PARACETAMOL], nextPage: null })
+    renderDept(<Sell />)
+    await screen.findByRole('button', { name: /^Add: Paracetamol 500 mg/ })
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'zzz' } })
+    expect(await said('Nothing called “zzz”')).toBeTruthy()
+    fireEvent.change(search, { target: { value: 'para' } })
+    expect(await said('1 item')).toBeTruthy()
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(await said(/^Added Paracetamol 500 mg/)).toBeTruthy()
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1000)) })
+    expect(screen.queryByText('1 item', { selector: '[role=status]' })).toBeNull()
+  })
+})
+
+describe('a search on Sell answered by Enter', () => {
+  it('is answered in the same words as the search itself, and once', async () => {
+    const other = { ...PARACETAMOL, id: 'item-para-2', name: 'Paracetamol syrup', strength: null }
+    commerceApi.catalogueItems = async (...args: never[]) => ok({ items: (args[1] as unknown as { q?: string }).q === 'zzz' ? [] : [PARACETAMOL, other], nextPage: null })
+    renderDept(<Sell />)
+    await screen.findByRole('button', { name: /^Add: Paracetamol syrup/ })
+    const search = screen.getByRole('searchbox')
+    const heard = () => screen.getAllByRole('status').map(line => line.textContent).filter(Boolean)
+    fireEvent.change(search, { target: { value: 'para' } })
+    await waitFor(() => expect(heard()).toEqual(['2 items']), { timeout: 3000 })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(heard()).toEqual(['2 items. Tap the one you want.', '2 items'])
+    // Enter at once: the answer to it is the only one.
+    fireEvent.change(search, { target: { value: 'zzz' } })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    await waitFor(() => expect(heard()).toEqual(['Nothing called “zzz”']))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1000)) })
+    expect(heard()).toEqual(['Nothing called “zzz”'])
+    expect(screen.getByText('Nothing called “zzz”', { selector: 'h2, h3, p:not([role])' })).toBeTruthy()
+  })
+
+  it('leaves it to the list to say that it couldn’t be read', async () => {
+    commerceApi.catalogueItems = async (...args: never[]) => (args[1] as unknown as { q?: string }).q === 'qq' ? { ok: false, error: 'Try again in a minute.' } : ok({ items: [PARACETAMOL], nextPage: null })
+    renderDept(<Sell />)
+    await screen.findByRole('button', { name: /^Add: Paracetamol 500 mg/ })
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'qq' } })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect((await screen.findByRole('alert')).textContent).toContain('Try again in a minute.')
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1000)) })
+    expect(screen.getAllByText(/Try again in a minute\./)).toHaveLength(1)
+    expect(screen.getAllByRole('status').map(line => line.textContent).filter(Boolean)).toEqual([])
+  })
+})
+
+describe('See basket, on a small screen', () => {
+  it('takes the keyboard to the basket’s own title', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    onTestFinished(() => { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') })
+    renderDept(<Sell />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Add: Paracetamol 500 mg/ }))
+    fireEvent.click(await screen.findByRole('link', { name: /See basket$/ }))
+    expect(document.activeElement?.textContent).toBe('Basket')
+    expect(document.activeElement!.closest('h2')).toBeTruthy()
   })
 })
 

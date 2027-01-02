@@ -46,6 +46,24 @@ describe('the hospital picker (hid-1.0 directory)', () => {
     expect(screen.queryByRole('option')).toBeNull()
   })
 
+  it('brings the hospital the arrow keys are on into view, in the list and on the screen', async () => {
+    const brought: string[] = []
+    const before = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element, how) { brought.push(`${this.textContent} ${JSON.stringify(how)}`) }
+    try {
+      render(<Field />)
+      const input = screen.getByRole('combobox', { name: 'Hospital you currently use (optional)' })
+      fireEvent.focus(input)
+      fireEvent.change(input, { target: { value: 'General Hospital' } })
+      const options = await screen.findAllByRole('option')
+      expect(options).toHaveLength(8)
+      expect(brought).toEqual([])
+      fireEvent.keyDown(input, { key: 'ArrowDown' })
+      fireEvent.keyDown(input, { key: 'ArrowDown' })
+      expect(brought).toEqual(options.slice(0, 2).map(option => `${option.textContent} {"block":"nearest"}`))
+    } finally { Element.prototype.scrollIntoView = before }
+  })
+
   it('keeps a name that is not in the directory, and Escape closes the suggestions', async () => {
     render(<Field />)
     const input = screen.getByRole('combobox', { name: 'Hospital you currently use (optional)' })

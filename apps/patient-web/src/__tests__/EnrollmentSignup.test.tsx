@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Enrollment } from '../routes/Enrollment'
 import { googleProfileOf } from '../routes/enrollment/googleProfile'
 import { described, json, press, problem, renderPortal, type Handler, shownText } from './portalHarness'
-import { enterCode } from './codeBoxes'
+import { codeBoxesOf, enterCode } from './codeBoxes'
 
 vi.mock('../Turnstile', () => ({
   Turnstile: ({ onTokenChange }: { onTokenChange: (token: string | null) => void }) =>
@@ -197,7 +197,7 @@ describe('the sign-up without a NIN (owner decision, 2026-10-27)', () => {
 
     await enterCode(codeField, '000000')
     await waitFor(() => expect(codeField.getAttribute('aria-invalid')).toBe('true'))
-    expect(described(codeField)).toContain('That code is wrong or has expired. Check the latest email, or send a new code.')
+    for (const box of codeBoxesOf(codeField)) expect(described(box)).toContain('That code is wrong or has expired. Check the latest email, or send a new code.')
     // The new code's challenge is the one checked.
     expect(sent.find(request => request.path === `${BASE}/contact/verify`)?.body).toEqual({ challengeId: 'challenge-2', code: '000000' })
 
@@ -218,6 +218,22 @@ describe('the sign-up without a NIN (owner decision, 2026-10-27)', () => {
     const again = screen.getByRole('button', { name: 'Send code again' }) as HTMLButtonElement
     expect(again.disabled).toBe(true)
     expect(described(again)).toBe('You can ask for a new code in 60 seconds.')
+  })
+
+  it('says once that a new code can be asked for, in a line that was there before', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      renderPortal(<Enrollment />, gateway((path, method, body) => path === `${BASE}/signup`
+        ? json({ ...PROGRESS, resendAfterSeconds: 60 }) : happy(path, method, body)), anonymous)
+      await toPassword()
+      await sendPassword()
+      const code = await screen.findByLabelText('Code')
+      const line = within(code.closest('form')!).getByRole('status')
+      expect(line.textContent).toBe('')
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(line.isConnected && line.textContent).toBe('You can ask for a new code now.')
+      expect((screen.getByRole('button', { name: 'Send code again' }) as HTMLButtonElement).disabled).toBe(false)
+    } finally { vi.useRealTimers() }
   })
 
   it('says an email already registered at its field, with a way to sign in, back on the details', async () => {
