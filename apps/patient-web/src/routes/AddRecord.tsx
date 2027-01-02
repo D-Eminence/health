@@ -246,7 +246,8 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
       if (item.id === id && item.preview) { URL.revokeObjectURL(item.preview); urls.current.delete(item.preview) }
       return item.id !== id
     }))
-    setFilesSaid(`${files[at]?.file.name ?? 'File'} removed`)
+    // With how many are left: one named like it, removed next, is heard too.
+    setFilesSaid(`${files[at]?.file.name ?? 'File'} removed, ${files.length === 1 ? 'no files' : files.length === 2 ? '1 file' : `${files.length - 1} files`} left`)
     // Its Remove is gone with it: on to the next file's, or to the last one's, or to where another is picked.
     focusAfter(() => {
       const left = pickedList.current?.querySelectorAll('button')
