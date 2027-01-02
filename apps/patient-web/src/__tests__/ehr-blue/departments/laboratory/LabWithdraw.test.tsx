@@ -460,6 +460,13 @@ describe('a result that was withdrawn', () => {
       expect(steps().join(' ')).not.toMatch(/ask the doctor|the clinician who asked|ward or clinic/i)
     })
 
+    it('released, and the wrong test or on the wrong request: who else is phoned if it was another person’s', async () => {
+      const PRIVATE = 'If it was another person’s result: Phone the clinical lead and the data protection officer now. Do not write any patient’s name in a message.'
+      await open(gone(released(), { reason: 'wrong_test_or_double' }), [item({ walkIn })])
+      await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })
+      expect([steps().includes(PRIVATE), steps().join(' ').includes('Find out whose sample')]).toEqual([true, false])
+    })
+
     it('never released, with no doctor: only whoever was phoned before has to be phoned', async () => {
       await open(gone(entered(), { reason: 'result_not_reliable' }), [item({ walkIn })])
       const heading = await screen.findByRole('heading', { level: 2, name: /Withdrawn/ })

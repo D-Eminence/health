@@ -25,6 +25,7 @@ const ENDS = ['lab.work-item.read', 'lab.walk-in.create', 'lab.result.entered-in
 const ONE = '/provider/laboratory/requests/lr-1', WRONG = `${ONE}/wrong-person`
 const END = 'End the whole request', WHAT = 'What happened?', WHY = 'The form was given to another person'
 const QUESTION = 'Does this result need a doctor now?', URGENT = /^(Potassium: )?This result was marked as needing a doctor now\. Find out whose sample it was/
+const NOT_FOUND = 'If you can’t find out, phone the person named on this request now, without giving the result: they should go to a hospital now.'
 const sample = { collectedAt: '2027-01-01T08:30:00.000Z', drawnBy: 'Nurse Example', fasting: null, medicines: null, pregnant: null, lastPeriod: null }
 const FBC = walkInTest('w-1'), TAKEN = walkInTest('w-2', { testName: 'Malaria parasite test', sample })
 const POTASSIUM = walkInTest('w-3', { testName: 'Potassium', sample, resultId: 'result-3', giveOut: { paper: 'RESULT_NOT_RELEASED', file: 'RESULT_NOT_RELEASED' } })
@@ -187,22 +188,32 @@ describe('the results of a request made for the wrong person', () => {
     expect(done().textContent).toContain('Taken back: Potassium, Sodium.')
     expect(steps()[0]).toMatch(/^Potassium: This result was marked as needing a doctor now\. Find out whose sample it was/)
     expect(steps().filter(step => URGENT.test(step!)).length).toBe(1)
-    expect(steps()[1]).toContain('Its sample may be someone else’s')
+    expect(steps()[1]).toBe(NOT_FOUND)
+    expect(steps()[2]).toContain('Its sample may be someone else’s')
     expect(steps().join(' ')).toContain('Tell anyone who has a printed copy not to use it.')
+    // Nobody is handed this result: the right person gets a new request and a new sample.
+    expect([steps().includes('Check the tests ordered or handled with it.'), text().includes('Make sure the right person gets their result')]).toEqual([true, false])
     // One new request is made for all of them, and that stands by itself.
     expect(steps().join(' ')).not.toMatch(/make a new request/i)
     expect(within(done()).getByRole('link', { name: 'Open the calls' }).getAttribute('href')).toBe('/provider/laboratory')
   })
 
+  it.each([['a child', { value: 6, unit: 'years' }], ['somebody of unknown age', null]] as const)('have the adult named for %s phoned, where nobody can tell whose sample it was', async (_who, age) => {
+    await open([POTASSIUM], walkInRequest({ sex: 'female', dateOfBirth: null, age }, [POTASSIUM])); say('Potassium', 'Yes'); why(); await press()
+    expect(steps()[1]).toBe('If you can’t find out, phone the person named on this request now, or the adult named for a child, without giving the result: they should go to a hospital now.')
+  })
+
   it('have each urgent one said, with its test', async () => {
     await open([POTASSIUM, SODIUM]); say('Potassium', 'Yes'); say('Sodium', 'Yes'); why(); await press()
-    expect(steps().slice(0, 3).map(step => step!.slice(0, 24))).toEqual(['Potassium: This result w', 'Sodium: This result was ', 'Its sample may be someon'])
+    // What to do where nobody can tell is said once, after all of them.
+    expect(steps().slice(0, 4).map(step => step!.slice(0, 24))).toEqual(['Potassium: This result w', 'Sodium: This result was ', 'If you can’t find out, p', 'Its sample may be someon'])
+    expect(steps().filter(step => step === NOT_FOUND).length).toBe(1)
     expect(steps().slice(2).join(' ')).not.toContain('needing a doctor now')
   })
 
   it('have nothing urgent after a “No”', async () => {
     await open([POTASSIUM]); say('Potassium', 'No'); why(); await press()
-    expect(steps().some(step => URGENT.test(step!))).toBe(false)
+    expect([steps().some(step => URGENT.test(step!)), text().includes('If you can’t find out')]).toEqual([false, false])
     expect(steps()).toContain('It was not released. If you phoned it to anyone, phone them again.')
     expect(within(done()).queryByRole('link', { name: 'Open the calls' })).toBeNull()
   })
@@ -234,7 +245,10 @@ describe('the results of a request made for the wrong person', () => {
     results['w-3'] = refusal(503, 'UNAVAILABLE')
     await open([POTASSIUM, { ...SODIUM, giveOut: { paper: null, file: null } }])
     expect(screen.getAllByRole('radiogroup').length).toBe(2)
-    expect(screen.getByRole('region', { name: 'Potassium' }).textContent).toContain('The result can’t be shown just now. Open the test to see it.')
+    // Nobody says “No” to a value they can't see: that stands at the question, and is read out with it.
+    expect(screen.getByRole('region', { name: 'Potassium' }).textContent).toContain('The result can’t be shown just now. Open the test to see it.If you can’t see it, answer Yes.')
+    expect(document.getElementById(question('Potassium').getAttribute('aria-describedby')!)!.textContent).toContain('If you can’t see it, answer Yes.')
+    expect(screen.getByRole('region', { name: 'Sodium' }).textContent).not.toContain('If you can’t see it')
     say('Potassium', 'Yes'); say('Sodium', 'No'); why(); await press()
     expect(kept[0]!.body.criticalAnswers).toEqual([{ workItemId: 'w-3', critical: true }, { workItemId: 'w-4', critical: false }])
   })
@@ -353,6 +367,19 @@ describe('a result that can’t be shown', () => {
     expect([kept.length, /^This value was critical\./.test(steps()[0]!)]).toEqual([1, true])
   })
 
+  it('sends nobody to a hospital where only an earlier version was critical, and the value now was answered with “No”', async () => {
+    const corrected = (now: Partial<LabResultRevision>) => entered('result-3', { currentVersion: 2, revisions: [revision({ abnormalFlag: 'critical_candidate' }), revision({ version: 2, numericValue: 4.1, ...now })] })
+    results['w-3'] = corrected({}); await open([POTASSIUM]); say('Potassium', 'No'); why(); await press()
+    expect([steps()[0]!.startsWith('An earlier version of this result was critical.'), steps().includes(NOT_FOUND)]).toEqual([true, false])
+  })
+
+  it.each([['the value now', () => entered('result-3', {}, { abnormalFlag: 'critical_candidate' })],
+    ['the value that was released, with a correction waiting', () => ({ ...released('result-3'), currentVersion: 2, revisions: [{ ...released('result-3').revisions[0]!, abnormalFlag: 'critical_candidate' as const }, revision({ version: 2, numericValue: 4.1 })] })],
+  ])('says what to do where nobody can tell, also after a “No”, where %s is flagged critical', async (_what, result) => {
+    results['w-3'] = result(); await open([POTASSIUM]); if (screen.queryByRole('radiogroup')) say('Potassium', 'No'); why(); await press()
+    expect(steps()[1]).toBe(NOT_FOUND)
+  })
+
   it('any more, and was released meanwhile: those who have a copy are told', async () => {
     results['w-3'] = checked('result-3'); await open([POTASSIUM]); why()
     unread(); atServer = { ...atServer, tests: [{ ...POTASSIUM, giveOut: { paper: null, file: null } }] }; await press(); await press()
@@ -433,14 +460,14 @@ describe('a “Yes” about a result that a colleague took back first', () => {
 
   it.each(['Yes', 'No'] as const)('is not lost with the page, where every test is over (%s)', async said => {
     await open([POTASSIUM]); say('Potassium', said); why(); ended(); await press()
-    expect(focused()).toBe(`This request was ended already, by a colleague or in an earlier try. What you wrote was not saved.${said === 'Yes' ? LINE('Potassium') : ''}`)
+    expect(focused()).toBe(`This request was ended already, by a colleague or in an earlier try. What you wrote was not saved.${said === 'Yes' ? LINE('Potassium') + NOT_FOUND : ''}`)
   })
 
   it.each([['ended', (test: WalkInRequestTest) => ({ ...test, ended: {} })], ['taken back', (test: WalkInRequestTest) => ({ ...test, giveOut: { paper: 'RESULT_WITHDRAWN', file: 'RESULT_WITHDRAWN' } })], ['gone', (test: WalkInRequestTest) => ({ ...test, resultId: null })]] as const)(
     'stays on the page, and comes first once the rest is ended (its result was %s)', async (_what, now) => {
       await open([POTASSIUM, SODIUM]); say('Potassium', 'Yes'); say('Sodium', 'Yes'); why()
       atServer = { ...atServer, tests: [now(POTASSIUM), SODIUM] }; results['w-3'] = entered('result-3', { status: 'entered_in_error' }); await press()
-      expect(screen.getByText(LINE('Potassium')).closest('[data-intent]')?.getAttribute('data-intent')).toBe('warning')
+      expect(screen.getByText(`${LINE('Potassium')} ${NOT_FOUND}`).closest('[data-intent]')?.getAttribute('data-intent')).toBe('warning')
       expect(text()).not.toContain(LINE('Sodium'))
       why('The form was given to another patient'); await press()
       expect(steps()[0]).toBe(LINE('Potassium'))
@@ -454,7 +481,7 @@ describe('a “Yes” about a result that a colleague took back first', () => {
     await press()
     expect([kept.length, text().includes('The request changed while this page was open'), text().includes(LINE('Potassium'))]).toEqual([0, true, true])
     answer = { withdrawn: [] }; await press()
-    expect([kept.length, steps()[0]]).toEqual([1, LINE('Potassium')])
+    expect([kept.length, steps()[0], steps()[1]]).toEqual([1, LINE('Potassium'), NOT_FOUND])
   })
 
   it('counts as well where it was checked first, and then ended', async () => {
