@@ -329,7 +329,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
   // Gone for good: should the same call be open again one day, that is another one.
   // That one of several was closed is said for what is left, and never again once that one is back.
   if (refused && (!group || (refused.of !== pressed(group) && refused.of !== ''))) setRefused(group && refused.text === ONE_CLOSED ? { text: ONE_CLOSED, of: '' } : null)
-  const refusal = !refused || !group || refused.of !== pressed(group) || (refused.text === WHO_FIRST && details) || (refused.text === SAY_FIRST && loaded) ? '' : refused.text
+  const refusal = !refused || !group || refused.of !== pressed(group) || (refused.text === WHO_FIRST && details) || (refused.text === SAY_FIRST && loaded) || (refused.text === KEPT_NOT_SAVED && !call.kept && !unread) ? '' : refused.text
   const did = notice && (!group || notice.did === 'over' || group.calls.every(of => notice.left.includes(tellOf(of)))) ? notice.did : null
   const said = did === 'over' ? first ? '' : more.length > 0 ? 'Saved. There is more about this patient.' : 'Saved. Nothing more to call about here.'
     : did === 'warned' ? 'The warning is saved.' : !first ? '' : did === 'newer' ? `Saved. ${WALK_IN_WORDS.RESULT_CHANGED}`

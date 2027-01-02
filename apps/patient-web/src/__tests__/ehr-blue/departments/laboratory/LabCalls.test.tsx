@@ -1267,6 +1267,20 @@ describe('one call', () => {
       expect(screen.queryByText(/6\.9/)).toBeNull(); nothingSaid()
     })
 
+    it('takes “still don’t say the result” away once the result is there and is for them', async () => {
+      let answer = (_: unknown) => {}
+      const good = await api.labResultHistory() as unknown
+      api.labResultHistory.mockImplementation(() => new Promise(resolve => { answer = resolve }) as never)
+      await open(about(), { details: CHILD })
+      pick(KEMI_ROW); spoke(); tick('Said the child’s name and date of birth')
+      api.saveLabCall.mockRejectedValueOnce(refusal(422, 'READ_BACK_NEEDED'))
+      await click('Save'); await wait(50)
+      expect(screen.getByText(/^This call can’t be saved here yet/)).toBeTruthy()
+      await act(async () => { answer(good) })
+      expect(await screen.findByText(/6\.9/)).toBeTruthy()
+      expect(screen.queryByText(/^This call can’t be saved here yet/)).toBeNull()
+    })
+
     it.each(['while the result is on its way', 'when the result can’t be read'])('says only to go to hospital %s', async when => {
       let answer = (_: unknown) => {}
       const good = await api.labResultHistory() as unknown
