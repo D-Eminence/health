@@ -6,6 +6,7 @@ import { Alert, Button } from '../../kasuwa/ui'
 import { useStaff } from '../../staff/App'
 import { PRODUCTS, productHere } from './product'
 import { roleLabels } from '../../staff/staffAccess'
+import { testFacilitySuffix } from '../../staff/testFacility'
 import type { FacilityChoiceReason } from '../../staff/facilitySelection'
 import { PRODUCT_SITE_NAMES, START_OUTREACH_GROUP_PATH, startOutreachGroupHref } from '../../productHostname'
 import { loginOpensSite, startOutreachGroupRunsHere } from '../../productSites'
@@ -149,7 +150,7 @@ export function ChooseWorkspace({ reason, onChosen }: { readonly reason: Workspa
               <input type="radio" name="hid-ehr-blue-facility-choice" value={facility.id} checked={checked === facility.id} className="size-4 accent-brand-fill"
                 onChange={() => { setPicked(facility.id); setMissing(0); setError('') }} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-title-3 text-ink">{facility.name}</span>
+                <span className="block truncate text-title-3 text-ink">{facility.name}{testFacilitySuffix(facility)}</span>
                 <span className="mt-0.5 block text-[13px] text-ink-3">{roleLabels(facility.roles) || 'Staff'}</span>
               </span>
             </label>

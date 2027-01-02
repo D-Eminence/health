@@ -11,7 +11,8 @@ import { adminAuditRow } from './auditWords'
 import { Search } from 'lucide-react'
 import { Button, Field, FilterTabs, Input } from '../kasuwa/ui'
 import {
-  ActionForm, Subject, type ConfirmSpec, Page, Pager, Refresh, ResourceView, Status, Table, date, has, label, pageNumber, useGovernedSubmit, useResource,
+  ActionForm, Subject, type ConfirmSpec, Page, Pager, Refresh, ResourceView, Status, Table, TestBadge, date, has, label, pageNumber, useGovernedSubmit,
+  useResource,
   useUrlFilters,
 } from './ui'
 
@@ -162,7 +163,7 @@ export function FacilitiesPage({ actor }: { actor: AdminActor }) {
       <p className="m-0 text-caption text-ink-3">{result.items.length} of {result.total} facilities</p>
       <Table headings={['Facility', 'Organization', 'Status', 'Staff', 'Status changed', ...(manage ? [''] : [])]}>
         {result.items.map(facility => <tr key={facility.id}>
-          <td><Link to={`/admin/facilities/${encodeURIComponent(facility.id)}`}><strong>{facility.name}</strong></Link><small>{facility.code}</small></td>
+          <td><Link to={`/admin/facilities/${encodeURIComponent(facility.id)}`}><strong>{facility.name}</strong></Link><TestBadge qa={facility.qa} /><small>{facility.code}</small></td>
           <td>{facility.organizationName}</td>
           <td><Status value={facility.status} />{facility.statusReason ? <small>{facility.statusReason}</small> : null}</td>
           <td>{facility.membershipCount}</td>
@@ -238,6 +239,7 @@ function FacilityDetail({ facilityId, actor }: { facilityId: string; actor: Admi
     <Link className="self-start text-sm font-medium text-brand-ink" to="/admin/facilities">← All facilities</Link>
     <ResourceView resource={resource}>{facility => <div className="admin-stack">
       <section className="admin-panel">
+        <TestBadge qa={facility.qa} className="mb-3" />
         <dl className="admin-detail-grid">
           <div><dt>Organization</dt><dd>{facility.organizationName}<small>{facility.organizationId}</small></dd></div>
           <div><dt>Code</dt><dd>{facility.code}</dd></div>
