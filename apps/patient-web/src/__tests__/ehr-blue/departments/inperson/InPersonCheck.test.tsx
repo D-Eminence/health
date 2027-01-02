@@ -344,6 +344,15 @@ describe('the blue in-person check (hid-system #85, ADR-063)', () => {
     expect(api.assistedVerification).not.toHaveBeenCalled()
   })
 
+  it('says that reason above the statements, where a phone still shows it beside the box it goes to (walk, 29)', async () => {
+    renderPage()
+    fill({ attest: 4 })
+    submit()
+    const reason = await screen.findByText('Tick all five. If any isn’t true, stop here.')
+    const first = screen.getByRole('checkbox', { name: ATTESTATIONS[0]! })
+    expect(reason.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('says the patient continues on their phone after a match, as classic does, with no record value, and starts afresh', async () => {
     api.assistedVerification.mockResolvedValue({ outcome: 'verified' })
     renderPage()

@@ -255,6 +255,41 @@ describe('Access requests list (once External record access)', () => {
   })
 })
 
+describe('What the list says (walk, 29 and 33)', () => {
+  it('says a close that was refused in its own row, where the button was pressed', async () => {
+    api.closeGrant.mockRejectedValue(new HidApiError(500, 'Internal server error', { code: 'INTERNAL_ERROR' }))
+    open()
+    const rows = await list()
+    const button = within(rows).getByRole('button', { name: /^Close access/ })
+    const shown: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this) }
+    try {
+      fireEvent.click(button)
+      const refused = await screen.findByRole('alert')
+      expect(button.closest('li')!.contains(refused)).toBe(true)
+      // The last row can stand at the foot of the screen: what is said under it is brought into view.
+      await waitFor(() => expect(shown.some(part => part.contains(refused))).toBe(true))
+    } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') }
+  })
+
+  it('says how many requests what was typed gives, once the typing pauses and not at each letter', async () => {
+    open()
+    await list()
+    const line = (await screen.findByText('3 requests')).closest('[role="status"]')!
+    vi.useFakeTimers()
+    try {
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'nothing' } })
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'nothing like it' } })
+      expect(line.textContent).toBe('3 requests')
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(line.textContent).toBe('No matching requests')
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'Medication review' } })
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(line.textContent).toBe('1 request')
+    } finally { vi.useRealTimers() }
+  })
+})
+
 describe('Close access from the list (parity 3.1 #23)', () => {
   // Today's button is named by its words alone (AccessRequests.tsx:130-132): no label of its own (parity 23).
   const CLOSE_ROW = 'Close access'

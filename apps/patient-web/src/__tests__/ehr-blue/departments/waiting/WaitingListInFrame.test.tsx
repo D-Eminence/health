@@ -180,7 +180,7 @@ describe('Waiting list in the frame', () => {
     // A nurse does not search for patients here: the front desk checks them in.
     expect(await screen.findByText(/Ask the front desk to check the patient in/)).toBeDefined()
     const row = await screen.findByRole('listitem', { name: 'Testa Queueperson' })
-    fireEvent.click(within(row).getByRole('button', { name: 'Start triage' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Start triage: Testa Queueperson' }))
     expect(await screen.findByText('Testa Queueperson: in triage.')).toBeDefined()
     const patches = () => sent.filter(call => call.route === PATCH)
     expect(patches()[0]!.body).toEqual({ expectedRowVersion: 3, stage: 'triage' })
@@ -189,7 +189,7 @@ describe('Waiting list in the frame', () => {
     // The nurse puts themselves down to see the patient and sets the triage level: only what changed is sent.
     const again = await screen.findByRole('listitem', { name: 'Testa Queueperson' })
     await waitFor(() => expect(within(again).getByText('In triage')).toBeDefined())
-    fireEvent.click(within(again).getByRole('button', { name: 'Change' }))
+    fireEvent.click(within(again).getByRole('button', { name: 'Change: Testa Queueperson' }))
     const form = within(again).getByRole('form', { name: 'Change Testa Queueperson' })
     fireEvent.change(within(form).getByRole('combobox', { name: /Triage level/ }), { target: { value: '1' } })
     fireEvent.change(within(form).getByRole('combobox', { name: 'Who will see them' }), { target: { value: 'mine' } })
@@ -210,7 +210,7 @@ describe('Waiting list in the frame', () => {
     })
     await openStaffApp('/provider/waiting-list')
     const row = await screen.findByRole('listitem', { name: 'Testa Queueperson' })
-    fireEvent.click(within(row).getByRole('button', { name: 'Change' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Change: Testa Queueperson' }))
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     await waitFor(() => expect(within(row).getByText('Level 3: urgent')).toBeDefined())
     const form = within(row).getByRole('form', { name: 'Change Testa Queueperson' })
@@ -277,11 +277,11 @@ describe('Waiting list in the frame', () => {
     })
     await openStaffApp('/provider/waiting-list')
     const row = await screen.findByRole('listitem', { name: 'Testa Queueperson' })
-    fireEvent.click(within(row).getByRole('button', { name: 'Start triage' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Start triage: Testa Queueperson' }))
     expect(await screen.findByText('Testa Queueperson: in triage.')).toBeDefined()
     expect(within(row).getByText('In triage')).toBeDefined()
-    expect(within(row).queryByRole('button', { name: 'Start triage' })).toBeNull()
-    fireEvent.click(within(row).getByRole('button', { name: 'Ready to be seen' }))
+    expect(within(row).queryByRole('button', { name: 'Start triage: Testa Queueperson' })).toBeNull()
+    fireEvent.click(within(row).getByRole('button', { name: 'Ready to be seen: Testa Queueperson' }))
     expect(await screen.findByText('Testa Queueperson: ready to be seen.')).toBeDefined()
     expect(sent.filter(call => call.route === PATCH).map(call => call.body))
       .toEqual([{ expectedRowVersion: 3, stage: 'triage' }, { expectedRowVersion: 4, stage: 'ready' }])
@@ -399,8 +399,8 @@ describe('Waiting list in the frame', () => {
     const other = screen.getByRole('listitem', { name: 'Other Queueperson' })
     expect(within(other).queryByText('Emergency department')).toBeNull()
     expect(within(other).queryByRole('link', { name: 'Open on the emergency board' })).toBeNull()
-    expect(within(other).getByRole('button', { name: 'Start triage' })).toBeDefined()
-    expect(within(other).getByRole('button', { name: 'Change' })).toBeDefined()
+    expect(within(other).getByRole('button', { name: 'Start triage: Other Queueperson' })).toBeDefined()
+    expect(within(other).getByRole('button', { name: 'Change: Other Queueperson' })).toBeDefined()
   })
 
   it('with the emergency board switched off, shows a board patient’s row as an ordinary row that can be finished (ED-1 kill switch)', async () => {
@@ -418,8 +418,8 @@ describe('Waiting list in the frame', () => {
     expect(within(row).queryByText('Emergency department')).toBeNull()
     expect(within(row).queryByRole('link', { name: 'Open on the emergency board' })).toBeNull()
     expect(within(row).queryByText('Their stage, triage level and who sees them are changed on the emergency board.')).toBeNull()
-    expect(within(row).getByRole('button', { name: 'Change' })).toBeDefined()
-    fireEvent.click(within(row).getByRole('button', { name: 'Finished' }))
+    expect(within(row).getByRole('button', { name: 'Change: Testa Queueperson' })).toBeDefined()
+    fireEvent.click(within(row).getByRole('button', { name: 'Finished: Testa Queueperson' }))
     await waitFor(() => expect(sent.filter(call => call.route === PATCH)).toHaveLength(1))
     expect(sent.find(call => call.route === PATCH)!.body).toEqual({ expectedRowVersion: 3, stage: 'finished' })
     directCare(sent, PATCH)
@@ -434,12 +434,61 @@ describe('Waiting list in the frame', () => {
     })
     await openStaffApp('/provider/waiting-list')
     const row = await screen.findByRole('listitem', { name: 'Testa Queueperson' })
-    fireEvent.click(within(row).getByRole('button', { name: 'Start triage' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Start triage: Testa Queueperson' }))
     expect(await screen.findByText('This patient is on the emergency department board. Make this change on the board. The list has been loaded again.')).toBeDefined()
     await waitFor(() => expect(sent.filter(call => call.route === LIST)).toHaveLength(2))
     const again = await screen.findByRole('listitem', { name: 'Testa Queueperson' })
     await waitFor(() => expect(within(again).getByText('Emergency department')).toBeDefined())
-    expect(within(again).queryByRole('button', { name: 'Change' })).toBeNull()
+    expect(within(again).queryByRole('button', { name: 'Change: Testa Queueperson' })).toBeNull()
   })
 
+  it('gives the focus back to the patient’s own Change button on Cancel, and says on each button whose it is (walk, 27)', async () => {
+    const nurse = facility(REAL_FACILITY, 'Fictional Clinic', NURSE, ['nurse'])
+    serve({
+      [SESSION]: [sessionAt(nurse, [nurse])],
+      [LIST]: [listOf(card(), card({ entryId: 'a0000000-0000-4000-8000-0000000000e2', fullName: 'Other Queueperson' }))],
+    })
+    await openStaffApp('/provider/waiting-list')
+    const row = await screen.findByRole('listitem', { name: 'Testa Queueperson' })
+    const change = within(row).getByRole('button', { name: 'Change: Testa Queueperson' })
+    expect(change.textContent).toBe('Change')
+    fireEvent.click(change)
+    expect(within(row).getByRole('button', { name: 'Close: Testa Queueperson' })).toBe(change)
+    const cancel = within(within(row).getByRole('form')).getByRole('button', { name: 'Cancel' })
+    act(() => cancel.focus())
+    fireEvent.click(cancel)
+    expect(within(row).queryByRole('form')).toBeNull()
+    expect(document.activeElement).toBe(change)
+    const other = screen.getByRole('listitem', { name: 'Other Queueperson' })
+    expect(within(other).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual(['Start triage: Other Queueperson', 'Change: Other Queueperson'])
+  })
+
+  it('says a refused check-in on the card whose button was pressed, and no more once it is tried again (walk, 29)', async () => {
+    const desk = facility(REAL_FACILITY, 'Fictional Clinic', FRONT_DESK, ['receptionist'])
+    serve({
+      [SESSION]: [sessionAt(desk, [desk])],
+      [LIST]: [listOf()],
+      [SEARCH]: [found('2999-01-01T00:00:00.000Z')],
+      [CHECK_IN]: [() => problem(500, 'INTERNAL_ERROR', 'Internal server error'), pending],
+    })
+    await openStaffApp('/provider/waiting-list')
+    fireEvent.change(await screen.findByRole('textbox', { name: 'First name' }), { target: { value: 'Testa' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Last name' }), { target: { value: 'Queueperson' } })
+    fireEvent.change(screen.getByLabelText('Date of birth'), { target: { value: '1990-01-02' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Find patient' }))
+    const result = await screen.findByRole('listitem', { name: 'Testa Queueperson' })
+    const shown: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this) }
+    try {
+      fireEvent.click(within(result).getByRole('button', { name: 'Check in Testa Queueperson' }))
+      const refused = await screen.findByRole('alert')
+      expect(result.contains(refused)).toBe(true)
+      expect(refused.textContent).toMatch(/\S/)
+      // The card can stand at the foot of the screen: what is said under it is brought into view.
+      await waitFor(() => expect(shown).toContain(refused))
+    } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') }
+    fireEvent.click(within(result).getByRole('button', { name: 'Check in Testa Queueperson' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
 })

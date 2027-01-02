@@ -9,6 +9,7 @@ import { accessLevelLabel } from '../../../plainLabels'
 import { formatWhen } from '../parts/format'
 import { Workspace, useClinical, useWorkspaceHref } from '../parts/Workspace'
 import type { EhrBluePageStatus } from '../types'
+import { usePausedWords } from '../../../pausedWords'
 import { SharedWithYouCard } from '../patients/SharingCards'
 import { ACCESS_CLOSED, CLOSE_GRANT, CLOSE_REASON, OPEN_SHARED, actionUnavailable, administratorOf } from './access'
 import { PinAccess } from './PinAccess'
@@ -49,17 +50,22 @@ function RequestList() {
   const [closing, setClosing] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [failure, setFailure] = useState('')
+  // The request whose close was refused: said in its row, where the button was pressed, while the row is there.
+  const [refusedRow, setRefusedRow] = useState<string | null>(null)
+  const refusal = useRef<HTMLDivElement>(null)
   const [settled, setSettled] = useState(0)
   // A close already on its way is not sent again by a second press.
   const sending = useRef(false)
   const title = useRef<HTMLHeadingElement>(null)
 
   // Closing, or a refresh after a refused close, can take the row's Close access away: focus goes to the page heading,
-  // unless it is somewhere already, as today's does (AccessRequests.tsx:65-66, 101). What happened is announced.
+  // unless it is somewhere already, as today's does (AccessRequests.tsx:65-66, 101). What happened is announced, and a
+  // refusal under its button is brought into view.
   useLayoutEffect(() => {
     if (!settled) return
     const focused = document.activeElement
     if (!focused || focused === document.body || !focused.isConnected) title.current?.focus()
+    refusal.current?.scrollIntoView?.({ block: 'nearest' })
   }, [settled])
 
   /** Today's Close access from the list (AccessRequests.tsx:83-98): the same close as the request's page, at once. */
@@ -85,7 +91,7 @@ function RequestList() {
       sending.current = false
       setClosing(null)
     }
-    if (refused) setFailure(refused)
+    if (refused) { setFailure(refused); setRefusedRow(request.accessRequestId) }
     else setNotice(ACCESS_CLOSED)
     setSettled(value => value + 1)
   }
@@ -121,6 +127,8 @@ function RequestList() {
     : requests.length === 0
       ? { icon: Inbox, title: status ? `No access requests: ${FILTER_LABELS[status].toLowerCase()}` : 'No access requests', description: 'Requests you send for this facility will appear here.' }
       : { icon: SearchX, title: 'No matching requests', description: 'Try a different word.' }
+  const failedInRow = failure !== '' && !error && shown.some(request => request.accessRequestId === refusedRow)
+  const found = usePausedWords(!requests ? '' : empty?.title ?? `${shown.length} ${shown.length === 1 ? 'request' : 'requests'}`)
 
   return (
     <div className="flex flex-col gap-6">
@@ -149,7 +157,8 @@ function RequestList() {
       <div role="status" className="empty:sr-only">
         {notice ? <Alert intent="success" live={false}>{notice}</Alert> : null}
       </div>
-      {failure ? <Alert intent="error">{failure}</Alert> : null}
+      {failure && !failedInRow ? <Alert intent="error">{failure}</Alert> : null}
+      <p role="status" className="sr-only">{found}</p>
       {/* A refused close whose re-read failed too says only the refusal, as today's does: its close error replaces the
           list's (AccessRequests.tsx:98-99, one error line). Refresh reads the list again. */}
       {!facility || (failure && error) ? null : <PageState loading={loading} error={error} hasData={requests !== null} onRetry={() => void load()} what="requests" empty={empty}>
@@ -169,6 +178,7 @@ function RequestList() {
                   disabled={closing !== null && closing !== request.accessRequestId} onClick={() => void closeAccess(request)}>
                   {closing === request.accessRequestId ? 'Closing…' : 'Close access'}</Button>
               </div> : null}
+              {failedInRow && refusedRow === request.accessRequestId ? <div ref={refusal} className="basis-full px-5 pb-3"><Alert intent="error" size="sm">{failure}</Alert></div> : null}
             </li>)}
           </ul>
           {requests && requests.length === 100 ? <p className="m-0 border-t border-line px-5 py-3 text-[13px] text-ink-3">Showing the 100 most recent requests.</p> : null}

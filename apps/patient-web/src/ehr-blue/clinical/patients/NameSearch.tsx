@@ -206,8 +206,8 @@ function FoundPatient({ card, searchedHid, busy, onOpen, checkInAt }: {
       {asking ? <form noValidate className="flex flex-col gap-2" onSubmit={openWithHealthId}>
         <Field label={`${card.fullName}’s Health ID`} htmlFor={`${id}-hid`} hint={askHealthIdHint(card)} hintId={`${id}-hid-hint`}
           error={problem ? <span role="alert">{problem}</span> : undefined} errorId={`${id}-hid-error`}>
-          <div className="flex gap-2">
-            <div className="min-w-0 flex-1"><Input id={`${id}-hid`} autoFocus autoComplete="off" spellCheck={false} value={hid} placeholder="HID-ADA2345"
+          <div className="flex flex-wrap gap-2">
+            <div className="min-w-0 flex-[1_1_12rem]"><Input id={`${id}-hid`} autoFocus autoComplete="off" spellCheck={false} value={hid} placeholder="HID-ADA2345"
               className="font-medium tracking-[.06em] uppercase" aria-invalid={problem ? true : undefined}
               aria-describedby={problem ? `${id}-hid-error` : `${id}-hid-hint`}
               onChange={event => { setHid(normalizeHealthIdInput(event.target.value)); setProblem('') }} /></div>

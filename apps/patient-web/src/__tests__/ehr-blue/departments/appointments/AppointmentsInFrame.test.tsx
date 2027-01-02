@@ -847,4 +847,74 @@ describe('Appointments in the frame', () => {
     const row = await screen.findByRole('listitem', { name: 'Testa Bookperson' })
     expect(within(row).getByText('Booked appointment')).toBeDefined()
   })
+
+  it.each([
+    ['Check in', () => screen.getByRole('button', { name: 'Not now' })],
+    ['Reschedule', () => screen.getByRole('button', { name: 'Keep the time' })],
+    ['Mark no-show', () => screen.getByRole('button', { name: 'Keep it booked' })],
+    ['Cancel appointment', () => screen.getByRole('button', { name: 'Keep it booked' })],
+  ])('gives the focus back to “%s” when its question is left as it is (walk, 28)', async (name, leave) => {
+    const desk = deskAt()
+    serve({
+      [SESSION]: [sessionAt(desk, [desk])], [CLINICS]: [clinics], [STAFF]: [staff], [NAMES]: [names],
+      [READ]: [readOf(todays())],
+    })
+    await openStaffApp(`/provider/appointments/${APPOINTMENT}`)
+    const action = await screen.findByRole('button', { name })
+    fireEvent.click(action)
+    act(() => leave().focus())
+    fireEvent.click(leave())
+    expect(action.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(action)
+  })
+
+  it('goes on to the first appointment “Show more” added, and says how many the day now shows (walk, 28 and 33)', async () => {
+    const desk = deskAt()
+    const second = card({ appointmentId: 'a0000000-0000-4000-8000-00000000a002', fullName: 'Second Bookperson' })
+    serve({
+      [SESSION]: [sessionAt(desk, [desk])], [CLINICS]: [clinics], [STAFF]: [staff], [NAMES]: [names],
+      [LIST]: [() => json({ items: [card()], nextCursor: 'next' }), () => json({ items: [second], nextCursor: null })],
+    })
+    await openStaffApp('/provider/appointments')
+    const more = await screen.findByRole('button', { name: 'Show more' })
+    const said = screen.getAllByRole('status').find(line => line.textContent?.startsWith('1 appointment'))
+    expect(said?.textContent).toBe(`1 appointment shown on ${dayText(today())}`)
+    act(() => more.focus())
+    fireEvent.click(more)
+    const added = await screen.findByRole('heading', { name: /^Second Bookperson/ })
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    expect(document.activeElement).toBe(added)
+    expect(said?.textContent).toBe(`2 appointments on ${dayText(today())}`)
+  })
+
+  it('says a day without appointments in a line that was there before it (walk, 33)', async () => {
+    const desk = deskAt()
+    const held = later()
+    serve({
+      [SESSION]: [sessionAt(desk, [desk])], [CLINICS]: [clinics], [STAFF]: [staff], [NAMES]: [names],
+      [LIST]: [held.answer],
+    })
+    await openStaffApp('/provider/appointments')
+    await screen.findByLabelText('Day')
+    const lines = screen.getAllByRole('status')
+    await held.release(json({ items: [], nextCursor: null }))
+    const title = await screen.findByText('No appointments')
+    expect(lines.filter(line => line.contains(title))).toHaveLength(1)
+  })
+
+  it('goes back to the search when another patient is to be chosen (walk, 28)', async () => {
+    const desk = deskAt()
+    serve({
+      [SESSION]: [sessionAt(desk, [desk])], [CLINICS]: [clinics], [STAFF]: [staff], [NAMES]: [names],
+      [SEARCH]: [found()],
+    })
+    await openStaffApp('/provider/appointments/new')
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Health ID' }), { target: { value: 'hid-zzzz33' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Find patient' }))
+    fireEvent.click(within(await screen.findByRole('listitem', { name: 'Testa Bookperson' })).getByRole('button'))
+    const another = await screen.findByRole('button', { name: 'Choose another patient' })
+    act(() => another.focus())
+    fireEvent.click(another)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'First name' }))
+  })
 })

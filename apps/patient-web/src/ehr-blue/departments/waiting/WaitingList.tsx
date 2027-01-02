@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { isHidApiError } from '@hid/http'
 import { EhrBadge, EhrButton, EhrEmptyState, EhrField, EhrInput, EhrSelect } from '@hid/ui/ehr'
@@ -219,6 +219,7 @@ function WaitingCard({ card, facilityId, membershipId, canSee, today, onChanged 
   const [busy, setBusy] = useState(false)
   const next = NEXT_STEP[card.stage]
   const headingId = `waiting-${card.entryId}`
+  const focus = useFocusById()
 
   async function send(change: VisitQueueChange, done: string, base: VisitQueueCard = card) {
     if (busy) return
@@ -264,16 +265,17 @@ function WaitingCard({ card, facilityId, membershipId, canSee, today, onChanged 
       ) : (
         <div className="hid-ehr-dept-waiting-actions">
           {next ? (
-            <EhrButton size="sm" busy={busy} onClick={() => void send({ stage: next.stage },
+            <EhrButton size="sm" busy={busy} aria-label={`${next.label}: ${card.fullName}`} onClick={() => void send({ stage: next.stage },
               `${card.fullName}: ${STAGE_WORDS[next.stage].toLowerCase()}.`)}>{next.label}</EhrButton>
           ) : null}
-          <EhrButton size="sm" variant="secondary" aria-expanded={editing !== null} aria-controls={`${headingId}-change`}
+          <EhrButton size="sm" variant="secondary" id={`${headingId}-change-button`} aria-label={`${editing ? 'Close' : 'Change'}: ${card.fullName}`}
+            aria-expanded={editing !== null} aria-controls={`${headingId}-change`}
             onClick={() => setEditing(value => value === null ? card : null)}>{editing ? 'Close' : 'Change'}</EhrButton>
         </div>
       )}
       {editing && !card.edAttendanceId ? (
         <ChangeForm id={`${headingId}-change`} card={editing} membershipId={membershipId} canSee={canSee} busy={busy}
-          onSave={(change, done) => void send(change, done, editing)} onCancel={() => setEditing(null)} />
+          onSave={(change, done) => void send(change, done, editing)} onCancel={() => { setEditing(null); focus(`${headingId}-change-button`) }} />
       ) : null}
     </li>
   )
@@ -391,6 +393,9 @@ export function CheckInSearch({ facilityId, onCheckedIn }: {
   const [said, setSaid] = useState<string | null>(null)
   const [cards, setCards] = useState<readonly PatientSearchCard[]>([])
   const [checking, setChecking] = useState<string | null>(null)
+  /** Why one of the patients found could not be checked in: said on their card, where the button was pressed. */
+  const [refused, setRefused] = useState<{ readonly matchRef: string; readonly text: string } | null>(null)
+  useEffect(() => { if (refused) document.getElementById('waiting-found-refused')?.scrollIntoView?.({ block: 'nearest' }) }, [refused])
   const focus = useFocusById()
 
   function change(next: Partial<SearchValues>) { setValues(previous => ({ ...previous, ...next })) }
@@ -405,7 +410,7 @@ export function CheckInSearch({ facilityId, onCheckedIn }: {
     event.preventDefault()
     if (busy) return
     const keys = searchKeys(values)
-    setError(''); setSaid(null)
+    setError(''); setSaid(null); setRefused(null)
     const birthProblem = birthDateProblem('waiting-search-date-of-birth', values.dateOfBirth)
     if (birthProblem) { setError(birthProblem); focus('waiting-search-date-of-birth'); return }
     if (!keys) { setError(SEARCH_EMPTY); focus('waiting-search-first-name'); return }
@@ -427,7 +432,7 @@ export function CheckInSearch({ facilityId, onCheckedIn }: {
     if (checking) return
     // A card's expiry is left to ehr-api (CHECK_IN_NEEDS_SEARCH after 10 minutes): its time is the server's, and a
     // device clock running fast must never block check-in.
-    setChecking(card.matchRef); setError('')
+    setChecking(card.matchRef); setError(''); setRefused(null)
     try {
       const result = await visitQueueApi.checkIn(facilityId, { matchRef: card.matchRef })
       setCards([]); setSaid(null); setValues(EMPTY_SEARCH)
@@ -439,7 +444,7 @@ export function CheckInSearch({ facilityId, onCheckedIn }: {
         searchAgain(refusal(caught, CHECK_IN_INVALID, CHECK_IN_INVALID))
         return
       }
-      setError(refusal(caught, 'The patient could not be checked in. Try again.'))
+      setRefused({ matchRef: card.matchRef, text: refusal(caught, 'The patient could not be checked in. Try again.') })
     } finally { setChecking(null) }
   }
 
@@ -497,6 +502,8 @@ export function CheckInSearch({ facilityId, onCheckedIn }: {
                     <EhrButton size="sm" busy={checking === card.matchRef} aria-label={`Check in ${card.fullName}`}
                       onClick={() => void checkIn(card)}>Check in</EhrButton>
                   </div>
+                  {refused?.matchRef === card.matchRef
+                    ? <DeptNotice id="waiting-found-refused" role="alert" tone="critical" className="hid-ehr-dept-waiting-refused">{refused.text}</DeptNotice> : null}
                 </li>
               )
             })}
@@ -514,6 +521,8 @@ export function CheckInSearch({ facilityId, onCheckedIn }: {
 export function CheckInButton({ facilityId, card }: { readonly facilityId: string; readonly card: PatientSearchCard }) {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ readonly tone: 'positive' | 'critical'; readonly text: string } | null>(null)
+  const saidId = useId()
+  const focus = useFocusById()
 
   async function checkIn() {
     if (busy) return
@@ -522,6 +531,8 @@ export function CheckInButton({ facilityId, card }: { readonly facilityId: strin
     try {
       const result = await visitQueueApi.checkIn(facilityId, { matchRef: card.matchRef })
       setSaid({ tone: 'positive', text: `${checkedInText(result.outcome, result.entry.fullName)} See the Waiting list.` })
+      // The button goes, and what it did stands in its place.
+      focus(saidId, true)
     } catch (caught) {
       if (isHidApiError(caught) && caught.code === 'REQUEST_CANCELLED') return
       setSaid({ tone: 'critical', text: refusal(caught, 'The patient could not be checked in. Try again.', CHECK_IN_INVALID) })
@@ -532,7 +543,7 @@ export function CheckInButton({ facilityId, card }: { readonly facilityId: strin
     <span className="hid-ehr-dept-waiting-check-in">
       {said?.tone === 'positive' ? null
         : <EhrButton size="sm" variant="secondary" busy={busy} aria-label={`Check in ${card.fullName}`} onClick={() => void checkIn()}>Check in</EhrButton>}
-      {said ? <span role={said.tone === 'critical' ? 'alert' : 'status'} data-tone={said.tone}>{said.text}</span> : null}
+      {said ? <span id={saidId} tabIndex={-1} role={said.tone === 'critical' ? 'alert' : 'status'} data-tone={said.tone}>{said.text}</span> : null}
     </span>
   )
 }

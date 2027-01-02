@@ -5,11 +5,12 @@ import { EhrBadge, EhrButton, EhrEmptyState, EhrField, EhrInput, EhrSelect } fro
 import {
   appointmentsApi, type AppointmentCard, type AppointmentClinic, type AppointmentList, type AppointmentStatus,
 } from '../../../staff/api'
+import { useFocusById } from '../../../staff/focus'
 import { useBluePage } from '../../frame/pageContext'
 import { useDeptAccess } from '../parts/access'
 import { DeptNotice } from '../parts/DeptNotice'
 import { DeptPage, DeptSection, DeptUnavailable } from '../parts/DeptPage'
-import { birthDateText } from '../parts/format'
+import { birthDateText, countText } from '../parts/format'
 import { sexText } from '../waiting/waitingRules'
 import { AppointmentDetail } from './AppointmentDetail'
 import {
@@ -108,6 +109,7 @@ function DayList({ facilityId, filters, onFilters }: {
   const choosing = filters.statuses.length === 0
   /** The read in flight. A newer one (other filters, Refresh, Show more) cancels it, so only the latest answer is shown. */
   const reading = useRef<AbortController | null>(null)
+  const focus = useFocusById()
 
   const load = useCallback(async (cursor?: string) => {
     reading.current?.abort()
@@ -127,6 +129,8 @@ function DayList({ facilityId, filters, onFilters }: {
       learnFrom()
       setList(previous => ({ key, items: cursor && previous?.key === key ? [...previous.items, ...answer.items] : answer.items,
         nextCursor: answer.nextCursor }))
+      // On to the first one added; the button goes after the last page.
+      if (cursor && answer.items[0]) focus(rowId(answer.items[0]))
     } catch (caught) {
       if (signal.aborted || (isHidApiError(caught) && caught.code === 'REQUEST_CANCELLED')) return
       learnFrom(caught)
@@ -136,7 +140,7 @@ function DayList({ facilityId, filters, onFilters }: {
       if (!signal.aborted) { setLoading(false); setMore(false) }
       if (reading.current === controller) reading.current = null
     }
-  }, [facilityId, filters, key])
+  }, [facilityId, filters, focus, key])
 
   useEffect(() => {
     void load()
@@ -203,9 +207,14 @@ function DayList({ facilityId, filters, onFilters }: {
         {error ? <DeptNotice role="alert" tone="critical">{error.text}</DeptNotice> : null}
         {!isDay(filters.day) ? <p className="hid-ehr-state-message">Choose a day to see its appointments.</p> : null}
         {loading && list?.key !== key ? <p className="hid-ehr-state-message" role="status">Loading appointments…</p> : null}
-        {list?.key === key && items.length === 0 && !choosing
-          ? <EhrEmptyState title="No appointments" message="No appointments match this day and these choices." />
-          : null}
+        {/* Both always there, so that what a day or a choice gives is said. */}
+        <div role="status">
+          {list?.key === key && items.length === 0 && !choosing
+            ? <EhrEmptyState title="No appointments" message="No appointments match this day and these choices." />
+            : null}
+        </div>
+        <p role="status" className="hid-ehr-sr-only">{items.length > 0 && isDay(filters.day)
+          ? `${countText(items.length, 'appointment')}${list?.nextCursor ? ' shown' : ''} on ${dayText(filters.day)}` : ''}</p>
         {choosing ? <p className="hid-ehr-state-message">Choose at least one status to show.</p> : null}
         {items.length > 0 ? (
           <ul className="hid-ehr-dept-appointments-list" aria-label="Appointments on this day">
@@ -235,18 +244,20 @@ export function AppointmentsNotAvailable({ title, onBack }: { readonly title?: s
   )
 }
 
+const rowId = (card: AppointmentCard) => `appointment-${card.appointmentId}`
+
 /** One appointment on the day list: its time, who, where and with whom, and its status; the name opens it. */
 function DayCard({ card, names, membershipId }: {
   readonly card: AppointmentCard
   readonly names: ReadonlyMap<string, string | null>
   readonly membershipId: string | undefined
 }) {
-  const headingId = `appointment-${card.appointmentId}`
+  const headingId = rowId(card)
   return (
     <li className="hid-ehr-dept-appointments-card" aria-labelledby={headingId}>
       <p className="hid-ehr-dept-appointments-time">{timeRangeText(card)}</p>
       <div className="hid-ehr-dept-appointments-main">
-        <h3 id={headingId} className="hid-ehr-dept-appointments-name">
+        <h3 id={headingId} tabIndex={-1} className="hid-ehr-dept-appointments-name">
           <Link to={`${BASE}/${card.appointmentId}`}>{card.fullName}</Link>
         </h3>
         <Identity card={card} />
