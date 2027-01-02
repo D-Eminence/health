@@ -344,6 +344,8 @@ describe('the first allergy on the front of the card', () => {
     '0 allergies. Only latex', 'O allergy only latex', '00 allergies. Latex', '0 reactions, latex', '0 problem. Latex', '0 drug allergies. Latex', 'O known food allergies. Latex',
     // That it isn't known.
     'Unsure. Maybe latex', 'Uncertain, latex', 'Untested. Latex', 'Undiagnosed. Latex', 'Unknown antibiotic', 'Unknown. Latex',
+    // A name our wards write, with nothing after it but a "none": the words that say none decide, as they always have.
+    'Mag: none', 'TT - nil', 'ATS: none', 'ATS, none', 'Anti: none', 'IV. Nil', 'Cough, none',
   ])('is \u201cSee list\u201d where they say that all is well, give thanks, or say none in their own language: %s', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, true]) })
 
   it.each(['Strong perfume', 'Strong soap', 'Fits after chloroquine', 'Kosai', 'Banda', 'Baby oil', 'I dey react to Septrin', 'Afang soup', 'Penicillin unknown', 'Vitamin B 100 reaction', 'Perfume'])(
@@ -362,7 +364,7 @@ describe('the first allergy on the front of the card', () => {
 
   // Lane D's later names (health#517): what our wards write on a chart.
   it.each(['Crystalline penicillin', 'IV contrast', 'Cough syrup', 'TT injection', 'ATS', 'Mag sulph', 'Hydralazine', 'Lamotrigine', 'Anti tetanus serum',
-    'IV contrast dye'])(
+    'IV contrast dye', 'Anti rabies', 'Sulph'])(
     'is printed, as a name our wards write: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
 
   it('counts the others where such a name comes first', () => {
