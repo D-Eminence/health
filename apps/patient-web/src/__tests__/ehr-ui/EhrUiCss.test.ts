@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { valueAt } from '../cssRules'
-import { declarations, ehrCss, ehrCssWithoutComments, ehrRules, resolveVars, token, valueInContainer } from './ehrCss'
+import { declarations, drawnAt16, ehrCss, ehrCssWithoutComments, ehrRules, resolveVars, token, valueInContainer } from './ehrCss'
 
 /**
  * ehr.css is scoped: every rule sits under .hid-ehr and names only hid-ehr-*
@@ -194,10 +194,10 @@ describe('ehr.css behaviour', () => {
     const title = '.hid-ehr .hid-ehr-page-title'
     expect(resolved(title, 'font-family', DESKTOP)).toBe(token('font-display'))
     expect(valueAt(ehrCss, title, 'font-weight', DESKTOP)).toBe('600')
-    expect(valueInContainer(title, 'font-size', 1000)).toBe('30px')
-    expect(valueInContainer(title, 'font-size', 760)).toBe('28px')
-    expect(valueInContainer(title, 'font-size', 640)).toBe('24px')
-    expect(valueInContainer(title, 'font-size', PHONE)).toBe('24px')
+    expect(drawnAt16(valueInContainer(title, 'font-size', 1000))).toBe('30px')
+    expect(drawnAt16(valueInContainer(title, 'font-size', 760))).toBe('28px')
+    expect(drawnAt16(valueInContainer(title, 'font-size', 640))).toBe('24px')
+    expect(drawnAt16(valueInContainer(title, 'font-size', PHONE))).toBe('24px')
   })
 
   it('gives controls the design\'s border and a not-allowed cursor when disabled', () => {
@@ -217,11 +217,11 @@ describe('ehr.css behaviour', () => {
     const header = '.hid-ehr .hid-ehr-table-header'
     expect(resolved(header, 'background', DESKTOP)).toBe(token('surface'))
     expect(token('surface')).toBe('#ffffff')
-    expect(valueAt(ehrCss, header, 'font-size', DESKTOP)).toBe('10px')
+    expect(drawnAt16(valueAt(ehrCss, header, 'font-size', DESKTOP))).toBe('10px')
     expect(valueAt(ehrCss, header, 'font-weight', DESKTOP)).toBe('500')
     expect(resolved(header, 'color', DESKTOP)).toBe(token('muted'))
     expect(valueAt(ehrCss, '.hid-ehr .hid-ehr-table-cell', 'padding', DESKTOP)).toBe('13px 14px')
-    expect(valueAt(ehrCss, '.hid-ehr .hid-ehr-table', 'font-size', DESKTOP)).toBe('12px')
+    expect(drawnAt16(valueAt(ehrCss, '.hid-ehr .hid-ehr-table', 'font-size', DESKTOP))).toBe('12px')
   })
 
   it('provides a visually hidden class', () => {
@@ -235,3 +235,15 @@ describe('ehr.css behaviour', () => {
     expect(ringed?.body).toContain('outline: var(--ehr-focus-ring-width) solid var(--ehr-focus-ring-color)')
   })
 })
+
+describe('text sizes answer the browser’s text setting', () => {
+  // Pixels don't: a person who raises the text size in their browser sees no change. Spot checks missed a size declared as a
+  // custom property or inside a `font:` shorthand, so these read the whole file.
+  it('writes no text size or line box of the EHR foundation in pixels', () => {
+    expect(ehrCssWithoutComments.match(/font-size:[^;}]*\d(?:\.\d+)?px/g)).toBeNull()
+    expect(ehrCssWithoutComments.match(/line-height:\s*\d(?:\.\d+)?px/g)).toBeNull()
+    expect(ehrCssWithoutComments.match(/--ehr-(?:text|heading|leading)-[a-z]+:\s*\d(?:\.\d+)?px/g)).toBeNull()
+    expect(ehrCssWithoutComments.match(/\bfont:[^;}]*\d(?:\.\d+)?px/g)).toBeNull()
+  })
+})
+
