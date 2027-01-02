@@ -4822,3 +4822,13 @@ coordinator's points on health#460.
   `LabRequest.tsx`, `WithdrawResult.tsx`, `labRecord.ts`, `requestSearch.ts`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes
   (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
 - **Tests:** `WrongPerson.test.tsx` (new), `CorrectDetails.test.tsx`, `WhoseSample.test.tsx`, `NeedsDoctor.test.tsx`. Made-up people only.
+
+## 2027-01-02: laboratory, four sentences after the clinical read of "Wrong person"
+
+- **After a "Yes", when nobody can tell whose sample it was,** the page says whom to phone: the person named on the request, without giving the result.
+- **A result that can't be shown:** "If you can't see it, answer Yes." stands at the question, on this page and where one result is withdrawn.
+- **Where one result is withdrawn because it belongs to another person,** the window also says what to choose if only this result is on the wrong request.
+- **What to do after the whole request is ended** no longer says "Make sure the right person gets their result", which could be read as "hand them this
+  paper". The rest of that sentence stays. Where one result is withdrawn it stands as it was.
+- **Order:** any. Real facilities see none of it.
+- **Code:** `laboratory/WrongPerson.tsx`, `WithdrawResult.tsx`, `NeedsDoctor.tsx`. **Tests:** `WrongPerson.test.tsx`, `NeedsDoctor.test.tsx`.

@@ -8,7 +8,7 @@ import type { LabExecution, LabResult, LabResultWithdrawal } from '../../../staf
 import { criticalSteps, REASON_WORDS, wasCriticalWords, WITHDRAW_REASONS, WITHDRAWN, withdrawReason, type AskedBy, type LabWithdrawal, type WithdrawReason } from '../../../staff/labWithdrawal'
 import { correctionWaiting, LAB_RESULTS_HIDDEN, type LabResultsHiddenReason } from './labText'
 import { ResultValue, stepProblem, type LabSubject } from './labSteps'
-import { NeedsDoctor } from './NeedsDoctor'
+import { CANT_SEE_IT, NeedsDoctor } from './NeedsDoctor'
 
 /*
  * A laboratory withdraws its own result, at any step (INTERFACE_CONTRACT.md, "Withdrawing a result"): the window that asks
@@ -43,6 +43,8 @@ const phoneNow = ({ doctor, adult }: Asked, released: boolean) => doctor ? 'Phon
 
 /** Of a walk-in's result that belongs to another person: then none of the request is this person's. */
 const WHOLE_REQUEST = 'This request was made here, so use Wrong person instead: it ends the whole request, and takes back each result.'
+/** The person and the sample can be right: ending the whole request would take back good results, and mean another needle. */
+const ONLY_THIS_ONE = `Is only this result on the wrong request? Then choose “${REASON_WORDS.wrong_test_or_double}”.`
 
 /** Whether an error leaves open what became of the request: nothing came back, or the service failed. */
 const noAnswer = (caught: unknown) => !isHidApiError(caught) || caught.status === 0 || caught.status === 408 || caught.status >= 500
@@ -166,8 +168,9 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
             onChange={() => { setReason(value); setMissing(false) }} />{REASON_WORDS[value]}
         </label>)}
       </div>
-      {wrongPerson && reason === 'other_person' ? <div role="status"><Alert intent="warning" size="sm" live={false} action={wrongPerson}>{WHOLE_REQUEST}</Alert></div> : null}
-      {askCritical ? <NeedsDoctor id={`${id}-doctor`} answer={needsDoctor} wrong={unanswered} busy={busy} result={null}
+      {wrongPerson && reason === 'other_person' ? <div role="status"><Alert intent="warning" size="sm" live={false} action={wrongPerson}>{WHOLE_REQUEST} {ONLY_THIS_ONE}</Alert></div> : null}
+      {askCritical && hidden ? <p id={`${id}-unseen`} className="m-0 text-[14px] font-medium text-ink">{CANT_SEE_IT}</p> : null}
+      {askCritical ? <NeedsDoctor id={`${id}-doctor`} about={hidden ? `${id}-unseen` : undefined} answer={needsDoctor} wrong={unanswered} busy={busy} result={null}
         onAnswer={critical => { setSaid({ version: result.currentVersion, critical }); setUnanswered(false) }} /> : null}
       <p className="m-0 text-[14px] text-ink-2">{released ? ONCE_WITHDRAWN
         : `${NOT_RELEASED}${asked.doctor ? ' The doctor will see that the lab can’t give this result.' : ''}`} The lab keeps a record.</p>
@@ -193,7 +196,10 @@ export function executionWithdrawn({ execution, answer }: WithdrawnHere): LabExe
 const MIXED_UP: ReadonlySet<WithdrawReason | null> = new Set<WithdrawReason | null>(['other_person', 'sample_mix_up'])
 export const isMixUp = (withdrawal: Pick<LabWithdrawal, 'reason'> | undefined, asked?: WithdrawReason) => MIXED_UP.has(withdrawReason(withdrawal?.reason)) || MIXED_UP.has(asked ?? null)
 
-/** What to do now, one line each. The software tells the doctor nothing, so the first is always to phone. `newRequest`: also that a new one is made. */
+/**
+ * What to do now, one line each. The software tells the doctor nothing, so the first is always to phone. Not `newRequest`: the whole request was
+ * ended, and its page says itself that the right person needs a new one and a new sample, so nothing here may read as "hand them this result".
+ */
 export function stepsFor(result: LabResult, reasons: ReadonlySet<WithdrawReason>, released: boolean, asked: Asked, said: boolean, newRequest = true): string[] {
   const critical = criticalSteps(result, [...reasons], asked, said)
   const mixed = [...reasons].some(reason => MIXED_UP.has(reason))
@@ -207,7 +213,7 @@ export function stepsFor(result: LabResult, reasons: ReadonlySet<WithdrawReason>
     released ? '' : NOT_RELEASED,
     released && asked.doctor ? 'Phone the ward or clinic too. Ask the doctor looking after this patient today to check what was done because of it.' : '',
     mixed && released ? 'Phone the clinical lead and the data protection officer now. Do not write any patient’s name in a message.' : '',
-    mixed ? 'Make sure the right person gets their result: withdrawing this one does not give it to them. Check the tests ordered or handled with it.' : '',
+    mixed ? `${newRequest ? 'Make sure the right person gets their result: withdrawing this one does not give it to them. ' : ''}Check the tests ordered or handled with it.` : '',
     reasons.has('result_not_reliable') ? 'Check the other results from the same run.' : '',
     reasons.has('wrong_test_or_double') && critical.steps.length === 0 ? 'Check that the right result is there.' : '',
     critical.again || !newRequest ? '' : `If this patient still needs the test, ${asked.walkIn ? 'make' : 'ask the doctor for'} a new request${again}`,

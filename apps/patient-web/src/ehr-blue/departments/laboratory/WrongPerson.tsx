@@ -20,7 +20,7 @@ import { requestBanner } from './LabRequest'
 import { ResultValue } from './labSteps'
 import { useStaysInView } from './listFocus'
 import { WhoseSampleLink } from './MaySwapped'
-import { NeedsDoctor } from './NeedsDoctor'
+import { CANT_SEE_IT, NeedsDoctor } from './NeedsDoctor'
 import { Refused } from './Refused'
 import { detailsHref, requestHref } from './requestSearch'
 import { wholeYears } from './stage'
@@ -41,6 +41,8 @@ const NOT_LOOKED_AT = 'Nothing was saved: the request couldn’t be looked at ag
 const NOW_SHOWN = 'Nothing was saved: a result can be shown now that couldn’t be shown before. Look at it before you press.'
 const NOT_SHOWN_NOW = 'Nothing was saved: a result can’t be shown any more. Look at the page again before you press.'
 const CANT_BE_SHOWN = 'The result can’t be shown just now. Open the test to see it.'
+/** After the first steps about one that needs a doctor now: somebody has that blood, and the person named here is the only one known. */
+const IF_NOT_FOUND = (adult: boolean) => `If you can’t find out, phone the person named on this request now${adult ? '' : ', or the adult named for a child'}, without giving the result: they should go to a hospital now.`
 const REASON_MIN = 8
 const REASON_MAX = 500
 
@@ -241,7 +243,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
           {asked.map(test => { const result = results.get(test.workItemId); return <section key={test.workItemId} aria-labelledby={`lab-wrong-${test.workItemId}-test`} className="flex flex-col gap-3">
             <div id={`lab-wrong-${test.workItemId}-about`}>
               <h2 id={`lab-wrong-${test.workItemId}-test`} className="m-0 text-title-3 text-ink [overflow-wrap:anywhere]">{test.testName}</h2>
-              {result ? <ResultValue result={result} /> : <p className="m-0 text-[14px] text-ink-2">{CANT_BE_SHOWN}</p>}
+              {result ? <ResultValue result={result} /> : <><p className="m-0 text-[14px] text-ink-2">{CANT_BE_SHOWN}</p><p className="m-0 text-[14px] font-medium text-ink">{CANT_SEE_IT}</p></>}
             </div>
             <NeedsDoctor id={`lab-wrong-${test.workItemId}`} about={`lab-wrong-${test.workItemId}-about`} busy={locked} result={null} answer={answerTo(test)} wrong={lacks === test.workItemId}
               onAnswer={critical => change(() => setAnswers(before => new Map(before).set(test.workItemId, { version: versionOf(test), critical })))} />
@@ -285,6 +287,7 @@ function Ended({ answer, now: { request, results }, known, unsaid, urgent }: {
     if (!unsaid.includes(test.workItemId)) first.push(...now.map(step => back.length > 1 ? `${test.testName}: ${step}` : step))
     for (const step of stepsFor(read, new Set(['other_person']), released, asked, urgent(test), false).slice(now.length)) rest.add(step)
   }
+  if (first.length > 0) first.push(IF_NOT_FOUND(asked.adult))
   const withButton = (words: string, button: ReactNode) => <li><div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="min-w-0 flex-[1_1_14rem]">{words}</span>{button}</div></li>
   const said: readonly (readonly [string, string])[] = [['Ended', of(answer.ended)], ['Taken back', namesOf(back)], ['Still on the bill', of(answer.linesStay)],
     ['Money to give back', answer.refundDueKobo > 0 ? naira(answer.refundDueKobo) : '']]

@@ -539,6 +539,15 @@ describe('whoever takes a walk-in’s result back', () => {
       expect(last().slice(1, 3).concat(last()[4])).toEqual([second, 'result_not_reliable', true])
     })
 
+  it('is told to answer “Yes” where the value can’t be seen', async () => {
+    await open()
+    const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET), SAYS = 'If you can’t see it, answer Yes.'
+    reason(); expect(text()).not.toContain(SAYS)
+    answer('No'); api.withdrawLabResult.mockRejectedValueOnce(refusal(412, 'VERSION_CONFLICT')); api.labExecutions.mockRejectedValue(refusal(503, 'UNAVAILABLE'))
+    await click(WITHDRAW, sheet)
+    expect([within(sheet).queryByText('6.9'), document.getElementById(screen.getByRole('radiogroup', { name: QUESTION }).getAttribute('aria-describedby')!)?.textContent]).toEqual([null, SAYS])
+  })
+
   it('is shown the way to end the whole request, where the result is another person’s', async () => {
     session.facility = fakeFacility([...LAB, 'lab.walk-in.create'])
     await open()
@@ -546,7 +555,9 @@ describe('whoever takes a walk-in’s result back', () => {
     const way = () => within(sheet).queryByRole('link', { name: 'Wrong person' })
     reason(); expect([way(), text().includes('use Wrong person instead')]).toEqual([null, false])
     fireEvent.click(screen.getByRole('radio', { name: 'This result belongs to another person' }))
-    expect(within(sheet).getByText('This request was made here, so use Wrong person instead: it ends the whole request, and takes back each result.')).toBeTruthy()
+    // Where only this one is on the wrong request, the others stay, and nobody needs another needle.
+    expect(within(sheet).getByText('This request was made here, so use Wrong person instead: it ends the whole request, and takes back each result. Is only this result on the wrong request? Then choose “Wrong test, or entered twice”.')).toBeTruthy()
+    expect(within(sheet).getByRole('radio', { name: 'Wrong test, or entered twice' })).toBeTruthy()
     expect(way()!.getAttribute('href')).toBe('/provider/laboratory/requests/lr-1/wrong-person')
     // It is asked for all the same: some results may be another person's, and the rest not.
     answer('No'); api.withdrawLabResult.mockRejectedValueOnce(refusal(409, 'USE_WRONG_PERSON'))
