@@ -10,8 +10,9 @@ import { focusOnWrapper } from '../wrapperFocus'
  * has committed, and only when focus was lost there (or fell to a wrapper
  * around it, as a second tap on the busy button leaves it: focusOnWrapper):
  * focus the person moved elsewhere in the meantime stays where it is. A button
- * that is on again once the outcome is there may have kept the focus (Firefox):
- * give `here`, a waitingHere() (pageFocus.ts) taken as it was pressed.
+ * that is on again once the outcome is there may have kept the focus, as some
+ * browsers leave it there: for one, give `here`, a waitingHere() (pageFocus.ts)
+ * taken as it was pressed.
  */
 export function useActionFocus() {
   const target = useRef<{ find: () => HTMLElement | null; here: () => boolean } | null>(null)
