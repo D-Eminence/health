@@ -489,6 +489,24 @@ describe('the work list', () => {
     expect(api.labWorkItems).toHaveBeenCalledTimes(1)
   })
 
+  it('says how many a stage has once somebody chose it, and nothing of the one it opens on or comes back to', async () => {
+    api.labWorkItems.mockResolvedValue({ items: [workItem({ testName: 'Received test', accessionId: 'accession-9', specimenStatuses: ['received'] })] })
+    renderPage()
+    await findCard('Received test')
+    // Long enough for what a search or a stage found to be said.
+    const wait = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 900)) })
+    const count = () => screen.queryByText(/^\d+ requests?$/, { selector: '[role=status]' })
+    await wait()
+    expect(count()).toBeNull()
+    fireEvent.click(cardButton('Received test'))
+    fireEvent.click(await screen.findByRole('link', { name: 'Back to the work list' }))
+    await findCard('Received test')
+    await wait()
+    expect(count()).toBeNull()
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Stage' })).getByRole('button', { name: /^Testing/ }))
+    await waitFor(() => expect(count()?.textContent).toBe('1 request'), { timeout: 2000 })
+  })
+
   it('says when the backend cut the list short at 200, and nothing of the kind below it', async () => {
     api.labWorkItems.mockResolvedValue({ items: Array.from({ length: 200 }, (_, index) => workItem({ id: `work-${index}` })) })
     const { unmount } = renderPage()

@@ -123,6 +123,8 @@ export function Laboratory() {
   const said = useRowSaid('lab', read.value, list.refresh, (mode, route) => mode === 'wrong_patient'
     ? wrongPatientOffered(route, permissions, 'lab') : cannotCompleteOffered(route, permissions, 'lab', cannotServed))
   const [search, setSearch] = useState('')
+  /** Whether somebody chose a stage here: how many it has is said then, never of the one the page opens on. */
+  const [picked, setPicked] = useState(false)
   // Payment setup is BILL-1's (commerce/served.ts): read only where billing shows, as Pharmacy does, so a facility where
   // billing has not answered sends no request and no test waits for payment. Read as soon as billing answers here, and
   // only by a role that may read it (billing.bill.read): a nurse or doctor reads the work list without it, and asking
@@ -235,7 +237,7 @@ export function Laboratory() {
     if (!readsKept(ending.result) && chosen?.orderRoute?.id === ending.result.route.id) closeRecord()
     void list.refresh()
   }
-  const pick = (value: LabStage) => setParams(previous => { const next = new URLSearchParams(previous); next.set(STAGE_PARAM, value); return next }, { replace: true })
+  const pick = (value: LabStage) => { setPicked(true); setParams(previous => { const next = new URLSearchParams(previous); next.set(STAGE_PARAM, value); return next }, { replace: true }) }
   const endingsShown = notCompleted.endings.filter(ending => !chosen || ending.result.route.id === chosen.orderRoute?.id)
   // Closing an ending takes its button away: focus goes to the next ending shown, else the heading of what is shown.
   function closeEnding(key: string) {
@@ -312,7 +314,7 @@ export function Laboratory() {
       {sampleNumber && (list.items !== null || !list.loading) && searched.length === 0 ? <FindBySampleNumber key={`${workFacility}:${sampleNumber}`} facilityId={workFacility} number={sampleNumber}
         onFound={item => { setKept({ facilityId: workFacility, item }); open(item) }} /> : null}
       <PageState loading={list.loading} error={list.error || null} hasData={list.items !== null} onRetry={() => void list.refresh()} what="the work list" rows={4}
-        found={{ asked: `${stage}:${search.trim()}`, words: countText(shown.length, 'request') }}
+        found={{ asked: `${picked ? stage : ''}:${search.trim()}`, words: countText(shown.length, 'request') }}
         empty={shown.length === 0 ? { icon: FlaskConical,
           title: search.trim() ? 'Nothing matches' : stage === 'done' && !listsStage ? 'Finished requests aren’t listed here yet' : EMPTY_TITLE[stage],
           description: search.trim() ? 'Check the spelling, or try another stage.' : stage === 'collect' ? 'New requests show here.'

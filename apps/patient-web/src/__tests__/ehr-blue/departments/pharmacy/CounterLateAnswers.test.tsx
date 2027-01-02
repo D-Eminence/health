@@ -295,6 +295,28 @@ describe('what a search on Sell found', () => {
   })
 })
 
+describe('a search on Sell answered by Enter', () => {
+  it('is answered in the same words as the search itself, and once', async () => {
+    const other = { ...PARACETAMOL, id: 'item-para-2', name: 'Paracetamol syrup', strength: null }
+    commerceApi.catalogueItems = async (...args: never[]) => ok({ items: (args[1] as unknown as { q?: string }).q === 'zzz' ? [] : [PARACETAMOL, other], nextPage: null })
+    renderDept(<Sell />)
+    await screen.findByRole('button', { name: /^Add: Paracetamol syrup/ })
+    const search = screen.getByRole('searchbox')
+    const heard = () => screen.getAllByRole('status').map(line => line.textContent).filter(Boolean)
+    fireEvent.change(search, { target: { value: 'para' } })
+    await waitFor(() => expect(heard()).toEqual(['2 items']), { timeout: 3000 })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(heard()).toEqual(['2 items. Tap the one you want.', '2 items'])
+    // Enter at once: the answer to it is the only one.
+    fireEvent.change(search, { target: { value: 'zzz' } })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    await waitFor(() => expect(heard()).toEqual(['Nothing called “zzz”']))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1000)) })
+    expect(heard()).toEqual(['Nothing called “zzz”'])
+    expect(screen.getByText('Nothing called “zzz”', { selector: 'h2, h3, p:not([role])' })).toBeTruthy()
+  })
+})
+
 describe('See basket, on a small screen', () => {
   it('takes the keyboard to the basket’s own title', async () => {
     Element.prototype.scrollIntoView = vi.fn()
