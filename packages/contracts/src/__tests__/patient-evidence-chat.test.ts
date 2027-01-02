@@ -8,6 +8,10 @@ it('accepts typed references and declared gaps while stripping unexpected privat
 it.each([{...source,kind:'unknown'},{...source,id:'other'},{...source,recordedAt:'invalid date'}])('rejects malformed source references',s=>{
  expect(()=>parsePatientChat({status:'ready',answer:'Answer',sources:[s]})).toThrow()
 });
+it('accepts an allergy saved in the chart as a source of the hospital chat',()=>{
+ const allergy={...source,kind:'allergy',title:'Penicillin',provenance:'Recorded in the chart',origin:'health_worker'}
+ expect(parsePatientChat({status:'ready',answer:'An allergy to penicillin is recorded [1].',sources:[allergy]}).sources).toEqual([allergy])
+});
 it('retains compatibility with existing note-only saved replies',()=>{
  expect(parsePatientChat({status:'ready',answer:'Old answer [1].',sources:[{number:1,noteId:'legacy-note',revisionNo:1,title:'Visit',signedAt:'2026-10-01'}]}).sources).toHaveLength(1)
 });

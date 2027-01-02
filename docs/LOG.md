@@ -4884,15 +4884,43 @@ coordinator's points on health#460.
   `triage.test.tsx`, `consult-vitals.test.tsx`, `chart-summary.test.tsx`, `HelpPage.test.tsx`.
 - **Order:** any.
 
+## 2027-01-02: a side drawer with something typed in it asks before it closes
+
+- **One press of Escape closed the drawer and took a whole consultation note away.** Now the drawer asks "Close without saving?", with "Keep writing" and
+  "Close without saving": on Escape, Close, a press beside it, the browser's Back and a link in it. Each answer is for that time alone.
+- **It closes at once as before** with nothing typed, after a save or once an access request is sent, when what was typed was taken out again, and where the
+  drawer only finds a patient. A word added by a button, a tick, an item chosen for stock or a paper prescription and a date typed in part (where the browser
+  tells of it) count as typed; a search box doesn't.
+- **While it is being saved or sent** it asks too, also where nothing was typed: it may still go through, so check before doing it again. Once the answer is
+  there, the question goes by itself. What is typed while a request is being sent still counts afterwards.
+- **Not in it:** the same forms opened as a page of their own (by their address or after a refresh) don't ask yet when they are left, and a refresh or a closed
+  tab doesn't ask either. Nor does what is typed while a form is being saved that closes once it is saved, or the buttons inside a record that put one form in the place of another.
+- **Code:** `ehr-blue/frame/typedIn.tsx` (new), `routeDrawer.tsx`, `departments/parts/askBeforeLeaving.ts`, `RequestAccess.tsx`, `ReceiveStock.tsx`,
+  `PaperPrescription.tsx`. **Tests:** `frame/DrawerAsksFirst.test.tsx` (new), `consent.test.tsx`, `PharmacyCounterBilling.test.tsx`.
+- **Order:** any. Nothing is sent or kept that wasn't before.
+
+## 2027-01-02: the staff's record chat can cite an allergy saved in the chart
+
+- The page refused an answer that cites a kind of record it doesn't know. It now takes the kind `allergy` and writes "Allergy in the chart" beside it. A kind
+  nobody named still refuses the answer.
+- **"Which records can I ask about?"** says to staff: "Always check allergies in the chart as well: an answer includes one saved there only if its references list
+  it." That is true before the server reads these allergies, and after.
+- **Order:** this page first, then the server that reads them.
+- **Code:** `packages/contracts/src/stagingChat.ts`, `ChatSource.tsx`, `routes/StagingChat.tsx`. **Tests:** `patient-evidence-chat.test.ts`, `StagingChat.test.tsx`.
+
 ## 2027-01-02: under 18, the laboratory's counter goes by the kind of test
 
 - **Under 18 an everyday result goes on paper to the parent or guardian, as before. Any other isn't given out at the counter:** HIV, syphilis, hepatitis, other
   infections passed on by sex, pregnancy, genotype, and every test the page's list of everyday ones doesn't know. The page says "Not given out here for somebody
   under 18. Send it to the doctor who asked for the test.", or "Ask the clinical lead." where no doctor asked or the doctor isn't to be told. There is nothing to
-  print or share then, the test can't be ticked for the paper of another one, and the request's page no longer calls it ready.
+  print or share then.
+- **One result on each paper under 18:** what another result says only its own page shows. The request's page says "Under 18: open it to see whether it can be given
+  out here." instead of "Ready to give out."
 - **One list:** `asFile.ts`, which already keeps these tests off the file. An everyday test counts as private too where its result names something private, or
-  where the server calls it private or sensitive.
-- **A result that needs a doctor now** is handed over as before, whatever the test. The server's other reasons against giving a result out stay as they are.
+  where the server calls it private or sensitive. A blood count in its usual words ("MCH 28 pg, normocytic", "Hb 11.2 (normal)") stays an everyday one.
+- **A result that needs a doctor now** is handed over as before where the page only doesn't know the test. One known to be private isn't: the page shows the call
+  there is to make about it, with its button. The server's own reasons against giving a result out stay as they are.
+- **Somebody whose age nobody knows,** with an adult named for them, counts as under 18 here.
 - **"Wrong person":** a result that the server says was marked as needing a doctor now (`critical`) is treated like a "Yes" given on the page. Where the server
   doesn't say it, all is as before.
 - **Code:** `laboratory/asFile.ts`, `handOver.ts` (`whyNotHere`), `Results.tsx`, `OneRequest.tsx`, `WrongPerson.tsx`, `staff/labWalkIns.ts`. **Tests:** `GiveResult`,
