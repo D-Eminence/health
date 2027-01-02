@@ -4898,3 +4898,12 @@ coordinator's points on health#460.
 - **Code:** `ehr-blue/frame/typedIn.tsx` (new), `routeDrawer.tsx`, `departments/parts/askBeforeLeaving.ts`, `RequestAccess.tsx`, `ReceiveStock.tsx`,
   `PaperPrescription.tsx`. **Tests:** `frame/DrawerAsksFirst.test.tsx` (new), `consent.test.tsx`, `PharmacyCounterBilling.test.tsx`.
 - **Order:** any. Nothing is sent or kept that wasn't before.
+
+## 2027-01-02: the staff's record chat can cite an allergy saved in the chart
+
+- The page refused an answer that cites a kind of record it doesn't know. It now takes the kind `allergy` and writes "Allergy in the chart" beside it. A kind
+  nobody named still refuses the answer.
+- **"Which records can I ask about?"** says to staff: "Always check allergies in the chart as well: an answer includes one saved there only if its references list
+  it." That is true before the server reads these allergies, and after.
+- **Order:** this page first, then the server that reads them.
+- **Code:** `packages/contracts/src/stagingChat.ts`, `ChatSource.tsx`, `routes/StagingChat.tsx`. **Tests:** `patient-evidence-chat.test.ts`, `StagingChat.test.tsx`.
