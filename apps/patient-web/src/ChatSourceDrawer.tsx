@@ -1,7 +1,8 @@
 import { formatDate } from '@hid/ui/display'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { NovuPatientChatSourceView, NovuPatientChatTypedSource } from '@hid/contracts'
 import { novuSourceFailure } from './chatErrors'
+import { keepTabInside, layerOpen } from './kasuwa/interactive'
 import { ScreenLayer } from './kasuwa/screenLayer'
 
 /** A record's date as the patient reads it; a calendar date keeps its day in every timezone. */
@@ -14,8 +15,6 @@ type Load =
   | { state: 'loading' }
   | { state: 'ready'; view: NovuPatientChatSourceView }
   | { state: 'failed'; message: string; retry?: boolean }
-
-const FOCUSABLE = 'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
 
 /**
  * One source of the current answer, opened from its "View source" button (hid-system #167): every item and every
@@ -46,22 +45,25 @@ export function ChatSourceDrawer({ source, load, onClose }: {
   // The title takes focus as the panel opens, so a screen reader starts at what was opened.
   useLayoutEffect(() => { title.current?.focus({ preventScroll: true }) }, [])
 
-  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') { event.preventDefault(); onClose(); return }
-    if (event.key !== 'Tab' || !panel.current) return
-    const stops = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)]
-    if (!stops.length) return
-    const first = stops[0]!, last = stops[stops.length - 1]!
-    if (event.shiftKey && (document.activeElement === first || document.activeElement === title.current)) { event.preventDefault(); last.focus() }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
-  }
+  // On the document, as a kasuwa drawer has it: Escape closes the panel and Tab stays in it also when nothing has the focus.
+  // A dialog over it has the keys to itself.
+  const close = useRef(onClose)
+  useLayoutEffect(() => { close.current = onClose })
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (layerOpen() || panel.current?.closest('[inert], [hidden]')) return
+      if (event.key === 'Escape') { event.preventDefault(); close.current() } else keepTabInside(event, panel.current)
+    }
+    document.addEventListener('keydown', keys)
+    return () => document.removeEventListener('keydown', keys)
+  }, [])
 
   const view = result.state === 'ready' ? result.view : null
   const happened = chatSourceDate(view ? view.effectiveAt : source.effectiveAt)
   const recorded = chatSourceDate(view ? view.recordedAt : source.recordedAt)
   return <ScreenLayer className="record-chat-drawer-layer">
     <div className="record-chat-drawer-backdrop" aria-hidden="true" onClick={onClose} />
-    <div ref={panel} className="record-chat-drawer" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={keys}>
+    <div ref={panel} className="record-chat-drawer" role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <header className="record-chat-drawer-header">
         <div>
           <p className="record-chat-drawer-kind">Source [{source.number}]{view ? ` · ${view.kindLabel}` : ''}</p>
@@ -73,7 +75,7 @@ export function ChatSourceDrawer({ source, load, onClose }: {
         {result.state === 'loading' && <p role="status" className="record-chat-thinking">Opening this source…</p>}
         {result.state === 'failed' && <div className="record-chat-drawer-failed">
           <p role="alert" className="record-chat-error">{result.message}</p>
-          {result.retry && <button type="button" className="record-chat-reset" onClick={() => setAttempt(current => current + 1)}>Try again</button>}
+          {result.retry && <button type="button" className="record-chat-reset" onClick={() => { title.current?.focus(); setAttempt(current => current + 1) }}>Try again</button>}
         </div>}
         {view && <>
           {view.notices.length > 0 && <div className="record-chat-source-notices" role="note" aria-label="Please note">

@@ -4975,6 +4975,31 @@ From the same walk as parts 1 and 2. What was wrong on single pages:
   beside each.
 - **Order:** any. Nothing is sent or kept that wasn't before.
 
+## 2027-01-02: the whole site by keyboard and by ear: sign-in, sign-up and the patient's pages
+
+From the same walk as parts 1 and 2. What was wrong on single pages:
+
+- **Sign-in, sign-up and reset:** the card stays inside the screen on small phones and with large text. In the list of hospitals, the one the arrow keys are on is
+  brought into view.
+- **Sign-up with a NIN:** a NIN that is too short, a missing birth date or gender, a short password, a contact already used and a wrong code are said once, right under
+  the field. What was missing or too short goes as soon as it is put right, and "Sign up without a NIN", once offered, stays meanwhile. The button is no longer off
+  without a word.
+- **Codes:** a wrong code is read with each of the six boxes, and the sign-up says when a new code can be asked for.
+- **Reset (patients, staff, admin):** a short new password sent with Enter is said at once, also after another one was refused.
+- **My appointments:** "Show more" by keyboard goes on to the first new appointment; by finger or mouse the page stays where the person reads. How many came is said.
+- **Share your records:** what has the keyboard is never under the held buttons; with large text or on a low screen they go by with the page.
+- **Record chat:** after Send, "Ask again" and "Try loading it again" by keyboard the focus goes on to the question box, unless the person went on to something else. The
+  source panel keeps the keyboard, closes with Escape, and leaves the keys to a dialog open over it.
+- **Add a record:** which file was added or removed is said, and how many are left. After "Remove" the keyboard goes to the next file, or to "Upload a file".
+- **Phone menu and buttons:** with large text, names, the email and the words on buttons go on to the next line instead of being cut. At 320 px the person's card in the
+  menu is taller for the same reason.
+- **Names:** the Health ID card's button says what it shows next, without "pressed"; the logo's link and the staff bell hold the words that are shown; the tab of My
+  appointments has its own name.
+- **Code:** `Enrollment`, `enrollment/` (`NinStep`, `PasswordStep`, `ContactStep`, `ContactCodeStep`, `HolderCodeStep`, `HospitalPicker`, `Signup`), `Recovery`,
+  `WorkEmailRecovery`, `MyAppointments`, `ShareRecords`, `PatientRecordChat`, `ChatSourceDrawer`, `AddRecord`, `HealthIdCard`, `AppShell`, `ui.tsx`, `actionFocus.ts`,
+  `authLayout.css`, `index.css`. **Tests:** beside each.
+- **Order:** any. Nothing is sent or kept that wasn't before.
+
 ## 2027-01-02: the keyboard keeps its place on lists
 
 Follows the keyboard helper of 2 January (#532).

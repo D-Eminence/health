@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { EmergencyContact } from '../api'
 import { EmergencyContactsCard } from '../routes/AccountSafety'
 import { described, json, press, problem, renderPortal, shownText, type Handler, type Sent } from './portalHarness'
-import { enterCode } from './codeBoxes'
+import { codeBoxesOf, enterCode } from './codeBoxes'
 
 /**
  * The emergency contacts card on the novu-v1 build, against hid-system #109 (services/identity-api/src/patient-safety
@@ -310,6 +310,19 @@ describe('a contact with notifications off', () => {
       + 'emergency. To change this, turn alerts on in Edit.')).toBeTruthy()
     expect(await screen.findByText('Verified · alerts off')).toBeTruthy()
     expect(screen.queryByText(/They will be told/)).toBeNull()
+  })
+})
+
+describe('a wrong code from a contact', () => {
+  it('is said in every box of the code, not only in the first', async () => {
+    serve(on([contact()]), path => path.endsWith('/verification')
+      ? json({ challengeId: 'b0000000-0000-4000-8000-000000000001', expiresAt: '2026-10-24T10:05:00Z', deliveryOutcome: 'accepted' }, 202)
+      : problem(403, 'EMERGENCY_CONTACT_CODE_INVALID', 'The code is invalid'))
+    await press(await screen.findByRole('button', { name: /^Send code/ }))
+    const code = await screen.findByRole('textbox', { name: /Code from Chidi Okafor/ })
+    await enterCode(code, '000000')
+    await waitFor(() => expect(code.getAttribute('aria-invalid')).toBe('true'))
+    for (const box of codeBoxesOf(code)) expect(described(box)).toContain('That code isn’t right. Check it with Chidi Okafor and try again.')
   })
 })
 

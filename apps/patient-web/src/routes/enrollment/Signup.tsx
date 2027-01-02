@@ -451,9 +451,9 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
 
     {step === 'code' && <form onSubmit={event => void submitCode(event)} className="flex flex-col gap-4" aria-labelledby="signup-code-title">
       <h2 id="signup-code-title" className={stepTitle}>Enter the code</h2>
-      <p id="signup-code-hint" className="m-0 text-sm text-ink-2">We sent a 6-digit code to {maskedContact || 'your email address'}.</p>
+      <p id="signup-code-hint" className="m-0 text-sm [overflow-wrap:anywhere] text-ink-2">We sent a 6-digit code to {maskedContact || 'your email address'}.</p>
       <CodeBoxes id="signup-code" label="Code" value={code} onChange={value => { setCode(value); setFieldErrors({}) }}
-        inputRef={stepFocus.target} busy={busy} invalid={invalid('code')} describedBy={describedBy('signup-code-hint', errorId('code'))} />
+        inputRef={stepFocus.target} busy={busy} invalid={invalid('code')} describedBy={describedBy('signup-code-hint', errorId('code'))} errorId={errorId('code')} />
       {fieldErrors.code && <p id="signup-code-error" className="m-0 text-xs font-medium text-danger-ink">{fieldErrors.code}</p>}
       <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || !codeComplete(code)}>{busy ? 'Checking…' : 'Verify code'}</Button>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -462,7 +462,11 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
         <Button variant="link" disabled={busy}
           onClick={() => { clearMessages(); backToDetails(); stepFocus.focus() }}>Change your details</Button>
       </div>
-      {!resend.ready && <Hint id="signup-resend-wait">You can ask for a new code in {resendWaitSeconds} seconds.</Hint>}
+      <div>
+        {!resend.ready && <Hint id="signup-resend-wait">You can ask for a new code in {resendWaitSeconds} seconds.</Hint>}
+        {/* Mounted throughout, so a new code being on offer is said once, as at the NIN's code (HolderCodeStep.tsx). */}
+        <p role="status" className="m-0 text-[13px] text-ink-3">{resend.ready ? 'You can ask for a new code now.' : ''}</p>
+      </div>
     </form>}
 
     {step === 'done' && <Complete focusTarget={stepFocus.target} hidCode={hidCode} signedIn={signedIn} onProceed={onProceed} />}

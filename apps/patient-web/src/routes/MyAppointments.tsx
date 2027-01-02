@@ -7,6 +7,9 @@ import { LoadingRows } from '../kasuwa/parts'
 import type { MyAppointment } from '../api'
 import { useSession } from '../session'
 import { learnMyAppointmentsServed, useMyAppointmentsServed } from '../appointmentsServed'
+import { useDocumentTitle } from '../authSteps'
+import { waitingHere } from '../pageFocus'
+import { useActionFocus, useRetryFocus, withKeys } from './actionFocus'
 import { LoadProblem } from './profileParts'
 import { reportProbeFailure } from '../probeFailure'
 
@@ -91,7 +94,12 @@ export function MyAppointments() {
   const [unavailable, setUnavailable] = useState(false)
   const [loading, setLoading] = useState(true)
   const [more, setMore] = useState(false)
-  const retry = useRef<HTMLButtonElement>(null)
+  /** How many 'Show more' brought, said once: pressed by keyboard, the focus goes to the first of them. */
+  const [added, setAdded] = useState(0)
+  const list = useRef<HTMLUListElement>(null)
+  const { button: retryButton, retry } = useRetryFocus(list)
+  const focusAfter = useActionFocus()
+  useDocumentTitle('My appointments · Health ID')
   /**
    * The read in flight. A newer one (the other tab, Show more, Try again) cancels it, so a slow answer for the tab left
    * behind never replaces the one shown (which would leave it blank) and its error is never said under the other tab.
@@ -104,13 +112,14 @@ export function MyAppointments() {
     reading.current = controller
     const { signal } = controller
     if (cursor) setMore(true); else setLoading(true)
-    setError(null)
+    setError(null); setAdded(0)
     try {
       const answer = await api.myAppointments(which, cursor, signal)
       if (signal.aborted) return
       learnMyAppointmentsServed(true)
       setState(previous => ({ when: which, items: cursor && previous?.when === which ? [...previous.items, ...answer.items] : answer.items,
         nextCursor: answer.nextCursor }))
+      if (cursor) setAdded(answer.items.length)
     } catch (caught) {
       if (signal.aborted) return
       if (notServed(caught)) { learnMyAppointmentsServed(false); setUnavailable(true); return }
@@ -127,6 +136,11 @@ export function MyAppointments() {
   }, [load, when])
 
   const items = state?.when === when ? state.items : []
+  const showMore = async () => {
+    const before = items.length, byKeys = withKeys(), here = waitingHere()
+    await load(when, state?.nextCursor)
+    if (byKeys) focusAfter(() => list.current?.querySelector<HTMLElement>(`:scope > li:nth-child(${before + 1})`) ?? null, here)
+  }
 
   return <div className="flex flex-col gap-5">
     <PageHeader title="My appointments" description="Appointments healthcare facilities booked for you. To change or cancel one, contact the facility." />
@@ -136,18 +150,18 @@ export function MyAppointments() {
         {(['upcoming', 'past'] as const).map(value => <Button key={value} size="sm" variant={when === value ? 'primary' : 'secondary'}
           aria-pressed={when === value} onClick={() => setWhen(value)}>{value === 'upcoming' ? 'Upcoming' : 'Past'}</Button>)}
       </div>
-      {error ? <LoadProblem what="your appointments" error={error} buttonRef={retry} onRetry={() => void load(when)} /> : null}
+      {error ? <LoadProblem what="your appointments" error={error} buttonRef={retryButton} onRetry={() => retry(() => load(when))} /> : null}
       <Card aria-busy={loading || undefined}>
         {loading && state?.when !== when ? <div className="px-5 py-4"><LoadingRows rows={3} /></div> : null}
         {!loading && !error && state?.when === when && items.length === 0
           ? <EmptyState compact icon={CalendarDays} title={when === 'upcoming' ? 'No upcoming appointments' : 'No past appointments'}
               description={when === 'upcoming' ? 'When a healthcare facility books an appointment for you, it shows here.' : undefined} />
           : null}
-        {items.length > 0 ? <ul className="m-0 list-none divide-y divide-line p-0" aria-label={when === 'upcoming' ? 'Upcoming appointments' : 'Past appointments'}>
+        {items.length > 0 ? <ul ref={list} tabIndex={-1} className="m-0 list-none divide-y divide-line p-0 outline-none" aria-label={when === 'upcoming' ? 'Upcoming appointments' : 'Past appointments'}>
           {items.map(item => {
             const status = appointmentStatus(item.status)
             const where = [item.clinicName, item.facilityName].filter(Boolean).join(', ')
-            return <li key={item.appointmentId} className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
+            return <li key={item.appointmentId} tabIndex={-1} className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
               <div className="min-w-0 flex-[1_1_16rem]">
                 <p className="m-0 text-sm font-semibold text-ink">{appointmentWhen(item)}</p>
                 <p className="m-0 mt-0.5 text-[13px] text-ink-2">{where}</p>
@@ -160,8 +174,9 @@ export function MyAppointments() {
           })}
         </ul> : null}
       </Card>
+      <p role="status" className="sr-only">{added > 0 ? `${added} more ${added === 1 ? 'appointment' : 'appointments'}` : ''}</p>
       {state?.when === when && state.nextCursor ? <div>
-        <Button variant="secondary" size="sm" loading={more} onClick={() => void load(when, state.nextCursor)}>Show more</Button>
+        <Button variant="secondary" size="sm" loading={more} onClick={() => void showMore()}>Show more</Button>
       </div> : null}
     </>}
   </div>
