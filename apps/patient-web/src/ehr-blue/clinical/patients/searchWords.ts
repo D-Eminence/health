@@ -34,10 +34,13 @@ export function noCardText(answer: PatientSearchAnswer, narrowed = false): strin
 /**
  * The search limits identity-api keeps (patient-search.service.ts): 30 standard searches per person in 10 minutes and
  * 300 per facility in an hour; 5 emergency searches per person in an hour. A limit reached stays for its whole window
- * (auth/rate-limit.ts), so a standard search may be stopped for up to an hour.
+ * (auth/rate-limit.ts), so a standard search may be stopped for up to an hour. 5 searches in an hour at one facility with
+ * the same Health ID and a wrong last name or date of birth stop such searches with that Health ID there for an hour.
  */
 export const PATIENT_SEARCH_LIMITED = 'You’ve reached the search limit: 30 searches in 10 minutes for each person, and 300 '
   + 'an hour for this facility. Try again later (it can take up to an hour), or use the patient’s Health ID.'
+export const HEALTH_ID_SEARCH_LIMITED = 'This Health ID was searched with a wrong name or date of birth too many times at this '
+  + 'facility. Try again in an hour. If the patient has been here before, search with the Health ID alone.'
 export const EMERGENCY_SEARCH_LIMITED = 'You’ve reached the limit of 5 emergency searches an hour. Use the patient’s Health ID instead.'
 
 const REFUSALS: Readonly<Record<string, string>> = {
@@ -46,6 +49,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   PATIENT_SEARCH_PHONE_INVALID: 'Enter the phone number with its country code, or a Nigerian number starting with 0.',
   PATIENT_SEARCH_DATE_INVALID: 'Check the date of birth. It can’t be in the future.',
   PATIENT_SEARCH_LIMITED,
+  PATIENT_SEARCH_HEALTH_ID_LIMITED: HEALTH_ID_SEARCH_LIMITED,
   PATIENT_SEARCH_UNAVAILABLE: 'Patient search is not available right now. Please try again in a minute.',
   EMERGENCY_SEARCH_REASON_REQUIRED: 'Say why you need an emergency search, in 8 to 500 characters.',
   BREAK_GLASS_DISABLED: 'Emergency access is switched off right now, so nobody was searched for. Ask Health ID support.',

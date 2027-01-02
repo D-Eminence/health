@@ -1,27 +1,31 @@
 import { useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import { isHidApiError } from '@hid/http'
 import { EhrInput, EhrTextarea } from '@hid/ui/ehr'
-import { ArrowLeft, ArrowRight, CircleCheck, Link2, Printer, UserPlus } from 'lucide-react'
+import { ArrowLeft, CircleCheck, Link2, Printer } from 'lucide-react'
 import { FormActions } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader } from '../../../kasuwa/ui'
 import { useConfirm } from '../../clinical/parts/confirm'
 import { staffApi, type OutreachCampaign, type OutreachCase, type PatientSummary } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
-import { DeptPage } from '../parts/DeptPage'
 import { DeptFacts } from '../parts/DeptRecord'
 import { errorText } from '../parts/errors'
 import { birthDateText, dateText } from '../parts/format'
 import {
-  ageText, caseFacts, caseName, caseTone, COMPLETE_FIELD, controlProps, ErrorBox, HAS_HEALTH_ID, HEALTH_ID_FORMAT, HEALTH_ID_HINT,
+  ageText, caseFacts, caseName, caseTone, COMPLETE_FIELD, controlProps, ErrorBox, HAS_HEALTH_ID, HEALTH_ID_FORMAT, HEALTH_ID_HINT, isMinor,
   HEALTH_ID_NO_ACCESS, HEALTH_ID_NOT_FOUND, HEALTH_ID_ROLE, healthIdFrom, healthIdMadeText, LINK_FAILED, LINKED, LINK_NEEDS_SHARE, LINK_NEEDS_SHARE_NO_PIN, LOOKUP_FAILED,
   NO_HEALTH_ID_YET, OutreachField, PENDING, LINK_RETRY_NOTE, REASON_LENGTH, sexText, statusLabel, type FieldErrors,
 } from './outreachParts'
 import { LINKS_LATER } from './outreachGroup'
 import { GetHealthIdNow, GUARDIAN_MUST_AGREE } from './GetHealthIdNow'
+import { useNotPrinted } from '../../../print/notPrinted'
 import { HealthChecks, leaveHealthChecks } from './HealthChecks'
-import { CreateHealthId, healthIdMadeByEmail, type HealthIdHold, type MadeHere } from './CreateHealthId'
+import { AGE_NOT_SAVED, LEAVE_AGE, useCorrectAge } from './correctAge'
+import type { AgeNow } from './OutreachCaseList'
+import { CreateHealthId, HEALTH_ID_TO_CHECK, healthIdMadeByEmail, noneUnder18, type HealthIdHold, type MadeHere } from './CreateHealthId'
+import { savedPerson, type LeftAs, type SavedPerson } from './nextPerson'
 import { OutreachSlip, useSlipPrint } from './OutreachSlip'
+import { personAbout, PersonPage } from './PersonPage'
 import { keptClaimCode } from './tabMemory'
 import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 
@@ -56,7 +60,7 @@ function personName(patient: PatientSummary) {
  * linked, a done state with the way on.
  */
 export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite = canLink, group = false, keepOffline = group, created, listError, onBack, backLabel = 'Back to list',
-  onNew, onChanged, onFocusHeading, leaveRef }: {
+  onNew, onChanged, onAge, onFocusHeading, leaveRef }: {
   readonly facilityId: string
   /**
    * At an outreach group, which can't link anyone to a Health ID (Identity and Outreach refuse it): no "Link existing
@@ -83,10 +87,15 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   readonly backLabel?: string
   /** Where the page asks, as the phone's Back is pressed, whether the view may be left (outreachHistory.ts). */
   readonly leaveRef?: MutableRefObject<LeaveGuard | null>
-  /** Opens "New registration", when the membership may write registrations. */
-  readonly onNew?: () => void
+  /**
+   * Opens "New registration", when the membership may write registrations. `saved`: gone to with "Next person", everything
+   * typed here saved: said on the new form, with the way back to this person.
+   */
+  readonly onNew?: (saved?: SavedPerson) => void
   /** Reads the cases again. */
   readonly onChanged: () => Promise<void>
+  /** Shows the person's age as Health ID holds it now, everywhere on the page, without reading the cases again. */
+  readonly onAge?: (now: AgeNow) => void
   /** Moves focus to the record's heading if focus was lost. */
   readonly onFocusHeading: () => void
 }) {
@@ -115,14 +124,28 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   const [madeHere, setMadeHere] = useState<MadeHere | null>(null)
   // A Health ID being made, or a claim code shown and not yet printed or written down: nothing here leaves the view.
   const [healthIdHold, setHealthIdHold] = useState<HealthIdHold>(null)
+  const [healthIdToCheck, setHealthIdToCheck] = useState(false)
+  // Outreach makes no Health ID for this person under 18 yet.
+  const [refusedUnder18, setRefusedUnder18] = useState(false)
+  const [checksServed, setChecksServed] = useState(true)
   const { print, area: slipArea } = useSlipPrint()
-  const printSlip = () => {
-    if (healthIdHold === 'claim') setHealthIdHold(null)
+  const slipAbove = useNotPrinted()
+  const slipBelow = useNotPrinted()
+  const age = useCorrectAge({ facilityId, item, campaign, canWrite: canWrite && Boolean(onAge), group, onAge, onChanged })
+  // The claim code shown is on a slip sent to print: leaving needn't wait for it, unless that slip wasn't printed.
+  const [codePrinted, setCodePrinted] = useState(false)
+  /** `from`: the button pressed, above or under their Health ID. Beside it, it is said if the slip wasn't printed. */
+  const printSlip = (from: typeof slipAbove) => {
+    // By the code and not by the hold: that is gone already at a second press, and then only the second slip's end is heard.
+    const withCode = Boolean(madeHere?.claimCode) && !isMinor(item)
+    if (withCode) setCodePrinted(true)
+    for (const place of [slipAbove, slipBelow]) if (place !== from) place.tell()
     const healthId = madeHere?.healthId ?? item.healthId
     print(<OutreachSlip groupName={facility?.name} campaign={campaign} item={item}
       healthId={healthId} claimCode={madeHere?.claimCode ?? keptClaimCode(actorId, facilityId, item.id, healthId)}
       claimExpiresAt={madeHere?.claimCode ? madeHere.claimExpiresAt : undefined}
-      byEmail={madeHere?.byEmail ?? healthIdMadeByEmail(item)} />)
+      byEmail={madeHere?.byEmail ?? healthIdMadeByEmail(item)} noneForMinor={noneForMinor} />,
+      from.tell(() => { if (withCode) setCodePrinted(false) }))
   }
 
   async function linkExisting(event: FormEvent<HTMLFormElement>) {
@@ -213,42 +236,55 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
 
   /**
    * Leaves the view, unless something must be finished first: a Health ID being made waits for its answer, and a claim
-   * code shown is brought back into view until it is printed or written down.
+   * code shown is brought back into view until it is printed or written down. A right age typed and not saved is asked about.
    */
   const leave = (go: () => void) => {
     if (healthIdHold === 'claim') focus(`outreach-health-id-${item.id}-made`)
-    if (!healthIdHold && !busy && leaveHealthChecks()) go()
+    if (!healthIdHold && !busy && !age.saving && (!age.typed || window.confirm(LEAVE_AGE)) && leaveHealthChecks()) go()
   }
   // Held (said with aria-disabled on every way out): a send in flight, a Health ID being made, or a claim code not noted.
-  const held = busy || healthIdHold !== null
+  const held = busy || age.saving || healthIdHold !== null
   const back = () => leave(onBack)
   useLeaveGuard(leaveRef, leave)
-  const registerAnother = onNew ? () => leave(onNew) : undefined
+  // "Next person" (owner, 29 Dec 2026): what is typed is saved first (HealthChecks.tsx), and then the same holds as any way
+  // out: the one way from here to a new registration, so none goes round what it waits for. As they are by then, a Health ID being made or its claim code having come while the save was under way.
+  const holdNow = useRef({ hold: healthIdHold, held, ageTyped: age.typed })
+  holdNow.current = { hold: healthIdHold, held, ageTyped: age.typed }
+  const nextRef = useRef<(() => void) | null>(null)
+  const next = onNew && {
+    ref: nextRef, held, first: age.typed ? AGE_NOT_SAVED : healthIdToCheck ? HEALTH_ID_TO_CHECK : undefined,
+    go: (left: LeftAs, said?: Pick<SavedPerson, 'medicines' | 'noChecks' | 'campaignEnded'>) => {
+      if (holdNow.current.hold === 'claim') focus(`outreach-health-id-${item.id}-made`)
+      // Said once already (`first`), and asked as on any other way out: the right age would be gone.
+      if (!holdNow.current.held && (!holdNow.current.ageTyped || window.confirm(LEAVE_AGE))) onNew(savedPerson(caseName(item), left, said))
+    },
+  }
   const facts = caseFacts(item, campaign)
   // The Health ID made at outreach (0119): just now in this view, or as the registration says. The registration stays
   // pending identity all the same, so it is said in place of "Waiting to link" and "comes later".
   const healthIdMade = madeHere?.healthId ?? item.healthId ?? null
   // Outreach makes Health IDs (its registrations carry healthId): one can still be made here, below.
   const makesHealthIds = 'healthId' in item
-  const minor = typeof item.ageYears === 'number' && item.ageYears < 18
+  const minor = isMinor(item)
+  // Under 18, where none is made for them here (a hospital, or an Outreach that doesn't yet): their parent or guardian can sign them up.
+  const noneForMinor = minor && (!group || !makesHealthIds || refusedUnder18 || noneUnder18(item.id))
 
   // The one next step, or the done state.
+  const joined = !pending && caseTone(item.status) === 'success'
   let nextStep
   if (linked || !pending) {
     nextStep = (
       <Card>
         <div className="flex flex-col items-center gap-3 px-5 py-8 text-center">
           <span className="inline-flex size-12 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>
-          <h2 id={doneId} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">{linked ? 'Patient linked' : 'Nothing more to do'}</h2>
+          <h2 id={doneId} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">{linked ? 'Patient linked' : joined ? 'Already linked' : 'Nothing more to do'}</h2>
           <p className="m-0 max-w-md text-body text-ink-2">{linked
             ? 'This registration is now joined to the verified Health ID patient. Their care continues under their Health ID.'
-            : `This registration is ${statusLabel(item.status).toLowerCase()}. No further step is needed here.`}</p>
-          {registerAnother ? (
-            <FormActions sticky={false} align="start" className="mt-2">
-              <Button variant="primary" icon={UserPlus} className="hid-ehr-dept-outreach-unavailable" aria-disabled={held || undefined}
-                onClick={registerAnother}>Register another person</Button>
-            </FormActions>
-          ) : null}
+            : joined
+              // Never "no further step": what their health checks ask for today is said below (Lane D, 30 Dec 2026).
+              // Where health checks aren't served, there are none below to check.
+              ? `This registration is linked.${checksServed ? ' Check their health checks below.' : ''}`
+              : `This registration is ${statusLabel(item.status).toLowerCase()}. No further step is needed here.`}</p>
         </div>
       </Card>
     )
@@ -283,9 +319,9 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   } else if (healthIdMade) {
     nextStep = <Alert intent="success" title={healthIdMadeText(healthIdMade)} />
   } else if (group && makesHealthIds) {
-    // A Health ID can't be made at outreach for under-18s: their parent or guardian makes it with them.
+    // Under 18, their parent or guardian agreed to it as they were registered.
     nextStep = (
-      <Alert intent="info" title={`${NO_HEALTH_ID_YET}.`}>{minor ? GUARDIAN_MUST_AGREE : 'If they want one, use Create Health ID below.'}</Alert>
+      <Alert intent="info" title={`${NO_HEALTH_ID_YET}.`}>{noneForMinor ? GUARDIAN_MUST_AGREE : minor ? 'Use Create Health ID below.' : 'If they want one, use Create Health ID below.'}</Alert>
     )
   } else if (group) {
     nextStep = (
@@ -302,15 +338,20 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   return (
     // One way back at the top-left, before the name (phone round 2, m2), and again at the end of the page, both named for
     // where they go. Both hold while the link is sent, a Health ID is made, or a claim code is not yet noted, so nothing is lost.
-    <DeptPage title={caseName(item)} secondaryActions={<Button icon={Printer} onClick={printSlip}>Print slip</Button>} onBack={back} backLabel={backLabel}
-      backUnavailable={held}>
+    // While the page scrolls, their name and "Next person" stay at the top (PersonPage.tsx).
+    <PersonPage name={caseName(item)} about={personAbout(item)} actions={<Button icon={Printer} onClick={() => printSlip(slipAbove)}>Print slip</Button>} onBack={back} backLabel={backLabel}
+      held={held} onNext={next && (() => nextRef.current?.())}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
           <Badge tone={linked || (pending && healthIdMade) ? 'success' : caseTone(item.status)}>
             {linked ? 'Linked' : pending && healthIdMade ? HAS_HEALTH_ID : statusLabel(item.status)}</Badge>
-          <span>{ageText(item)} · {sexText(item)}</span>
+          {next ? null : <span>{ageText(item)} · {sexText(item)}</span>}
           <span className="text-ink-3">Registered {dateText(item.createdAt)}</span>
+          {age.button}
+          {next ? <Button icon={Printer} className="ml-auto" onClick={() => printSlip(slipAbove)}>Print slip</Button> : null}
         </div>
+        {slipAbove.notPrinted}
+        {age.form}
         <ErrorBox message={listError} />
         {/* Mounted throughout, so what was recorded is announced. */}
         <div id={`outreach-case-status-${item.id}`} role="status" className="hid-ehr-sr-only">
@@ -320,8 +361,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
         {error && !(offered && open) ? <><ErrorBox message={error} />{readAgain ? <p className="hid-ehr-dept-outreach-note">{LINK_RETRY_NOTE}</p> : null}</> : null}
         {created && !linked
           ? <Alert intent="success" title="Registration saved">{pending ? group ? makesHealthIds
-            // Under 18 no Health ID is made at outreach: a parent or guardian gets one later.
-            ? typeof item.ageYears === 'number' && item.ageYears < 18 ? 'Next: their health checks.'
+            ? noneForMinor ? 'Next: their health checks.'
               // The Health ID is made by itself below, but may not be (no answer, a possible duplicate): say to check it there.
               : 'Next: check their Health ID below and give them the slip, then their health checks.'
             : 'They have a temporary record. They can link their own Health ID to it later.'
@@ -334,18 +374,18 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
         <div className="grid gap-4 @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] @3xl:items-start">
           <div className="flex min-w-0 flex-col gap-4">
             {nextStep}
-            <HealthChecks facilityId={facilityId} caseId={item.id} canWrite={canWrite} ageYears={item.ageYears} sex={item.sex} onSaved={() => { void onChanged() }}
-              keepOffline={keepOffline} personName={caseName(item)} />
+            <HealthChecks facilityId={facilityId} caseId={item.id} canWrite={canWrite} ageYears={item.ageYears} sex={item.sex} onSaved={() => { void onChanged() }} onServed={setChecksServed}
+              keepOffline={keepOffline} personName={caseName(item)} campaignId={item.campaignId} campaign={campaign} next={next} />
             {/* While the registration waits for a Health ID: the person can make their own now, on their phone. */}
             {/* Where Outreach can make the Health ID (its registrations carry healthId), that comes first, and the person's own
                 sign-up is the fallback; elsewhere the sign-up is the way, while the registration waits for a Health ID. */}
             {(pending && !linked) || item.healthId
-              ? <CreateHealthId facilityId={facilityId} item={item} canWrite={canWrite} onPrintSlip={printSlip} onHold={setHealthIdHold}
-                auto={created && group}
+              ? <CreateHealthId facilityId={facilityId} item={item} canWrite={canWrite} onPrintSlip={() => printSlip(slipBelow)} notPrinted={slipBelow.notPrinted} codePrinted={codePrinted} onHold={setHealthIdHold} onToCheck={setHealthIdToCheck}
+                onRefusedUnder18={() => setRefusedUnder18(true)} group={group} auto={created && group}
                 onCreated={made => { if (made) setMadeHere(made); void onChanged() }} /> : null}
             {/* Not once they have a Health ID, made here just now or before: signing up too would make them a second one. */}
             {pending && !linked && !healthIdMade
-              ? <GetHealthIdNow id={`outreach-case-${item.id}-health-id`} fallback={'healthId' in item} ageYears={item.ageYears} /> : null}
+              ? <GetHealthIdNow id={`outreach-case-${item.id}-health-id`} fallback={makesHealthIds} ageYears={item.ageYears} noneForMinor={noneForMinor} /> : null}
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             <Card>
@@ -354,12 +394,10 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
             </Card>
           </div>
         </div>
-        {registerAnother && pending && !linked ? <Button variant="link" iconRight={ArrowRight} className="hid-ehr-dept-outreach-unavailable self-start"
-          aria-disabled={held || undefined} onClick={registerAnother}>Register another person</Button> : null}
         <Button icon={ArrowLeft} className="hid-ehr-dept-outreach-unavailable self-start" aria-disabled={held || undefined} onClick={back}>{backLabel}</Button>
       </div>
       {sheet}
       {slipArea}
-    </DeptPage>
+    </PersonPage>
   )
 }

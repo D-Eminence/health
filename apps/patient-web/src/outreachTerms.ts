@@ -26,7 +26,7 @@ export function organiserTermsAheadOfPage(identityVersion: string): boolean {
  * The registration notice's version, recorded with each person's agreement (outreach-api consent.textVersion: any version
  * of its shape is taken, so a new one needs no backend change).
  */
-export const REGISTRATION_NOTICE_VERSION = 'outreach-notice-2026-12-17'
+export const REGISTRATION_NOTICE_VERSION = 'outreach-notice-2026-12-30'
 /** The longest note an outreach group may keep on a registration (outreach-api OUTREACH_NOTES_LIMIT). */
 export const OUTREACH_NOTES_LIMIT = 1000
 /** How long details never linked to a Health ID are kept (owner decision 3). */
@@ -102,14 +102,26 @@ export const ORGANISER_TERMS_SUMMARY: readonly string[] = [
 ]
 
 /**
- * The registration notice (version outreach-notice-2026-12-17), read to each person before they are registered.
+ * The registration notice (version outreach-notice-2026-12-30), read to each person before they are registered.
  * `group`: the outreach group's name, as the working facility is named. The owner's one line (Q76, in chat on
  * 2026-11-13), which replaced the longer 2026-11-14 notice, with one plain sentence added on 17 Dec 2026: the owner
  * decided that the agreement given at registration covers the sensitive tests ("Remove the consent tick, the age tick
  * box at the registration covers it"), replacing the agreement a test the DPO had approved, so the notice now says those
- * tests may be done and recorded.
+ * tests may be done and recorded. On 30 Dec 2026 the owner replaced "Only this team and Health ID can see them": a Health
+ * ID carries what was recorded at an outreach too, and a hospital can see it through the Health ID.
  */
 export function registrationNotice(group: string): readonly string[] {
+  const who = group.trim() || 'This outreach group'
+  return [
+    `${who} will write down your details and today's health check results, to care for you and follow up and assign a Health ID for you. Hospitals can see them through your Health ID. Today's checks can include tests such as HIV, hepatitis, syphilis, pregnancy and genotype, and their results are written down too.`,
+  ]
+}
+
+/**
+ * The registration notice's earlier version (outreach-notice-2026-12-17), kept for the record: registrations agreed from
+ * 17 to 30 December 2026 were given these words.
+ */
+export function registrationNotice20261217(group: string): readonly string[] {
   const who = group.trim() || 'This outreach group'
   return [
     `${who} will write down your details and today's health check results, to care for you and follow up and assign a Health ID for you. Only this team and Health ID can see them. Today's checks can include tests such as HIV, hepatitis, syphilis, pregnancy and genotype, and their results are written down too.`,
@@ -238,3 +250,6 @@ export const SENSITIVE_CONSENT_METHODS: ReadonlyArray<{ readonly value: 'self' |
   { value: 'self', label: 'They agreed themselves' },
   { value: 'guardian', label: 'Their parent or legal guardian agreed' },
 ]
+
+/** Said before a campaign is closed, by its admin or by Health ID support (the clinical lead's words, 30 December 2026). */
+export const BEFORE_CLOSING_CAMPAIGN = 'Ask everyone first to open Outreach with signal and wait until nothing is waiting to be sent. After closing, nobody can be registered in this campaign, and volunteers can’t change results that are saved. Counselling and referral can still be recorded.'

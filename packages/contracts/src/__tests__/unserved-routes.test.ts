@@ -69,13 +69,19 @@ const NOT_ON_MAIN = [
   // invitations and accepting one, and support's queue and tools.
   'enrollment.outreachOrganiserAvailability', 'enrollment.outreachOrganiserStart', 'enrollment.outreachOrganiserVerify',
   'enrollment.outreachOrganiserActivate', 'identity.outreachGroupAvailability', 'identity.outreachGroupStart',
-  'identity.outreachInvitations', 'enrollment.outreachInvitationAccept', 'identity.outreachInvitationSignedInAccept',
+  'identity.outreachInvitations', 'identity.outreachInvitationRevoke', 'enrollment.outreachInvitationAccept', 'enrollment.outreachInvitationAcceptWithLogin',
+  'identity.outreachInvitationSignedInAccept',
+  'identity.outreachTeamMemberRemove',
   'admin.outreachOrganisers', 'admin.outreachOrganiserSuspend', 'admin.outreachCampaignClose',
   'admin.outreachCampaignAdmins', 'admin.outreachRegistrationSearch', 'admin.outreachRegistrationRedact',
+  // A saved age corrected (outreach-api 0180).
+  'outreach.caseAge',
   // Outreach health checks (outreach-api 0118).
   'outreach.caseScreening',
   // Assisted Health ID (outreach-api 0119, and the unverified Health ID after it).
   'outreach.healthIdStart', 'outreach.healthIdConfirm', 'outreach.healthIdCreateUnverified',
+  // Outreach's "Follow-up needed" (hid-system#447).
+  'outreach.sensitiveFollowUps',
   // Release A (0131, 0132): staff patient search, emergency search, and opening this facility's own patient.
   'identity.patientSearch', 'identity.patientEmergencySearch', 'identity.ownFacilityAccess',
 ] as const

@@ -1,6 +1,7 @@
 import { formatPhone } from '@hid/ui/display'
 import { useCallback, useState, type FormEvent } from 'react'
 import { FilterTabs } from '../kasuwa/ui'
+import { BEFORE_CLOSING_CAMPAIGN } from '../outreachTerms'
 import { adminApi, type AdminActor, type OutreachOrganiser, type OutreachRegistrationFound } from './api'
 import { Page, Refresh, ResourceView, Table, date, has, useGovernedSubmit, useResource, useUrlFilters } from './ui'
 
@@ -149,11 +150,16 @@ function CampaignRescue({ onDone }: { onDone: (text: string) => void }) {
   const [version, setVersion] = useState('')
   const [reason, setReason] = useState('')
   const campaign = campaignId.trim()
-  const campaignVersion = /^[0-9]{1,9}$/.test(version.trim()) ? Number(version.trim()) : 0
+  // One number, with or without the word copied in front of it. "2,5" is two.
+  const campaignVersion = Number(/^\D*(\d{1,9})\D*$/.exec(version)?.[1] ?? 0)
   const member = membershipId.trim()
   const reasonOk = reason.trim().length >= 8 && reason.trim().length <= 500
 
   async function close() {
+    if (version.trim() && campaignVersion < 1) {
+      governed.setError('Enter the campaign’s version as it is on the campaign’s page: a whole number, with no comma, point or space.')
+      return
+    }
     if (!UUID.test(campaign) || campaignVersion < 1 || !reasonOk) {
       governed.setError('Enter the campaign’s full reference, its version and a reason of 8 to 500 characters.')
       return
@@ -180,8 +186,8 @@ function CampaignRescue({ onDone }: { onDone: (text: string) => void }) {
       <label htmlFor="outreach-rescue-campaign">Campaign reference</label>
       <input id="outreach-rescue-campaign" autoComplete="off" spellCheck={false} value={campaignId} onChange={event => setCampaignId(event.target.value)} />
       <label htmlFor="outreach-rescue-version">Campaign version (to close it)</label>
-      <input id="outreach-rescue-version" inputMode="numeric" autoComplete="off" maxLength={9} value={version}
-        aria-describedby="outreach-rescue-version-hint" onChange={event => setVersion(event.target.value.replace(/\D/g, ''))} />
+      <input id="outreach-rescue-version" inputMode="numeric" autoComplete="off" maxLength={40} value={version}
+        aria-describedby="outreach-rescue-version-hint" onChange={event => setVersion(event.target.value)} />
       <small id="outreach-rescue-version-hint" className="admin-note">The number shown with the reference on the campaign’s page, under “For Health ID support”.</small>
       <label htmlFor="outreach-rescue-member">Member reference (to make them admin)</label>
       <input id="outreach-rescue-member" autoComplete="off" spellCheck={false} value={membershipId}
@@ -189,9 +195,10 @@ function CampaignRescue({ onDone }: { onDone: (text: string) => void }) {
       <small id="outreach-rescue-member-hint" className="admin-note">No screen shows it. Take it from Health ID’s records.</small>
       <label htmlFor="outreach-rescue-reason">Why</label>
       <textarea id="outreach-rescue-reason" rows={3} maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />
+      <p id="outreach-rescue-closing" className="admin-note">Before you close it: {BEFORE_CLOSING_CAMPAIGN}</p>
       <div className="admin-stack">
         <button type="button" className="admin-primary" disabled={governed.busy} onClick={() => void appoint()}>Make admin</button>
-        <button type="button" className="admin-primary" disabled={governed.busy} onClick={() => void close()}>Close campaign</button>
+        <button type="button" className="admin-primary" disabled={governed.busy} aria-describedby="outreach-rescue-closing" onClick={() => void close()}>Close campaign</button>
       </div>
       {governed.error && <p role="alert" className="admin-error">{governed.error}</p>}
     </form>

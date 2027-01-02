@@ -3,12 +3,13 @@ import './signup.css'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { EhrButton, EhrField, EhrInput, EhrSelect } from '@hid/ui/ehr'
-import { useDocumentTitle } from '../../authSteps'
+import { NOT_IN_YET, newPasswordProblem, newPasswordRefusal, useDocumentTitle } from '../../authSteps'
 import {
   hospitalSignUpHref, OUTREACH_TERMS_PATH, outreachSignUpHere, outreachSignUpHref, resolveStaffProductHostname, STAFF_SIGN_IN_PATH,
   staffSignInHref,
 } from '../../productHostname'
 import { outreachOrganiserApi } from '../../staff/api'
+import { announceStaffSessionChange } from '../../staff/session'
 import { Turnstile } from '../../Turnstile'
 import { ORGANISER_TERMS_SUMMARY, ORGANISER_TERMS_VERSION, organiserTermsAheadOfPage } from '../../outreachTerms'
 import { EMAIL_HAS_LOGIN, isOutreachProblem, outreachProblemText, SIGNUP_CLOSED, signupClosed, TERMS_CHANGED } from '../../outreachProblems'
@@ -19,7 +20,7 @@ import { SignupShell } from './SignupShell'
 
 /** The steps, as the progress line names them. */
 const STEPS = ['Your details', 'Check your email', 'Organiser terms', 'Set a password'] as const
-type Stage = 'checking' | 'closed' | 'terms-changed' | 0 | 1 | 2 | 3 | 'done'
+type Stage = 'checking' | 'closed' | 'terms-changed' | 0 | 1 | 2 | 3 | 'done' | 'sign-in'
 
 const FALLBACK = 'Something went wrong. Please try again.'
 /**
@@ -165,22 +166,28 @@ function SignUpSteps() {
     if (busy) return
     setError(null)
     const found: Record<string, string> = {}
-    if (password.length < 12) found.password = 'Use at least 12 characters.'
-    else if (password.length > 256) found.password = 'Use at most 256 characters.'
+    const passwordProblem = newPasswordProblem(password)
+    if (passwordProblem) found.password = passwordProblem
     if (confirm !== password) found.confirm = 'The two passwords are not the same.'
     setProblems(found)
     if (Object.keys(found).length > 0) return
     setBusy(true)
     try {
-      await outreachOrganiserApi.activate({ termsVersion: ORGANISER_TERMS_VERSION, password })
+      const { signedIn } = await outreachOrganiserApi.activate({ termsVersion: ORGANISER_TERMS_VERSION, password })
       setPassword('')
       setConfirm('')
-      setStage('done')
+      // Signed in here now: this browser's other tabs ask whose session they have.
+      if (signedIn !== false) announceStaffSessionChange()
+      setStage(signedIn === false ? 'sign-in' : 'done')
     } catch (caught) {
       // Terms changed since this page was loaded (Identity, or its database, no longer takes this version, and the box was
       // ticked): the new text needs a reload, so nothing more is sent from here.
       if (isOutreachProblem(caught, 'OUTREACH_ORGANISER_TERMS_REQUIRED')) { setAccepted(false); setPassword(''); setConfirm(''); setStage('terms-changed'); return }
-      refused(caught)
+      const refusal = newPasswordRefusal(caught, password)
+      if (refusal) {
+        setProblems({ password: refusal })
+        document.getElementById('outreach-signup-password')?.focus()
+      } else refused(caught)
     } finally { setBusy(false) }
   }
 
@@ -188,6 +195,7 @@ function SignUpSteps() {
   if (stage === 'closed') return <Closed />
   if (stage === 'terms-changed') return <TermsChanged />
   if (stage === 'done') return <Ready />
+  if (stage === 'sign-in') return <ReadyToSignIn email={details.email.trim()} />
 
   const field = (key: string) => problems[key]
   const alert = error ? <p role="alert" className="hid-ehr-signup-alert">{error}</p> : null
@@ -282,7 +290,7 @@ function SignUpSteps() {
       {stage === 3 && <form className="hid-ehr-signup-form" noValidate onSubmit={event => void activate(event)} aria-labelledby="outreach-signup-step">
         <h2 id="outreach-signup-step" ref={stepHeading} tabIndex={-1} className="hid-ehr-signup-step-title">{STEPS[3]}</h2>
         <PasswordField label={<Required>Password</Required>} controlId="outreach-signup-password" error={field('password')}
-          hint="At least 12 characters. Don’t use a password you use anywhere else." autoComplete="new-password"
+          hint="At least 8 characters. Don’t use a password you use anywhere else." autoComplete="new-password"
           value={password} onChange={event => setPassword(event.target.value)} />
         <PasswordField label={<Required>Type the password again</Required>} controlId="outreach-signup-confirm" error={field('confirm')}
           toggleLabel="Show password confirmation" autoComplete="new-password"
@@ -322,5 +330,14 @@ function Ready() {
     <p className="hid-ehr-signup-intro">You are signed in as its organiser. Create your first campaign, invite your team and
       open the campaign when your event starts.</p>
     <a className="hid-ehr-button hid-ehr-signup-wide" href="/provider/outreach">Open Outreach</a>
+  </>
+}
+
+/** The group is made, and only the organiser's first sign-in failed: they sign in with what they just chose, and Outreach opens. */
+function ReadyToSignIn({ email }: { readonly email: string }) {
+  return <>
+    <ScreenHeading id="outreach-signup-ready">Your outreach group is ready</ScreenHeading>
+    <p className="hid-ehr-signup-intro">{`Sign in with ${email} and the password you just chose. ${NOT_IN_YET}`}</p>
+    <a className="hid-ehr-button hid-ehr-signup-wide" href="/provider/outreach">Sign in to Outreach</a>
   </>
 }

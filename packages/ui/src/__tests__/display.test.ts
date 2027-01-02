@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  ageInYears, formatDate, formatDateTime, formatPhone, formatTime, formatTimeOrDateTime, formatWeekday, lagosClock,
+  ageInMonths, ageInYears, formatDate, formatDateTime, formatPhone, formatTime, formatTimeOrDateTime, formatWeekday, lagosClock,
   lagosDay, sameLagosDay,
 } from '../display'
 
@@ -87,6 +87,39 @@ describe('Lagos time on every device (Q181 A)', () => {
     expect(ageInYears('2030-01-01', '2026-03-04T12:00:00Z')).toBeNull()
     expect(ageInYears('', '2026-03-04T12:00:00Z')).toBeNull()
     expect(ageInYears('unknown', '2026-03-04T12:00:00Z')).toBeNull()
+  })
+
+  it('counts completed months to the Lagos day, by the same rule as years', () => {
+    onDevice('America/Los_Angeles')
+    expect(ageInMonths('2026-03-04', '2026-03-04T12:00:00Z')).toBe(0)
+    expect(ageInMonths('2026-03-04', '2026-05-03T12:00:00Z')).toBe(1)
+    expect(ageInMonths('2026-03-04', '2026-05-04T12:00:00Z')).toBe(2)
+    // Midnight in Lagos is 23:00 UTC the day before.
+    expect(ageInMonths('2026-03-04', '2026-05-03T22:59:00Z')).toBe(1)
+    expect(ageInMonths('2026-03-04', '2026-05-03T23:00:00Z')).toBe(2)
+    expect(ageInMonths('2026-03-03T23:00:00Z', '2026-05-03T12:00:00Z')).toBe(1)
+    // Across a year, and the last month before the 18th birthday.
+    expect(ageInMonths('2025-11-20', '2026-02-19T12:00:00Z')).toBe(2)
+    expect(ageInMonths('2025-11-20', '2026-02-20T12:00:00Z')).toBe(3)
+    expect(ageInMonths('2008-11-18', '2026-11-17T12:00:00Z')).toBe(215)
+    expect(ageInMonths('2008-11-18', '2026-11-18T12:00:00Z')).toBe(216)
+    // Born on the 31st: a month without one is complete on the first of the next.
+    expect(ageInMonths('2026-01-31', '2026-02-28T12:00:00Z')).toBe(0)
+    expect(ageInMonths('2026-01-31', '2026-03-01T12:00:00Z')).toBe(1)
+    expect(ageInMonths('2026-01-31', '2026-03-31T12:00:00Z')).toBe(2)
+    for (const none of ['', null, undefined, 'unknown', '2030-01-01', '2026-03-05']) expect(ageInMonths(none, '2026-03-04T12:00:00Z')).toBeNull()
+    expect(ageInMonths('1876-03-04', '2026-03-04T12:00:00Z')).toBeNull()
+  })
+
+  it('turns a year older with the twelfth month, whatever the day', () => {
+    const now = '2026-03-01T12:00:00Z'
+    for (let back = 0; back < 800; back += 1) {
+      const born = new Date(Date.UTC(2026, 2, 1 - back)).toISOString().slice(0, 10)
+      const [year, month, day] = born.split('-').map(Number) as [number, number, number]
+      // Counted the long way: the birthdays up to 1 March 2026.
+      const years = 2026 - year - (month > 3 || (month === 3 && day > 1) ? 1 : 0)
+      expect([born, ageInYears(born, now), Math.floor(ageInMonths(born, now)! / 12)]).toEqual([born, years, years])
+    }
   })
 
   for (const zone of DEVICE_ZONES) {

@@ -231,6 +231,7 @@ export const BACKEND_AUDIT_ACTIONS: readonly string[] = [
   'identity.organization.self-service.submit',
   'identity.organization.self-service.withdraw',
   'identity.outreach-invitation.accept',
+  'identity.outreach-invitation.accept-with-login',
   'identity.outreach-invitation.create',
   'identity.outreach-invitation.revoke',
   'identity.outreach-organiser.activate',
@@ -337,6 +338,9 @@ export const BACKEND_AUDIT_ACTIONS: readonly string[] = [
   'lab.result.release',
   'lab.result.released.read',
   'lab.result.verify',
+  // Written once hid-system lets a laboratory withdraw its own released result (not by afec3f75).
+  'lab.result.withdraw',
+  'lab.result.withdraw.repeat',
   'lab.specimen.collect',
   'lab.specimen.receive',
   'lab.specimen.reject',

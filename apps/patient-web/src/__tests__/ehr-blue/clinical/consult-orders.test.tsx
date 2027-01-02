@@ -22,12 +22,13 @@ import {
 import type { Chart } from '../../../ehr-blue/clinical/parts/chart'
 import { ChartProvider, READ_ONLY, useChart } from '../../../ehr-blue/clinical/parts/chart'
 import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
+import { medicineMayHaveChanged, onMedicineChanged } from '../../../ehr-blue/clinical/parts/leftPapers'
 import { Workspace } from '../../../ehr-blue/clinical/parts/Workspace'
 import { forgetLateCorrectionServed } from '../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../wrongPatientServed'
 import { SAID_CHANGED, SAID_FIELDS_REFUSED, SAID_REFUSED, SAID_UNAVAILABLE } from '../../said'
 import { listenForReports } from '../../reports'
-import { COLLEAGUE, DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, SIGNED_IN, activePatient, allowedLookup, deniedLookup, labelled, patientBanner, renderPage, type SignedIn } from './harness'
+import { COLLEAGUE, DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, SIGNED_IN, activePatient, allowedLookup, deniedLookup, labelled, patientBanner, renderPage, type SignedIn, pressPrint } from './harness'
 
 /**
  * Orders raised from a consultation (prescriptions and lab requests): the design's "Connected orders", create and
@@ -119,6 +120,7 @@ beforeEach(() => {
   api.allergies.mockRejectedValue(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
   api.allergyCheck.mockRejectedValue(new HidApiError(404, 'Cannot POST', { code: 'NOT_FOUND' }))
   api.duplicateMedicineCheck.mockResolvedValue({ checked: true, matches: [], message: null })
+  routes.routes.mockResolvedValue({ items: [] })
   routes.attestation.mockImplementation(async (_facility: string, kind: string) => kind === 'lab_request'
     ? { kind, version: 'order-route-lab-attestation-v1', text: 'I confirm that {patient} agreed that {orderingFacility} sends this test request to {receivingFacility}.' }
     : { kind, version: 'order-route-prescription-attestation-v1', text: 'I confirm that {patient} agreed that {orderingFacility} sends this prescription to {receivingFacility}.' })
@@ -579,6 +581,11 @@ describe('New pharmacy (prescription)', () => {
     fireEvent.submit(field('Frequency').closest('form')!)
     expect(await screen.findByText('Enter the dose as a number, like 0.5 or 250 (up to 4 decimal places).')).toBeTruthy()
     expect(field('Dose quantity').getAttribute('aria-invalid')).toBe('true')
+    // Nor more than the record keeps (99,999,999.9999).
+    change('Dose quantity', '100000000')
+    fireEvent.submit(field('Frequency').closest('form')!)
+    expect(await screen.findByText('This dose is too large. Check the number and its unit.')).toBeTruthy()
+    expect(field('Dose quantity').getAttribute('aria-invalid')).toBe('true')
     // "Other…" asks for the unit, up to today's 80 characters (needed only with a dose).
     change('Dose unit', 'other')
     expect(field('Other unit').maxLength).toBe(80)
@@ -1014,6 +1021,29 @@ describe('A prescription’s page', () => {
       { expectedRowVersion: 1, changeReason: 'Prescribed in error', status: 'cancelled' }))
   })
 
+  it.each([
+    // As it is sent, and again once it is answered, unless the answer is that nothing was changed.
+    ['is changed', null, ['sent', 'answered']],
+    ['may be changed, with no answer', new HidApiError(504, 'Gateway timeout'), ['sent', 'answered']],
+    ['may be changed, with no answer in time', new HidApiError(408, 'Request timed out', { code: 'REQUEST_TIMEOUT' }), ['sent', 'answered']],
+    ['was changed by a colleague', new HidApiError(412, 'Prescription changed since it was loaded', { code: 'VERSION_CONFLICT' }), ['sent', 'answered']],
+    ['is refused', new HidApiError(403, 'Forbidden', { code: 'PERMISSION_DENIED' }), ['sent']],
+    ['is refused for an allergy', new HidApiError(409, 'Allergy', { code: 'ALLERGY_WARNING_TOKEN_STALE' }), ['sent']],
+  ])('tells a visit’s paper that waits when a prescription on it %s', async (_what, refused, told) => {
+    const changed: string[] = []
+    const stop = onMedicineChanged((ids, on, answered) => { if (on === '' && ids.join() === RX) changed.push(answered ? 'answered' : 'sent') })
+    setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+    if (refused) api.updateRecord.mockRejectedValue(refused)
+    await openOrder('pharmacy', RX)
+    fireEvent.click(screen.getByRole('button', { name: 'Put on hold' }))
+    change('Reason for change', 'Waiting for results')
+    fireEvent.submit(field('Reason for change').closest('form')!)
+    await waitFor(() => expect(api.updateRecord).toHaveBeenCalled())
+    await act(async () => {})
+    expect(changed).toEqual(told)
+    stop()
+  })
+
   it('keeps a conflict in the form', async () => {
     setLists([prescription({ status: 'active', rowVersion: 3 })], [])
     api.updateRecord.mockRejectedValue(new HidApiError(412, 'Prescription changed since it was loaded'))
@@ -1350,7 +1380,7 @@ describe('A lab request’s page', () => {
       const { answer } = await pressPrint()
       expect(tabs).toHaveLength(1)
       expect(tabs[0]!.document.title).toBe('Lab result')
-      expect(tabs[0]!.document.body.textContent).toBe('Getting the paper ready to print…')
+      expect(tabs[0]!.document.body.textContent).toMatch(/^Getting the paper ready to print…/)
       expect(made).toEqual([])
       await answer(released(7.1))
       await waitFor(() => expect(tabs[0]!.location.replace).toHaveBeenCalledTimes(1))
@@ -1402,7 +1432,7 @@ describe('A lab request’s page', () => {
     await openOrder('pharmacy', RX)
     const button = screen.getByRole('button', { name: 'Print prescription' })
     expect(button.getAttribute('aria-expanded')).toBeNull()
-    fireEvent.click(button)
+    await pressPrint(button)
     expect(printSpy).toHaveBeenCalledTimes(1)
     for (const words of [FACILITY_NAME, PATIENT_NAME, PATIENT_HID, 'Amoxicillin 500 mg', 'By mouth · Twice daily · for 7 days', 'After meals', 'Demo Clinician', 'Licence number']) {
       expect(printed).toContain(words)
@@ -1412,6 +1442,143 @@ describe('A lab request’s page', () => {
     expect(document.querySelector('[data-clinical-print]')).toBeNull()
   })
 
+  it('prints the patient’s allergies on it, read when Print is pressed (question 322)', async () => {
+    staff.permissions = [...READ_WRITE, 'ehr.note.read']
+    setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+    let printed = ''
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-paper-allergies]')?.textContent ?? '' })
+    await openOrder('pharmacy', RX)
+    const before = api.allergies.mock.calls.length
+    let answer: (value: unknown) => void = () => {}
+    api.allergies.mockImplementation(() => new Promise(done => { answer = done }))
+    const button = screen.getByRole('button', { name: 'Print prescription' })
+    await pressPrint(button)
+    expect(api.allergies).toHaveBeenCalledTimes(before + 1)
+    expect(printSpy).not.toHaveBeenCalled()
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByText('Getting the paper ready to print…')).toBeTruthy()
+    await act(async () => { answer({ recorded: [{ id: 'al-1', substance: 'Penicillin', severity: 'severe', reaction: 'Anaphylaxis', status: 'active', rowVersion: 1 }], patientReported: { allergies: null, updatedAt: null } }) })
+    expect(printed).toBe('AllergiesPenicillin (severe: Anaphylaxis)')
+    expect(button.getAttribute('aria-disabled')).toBeNull()
+    act(() => { window.dispatchEvent(new Event('afterprint')) })
+    api.allergies.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'UNAVAILABLE' }))
+    await pressPrint(button)
+    expect(printed).toBe('Allergies: Allergies couldn’t be loaded when this was printed. Ask the patient.')
+  })
+
+  describe('while the prescription is changed on its own page', () => {
+    const NONE = { recorded: [], patientReported: { allergies: null, updatedAt: null } }
+    const UNREAD = 'Not printed: the prescription may have changed. Open it again, then print.'
+    let printSpy: ReturnType<typeof vi.spyOn>
+    let answer: (value: unknown) => void
+    beforeEach(() => {
+      staff.permissions = [...READ_WRITE, 'ehr.note.read']
+      setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+      printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+      api.allergies.mockImplementation(() => new Promise(done => { answer = done }))
+    })
+    const cancelOrder = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }))
+      change('Reason for change', 'Prescribed in error')
+      fireEvent.submit(field('Reason for change').closest('form')!)
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel order' }))
+      await waitFor(() => expect(api.updateRecord).toHaveBeenCalled())
+    }
+
+    it('a paper that waits isn’t printed as the change is on its way, nor once it is cancelled', async () => {
+      let saved: (value: unknown) => void = () => {}
+      api.updateRecord.mockImplementation(() => new Promise(done => { saved = done }))
+      await openOrder('pharmacy', RX)
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      await cancelOrder()
+      await act(async () => { answer(NONE) })
+      expect(printSpy).not.toHaveBeenCalled()
+      setLists([prescription({ status: 'cancelled', rowVersion: 4 })], [])
+      await act(async () => { saved(prescription({ status: 'cancelled', rowVersion: 4 })) })
+      expect(await screen.findByText('Not printed: the prescription is no longer active.')).toBeTruthy()
+      expect(printSpy).not.toHaveBeenCalled()
+    })
+
+    it('a paper that waits is printed all the same where the change is refused', async () => {
+      let refuse: (reason: unknown) => void = () => {}
+      api.updateRecord.mockImplementation(() => new Promise((_done, fail) => { refuse = fail }))
+      await openOrder('pharmacy', RX)
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      await cancelOrder()
+      await act(async () => { answer(NONE) })
+      expect(printSpy).not.toHaveBeenCalled()
+      await act(async () => { refuse(new HidApiError(403, 'Forbidden', { code: 'PERMISSION_DENIED' })) })
+      expect(printSpy).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['was saved, but couldn’t be read again', () => { api.updateRecord.mockImplementation(async () => { api.records.mockRejectedValue(new HidApiError(503, 'Unavailable')); return prescription({ status: 'cancelled', rowVersion: 4 }) }) }],
+      ['may have been saved: its answer was lost', () => { api.updateRecord.mockRejectedValue(new TypeError('Failed to fetch')) }],
+      ['may have been saved: no answer came in time', () => { api.updateRecord.mockRejectedValue(new HidApiError(408, 'Request timed out', { code: 'REQUEST_TIMEOUT' })) }],
+      ['was refused: a colleague had changed it first', () => { api.updateRecord.mockRejectedValue(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' })) }],
+      ['was refused: its visit is entered in error', () => { api.updateRecord.mockRejectedValue(new HidApiError(409, 'x', { code: 'VISIT_ENTERED_IN_ERROR' })) }],
+    ])('nothing is printed of it, now or at the next press, where the change %s', async (_what, arrange) => {
+      await openOrder('pharmacy', RX)
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      arrange()
+      await cancelOrder()
+      expect(await screen.findByText(UNREAD)).toBeTruthy()
+      await act(async () => { answer(NONE) })
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      await act(async () => { answer(NONE) })
+      expect(screen.getByText(UNREAD)).toBeTruthy()
+      expect(printSpy).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('while something else changes it', () => {
+    const NONE = { recorded: [], patientReported: { allergies: null, updatedAt: null } }
+    let printSpy: ReturnType<typeof vi.spyOn>
+    let answer: (value: unknown) => void
+    beforeEach(() => {
+      staff.permissions = [...READ_WRITE, 'ehr.note.read']
+      setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+      printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+      api.allergies.mockImplementation(() => new Promise(done => { answer = done }))
+    })
+
+    it('a paper waits for every change on its way: one that is refused doesn’t print it before the other is answered', async () => {
+      const ends: Array<{ done: (value: unknown) => void; fail: (reason: unknown) => void }> = []
+      api.updateRecord.mockImplementation(() => new Promise((done, fail) => { ends.push({ done, fail }) }))
+      await openOrder('pharmacy', RX)
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }))
+      change('Reason for change', 'Prescribed in error')
+      fireEvent.submit(field('Reason for change').closest('form')!)
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel order' }))
+      await waitFor(() => expect(ends).toHaveLength(1))
+      fireEvent.click(screen.getByRole('button', { name: 'Put on hold' }))
+      change('Reason for change', 'Waiting for results')
+      fireEvent.submit(field('Reason for change').closest('form')!)
+      await waitFor(() => expect(ends).toHaveLength(2))
+      await act(async () => { ends[1]!.fail(new HidApiError(403, 'Forbidden', { code: 'PERMISSION_DENIED' })) })
+      await act(async () => { answer(NONE) })
+      expect(printSpy).not.toHaveBeenCalled()
+      setLists([prescription({ status: 'cancelled', rowVersion: 4 })], [])
+      await act(async () => { ends[0]!.done(prescription({ status: 'cancelled', rowVersion: 4 })) })
+      expect(await screen.findByText('Not printed: the prescription is no longer active.')).toBeTruthy()
+      expect(printSpy).not.toHaveBeenCalled()
+    })
+
+    it('a paper isn’t printed, now or at the next press, once its visit is cancelled on the visit’s own page', async () => {
+      await openOrder('pharmacy', RX)
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      act(() => { medicineMayHaveChanged([RX], { on: ENCOUNTER_ID }) })
+      const said = 'Not printed: the prescription may have changed. Open it again, then print.'
+      expect(screen.getByText(said)).toBeTruthy()
+      await act(async () => { answer(NONE) })
+      await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
+      await act(async () => { answer(NONE) })
+      expect(screen.getByText(said)).toBeTruthy()
+      expect(printSpy).not.toHaveBeenCalled()
+    })
+  })
+
   it('leaves the prescriber’s name for handwriting when a colleague wrote the prescription', async () => {
     staff.permissions = [...READ_WRITE]
     staff.signedIn = SIGNED_IN
@@ -1419,7 +1586,7 @@ describe('A lab request’s page', () => {
     let printed = ''
     vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-clinical-print="prescription"]')?.textContent ?? '' })
     await openOrder('pharmacy', RX)
-    fireEvent.click(screen.getByRole('button', { name: 'Print prescription' }))
+    await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
     expect(printed).toContain('Amoxicillin 500 mg')
     expect(printed).not.toContain('Demo Clinician')
     expect(document.querySelector('[data-clinical-print] .hid-clinical-paper-sign .hid-clinical-paper-line')?.textContent).toBe('')
@@ -1711,6 +1878,7 @@ describe('Sending to another facility, and what it reported', () => {
       const value = screen.getByText(text => text.endsWith(`: ${counted}`), { normalizer: text => text })
       expect(value.tagName).toBe('SPAN')
       expect(value.className).toMatch(/\bwhitespace-pre-line\b/)
+      expect(value.textContent).toMatch(/^ Withdrawn\. Do not use it\. Released by Demo Laboratory on /)
     })
   })
 })
@@ -1756,7 +1924,7 @@ describe('Where each order stands, under its row in the orders list', () => {
 
   it.each([
     ['accepted', { effectiveState: 'accepted', acceptedAt: ACCEPTED_AT }, /^Accepted by Demo Laboratory on .+\.$/, 'positive'],
-    ['refused', { effectiveState: 'declined', declineReason: 'test_not_offered' }, /^Declined by Demo Laboratory: This test isn’t offered\. Send it elsewhere\.$/, 'caution'],
+    ['refused', { effectiveState: 'declined', declineReason: 'test_not_offered', resendAllowed: true }, /^Declined by Demo Laboratory: This test isn’t offered\. Send it elsewhere\.$/, 'caution'],
     ['can’t complete', { effectiveState: 'cancelled', acceptedAt: ACCEPTED_AT, endedAt: ENDED_AT, endedKind: 'receiving_unable',
       notCompleted: { reason: 'sample_unusable', sampleTaken: true, resultRecorded: false } },
     /^Accepted by Demo Laboratory on .+; ended on .+: Demo Laboratory couldn’t complete it\.$/, 'caution'],
@@ -1764,7 +1932,7 @@ describe('Where each order stands, under its row in the orders list', () => {
     ['the wrong patient', { effectiveState: 'completed', acceptedAt: ACCEPTED_AT, completedAt: ENDED_AT, endedAt: ENDED_AT, endedKind: 'wrong_patient' },
       /^Demo Laboratory reports that the results it released belong to someone else, and has ended it\. Do not use them\.$/, 'caution'],
     ['withdrawn by the patient', { effectiveState: 'withdrawn', endedAt: ENDED_AT, endedKind: 'patient' }, /^Patient One stopped it in the Health ID app\.$/, 'neutral'],
-    ['not accepted in time', { effectiveState: 'expired' }, /^Not accepted by Demo Laboratory within 7 days\. Send it elsewhere\.$/, 'caution'],
+    ['not accepted in time', { effectiveState: 'expired', resendAllowed: true }, /^Not accepted by Demo Laboratory within 7 days\. Send it elsewhere\.$/, 'caution'],
     ['accepted with nothing back in time', { effectiveState: 'expired', acceptedAt: ACCEPTED_AT },
       /^Accepted by Demo Laboratory on .+; nothing came back within 30 days\.$/, 'caution'],
   ])('says a lab request %s, in today’s words and tone', async (_name, state, words, tone) => {
@@ -1779,7 +1947,7 @@ describe('Where each order stands, under its row in the orders list', () => {
       completedAt: ENDED_AT, receivingFacility: { id: PHARMACY_ID, name: 'Demo Pharmacy', available: true } }) })], [], { crossFacilityOrders: true })
     const { row } = await rowOf('Pharmacy · Amoxicillin')
     expect(within(row).getByText('Sent to a pharmacy')).toBeTruthy()
-    expect(within(row).getByText(/^Dispensed by Demo Pharmacy on .+\.$/)).toBeTruthy()
+    expect(within(row).getByText(/^Dispensed by Demo Pharmacy on .+\. Open the order to see if it was reversed\.$/)).toBeTruthy()
   })
 
   it('parity row 5: shows classic’s detail line and when each order was recorded (Clinical.tsx recordDetail, :1818-1852)', async () => {
@@ -1871,8 +2039,68 @@ describe('Where each order stands, under its row in the orders list', () => {
     expect(document.body.textContent).not.toMatch(/paused/)
   })
 
+  describe('a prescription dispensed there, on the order’s page', () => {
+    const done = { kind: 'prescription', effectiveState: 'completed', acceptedAt: ACCEPTED_AT, completedAt: ENDED_AT,
+      receivingFacility: { id: PHARMACY_ID, name: 'Demo Pharmacy', available: true } } as const
+    const view = (...kinds: string[]) => ({ ...route(done), events: [], attestation: { textVersion: 'v1', attestedByName: 'Demo Clinician', attestedAt: ACCEPTED_AT, receivingFacilityName: 'Demo Pharmacy' },
+      dispensings: kinds.map(kind => ({ dispensingId: 'd1', kind, medication: { codeSystem: null, code: null, display: null }, quantityDispensed: null, quantityUnit: null, occurredAt: ENDED_AT })) })
+    const status = () => document.querySelector('.hid-ehr-clinical-orders-route-status')!
+    const show = async () => {
+      setLists([prescription({ status: 'active', rowVersion: 4, orderRoute: route(done) })], [], { crossFacilityOrders: true })
+      await openOrder('pharmacy', RX)
+    }
+    it.each([
+      ['dispensed', ['dispensed'], /^Dispensed by Demo Pharmacy on [^.]+\.$/, 'positive'],
+      ['taken back', ['dispensed', 'reversed'], /^Demo Pharmacy reversed this dispensing on .+\. The patient may have taken some of it: ask them, and contact Demo Pharmacy before you prescribe it again\.$/, 'caution'],
+    ])('%s: checked at once, and read once also when the details are opened', async (_name, kinds, words, tone) => {
+      const answer = deferred<{ items: unknown[] }>()
+      routes.routes.mockReturnValue(answer.promise)
+      await show()
+      expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on .+\. Checking if it was reversed…$/)
+      await act(async () => { answer.answer({ items: [view(...kinds)] }) })
+      expect(status().textContent).toMatch(words)
+      expect(status().className).toBe(`hid-ehr-clinical-orders-route-status hid-ehr-clinical-orders-tone-${tone}`)
+      fireEvent.click(screen.getByRole('button', { name: 'Show details and dispensing' }))
+      expect(await screen.findByText(/^Dispensed by Demo Pharmacy: quantity not recorded on /)).toBeTruthy()
+      expect(routes.routes).toHaveBeenCalledTimes(1)
+    })
+    it('opened more than a minute later: read again, so a dispensing taken back since is said', async () => {
+      routes.routes.mockResolvedValueOnce({ items: [view('dispensed')] }).mockResolvedValue({ items: [view('dispensed', 'reversed')] })
+      await show()
+      await waitFor(() => expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on [^.]+\.$/))
+      const now = Date.now()
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 61_000)
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Show details and dispensing' }))
+        await waitFor(() => expect(status().textContent).toMatch(/^Demo Pharmacy reversed this dispensing on /))
+        fireEvent.click(screen.getByRole('button', { name: 'Hide details' }))
+        clock.mockReturnValue(now + 200_000)
+        expect(status().textContent).toMatch(/^Demo Pharmacy reversed this dispensing on /)
+        expect(routes.routes).toHaveBeenCalledTimes(2)
+      } finally { clock.mockRestore() }
+    })
+    it('not readable: says so, and opening the details reads them again', async () => {
+      routes.routes.mockRejectedValueOnce(UNAVAILABLE()).mockResolvedValue({ items: [view('dispensed')] })
+      await show()
+      await waitFor(() => expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on .+\. We couldn’t check if it was reversed: open the details, or contact Demo Pharmacy\.$/))
+      fireEvent.click(screen.getByRole('button', { name: 'Show details and dispensing' }))
+      await waitFor(() => expect(status().textContent).toMatch(/^Dispensed by Demo Pharmacy on [^.]+\.$/))
+    })
+  })
+
+  it('asks nobody to send an order again that was cancelled, on its page and in its row', async () => {
+    const cancelled = () => prescription({ status: 'cancelled', rowVersion: 5, orderRoute: route({ kind: 'prescription', effectiveState: 'withdrawn',
+      endedKind: 'order_changed', endedAt: ENDED_AT, resendAllowed: true, receivingFacility: { id: PHARMACY_ID, name: 'Demo Pharmacy', available: true } }) })
+    setLists([cancelled()], [], { crossFacilityOrders: true })
+    const { row } = await rowOf('Pharmacy · Amoxicillin')
+    expect(within(row).getByText('Withdrawn because the order changed.')).toBeTruthy()
+    cleanup()
+    await openOrder('pharmacy', RX)
+    expect(await screen.findByText('Withdrawn because the order changed.')).toBeTruthy()
+  })
+
   it('draws the order page’s status line in the same tone as the row’s', async () => {
-    setLists([], [labRequest({ status: 'active', rowVersion: 3, orderRoute: route({ effectiveState: 'declined', declineReason: 'test_not_offered' }) })], { crossFacilityOrders: true })
+    setLists([], [labRequest({ status: 'active', rowVersion: 3, orderRoute: route({ effectiveState: 'declined', declineReason: 'test_not_offered', resendAllowed: true }) })], { crossFacilityOrders: true })
     await openOrder('laboratory', LAB)
     expect(screen.getByText('Declined by Demo Laboratory: This test isn’t offered. Send it elsewhere.').className)
       .toBe('hid-ehr-clinical-orders-route-status hid-ehr-clinical-orders-tone-caution')
@@ -4632,7 +4860,7 @@ describe('Visit rehearsal (11 Nov): a dose is shown as it was entered', () => {
     let printed = ''
     vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-clinical-print="prescription"]')?.textContent ?? '' })
     await openOrder('pharmacy', RX)
-    fireEvent.click(screen.getByRole('button', { name: 'Print prescription' }))
+    await pressPrint(screen.getByRole('button', { name: 'Print prescription' }))
     expect(printed).toContain('Paracetamol 1000 mg')
     expect(printed).not.toContain('1000.0000')
     act(() => { window.dispatchEvent(new Event('afterprint')) })
@@ -5082,6 +5310,703 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
     expect(screen.queryByText('Pharmacy progress')).toBeNull()
   })
 
+  describe('an active lab request whose sample this hospital’s laboratory rejected', () => {
+    const NEW_REQUEST = 'The laboratory rejected the sample, so no result will come from this request. If the test is still needed, it takes a new lab request.'
+    const WORKING = /^Lab may already be working on this request/
+    const rejected = (fields: Record<string, unknown> = {}) => labRequest({ status: 'active', rowVersion: 3, orderRoute: null,
+      ownProgress: labProgress('received', { receivedAt: AT_1040, sampleRejected: true, sampleRejectedAt: AT_1105 }), ...fields })
+
+    it('says so in the list, in the caution tone, and on its page what to do, with nothing to send again', async () => {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+      setLists([], [rejected()])
+      const { row } = (await rows())('Laboratory · Haemoglobin')
+      expect(within(row).getByText('Sample rejected 30 Oct 2026, 11:05').className).toContain('hid-ehr-clinical-caution-line')
+      cleanup()
+      await openOrder('laboratory', LAB)
+      expect(savedValue('Laboratory progress').lead).toBe('Sample rejected 30 Oct 2026, 11:05')
+      expect(screen.getByText(NEW_REQUEST).closest('.hid-ehr-clinical-orders-tone-caution')).not.toBeNull()
+      expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+      expect(screen.queryByText(WORKING)).toBeNull()
+      expect(screen.queryByText(/ask someone who may send requests to Lab/)).toBeNull()
+    })
+
+    it('offers a new lab request', async () => {
+      setLists([], [rejected()])
+      await openOrder('laboratory', LAB)
+      expect(screen.getByRole('button', { name: 'New lab request' })).toBeTruthy()
+    })
+
+    it('says first that a result was withdrawn, where one was before, and can still be cancelled', async () => {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+      setLists([], [rejected({ ownProgress: labProgress('received', { receivedAt: AT_1040, sampleRejected: true, sampleRejectedAt: AT_1105, withdrawn: true }) })])
+      await openOrder('laboratory', LAB)
+      expect(document.body.textContent).toContain('The lab withdrew a result on this request.')
+      expect(screen.queryByText(NEW_REQUEST)).toBeNull()
+      expect(savedValue('Laboratory progress').lead).toMatch(/^Sample rejected 30 Oct 2026, 11:05\. /)
+      expect(screen.getByRole('button', { name: 'Cancel request' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+    })
+
+    it('offers no other laboratory, which the EHR refuses, and no results, which never come', async () => {
+      vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'ehr.order-route.send', 'lab.result.released.read']
+      const offered = () => ['Send to another laboratory', 'View released results'].map(name => screen.queryByRole('button', { name }) !== null)
+      setLists([], [rejected()], { crossFacilityOrders: true })
+      await openOrder('laboratory', LAB)
+      expect(screen.getByText(NEW_REQUEST)).toBeTruthy()
+      expect(offered()).toEqual([false, false])
+      cleanup()
+      setLists([], [rejected({ ownProgress: labProgress('received', { receivedAt: AT_1040, sampleRejected: false }) })], { crossFacilityOrders: true })
+      await openOrder('laboratory', LAB)
+      expect(offered()).toEqual([true, true])
+    })
+
+    describe('Cancel request', () => {
+      const ENOUGH = 'The laboratory is no longer working on this request, so cancelling it here is enough.'
+      const gone = () => rejected({ status: 'cancelled', rowVersion: 4 })
+      /** Opens the request and asks to cancel it; `since` is what has changed since it was opened. */
+      const cancel = async (since: () => void = () => {}) => {
+        setLists([], [rejected()])
+        await openOrder('laboratory', LAB)
+        expect(screen.getByText(ENOUGH)).toBeTruthy()
+        since()
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }))
+        change('Reason for change', 'Sample clotted (fictional)')
+        await act(async () => { fireEvent.submit(field('Reason for change').closest('form')!) })
+        const dialog = await screen.findByRole('alertdialog', { name: 'Cancel request?' })
+        expect(within(dialog).getByText(ENOUGH)).toBeTruthy()
+        await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel request' })) })
+      }
+
+      it('cancels it at the version shown, and tells nobody to contact the laboratory afterwards', async () => {
+        api.updateRecord.mockImplementationOnce(async () => { setLists([], [gone()]); return gone() })
+        await cancel()
+        expect(api.updateRecord).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'lab-requests', LAB,
+          { expectedRowVersion: 3, changeReason: 'Sample clotted (fictional)', status: 'cancelled' })
+        expect(await screen.findByText('Lab request status updated.')).toBeTruthy()
+        expect(screen.getByText('Cancelled')).toBeTruthy()
+        expect(screen.queryByRole('button', { name: 'Cancel request' })).toBeNull()
+        expect(document.body.textContent).not.toMatch(/contact the laboratory|takes a new lab request|is enough/i)
+        // The test may still be needed: it is asked for again from here.
+        expect(screen.getByRole('button', { name: 'New lab request' })).toBeTruthy()
+      })
+
+      it.each([
+        ['the laboratory is working on it after all', () => rejected({ ownProgress: labProgress('received', { receivedAt: AT_1040, sampleRejected: false }) }),
+          `${FACILITY_NAME} laboratory has this request now, so it was not cancelled here. Contact the laboratory if the test should not be done.`],
+        ['a colleague changed it', () => rejected({ rowVersion: 4 }), 'This lab request changed since it was loaded, so it was not cancelled. Check the request.'],
+        ['a colleague cancelled it', gone, 'This lab request is already cancelled.'],
+      ])('reads the request again first, and says why it is not cancelled where %s', async (_when, now, words) => {
+        await cancel(() => setLists([], [now()]))
+        expect(api.updateRecord).not.toHaveBeenCalled()
+        expect((await screen.findByRole('alert')).textContent).toBe(words)
+      })
+
+      it.each([
+        ['the check', () => api.records, 'This page couldn’t check whether the laboratory has this request now, so it was not cancelled. Try again.'],
+        ['the cancellation', () => api.updateRecord, 'Health ID didn’t confirm the cancellation. This request still stands. Cancel it again if the test should not be done.'],
+      ])('keeps the reason where %s has no answer, and says that it can be cancelled again', async (_what, call, words) => {
+        await cancel(() => call().mockRejectedValueOnce(new HidApiError(0, 'No answer')))
+        expect((await screen.findByRole('alert')).textContent).toBe(words)
+        expect(field('Reason for change').value).toBe('Sample clotted (fictional)')
+      })
+
+      it('is not offered to someone who can’t change the request, nor is a new one', async () => {
+        api.consentStatus.mockResolvedValue({ writeAllowed: false })
+        setLists([], [rejected()])
+        await openOrder('laboratory', LAB)
+        expect(await screen.findByText(NEW_REQUEST)).toBeTruthy()
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel request' })).toBeNull())
+        expect(screen.queryByRole('button', { name: 'New lab request' })).toBeNull()
+        expect(document.body.textContent).not.toContain(ENOUGH)
+      })
+    })
+
+    it.each([
+      ['the answer says no sample was rejected', { sampleRejected: false, sampleRejectedAt: null }],
+      ['the answer doesn’t say (an EHR before the mark)', {}],
+    ])('stays as it was where %s', async (_what, marks) => {
+      setLists([], [rejected({ ownProgress: labProgress('received', { receivedAt: AT_1040, ...marks }) })])
+      await openOrder('laboratory', LAB)
+      expect(screen.getByText(WORKING)).toBeTruthy()
+      expect(screen.queryByText(NEW_REQUEST)).toBeNull()
+      expect(document.body.textContent).not.toMatch(/reject/i)
+    })
+  })
+
+  describe('an active lab request whose result the laboratory withdrew', () => {
+    /** Once the released results have been read: until then the page doesn't say that the test is optional, as it may have been critical. */
+    const WORDS = 'The lab withdrew this result. Ask for the test again if it is still needed.'
+    const GONE = 'The lab withdrew this result.'
+    const PHONE = 'It may have been critical: phone the lab.'
+    const UNREAD = `${GONE} We couldn’t read why. ${PHONE}`
+    const UNSHOWN = `${GONE} This page can’t show why. ${PHONE}`
+    const CLOSE_ONLY = 'Cancel this request only after the doctor looking after this patient knows.'
+    const withdrawn = (fields: Record<string, unknown> = {}) => labRequest({ status: 'active', rowVersion: 3, orderRoute: null,
+      ownProgress: labProgress('result_withdrawn', { receivedAt: AT_1040 }), ...fields })
+
+    it('says so above both cards, once, and asks nothing of the laboratory', async () => {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+      setLists([], [withdrawn()])
+      await openOrder('laboratory', LAB)
+      expect(screen.getByText(UNSHOWN).closest('.hid-ehr-clinical-orders-tone-caution')).not.toBeNull()
+      expect(document.body.textContent!.split(GONE)).toHaveLength(2)
+      expect(document.body.textContent).not.toMatch(/still needed|Open the request/)
+      expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+      expect(document.body.textContent).not.toMatch(/Lab may already be working|Progress not available|Not received by|contact the laboratory/i)
+      expect(document.body.textContent).not.toMatch(/doctor (was|has been) told/)
+    })
+
+    it.each([
+      ['its only result', withdrawn()],
+      ['one of its results', withdrawn({ ownProgress: labProgress('some_results_ready', { lastResultAt: AT_1105, withdrawn: true }) })],
+    ])('offers no other laboratory where %s was withdrawn, as the EHR sends none that this one has', async (_which, order) => {
+      vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'ehr.order-route.send']
+      setLists([], [order], { crossFacilityOrders: true })
+      await openOrder('laboratory', LAB)
+      expect(screen.getByRole('button', { name: 'New lab request' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Send to another laboratory' })).toBeNull()
+    })
+
+    it('shows by itself what the laboratory withdrew, and can still hide it', async () => {
+      staff.permissions = [...READ_WRITE, 'lab.result.released.read']
+      api.labReleasedResultsForOrder.mockResolvedValue({ workItemId: 'work-item-1', sourceEhrOrderId: LAB, sourceEhrOrderVersion: 3, patientId: PATIENT_ID,
+        acceptedAt: AT_1040, test: { codeSystem: 'LOINC', code: '718-7', name: 'Haemoglobin' }, results: [{ id: 'r1', executionId: 'x1', status: 'entered_in_error',
+          verificationStatus: 'entered_in_error', currentVersion: 1, currentReleasedVersion: null, revisions: [], withdrawal: { at: AT_1040, reason: 'other_person', releasedAt: AT_1040 } }] })
+      setLists([], [withdrawn()])
+      await openOrder('laboratory', LAB)
+      expect(await screen.findByText(/this was not this patient’s result\. It could be seen from .* Look again at anything decided because of it\./)).toBeTruthy()
+      expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(1)
+      fireEvent.click(screen.getByRole('button', { name: 'Hide released results' }))
+      expect(screen.queryByText(/this was not this patient’s result/)).toBeNull()
+      expect(screen.getByRole('button', { name: 'View released results' })).toBeTruthy()
+    })
+
+    const labAnswer = (result: Record<string, unknown>) => ({ workItemId: 'work-item-1', sourceEhrOrderId: LAB, sourceEhrOrderVersion: 3, patientId: PATIENT_ID,
+      acceptedAt: AT_1040, test: { codeSystem: 'LOINC', code: '718-7', name: 'Haemoglobin' }, results: [{ id: 'r1', executionId: 'x1', currentVersion: 1, ...result }] })
+    const RELEASED = labAnswer({ status: 'released', verificationStatus: 'verified', currentReleasedVersion: 1, revisions: [{ version: 1, resultType: 'numeric', numericValue: 7.1,
+      textValue: null, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'critical_candidate', entrySource: 'manual', verificationStatus: 'verified', releaseStatus: 'released',
+      enteredAt: AT_1040, releasedAt: AT_1040, correctionReason: null }] })
+    const TAKEN_BACK = labAnswer({ status: 'entered_in_error', verificationStatus: 'entered_in_error', currentReleasedVersion: null, revisions: [],
+      withdrawal: { at: AT_1040, reason: 'other_person', releasedAt: AT_1040, wasCritical: true } })
+    const CRITICAL_GONE = 'A critical result was withdrawn: it was not this patient’s. Look again at anything done because of it.'
+    const VALUE = /7\.1|g\/dL|critical candidate/
+    const BELOW = 'Read when and why below, under “Released results”.'
+    /** The notice above both cards, which a phone shows first: its lines, or null. */
+    const notice = () => {
+      const box = screen.queryByRole('note', { name: 'Withdrawn by the lab' })
+      if (box) expect(box.compareDocumentPosition(screen.getByText('Saved record')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      return box && [...box.querySelectorAll('p')].map(line => line.textContent)
+    }
+    const inCard = (words: string) => screen.getAllByText(words).some(line => !line.closest('[role="note"]'))
+
+    describe('says first, above everything else on the page', () => {
+      const reads = async (value: unknown, order = withdrawn()) => {
+        staff.permissions = [...READ_WRITE, 'lab.result.released.read']
+        api.labReleasedResultsForOrder.mockResolvedValue(value)
+        setLists([], [order])
+        await openOrder('laboratory', LAB)
+        await screen.findByText(/accepted by Lab/)
+      }
+      const without = (reason: string | null) => labAnswer({ status: 'entered_in_error', verificationStatus: 'entered_in_error', currentReleasedVersion: null, revisions: [],
+        withdrawal: { at: AT_1040, reason, releasedAt: AT_1040 } })
+
+      it('that a critical one was withdrawn and whose it was not, before to ask for the test again', async () => {
+        await reads(TAKEN_BACK)
+        expect(notice()).toEqual([CRITICAL_GONE, WORDS, BELOW])
+      })
+
+      it.each([
+        ['other_person', 'A result was withdrawn: it was not this patient’s. Look again at anything decided because of it.'],
+        ['sample_mix_up', 'A result was withdrawn: the sample may not be this patient’s. Look again at anything decided because of it.'],
+        ['result_not_reliable', 'A result was withdrawn: the test or the machine went wrong. Look again at anything decided because of it.'],
+        [null, 'A result was withdrawn. Look again at anything decided because of it.'],
+      ])('why, and to look again: %s', async (reason, words) => {
+        await reads(without(reason))
+        expect(notice()).toEqual([words, WORDS, BELOW])
+      })
+
+      it.each([
+        ['sample_mix_up', 'A critical result was withdrawn: the sample may not be this patient’s. It may still be true. See the patient, and repeat the test now.'],
+        ['sample_unusable', 'A critical result was withdrawn: the sample was not good enough. It may still be true. See the patient, and repeat the test now.'],
+        ['result_not_reliable', 'A critical result was withdrawn: the test or the machine went wrong. It may still be true. See the patient, and repeat the test now.'],
+        [null, 'A critical result was withdrawn. It may still be true. See the patient, and repeat the test now.'],
+      ])('that a critical one may still be true, and to repeat the test now, never only if it is still needed: %s', async (reason, words) => {
+        await reads(labAnswer({ ...without(reason).results[0]!, withdrawal: { at: AT_1040, reason, releasedAt: AT_1040, wasCritical: true } }))
+        expect(notice()).toEqual([words, BELOW])
+      })
+
+      it('that a critical one was the wrong test, or entered twice', async () => {
+        await reads(labAnswer({ ...without(null).results[0]!, withdrawal: { at: AT_1040, reason: 'wrong_test_or_double', releasedAt: AT_1040, wasCritical: true } }))
+        expect(notice()).toEqual(['A critical result was withdrawn: wrong test, or entered twice. Look at the results that stand, and phone the lab if you are unsure.', WORDS, BELOW])
+      })
+
+      it('both to repeat a critical one now, and to ask for the other test again if it is still needed', async () => {
+        const critical = { ...without(null).results[0]!, id: 'r2', withdrawal: { at: AT_1040, reason: 'sample_unusable', releasedAt: AT_1040, wasCritical: true } }
+        await reads({ ...TAKEN_BACK, results: [...without('result_not_reliable').results, critical] })
+        expect(notice()).toEqual(['A critical result was withdrawn: the sample was not good enough. It may still be true. See the patient, and repeat the test now.',
+          'A result was withdrawn: the test or the machine went wrong. Look again at anything decided because of it.', WORDS, BELOW])
+      })
+
+      it('each of two once, the critical one first', async () => {
+        await reads({ ...TAKEN_BACK, results: [...without('sample_mix_up').results, ...TAKEN_BACK.results, ...without('sample_mix_up').results] })
+        expect(notice()).toEqual([CRITICAL_GONE, 'A result was withdrawn: the sample may not be this patient’s. Look again at anything decided because of it.', WORDS, BELOW])
+      })
+
+      it('that there is more below while the results are read, and not once they are hidden', async () => {
+        staff.permissions = [...READ_WRITE, 'lab.result.released.read']
+        api.labReleasedResultsForOrder.mockReturnValue(new Promise(() => {}))
+        setLists([], [withdrawn()])
+        await openOrder('laboratory', LAB)
+        expect(notice()).toEqual([GONE, BELOW])
+        fireEvent.click(screen.getByRole('button', { name: 'Hide released results' }))
+        expect(notice()).toEqual([`${GONE} Press “View released results” to see why.`])
+      })
+
+      it('where they can’t be read, that it may have been critical and to phone the lab, until they are read', async () => {
+        staff.permissions = [...READ_WRITE, 'lab.result.released.read']
+        api.labReleasedResultsForOrder.mockRejectedValueOnce(new HidApiError(503, 'Unavailable', { code: 'DEPENDENCY_UNAVAILABLE' }))
+        setLists([], [withdrawn()])
+        await openOrder('laboratory', LAB)
+        await waitFor(() => expect(notice()).toEqual([UNREAD]))
+        expect(document.body.textContent).not.toMatch(/still needed/)
+        fireEvent.click(screen.getByRole('button', { name: 'Hide released results' }))
+        expect(notice()).toEqual([UNREAD])
+        api.labReleasedResultsForOrder.mockResolvedValue(TAKEN_BACK)
+        fireEvent.click(screen.getByRole('button', { name: 'View released results' }))
+        await waitFor(() => expect(notice()).toEqual([CRITICAL_GONE, WORDS, BELOW]))
+      })
+
+      it('what was read before stays where reading it again fails, and nothing points to an error', async () => {
+        await reads(TAKEN_BACK)
+        api.labReleasedResultsForOrder.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'DEPENDENCY_UNAVAILABLE' }))
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' })) })
+        await waitFor(() => expect(notice()).toEqual([CRITICAL_GONE, WORDS]))
+      })
+
+      it('of a request that is with another facility since, that this page can’t show why', async () => {
+        staff.permissions = [...READ_WRITE, 'lab.result.released.read']
+        setLists([], [withdrawn({ orderRoute: route() })], { crossFacilityOrders: true })
+        await openOrder('laboratory', LAB)
+        expect(savedValue('Laboratory progress').lead).toBe(UNSHOWN)
+        expect(document.body.textContent).not.toMatch(/still needed|Open the request/)
+      })
+
+      it('it still once the request is closed', async () => {
+        await reads(TAKEN_BACK, withdrawn({ status: 'completed', rowVersion: 4 }))
+        expect(notice()).toEqual([CRITICAL_GONE, WORDS, BELOW])
+        expect(screen.queryByText('Laboratory progress')).toBeNull()
+      })
+
+      it('nothing where no result was withdrawn', async () => {
+        await openReady()
+        expect(notice()).toBeNull()
+      })
+    })
+
+    describe('one that was never released', () => {
+      // The laboratory phones an urgent value before it releases it, so somebody may know it.
+      const NEVER = 'The result the lab withdrew was never released here. If the lab phoned it to you, do not use it.'
+      const UNSEEN = 'That result was never released here. If the lab phoned it to you, do not use it.'
+      const flagged = () => withdrawn({ ownProgress: labProgress('results_ready', { receivedAt: AT_1040, lastResultAt: AT_1105, withdrawn: true }) })
+      const reader = () => { staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'lab.result.released.read'] }
+
+      it('says so, and never to wait for it', async () => {
+        reader()
+        api.labReleasedResultsForOrder.mockResolvedValue({ ...RELEASED, results: [] })
+        setLists([], [withdrawn()])
+        await openOrder('laboratory', LAB)
+        expect(await screen.findByText(NEVER)).toBeTruthy()
+        expect(notice()).toEqual([WORDS, UNSEEN])
+        expect(document.body.textContent).not.toMatch(/No result released yet|below stand|nobody outside the lab/)
+      })
+
+      it('says that the result it does show stands', async () => {
+        reader()
+        api.labReleasedResultsForOrder.mockResolvedValue(RELEASED)
+        setLists([], [flagged()])
+        await openOrder('laboratory', LAB)
+        expect(await screen.findByText(NEVER)).toBeTruthy()
+        expect(screen.getByText('The result below stands.')).toBeTruthy()
+        expect(screen.getByText(/7\.1/)).toBeTruthy()
+        expect(notice()).toEqual(['The lab withdrew a result on this request. Ask for that test again if it is still needed.', UNSEEN])
+      })
+
+      it('says it of several', async () => {
+        reader()
+        api.labReleasedResultsForOrder.mockResolvedValue({ ...RELEASED, results: [RELEASED.results[0]!, { ...RELEASED.results[0]!, id: 'r2', executionId: 'x2' }] })
+        setLists([], [flagged()])
+        await openOrder('laboratory', LAB)
+        expect(await screen.findByText('The results below stand.')).toBeTruthy()
+      })
+
+      it('is not said of one that was: by the withdrawal itself, or by a version of it an older backend still lists', async () => {
+        reader()
+        const [stands] = RELEASED.results as unknown as { revisions: object[] }[]
+        api.labReleasedResultsForOrder.mockResolvedValue({ ...RELEASED, results: [{ ...stands, currentVersion: 2, currentReleasedVersion: 2,
+          revisions: [{ ...stands!.revisions[0], verificationStatus: 'entered_in_error' }, { ...stands!.revisions[0], version: 2, numericValue: 9.8 }] }] })
+        setLists([], [flagged()])
+        await openOrder('laboratory', LAB)
+        expect(await screen.findByText(/9\.8/)).toBeTruthy()
+        expect(document.body.textContent).not.toMatch(/never released/)
+      })
+
+      it('is not said by results read before the withdrawal, while they can’t be read again', async () => {
+        await openReady()
+        api.labReleasedResultsForOrder.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'DEPENDENCY_UNAVAILABLE' }))
+        await orderReadAgain()
+        expect(document.body.textContent).not.toMatch(/never released/)
+        expect(notice()).toEqual([UNREAD])
+      })
+
+      it('is not said without the lab’s word that it withdrew one', async () => {
+        reader()
+        api.labReleasedResultsForOrder.mockResolvedValue({ ...RELEASED, results: [] })
+        setLists([], [withdrawn({ ownProgress: labProgress('sample_collected', { receivedAt: AT_1040 }) })])
+        await openOrder('laboratory', LAB)
+        fireEvent.click(screen.getByRole('button', { name: 'View released results' }))
+        expect(await screen.findByText('No result released yet.')).toBeTruthy()
+        expect(document.body.textContent).not.toMatch(/never released/)
+      })
+    })
+    /** The page open on a request whose result is ready, then withdrawn by the laboratory and the order read again. */
+    async function openReady() {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'lab.result.released.read']
+      api.labReleasedResultsForOrder.mockResolvedValue(RELEASED)
+      setLists([], [withdrawn({ ownProgress: labProgress('results_ready', { receivedAt: AT_1040, lastResultAt: AT_1040 }) })])
+      await openOrder('laboratory', LAB)
+      expect(api.labReleasedResultsForOrder).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'View released results' }))
+      expect(await screen.findByText(/7\.1/)).toBeTruthy()
+    }
+    async function orderReadAgain(next = withdrawn(), words: string | RegExp = /^The lab withdrew this result\./) {
+      setLists([], [next])
+      if (!screen.queryByRole('button', { name: 'Send to Lab' })) {
+        // One with a withdrawn result isn't sent: resumed, it is read again.
+        api.updateRecord.mockResolvedValueOnce(next)
+        fireEvent.click(screen.getByRole('button', { name: 'Resume and send to Lab' }))
+        change('Reason for change', 'Goes on (fictional)')
+        await act(async () => { fireEvent.submit(field('Reason for change').closest('form')!) })
+        expect(await screen.findByText(words)).toBeTruthy()
+        return
+      }
+      api.sendLabRequestToLab.mockRejectedValueOnce(new HidApiError(503, 'Unavailable', { code: 'DEPENDENCY_UNAVAILABLE' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Send to Lab' }))
+      await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!) })
+      expect(await screen.findByText(words)).toBeTruthy()
+    }
+
+    it('takes the value away at once where the results were open before, and reads them again', async () => {
+      await openReady()
+      api.labReleasedResultsForOrder.mockResolvedValue(TAKEN_BACK)
+      await orderReadAgain()
+      await waitFor(() => expect(inCard(CRITICAL_GONE)).toBe(true))
+      expect(screen.getByText(/this was not this patient’s result/)).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(VALUE)
+      expect(screen.queryByRole('button', { name: 'Print result' })).toBeNull()
+      expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(2)
+    })
+
+    it('takes it away also where that read fails', async () => {
+      await openReady()
+      api.labReleasedResultsForOrder.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'DEPENDENCY_UNAVAILABLE' }))
+      await orderReadAgain()
+      expect(document.body.textContent).not.toMatch(VALUE)
+      expect(screen.queryByRole('button', { name: 'Print result' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Hide released results' })).toBeTruthy()
+    })
+
+    it('opens them again where they had been hidden before', async () => {
+      await openReady()
+      fireEvent.click(screen.getByRole('button', { name: 'Hide released results' }))
+      api.labReleasedResultsForOrder.mockResolvedValue(TAKEN_BACK)
+      await orderReadAgain()
+      await waitFor(() => expect(inCard(CRITICAL_GONE)).toBe(true))
+    })
+
+    it.each(['result_withdrawn', 'unknown'])('keeps the critical line after the request is cancelled here (%s)', async status => {
+      staff.permissions = [...READ_WRITE, 'lab.result.released.read']
+      api.labReleasedResultsForOrder.mockResolvedValue(TAKEN_BACK)
+      api.updateRecord.mockImplementationOnce(async () => {
+        const now = withdrawn({ status: 'cancelled', rowVersion: 4, ownProgress: labProgress(status, { receivedAt: AT_1040 }) }); setLists([], [now]); return now })
+      setLists([], [withdrawn()])
+      await openOrder('laboratory', LAB)
+      await waitFor(() => expect(inCard(CRITICAL_GONE)).toBe(true))
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }))
+      change('Reason for change', 'Repeat requested (fictional)')
+      await act(async () => { fireEvent.submit(field('Reason for change').closest('form')!) })
+      const dialog = await screen.findByRole('alertdialog', { name: 'Cancel request?' })
+      await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel request' })) })
+      expect(await screen.findByText('Lab request status updated.')).toBeTruthy()
+      expect(inCard(CRITICAL_GONE)).toBe(true)
+      expect(screen.getByText(/this was not this patient’s result/)).toBeTruthy()
+      expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['cancelled', 'completed', 'entered_in_error'])('shows it by itself to whoever opens the request later (%s)', async status => {
+      staff.permissions = [...READ_WRITE, 'lab.result.released.read']
+      api.labReleasedResultsForOrder.mockResolvedValue(TAKEN_BACK)
+      setLists([], [withdrawn({ status, rowVersion: 4 })])
+      await openOrder('laboratory', LAB)
+      await waitFor(() => expect(inCard(CRITICAL_GONE)).toBe(true))
+      await act(async () => {})
+      expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(1)
+    })
+
+    describe('while another result of the request stands', () => {
+      const ONE_GONE = 'The lab withdrew a result on this request. Ask for that test again if it is still needed.'
+      const ONE = 'The lab withdrew a result on this request.'
+      const ONE_UNSHOWN = `${ONE} This page can’t show why. ${PHONE}`
+      const PROGRESS = 'Some results ready 30 Oct 2026, 11:05. A result was withdrawn.'
+      const flagged = (status = 'some_results_ready', fields: Record<string, unknown> = {}) => withdrawn({
+        ownProgress: labProgress(status, { receivedAt: AT_1040, lastResultAt: AT_1105, withdrawn: true }), ...fields })
+      const other = { ...RELEASED.results[0]!, id: 'r2', executionId: 'x2', revisions: [{ ...(RELEASED.results[0] as unknown as { revisions: object[] }).revisions[0], numericValue: 9.8, abnormalFlag: 'normal' }] }
+      const both = (first: typeof RELEASED) => ({ ...first, results: [...first.results, other] })
+      const reader = () => { staff.permissions = [...READ_WRITE, 'lab.result.released.read'] }
+
+      it.each([['some_results_ready', PROGRESS], ['results_ready', 'Results ready 30 Oct 2026, 11:05. A result was withdrawn.']])(
+        'opens the released results by itself and says so (%s)', async (status, words) => {
+          reader()
+          api.labReleasedResultsForOrder.mockResolvedValue(both(TAKEN_BACK))
+          setLists([], [flagged(status)])
+          await openOrder('laboratory', LAB)
+          await waitFor(() => expect(inCard(CRITICAL_GONE)).toBe(true))
+          expect(screen.getByText(/9\.8/)).toBeTruthy()
+          expect(document.body.textContent).not.toMatch(/7\.1/)
+          expect(notice()).toEqual([CRITICAL_GONE, ONE_GONE, BELOW])
+          expect(screen.getByText(words)).toBeTruthy()
+          await act(async () => {})
+          expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(1)
+          expect(api.records.mock.calls.length).toBeGreaterThan(0)
+          const reads = api.records.mock.calls.length
+          fireEvent.click(screen.getByRole('button', { name: 'Hide released results' }))
+          // The page still says it, above both cards.
+          expect(inCard(CRITICAL_GONE)).toBe(false)
+          expect(notice()).toEqual([CRITICAL_GONE, ONE_GONE])
+          expect(screen.getByText(ONE_GONE)).toBeTruthy()
+          expect(api.records.mock.calls).toHaveLength(reads)
+        })
+
+      it('says so to someone who can’t read the results, and opens nothing without the flag', async () => {
+        staff.permissions = READ_WRITE
+        setLists([], [flagged()])
+        await openOrder('laboratory', LAB)
+        expect(notice()).toEqual([ONE_UNSHOWN])
+        expect(api.labReleasedResultsForOrder).not.toHaveBeenCalled()
+        cleanup()
+        reader()
+        setLists([], [withdrawn({ ownProgress: labProgress('some_results_ready', { lastResultAt: AT_1105 }) })])
+        await openOrder('laboratory', LAB)
+        expect(screen.getByText('Some results ready 30 Oct 2026, 11:05')).toBeTruthy()
+        expect(notice()).toBeNull()
+        expect(api.labReleasedResultsForOrder).not.toHaveBeenCalled()
+      })
+
+      describe('asks for it again on a new request, never with Send to Lab, which repeats nothing', () => {
+        const actions = () => ['New lab request', 'Send to Lab'].filter(name => screen.queryByRole('button', { name }))
+        const BAD_SAMPLE = labAnswer({ status: 'entered_in_error', verificationStatus: 'entered_in_error', currentReleasedVersion: null, revisions: [],
+          withdrawal: { at: AT_1040, reason: 'sample_unusable', releasedAt: AT_1040, wasCritical: true } })
+        const sender = () => { staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'lab.result.released.read'] }
+
+        it('beside “repeat the test now”', async () => {
+          sender()
+          api.labReleasedResultsForOrder.mockResolvedValue(both(BAD_SAMPLE))
+          setLists([], [flagged()])
+          await openOrder('laboratory', LAB)
+          await waitFor(() => expect(notice()).toEqual([
+            'A critical result was withdrawn: the sample was not good enough. It may still be true. See the patient, and repeat the test now.', BELOW]))
+          expect(screen.getByText(/9\.8/)).toBeTruthy()
+          expect(actions()).toEqual(['New lab request'])
+          fireEvent.click(screen.getByRole('button', { name: 'New lab request' }))
+          expect(await screen.findByRole('heading', { level: 1, name: 'Add lab requests' })).toBeTruthy()
+        })
+
+        it('also where only the released results say so, as with an older backend', async () => {
+          await openReady()
+          expect(actions()).toEqual(['Send to Lab'])
+          api.labReleasedResultsForOrder.mockResolvedValue(both(BAD_SAMPLE))
+          setLists([], [withdrawn({ ownProgress: labProgress('some_results_ready', { lastResultAt: AT_1105 }) })])
+          await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' })) })
+          await waitFor(() => expect(actions()).toEqual(['New lab request']))
+        })
+
+        it.each(['completed', 'cancelled'])('also once the request is closed (%s)', async status => {
+          sender()
+          api.labReleasedResultsForOrder.mockResolvedValue(both(BAD_SAMPLE))
+          setLists([], [flagged('some_results_ready', { status })])
+          await openOrder('laboratory', LAB)
+          await waitFor(() => expect(actions()).toEqual(['New lab request']))
+        })
+
+        it('and doesn’t say to ask a colleague to send it', async () => {
+          staff.permissions = [...READ_WRITE, 'lab.result.released.read']
+          api.labReleasedResultsForOrder.mockResolvedValue(both(BAD_SAMPLE))
+          setLists([], [flagged()])
+          await openOrder('laboratory', LAB)
+          expect(actions()).toEqual(['New lab request'])
+          expect(document.body.textContent).not.toMatch(/use Send to Lab/)
+        })
+
+        it('not to someone who can’t change the record', async () => {
+          sender()
+          api.consentStatus.mockResolvedValue({ writeAllowed: false })
+          api.labReleasedResultsForOrder.mockResolvedValue(both(BAD_SAMPLE))
+          setLists([], [flagged()])
+          await openOrder('laboratory', LAB)
+          await waitFor(() => expect(notice()).toHaveLength(2))
+          expect(actions()).toEqual([])
+        })
+      })
+
+      it('says that it may have been critical where the results can’t be read', async () => {
+        reader()
+        api.labReleasedResultsForOrder.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'DEPENDENCY_UNAVAILABLE' }))
+        setLists([], [flagged()])
+        await openOrder('laboratory', LAB)
+        await waitFor(() => expect(notice()).toEqual([`${ONE} We couldn’t read why. ${PHONE}`]))
+      })
+
+      it('says it on the request’s row too, as a caution', async () => {
+        setLists([], [flagged()])
+        const rowOf = await rows()
+        expect(within(rowOf('Laboratory · Haemoglobin').row).getByText(PROGRESS).className).toContain('hid-ehr-clinical-caution-line')
+      })
+
+      it('a cancelled request with a withdrawal never released settles: its reads do not go round', async () => {
+        reader()
+        api.labReleasedResultsForOrder.mockResolvedValue({ ...RELEASED, results: [other] })
+        setLists([], [flagged('some_results_ready', { status: 'cancelled', rowVersion: 4 })])
+        await openOrder('laboratory', LAB)
+        expect(await screen.findByText(/9\.8/)).toBeTruthy()
+        for (let turn = 0; turn < 5; turn += 1) await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0) }) })
+        expect(api.labReleasedResultsForOrder.mock.calls.length).toBeLessThanOrEqual(2)
+      })
+
+      describe('found with "Refresh released results"', () => {
+        const refresh = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' })) })
+
+        it('reads the order again, so that it no longer says that the results are ready', async () => {
+          await openReady()
+          expect(screen.getByText('Results ready 30 Oct 2026, 10:40')).toBeTruthy()
+          api.labReleasedResultsForOrder.mockResolvedValue(TAKEN_BACK)
+          setLists([], [withdrawn()])
+          await refresh()
+          expect(await screen.findByText(WORDS)).toBeTruthy()
+          expect(inCard(CRITICAL_GONE)).toBe(true)
+          expect(document.body.textContent).not.toMatch(/Results ready/)
+          await act(async () => {})
+          // The card has just been read: not once more for it.
+          expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(2)
+        })
+
+        it('does not say so either while the order can’t be read again', async () => {
+          await openReady()
+          api.labReleasedResultsForOrder.mockResolvedValue(TAKEN_BACK)
+          api.records.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'DEPENDENCY_UNAVAILABLE' }))
+          await refresh()
+          await waitFor(() => expect(inCard(CRITICAL_GONE)).toBe(true))
+          expect(screen.getByText(ONE_GONE)).toBeTruthy()
+          expect(document.body.textContent).not.toMatch(/Results ready/)
+        })
+
+        it('says what stands beside it where another result is still released', async () => {
+          await openReady()
+          api.labReleasedResultsForOrder.mockResolvedValue(both(TAKEN_BACK))
+          setLists([], [flagged()])
+          await refresh()
+          expect(await screen.findByText(PROGRESS)).toBeTruthy()
+          expect(screen.getByText(ONE_GONE)).toBeTruthy()
+          expect(screen.getByText(/9\.8/)).toBeTruthy()
+          await act(async () => {})
+          expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(2)
+        })
+
+        it('with an older backend, which sends no flag, still says so, and reads the order once', async () => {
+          await openReady()
+          api.labReleasedResultsForOrder.mockResolvedValue(both(TAKEN_BACK))
+          setLists([], [withdrawn({ ownProgress: labProgress('some_results_ready', { lastResultAt: AT_1105 }) })])
+          const reads = api.records.mock.calls.length
+          await refresh()
+          expect(await screen.findByText(ONE_GONE)).toBeTruthy()
+          await act(async () => {})
+          expect(api.records.mock.calls).toHaveLength(reads + 1)
+          expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(2)
+        })
+      })
+
+      it('takes a second result’s value away where a third one stands', async () => {
+        staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'lab.result.released.read']
+        api.labReleasedResultsForOrder.mockResolvedValue(both(TAKEN_BACK))
+        setLists([], [flagged('some_results_ready', { status: 'on_hold' })])
+        await openOrder('laboratory', LAB)
+        expect(await screen.findByText(/9\.8/)).toBeTruthy()
+        api.labReleasedResultsForOrder.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'DEPENDENCY_UNAVAILABLE' }))
+        await orderReadAgain(flagged('some_results_ready', { ownProgress: labProgress('some_results_ready', { receivedAt: AT_1040, lastResultAt: AT_1040, withdrawn: true }) }),
+          'Some results ready 30 Oct 2026, 10:40. A result was withdrawn.')
+        expect(document.body.textContent).not.toMatch(/9\.8/)
+      })
+
+      it('takes a second result’s value away once the order says that nothing is left', async () => {
+        staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'lab.result.released.read']
+        api.labReleasedResultsForOrder.mockResolvedValue(both(TAKEN_BACK))
+        setLists([], [flagged('some_results_ready', { status: 'on_hold' })])
+        await openOrder('laboratory', LAB)
+        expect(await screen.findByText(/9\.8/)).toBeTruthy()
+        api.labReleasedResultsForOrder.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'DEPENDENCY_UNAVAILABLE' }))
+        await orderReadAgain()
+        expect(document.body.textContent).not.toMatch(/9\.8/)
+      })
+    })
+
+    it('opens a new lab request for the same consultation', async () => {
+      setLists([], [withdrawn()])
+      await openOrder('laboratory', LAB)
+      fireEvent.click(screen.getByRole('button', { name: 'New lab request' }))
+      expect(await screen.findByRole('heading', { level: 1, name: 'Add lab requests' })).toBeTruthy()
+    })
+
+    it('can be closed, once the doctor knows', async () => {
+      api.updateRecord.mockImplementationOnce(async () => { const now = withdrawn({ status: 'cancelled', rowVersion: 4 }); setLists([], [now]); return now })
+      setLists([], [withdrawn()])
+      await openOrder('laboratory', LAB)
+      expect(screen.getByText(CLOSE_ONLY)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }))
+      change('Reason for change', 'Repeat requested (fictional)')
+      await act(async () => { fireEvent.submit(field('Reason for change').closest('form')!) })
+      const dialog = await screen.findByRole('alertdialog', { name: 'Cancel request?' })
+      expect(within(dialog).getByText(CLOSE_ONLY)).toBeTruthy()
+      await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel request' })) })
+      expect(api.updateRecord).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'lab-requests', LAB,
+        { expectedRowVersion: 3, changeReason: 'Repeat requested (fictional)', status: 'cancelled' })
+      expect(await screen.findByText('Lab request status updated.')).toBeTruthy()
+      // A cancelled request asks no one to stop a test: there is none.
+      expect(document.body.textContent).not.toMatch(/isn’t told that it was cancelled|Contact the laboratory/)
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('is not closed where the laboratory has a new result by then', async () => {
+      setLists([], [withdrawn()])
+      await openOrder('laboratory', LAB)
+      setLists([], [withdrawn({ ownProgress: labProgress('received', { receivedAt: AT_1040 }) })])
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }))
+      change('Reason for change', 'Repeat requested (fictional)')
+      await act(async () => { fireEvent.submit(field('Reason for change').closest('form')!) })
+      const dialog = await screen.findByRole('alertdialog', { name: 'Cancel request?' })
+      await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel request' })) })
+      expect(api.updateRecord).not.toHaveBeenCalled()
+      expect((await screen.findByRole('alert')).textContent).toMatch(/so it was not cancelled here/)
+    })
+
+    it('offers someone who can only read it neither, and still says it', async () => {
+      api.consentStatus.mockResolvedValue({ writeAllowed: false })
+      setLists([], [withdrawn()])
+      await openOrder('laboratory', LAB)
+      expect(screen.getByText(UNSHOWN)).toBeTruthy()
+      for (const name of ['Cancel request', 'New lab request']) expect(screen.queryByRole('button', { name })).toBeNull()
+    })
+  })
+
   describe('an active lab request this hospital’s laboratory has no copy of', () => {
     const notReceived = `Not received by ${FACILITY_NAME} laboratory yet`
     const WORKING = /^Lab may already be working on this request/
@@ -5309,6 +6234,14 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       expect((await screen.findByRole('alert')).textContent).toBe(`Lab request ${what.split(',')[0]} in the EHR: its status is saved, but Lab did not confirm it: to send it again, use Send to Lab on the request.`)
       expect(savedValue('Laboratory progress').lead).toMatch(/^Sent to .* at /)
       expect(document.body.textContent).not.toContain('has this request')
+    })
+
+    it('asks for no send after a resume where the laboratory has rejected the sample', async () => {
+      await startAndRead(labRequest({ status: 'on_hold', rowVersion: 3 }), 'Resume and send to Lab', () => setLists([], [received({ rowVersion: 4,
+        ownProgress: labProgress('received', { receivedAt: AT_1040, sampleRejected: true, sampleRejectedAt: AT_1105 }) })]))
+      expect((await screen.findByRole('alert')).textContent).toBe('Lab request resumed in the EHR: its status is saved, but Lab did not confirm it.')
+      expect(screen.getByText(/^The laboratory rejected the sample, so no result will come from this request/)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
     })
 
     it('keeps every word of the warning after an activation where the request, read since, does not show a copy', async () => {

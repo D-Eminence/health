@@ -126,12 +126,13 @@ describe('medicines imported from paper', () => {
 })
 
 describe('refusals and failures, in plain words', () => {
-  it('says the patient has not given consent on 403 CONSENT_REQUIRED, and shows no records', async () => {
-    api.pharmacyImports.mockRejectedValue(new HidApiError(403, 'Forbidden', { code: 'CONSENT_REQUIRED' }))
+  // PHARMACY_ACCESS_DENIED is what pharmacy-api answers when Identity finds no consent for this facility.
+  it.each(['CONSENT_REQUIRED', 'PHARMACY_ACCESS_DENIED'])('says the patient has not given consent on 403 %s, and shows no records', async code => {
+    api.pharmacyImports.mockRejectedValue(new HidApiError(403, 'Forbidden', { code }))
     render(<ImportedFromPaper kind="pharmacy" facilityId="facility-a" patientId="patient-a" />)
     expect(await screen.findByText(CONSENT)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
-    expect(section().textContent).not.toMatch(/CONSENT_REQUIRED|403|\/api\//)
+    expect(section().textContent).not.toMatch(/CONSENT_REQUIRED|ACCESS_DENIED|403|\/api\//)
   })
 
   it.each(['NOT_FOUND', 'API_ROUTE_NOT_FOUND'])('shows nothing at all where the list is not served (404 %s)', async code => {

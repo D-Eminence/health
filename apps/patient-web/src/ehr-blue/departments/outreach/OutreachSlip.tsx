@@ -4,8 +4,8 @@ import { createPortal } from 'react-dom'
 import type { OutreachCampaign, OutreachCase } from '../../../staff/api'
 import { dateText } from '../parts/format'
 import { PrintHeader } from '../../frame/PrintHeader'
-import { startPrint, type PrintJob } from '../../../print/printPaper'
-import { ageText, caseName, sexText } from './outreachParts'
+import { startPrint, type PdfLost, type PrintJob } from '../../../print/printPaper'
+import { ageText, caseName, isMinor, sexText } from './outreachParts'
 import './outreachSlip.css'
 
 /*
@@ -18,8 +18,12 @@ import './outreachSlip.css'
 
 /** Where a person without a Health ID can get one later. No web address: nothing printed carries one (owner, 23 Nov 2026). */
 export const GET_HEALTH_ID_LATER = 'You can get a Health ID later at any Health ID facility or on the Health ID app.'
-/** As GET_HEALTH_ID_LATER, for anyone under 18: a parent or guardian gets it for them. */
-export const GET_HEALTH_ID_LATER_MINOR = 'A parent or guardian can get them a Health ID later at any Health ID facility or on the Health ID app.'
+/** As GET_HEALTH_ID_LATER, for anyone under 18 where none is made for them here: a parent or guardian gets it. */
+export const NONE_HERE_MINOR = 'A parent or guardian can get them a Health ID later at any Health ID facility or on the Health ID app.'
+/** Under 18, where Outreach makes them: a parent or guardian asks for it. */
+export const GET_HEALTH_ID_LATER_MINOR = 'A parent or guardian can ask for a Health ID for them at this outreach.'
+/** Under 18: nobody signs in with it, so there is no claim code. */
+export const KEEP_SLIP_MINOR = 'Keep this slip. This is the child’s Health ID. Show it at any hospital that uses Health ID.'
 export const KEEP_SLIP = 'Keep this slip. You’ll need your Health ID and this code to start using it.'
 export const CHECKS_RECORDED = 'Health checks were recorded today.'
 /** A Health ID made by email (0119) has no password yet: the person sets one with "Forgot password". */
@@ -28,18 +32,18 @@ export const FORGOT_PASSWORD = 'To start using your Health ID, open the Health I
 /**
  * Prints a slip: it is put under <body> (outreachSlip.css hides it on screen and prints it alone), it prints in the
  * commit that shows it (as a PDF in Safari, printPaper.ts: no browser prints its web address on it), and it goes once
- * it has printed. Its title names the facility, never the person.
+ * it has printed. Its title names the facility, never the person. `tell`: the button's page, where it wasn't printed.
  */
 export function useSlipPrint() {
-  const [slip, setSlip] = useState<{ node: ReactNode; round: number; job: PrintJob } | null>(null)
+  const [slip, setSlip] = useState<{ node: ReactNode; round: number; job: PrintJob; tell: (what: PdfLost) => void } | null>(null)
   const area = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (!slip) return
-    return slip.job.run(area.current, () => setSlip(current => current?.round === slip.round ? null : current))
+    return slip.job.run(area.current, () => setSlip(current => current?.round === slip.round ? null : current), slip.tell)
   }, [slip])
-  const print = useCallback((node: ReactNode) => {
+  const print = useCallback((node: ReactNode, tell: (what: PdfLost) => void) => {
     const job = startPrint({ size: 'A6', kind: 'Registration slip' })
-    setSlip(current => ({ node, round: (current?.round ?? 0) + 1, job }))
+    setSlip(current => ({ node, round: (current?.round ?? 0) + 1, job, tell }))
   }, [])
   const portal = slip && typeof document !== 'undefined'
     ? createPortal(<div ref={area} data-outreach-slip="" aria-hidden="true">{slip.node}</div>, document.body)
@@ -64,20 +68,23 @@ export function eventDateText(campaign: Pick<OutreachCampaign, 'startsAt' | 'end
   return start && end && end !== start ? `${start} to ${end}` : start
 }
 
-export function OutreachSlip({ groupName, campaign, item, healthId, claimCode, claimExpiresAt, byEmail = false }: {
+export function OutreachSlip({ groupName, campaign, item, healthId, claimCode, claimExpiresAt, byEmail = false, noneForMinor = false }: {
   /** The outreach group (or the facility whose outreach team registered them). */
   readonly groupName: string | undefined
   readonly campaign: Pick<OutreachCampaign, 'name' | 'startsAt' | 'endsAt'> | undefined
   readonly item: OutreachCase
   /** Their Health ID, when they have one. */
   readonly healthId: string | null | undefined
-  /** Only straight after a Health ID was made here with no email (“No email”). */
+  /** Only straight after a Health ID was made here with no email (“No email”). Never printed for anyone under 18. */
   readonly claimCode?: string
   /** Until when the claim code works (0120's claimExpiresAt), when the page that made it still holds it. */
   readonly claimExpiresAt?: string
   /** The Health ID was made at outreach by email: it has no password yet. */
   readonly byEmail?: boolean
+  /** Under 18, and no Health ID is made for them here. */
+  readonly noneForMinor?: boolean
 }) {
+  const minor = isMinor(item)
   const eventDate = eventDateText(campaign)
   const until = untilText(claimExpiresAt)
   const facts: Array<[string, string]> = [
@@ -100,13 +107,13 @@ export function OutreachSlip({ groupName, campaign, item, healthId, claimCode, c
         <section>
           <h2>Health ID</h2>
           <p className="hid-outreach-slip-big">{healthId}</p>
-          {claimCode ? <>
+          {minor ? <p className="hid-outreach-slip-note">{KEEP_SLIP_MINOR}</p> : claimCode ? <>
             <h2>Claim code</h2>
             <p className="hid-outreach-slip-big">{claimCode}</p>
             <p className="hid-outreach-slip-note">{KEEP_SLIP}{until ? ` The code works until ${until}.` : null}</p>
           </> : byEmail ? <p className="hid-outreach-slip-note">{FORGOT_PASSWORD}</p> : null}
         </section>
-      ) : <p>{typeof item.ageYears === 'number' && item.ageYears < 18 ? GET_HEALTH_ID_LATER_MINOR : GET_HEALTH_ID_LATER}</p>}
+      ) : <p>{noneForMinor ? NONE_HERE_MINOR : minor ? GET_HEALTH_ID_LATER_MINOR : GET_HEALTH_ID_LATER}</p>}
       {item.hasScreening ? <p>{CHECKS_RECORDED}</p> : null}
       <p className="hid-outreach-slip-foot">Show this slip if you visit a clinic or come back to the outreach.</p>
     </article>

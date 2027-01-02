@@ -2,11 +2,12 @@ import { EhrButton, EhrField, EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/e
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Encounter, VitalMeasurement, VitalMeasurements } from '../../../staff/api'
 import { Flag } from '../../../kasuwa/parts'
+import { typedVital, vitalProblem } from '../../../vitalNumber'
 import { ErrorBox } from '../parts/Notices'
 import type { FieldErrors, SubmitOutcome } from '../parts/RecordForm'
 import { COMPLETE_FIELD, REASON_SHORT, visitLabel } from './records'
-import { vitalFlag } from './ranges'
-import { BOTH_BP, CHANGE_ONE, ENTER_ONE, VITAL_FIELDS, bodyMassIndex, fieldLabel, measured, type VitalField, type VitalValues } from './vitals'
+import { marksNote, vitalFlag, type VitalsAge } from './ranges'
+import { BOTH_BP, CHANGE_ONE, ENTER_ONE, VITAL_FIELDS, bodyMassIndex, fieldLabel, measured, type VitalValues } from './vitals'
 
 /** The group of measurements, as a problem's key: a rule about the values together is told at the group. */
 export const VALUES = 'values'
@@ -26,30 +27,17 @@ function startValues(current: VitalValues | undefined) {
   return values
 }
 
-function decimals(step: string) {
-  return step.includes('.') ? step.split('.')[1]!.length : 0
-}
-
-/** What the browser's own check of a number field found, said in the design's plain words. */
-function validityText(field: VitalField, validity: ValidityState): string | null {
-  if (validity.valid) return null
-  if (validity.badInput) return 'Enter a number.'
-  if (validity.rangeUnderflow || validity.rangeOverflow) return `Enter a value from ${field.min} to ${field.max}.`
-  if (validity.stepMismatch) {
-    const places = decimals(field.step)
-    return places === 0 ? 'Enter a whole number.' : `Enter a value with at most ${places} decimal ${places === 1 ? 'place' : 'places'}.`
-  }
-  return 'Enter a valid value.'
-}
-
 /**
  * Today's vitals form in the design's form layout: a visit (when recording), the eight measurements with today's
  * steps and ranges, and a reason (when correcting). Today's refusals, in today's order: at least one measurement,
  * both blood pressure readings or neither, and for a correction a changed value and a reason of three characters.
  * The first problem takes focus; a field's problem clears as it changes. The visit chosen stays chosen, and offered,
  * while another page of visits is shown, as today's encounter being documented does (Clinical.tsx:1288-1292, :1795).
+ *
+ * What is said about the marks (marksNote) stands right above the measurements and describes their group, so it is beside
+ * the boxes on a phone and a screen reader says it with the first of them; also where the page above says it already.
  */
-export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, current, groupLabel, hint, submitLabel, onSubmit, children }: {
+export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, current, groupLabel, hint, age, submitLabel, onSubmit, children }: {
   mode: 'record' | 'correct'
   /** The visits on the page of visits shown. */
   visits?: readonly Encounter[]
@@ -61,6 +49,8 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
   current?: VitalValues
   groupLabel: string
   hint?: string
+  /** The patient's age when this reading is, or was, taken: what is marked as typed, and whether a BMI is worked out. */
+  age: VitalsAge
   submitLabel: string
   onSubmit: (input: VitalsInput) => Promise<SubmitOutcome>
   /** Between the fields and the footer. */
@@ -68,6 +58,8 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
 }) {
   const id = useId()
   const groupErrorId = `${id}-values-error`
+  const noteId = `${id}-marks-note`
+  const note = marksNote([age])
   const [visit, setVisit] = useState<Encounter | null>(initialVisit)
   const [values, setValues] = useState(() => startValues(current))
   const [reason, setReason] = useState('')
@@ -78,7 +70,7 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
   const controls = useRef(new Map<string, HTMLElement>())
   const order = ['visit', ...VITAL_FIELDS.map(field => field.name), 'reason']
   // BMI from the weight and height typed (QA P1-11): shown to the clinician, never sent.
-  const bmi = bodyMassIndex(values.weightKg, values.heightCm)
+  const bmi = bodyMassIndex(typedVital(values.weightKg ?? ''), typedVital(values.heightCm ?? ''), age)
   // The visit chosen, as the page shown has it when it is there (today's selection, Clinical.tsx:1288-1292); one on
   // another page is still offered, first.
   const chosen = visit ? visits.find(encounter => encounter.id === visit.id) ?? visit : null
@@ -106,15 +98,14 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
     if (mode === 'record' && !chosen) return { problems: { visit: COMPLETE_FIELD } }
     const invalid: Record<string, string> = {}
     for (const field of VITAL_FIELDS) {
-      const element = controls.current.get(field.name)
-      const problem = element instanceof HTMLInputElement ? validityText(field, element.validity) : null
+      const problem = vitalProblem(field, values[field.name] ?? '')
       if (problem) invalid[field.name] = problem
     }
     if (Object.keys(invalid).length > 0) return { problems: invalid }
     const measurements: VitalMeasurements = {}
     for (const field of VITAL_FIELDS) {
-      const value = values[field.name]?.trim() ?? ''
-      if (value !== '') measurements[field.name] = Number(value)
+      const number = typedVital(values[field.name] ?? '')
+      if (number !== null) measurements[field.name] = number
     }
     if (Object.keys(measurements).length === 0) return { problems: { [VALUES]: ENTER_ONE } }
     if ((measurements.systolicMmhg === undefined) !== (measurements.diastolicMmhg === undefined)) {
@@ -170,25 +161,23 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
             </EhrSelect>
           </EhrField>
         ) : null}
+        {note ? <p id={noteId} className="hid-ehr-clinical-note hid-ehr-clinical-form-full">{note}</p> : null}
         <div
           role="group"
           aria-label={groupLabel}
-          aria-describedby={errors[VALUES] ? groupErrorId : undefined}
+          aria-describedby={[errors[VALUES] ? groupErrorId : '', note ? noteId : ''].filter(Boolean).join(' ') || undefined}
           className="hid-ehr-clinical-form-full hid-ehr-clinical-triage-group"
         >
           {VITAL_FIELDS.map(field => {
-            // Flagged as typed against the adult range (ranges.ts): a prompt to look again, not a diagnosis.
-            const flag = vitalFlag(field.name, values[field.name]?.trim())
+            // Flagged as typed against the range for the age (ranges.ts): a prompt to look again, not a diagnosis.
+            const flag = vitalFlag(field.name, typedVital(values[field.name] ?? ''), age)
             return (
             <EhrField key={field.name} label={fieldLabel(field)} error={errors[field.name]}>
               <span className="hid-ehr-clinical-triage-input">
               <EhrInput
                 ref={register(field.name)}
-                type="number"
+                type="text"
                 inputMode="decimal"
-                step={field.step}
-                min={field.min}
-                max={field.max}
                 autoComplete="off"
                 value={values[field.name] ?? ''}
                 aria-describedby={errors[VALUES] ? groupErrorId : undefined}

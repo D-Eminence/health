@@ -195,6 +195,27 @@ describe('correcting vitals', () => {
     expect(await screen.findByText('Vital correction saved.')).toBeTruthy()
   })
 
+  it('says what is wrong with a reading as typed, keeps it, and reads a decimal comma', async () => {
+    await openTab('Vitals')
+    const form = await correctionForm()
+    type(form, 'Reason for correction', 'Read wrongly from the monitor')
+    for (const [label, typed, said] of [['Systolic BP (mmHg)', '120/80', 'Enter only the top number here. The bottom number goes in Diastolic BP.'],
+      ['Temperature (°C)', '36.6 C', 'Enter only the number, without spaces or the unit.'], ['Temperature (°C)', '366', 'Enter a value from 20 to 50.'],
+      ['Pulse (bpm)', '7 8', 'Enter only the number, without spaces or the unit.'], ['Pulse (bpm)', '78.5', 'Enter a whole number.']] as const) {
+      const before = value(form, label)
+      type(form, label, typed)
+      fireEvent.click(within(form).getByRole('button', { name: 'Save correction' }))
+      expect(await within(form).findByText(said)).toBeTruthy()
+      expect(value(form, label)).toBe(typed)
+      type(form, label, before)
+    }
+    expect(api.correctVital).not.toHaveBeenCalled()
+    type(form, 'Temperature (°C)', '38,5')
+    fireEvent.click(within(form).getByRole('button', { name: 'Save correction' }))
+    await waitFor(() => expect(api.correctVital).toHaveBeenCalled())
+    expect(api.correctVital.mock.calls[0]![4]).toMatchObject({ replacementValues: { temperatureC: 38.5 } })
+  })
+
   it('reuses the submission key when the same correction is retried', async () => {
     api.correctVital.mockRejectedValueOnce(new Error('Network error'))
     await openTab('Vitals')

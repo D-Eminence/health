@@ -3,8 +3,9 @@
  * theme toggle. The theme follows the device (prefers-color-scheme); a change made with the toggle holds for the visit
  * only, since this repository persists nothing in browser storage.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react'
 import { Moon, Sun, X } from 'lucide-react'
+import { ScreenLayer, useScreenReady } from './screenLayer'
 import { cx } from './ui'
 
 /*
@@ -85,34 +86,37 @@ export function keepTabInside(event: KeyboardEvent, box: HTMLElement | null) {
  */
 const FOOTER = 'flex shrink-0 flex-col gap-2 border-t border-line bg-surface px-4 py-3.5 sm:px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto'
 
-export function Modal({ open, onClose, title, description, children, footer, size = 'md' }: {
+export function Modal({ open: asked, onClose, title, description, children, footer, size = 'md' }: {
   open: boolean; onClose: () => void; title: ReactNode; description?: ReactNode; children?: ReactNode; footer?: ReactNode; size?: 'sm' | 'md' | 'lg'
 }) {
+  const open = useScreenReady() && asked
   const ref = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
   const onTop = useLayer(open)
   const topRef = useRef(onTop)
-  useEffect(() => { closeRef.current = onClose; topRef.current = onTop })
+  // Before the browser shows it: a key pressed at once does what is on the screen.
+  useLayoutEffect(() => { closeRef.current = onClose; topRef.current = onTop })
   // Focus moves as the dialog is shown (a layout effect), so a key pressed at once lands inside it.
   useLayoutEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (!topRef.current()) return
+      // Under the lock screen, or with the part of the page it belongs to hidden, its keys stand down: Escape loses nothing.
+      if (!topRef.current() || ref.current?.closest('[inert], [hidden]')) return
       if (e.key === 'Escape') closeRef.current()
       else keepTabInside(e, ref.current)
     }
     document.addEventListener('keydown', onKey)
     const previous = document.activeElement as HTMLElement | null
     const box = ref.current
-    ;(box?.querySelector<HTMLElement>('[autofocus],input:not([type=hidden]),select,textarea') ?? box?.querySelector<HTMLElement>('button'))?.focus()
+    ;(box?.querySelector<HTMLElement>('[autofocus],input:not([type=hidden]):not(:disabled),select:not(:disabled),textarea:not(:disabled)') ?? box?.querySelector<HTMLElement>('button'))?.focus()
     return () => { document.removeEventListener('keydown', onKey); previous?.focus?.() }
   }, [open])
   if (!open) return null
   const widths = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl' }
-  return <div className="fixed inset-0 z-[var(--z-dialog)] flex items-end justify-center p-0 sm:items-center sm:p-4">
+  return <ScreenLayer className="fixed inset-0 z-[var(--z-dialog)] flex items-end justify-center p-0 sm:items-center sm:p-4">
     <div className="absolute inset-0 animate-fade-in bg-[#101828]/45 backdrop-blur-[2px]" onClick={onClose} />
     <div ref={ref} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}
-      className={cx('relative flex max-h-[92dvh] w-full min-w-0 animate-rise flex-col overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:rounded-2xl', widths[size])}>
+      className={cx('relative flex max-h-[92dvh] w-full min-w-0 animate-rise flex-col break-words overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:rounded-2xl', widths[size])}>
       <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
         <div className="min-w-0"><h2 className="m-0 text-title-2 break-words text-ink">{title}</h2>{description && <p className="m-0 mt-1 text-[13px] text-ink-3">{description}</p>}</div>
         <button type="button" onClick={onClose} aria-label="Close" className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-3 hover:bg-hover hover:text-ink sm:size-9"><X className="size-4" /></button>
@@ -120,7 +124,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
       <div className="@container min-w-0 overflow-y-auto px-4 py-5 sm:px-5">{children}</div>
       {footer && <div className={FOOTER}>{footer}</div>}
     </div>
-  </div>
+  </ScreenLayer>
 }
 
 /**
@@ -130,23 +134,25 @@ export function Modal({ open, onClose, title, description, children, footer, siz
  * Escape and the backdrop close it. Each drawer names itself by its own title (its own id), so a drawer opened over
  * another is not named by the one under it.
  */
-export function Drawer({ open, onClose, title, description, icon, children, footer, size = 'md', titleRef }: {
+export function Drawer({ open: asked, onClose, title, description, icon, children, footer, size = 'md', titleRef }: {
   open: boolean; onClose: () => void; title: ReactNode; description?: ReactNode; icon?: ReactNode; children?: ReactNode; footer?: ReactNode
   /** 'lg' for a whole form or record (frame/routeDrawer.tsx): wider, and almost the full height on a phone. */
   size?: 'md' | 'lg'
   /** This drawer's own title (its h2), for a page that moves focus to it. */
   titleRef?: Ref<HTMLHeadingElement>
 }) {
+  const open = useScreenReady() && asked
   const ref = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const closeRef = useRef(onClose)
   const onTop = useLayer(open)
   const topRef = useRef(onTop)
-  useEffect(() => { closeRef.current = onClose; topRef.current = onTop })
+  // Before the browser shows it: a key pressed at once does what is on the screen.
+  useLayoutEffect(() => { closeRef.current = onClose; topRef.current = onTop })
   useLayoutEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (!topRef.current()) return
+      if (!topRef.current() || ref.current?.closest('[inert], [hidden]')) return
       if (e.key === 'Escape') closeRef.current()
       else keepTabInside(e, ref.current)
     }
@@ -159,10 +165,10 @@ export function Drawer({ open, onClose, title, description, icon, children, foot
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = scroll; if (previous?.isConnected) previous.focus() }
   }, [open])
   if (!open) return null
-  return <div className="fixed inset-0 z-[var(--z-drawer)] flex items-end justify-center sm:items-stretch sm:justify-end">
+  return <ScreenLayer className="fixed inset-0 z-[var(--z-drawer)] flex items-end justify-center sm:items-stretch sm:justify-end">
     <div className="absolute inset-0 animate-fade-in bg-[#101828]/45 backdrop-blur-[2px]" onClick={onClose} />
     <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId}
-      className={cx('hid-drawer relative flex w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:max-h-none sm:rounded-none sm:rounded-l-2xl',
+      className={cx('hid-drawer relative flex w-full flex-col break-words overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:max-h-none sm:rounded-none sm:rounded-l-2xl',
         size === 'lg' ? 'max-h-[96vh] sm:w-[min(760px,100vw_-_2rem)]' : 'max-h-[90vh] sm:w-[min(440px,100vw_-_2rem)]')}>
       <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
       <div className="flex items-start gap-3 border-b border-line px-5 py-4">
@@ -174,7 +180,7 @@ export function Drawer({ open, onClose, title, description, icon, children, foot
       <div className="@container min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-5">{children}</div>
       {footer && <div className={cx(FOOTER, 'pb-[max(14px,env(safe-area-inset-bottom))]')}>{footer}</div>}
     </div>
-  </div>
+  </ScreenLayer>
 }
 
 export function Switch({ checked, onChange, label, description, disabled }: { checked: boolean; onChange: (next: boolean) => void; label: ReactNode; description?: ReactNode; disabled?: boolean }) {
@@ -198,8 +204,10 @@ const SEGMENT_KEYS: Readonly<Record<string, (at: number, count: number) => numbe
  * A choice of one, as a row of segments (role radiogroup). It is one Tab stop, the chosen option; the arrow keys, Home
  * and End move the choice and focus with it, as the ARIA radio group pattern says.
  */
-export function Segmented<T extends string>({ value, onChange, options, size = 'md', className, ariaLabel }: {
+export function Segmented<T extends string>({ value, onChange, options, size = 'md', className, ariaLabel, id, errorId }: {
   value: T; onChange: (v: T) => void; options: ReadonlyArray<{ value: T; label: ReactNode }>; size?: 'sm' | 'md'; className?: string; ariaLabel: string
+  /** Of the group itself, which can then take the focus: where a form goes to a question without an answer. `errorId`: the words of what is wrong. */
+  id?: string; errorId?: string
 }) {
   const buttons = useRef<Array<HTMLButtonElement | null>>([])
   const chosen = options.findIndex(o => o.value === value)
@@ -212,7 +220,8 @@ export function Segmented<T extends string>({ value, onChange, options, size = '
     onChange(options[next]!.value)
     buttons.current[next]?.focus()
   }
-  return <div role="radiogroup" aria-label={ariaLabel} className={cx('inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-tray p-1', className)}>
+  return <div id={id} tabIndex={id ? -1 : undefined} role="radiogroup" aria-label={ariaLabel} aria-invalid={errorId ? true : undefined} aria-describedby={errorId}
+    className={cx('inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-tray p-1', id && 'outline-none focus-visible:shadow-[var(--shadow-focus)]', className)}>
     {options.map((o, index) => <button key={o.value} ref={element => { buttons.current[index] = element }} type="button" role="radio"
       aria-checked={value === o.value} tabIndex={index === stop ? 0 : -1} onClick={() => onChange(o.value)} onKeyDown={event => move(index, event)}
       className={cx('inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border-0 px-3 font-medium whitespace-nowrap', size === 'sm' ? 'h-9 sm:h-7 text-[12px]' : 'h-10 sm:h-8 text-[13px]',

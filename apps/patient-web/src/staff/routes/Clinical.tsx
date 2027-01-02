@@ -17,10 +17,14 @@ import { BUSY, QUIET_UNAVAILABLE, UNAVAILABLE, useFocusById } from '../focus'
 import { GroupError, useFieldProblems } from '../useFieldProblems'
 import { staffSessionGeneration, untilStaffSessionReady } from '../session'
 import { BEING_CORRECTED, LAB_CORRECTING, RevisionList, correctionOf, skipsVersions } from '../labRevisions'
+import { WITHDRAWN, criticalWithdrawn, isWithdrawn, withdrawnByLab } from '../labWithdrawal'
 import { routedChangeWarning, routedElsewhere, sendRefusal, withdrawRefusal } from '../orderRoutes'
+import { DOSE_MAX, DOSE_TOO_LARGE } from '../../ehr-blue/clinical/consult/orders/words'
 import { learnWrongPatientServed, useWrongPatientServed } from '../../wrongPatientServed'
 import { learnLateCorrectionFrom, useLateCorrectionServed } from '../../lateCorrectionServed'
 import { SOURCE_DELETED_WORDS, isSourceDeleted, sourceDeleted } from '../../documentSource'
+import { amountProblem, typedNumber } from '../../typedNumber'
+import { typedVital, vitalProblem } from '../../vitalNumber'
 import { DEFAULT_DOCUMENT_TYPE, documentTypeLabel, documentTypeOf, documentTypeRefusalText, documentTypesHere, isDocumentType,
   learnDocumentTypesFrom, useDocumentTypesServed, type DocumentType } from '../../documentTypes'
 import { choiceProblem, NO_DESTINATION, OrderDestinationFields, OrderRoutePanel, savedNotSent, SendToFacility, type DestinationChoice,
@@ -38,7 +42,7 @@ const tabs: Array<{ id: RecordKind | 'documents'; label: string; permission: str
 /**
  * Each vital as EHR's VitalMeasurementsDto accepts it (hid-system
  * ehr/shared/clinical.dto.ts): whole numbers or a number of decimal places, and
- * a range. The browser refuses anything else before it is sent.
+ * a range. The form refuses anything else before it is sent (vitalNumber.ts).
  */
 const VITAL_FIELDS: ReadonlyArray<readonly [name: VitalMeasurement, label: string, step: string, min: string, max: string]> = [
   ['systolicMmhg', 'Systolic BP (mmHg)', '1', '30', '350'],
@@ -61,7 +65,8 @@ const writePermissions: Record<RecordKind | 'documents', string> = {
 }
 
 function text(form: FormData, name: string) { return String(form.get(name) ?? '').trim() }
-function number(form: FormData, name: string) { const value = text(form, name); return value === '' ? undefined : Number(value) }
+/** Checked first with vitalProblem: the boxes are text boxes, which keep what was typed (typedNumber.ts). */
+function vital(form: FormData, name: string) { return typedVital(text(form, name)) ?? undefined }
 function isoNow() { return new Date().toISOString() }
 
 type StatusOption = { readonly value: string; readonly label: string }
@@ -490,8 +495,12 @@ function RecordForm({ tab, onCreated, disabled, canSendToLab, routing, onCreateA
       let body: object
       if (tab === 'clinical-notes') body = { noteType: text(form, 'noteType'), title: text(form, 'title'), status: 'draft', content: text(form, 'content') }
       else if (tab === 'vitals') {
+        for (const [name, , step, min, max] of VITAL_FIELDS) {
+          const wrong = vitalProblem({ name, step, min, max }, text(form, name))
+          if (wrong) throw new FieldRefusal(`vital-${name}`, wrong)
+        }
         const measurements = Object.fromEntries(['heightCm', 'weightKg', 'temperatureC', 'pulseBpm', 'respiratoryRate', 'systolicMmhg', 'diastolicMmhg', 'oxygenSaturationPercent']
-          .map(name => [name, number(form, name)] as const).filter(([, value]) => value !== undefined))
+          .map(name => [name, vital(form, name)] as const).filter(([, value]) => value !== undefined))
         if (Object.keys(measurements).length === 0) throw new FieldRefusal('vital-values', 'Enter at least one vital measurement.', 'vital-systolicMmhg')
         // EHR refuses one blood pressure reading without the other (400 BLOOD_PRESSURE_INCOMPLETE).
         if (('systolicMmhg' in measurements) !== ('diastolicMmhg' in measurements)) {
@@ -500,11 +509,14 @@ function RecordForm({ tab, onCreated, disabled, canSendToLab, routing, onCreateA
         body = { recordedAt: isoNow(), source: 'manual', ...measurements }
       } else if (tab === 'diagnoses') body = { codeSystem: text(form, 'codeSystem'), code: text(form, 'code'), display: text(form, 'display'), clinicalStatus: text(form, 'clinicalStatus'), verificationStatus: text(form, 'verificationStatus'), notes: text(form, 'notes') || undefined }
       else if (tab === 'prescriptions') {
-        const doseQuantity = number(form, 'doseQuantity')
+        const wrong = amountProblem(text(form, 'doseQuantity'))
+        if (wrong) throw new FieldRefusal('dose-quantity', wrong)
+        const doseQuantity = typedNumber(text(form, 'doseQuantity')) ?? undefined
         const doseUnit = text(form, 'doseUnit') || undefined
         if ((doseQuantity === undefined) !== (doseUnit === undefined)) {
           throw new FieldRefusal(doseQuantity === undefined ? 'dose-quantity' : 'dose-unit', 'Enter both dose quantity and dose unit, or leave both blank.')
         }
+        if (doseQuantity !== undefined && doseQuantity > DOSE_MAX) throw new FieldRefusal('dose-quantity', DOSE_TOO_LARGE)
         body = { medicationDisplay: text(form, 'medicationDisplay'), doseQuantity, doseUnit,
           routeCode: text(form, 'routeCode') || undefined, frequency: text(form, 'frequency'),
           instructions: text(form, 'instructions'), status: 'draft' }
@@ -557,11 +569,11 @@ function RecordForm({ tab, onCreated, disabled, canSendToLab, routing, onCreateA
   }
   return <Card className="staff-card"><h2>Add {tabs.find(item => item.id === tab)?.label.toLowerCase()}</h2><form className="staff-form" onSubmit={event => void submit(event)}>
     {tab === 'clinical-notes' && <><Field label="Note type" htmlFor="note-type" error={f.noteType.error} required><Input id="note-type" name="noteType" placeholder="Consultation" maxLength={80} required {...f.noteType.control} /></Field><Field label="Title" htmlFor="note-title" error={f.title.error} required><Input id="note-title" name="title" maxLength={240} required {...f.title.control} /></Field><Field label="Clinical note" htmlFor="note-content" error={f.content.error} required><Textarea id="note-content" name="content" minLength={1} maxLength={100000} required {...f.content.control} /></Field><p className="staff-muted">Notes are saved as drafts. Signing needs its own reviewed action.</p></>}
-    {tab === 'vitals' && <div role="group" aria-label="Vital measurements" {...problems.group('vital-values')}><div className="staff-form-row">{VITAL_FIELDS.map(([name, label, step, min, max]) =>
-      <Field key={name} label={label} htmlFor={`vital-${name}`} error={problems.error(`vital-${name}`)}><Input id={`vital-${name}`} name={name} type="number" step={step} min={min} max={max} {...problems.control(`vital-${name}`)} /></Field>)}</div>
+    {tab === 'vitals' && <div role="group" aria-label="Vital measurements" {...problems.group('vital-values')}><div className="staff-form-row">{VITAL_FIELDS.map(([name, label]) =>
+      <Field key={name} label={label} htmlFor={`vital-${name}`} error={problems.error(`vital-${name}`)}><Input id={`vital-${name}`} name={name} type="text" inputMode="decimal" autoComplete="off" {...problems.control(`vital-${name}`)} /></Field>)}</div>
       <GroupError field="vital-values">{problems.error('vital-values')}</GroupError></div>}
     {tab === 'diagnoses' && <><div className="staff-form-row"><Field label="Code system" htmlFor="diagnosis-system" error={f.system.error} required><Input id="diagnosis-system" name="codeSystem" placeholder="ICD-10" maxLength={255} required {...f.system.control} /></Field><Field label="Code" htmlFor="diagnosis-code" error={f.code.error} required><Input id="diagnosis-code" name="code" maxLength={100} required {...f.code.control} /></Field></div><Field label="Display" htmlFor="diagnosis-display" error={f.display.error} required><Input id="diagnosis-display" name="display" maxLength={500} required {...f.display.control} /></Field><div className="staff-form-row"><Field label="Clinical status" htmlFor="diagnosis-status"><Select id="diagnosis-status" name="clinicalStatus">{diagnosisClinicalStatuses.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Select></Field><Field label="Verification" htmlFor="diagnosis-verification"><Select id="diagnosis-verification" name="verificationStatus">{diagnosisVerificationStatuses.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Select></Field></div><Field label="Notes" htmlFor="diagnosis-notes" error={f.notes.error}><Textarea id="diagnosis-notes" name="notes" maxLength={4000} {...f.notes.control} /></Field></>}
-    {tab === 'prescriptions' && <><Field label="Medication" htmlFor="medication" error={f.medication.error} required><Input id="medication" name="medicationDisplay" maxLength={500} required {...f.medication.control} /></Field><div className="staff-form-row"><Field label="Dose quantity" htmlFor="dose-quantity" error={f.dose.error}><Input id="dose-quantity" name="doseQuantity" type="number" min="0.0001" step="0.0001" {...f.dose.control} /></Field><Field label="Dose unit" htmlFor="dose-unit" error={f.unit.error}><Input id="dose-unit" name="doseUnit" placeholder="mg" maxLength={80} {...f.unit.control} /></Field></div><div className="staff-form-row"><Field label="Route code" htmlFor="route-code" error={f.route.error}><Input id="route-code" name="routeCode" placeholder="oral" maxLength={100} {...f.route.control} /></Field><Field label="Frequency" htmlFor="frequency" error={f.frequency.error} required><Input id="frequency" name="frequency" placeholder="Twice daily" maxLength={240} required {...f.frequency.control} /></Field></div><Field label="Instructions" htmlFor="instructions" error={f.instructions.error} required><Textarea id="instructions" name="instructions" maxLength={4000} required {...f.instructions.control} /></Field><p className="staff-muted">{prescriptionRouting
+    {tab === 'prescriptions' && <><Field label="Medication" htmlFor="medication" error={f.medication.error} required><Input id="medication" name="medicationDisplay" maxLength={500} required {...f.medication.control} /></Field><div className="staff-form-row"><Field label="Dose quantity" htmlFor="dose-quantity" error={f.dose.error}><Input id="dose-quantity" name="doseQuantity" type="text" inputMode="decimal" autoComplete="off" {...f.dose.control} /></Field><Field label="Dose unit" htmlFor="dose-unit" error={f.unit.error}><Input id="dose-unit" name="doseUnit" placeholder="mg" maxLength={80} {...f.unit.control} /></Field></div><div className="staff-form-row"><Field label="Route code" htmlFor="route-code" error={f.route.error}><Input id="route-code" name="routeCode" placeholder="oral" maxLength={100} {...f.route.control} /></Field><Field label="Frequency" htmlFor="frequency" error={f.frequency.error} required><Input id="frequency" name="frequency" placeholder="Twice daily" maxLength={240} required {...f.frequency.control} /></Field></div><Field label="Instructions" htmlFor="instructions" error={f.instructions.error} required><Textarea id="instructions" name="instructions" maxLength={4000} required {...f.instructions.control} /></Field><p className="staff-muted">{prescriptionRouting
       ? 'This saves a draft. To send it to a pharmacy at another facility, use Send to a pharmacy on it in the list.'
       : 'This creates an EHR draft. Pharmacy acceptance and dispensing are separate steps.'}</p></>}
     {tab === 'lab-requests' && <><div className="staff-form-row"><Field label="Test code system" htmlFor="test-system" error={f.testSystem.error} required><Input id="test-system" name="testCodeSystem" placeholder="LOINC" maxLength={255} required {...f.testSystem.control} /></Field><Field label="Test code" htmlFor="test-code" error={f.testCode.error} required><Input id="test-code" name="testCode" maxLength={100} required {...f.testCode.control} /></Field></div><Field label="Test display" htmlFor="test-display" error={f.testDisplay.error} required><Input id="test-display" name="testDisplay" maxLength={500} required {...f.testDisplay.control} /></Field><div className="staff-form-row"><Field label="Priority" htmlFor="test-priority"><Select id="test-priority" name="priority" value={priority} onChange={event => setPriority(event.target.value)}><option value="routine">Routine</option><option value="urgent">Urgent</option><option value="asap">As soon as possible</option><option value="stat">Stat</option></Select></Field><Field label="Specimen type code" htmlFor="specimen-code" error={f.specimen.error}><Input id="specimen-code" name="specimenTypeCode" maxLength={100} {...f.specimen.control} /></Field></div><Field label="Clinical information" htmlFor="test-information" error={f.information.error}><Textarea id="test-information" name="clinicalInformation" maxLength={4000} {...f.information.control} /></Field><Field label="Request handling" htmlFor="lab-request-status" error={f.handling.error} required><Select id="lab-request-status" name="status" value={handling} onChange={event => { setHandling(event.target.value); setRouteErrors({}) }} required {...f.handling.control}
@@ -711,8 +723,10 @@ function VitalCorrectionForm({ id, current, disabled, onCorrect }: {
     if (submitting.current || disabled) return
     const form = new FormData(event.currentTarget)
     const values: VitalMeasurements = {}
-    for (const [name] of VITAL_FIELDS) {
-      const value = number(form, name)
+    for (const [name, , step, min, max] of VITAL_FIELDS) {
+      const wrong = vitalProblem({ name, step, min, max }, text(form, name))
+      if (wrong) { setError(''); problems.clear(); return problems.refuse(`${id}-${name}`, wrong) }
+      const value = vital(form, name)
       if (value !== undefined) values[name] = value
     }
     const reason = text(form, 'reason')
@@ -736,8 +750,8 @@ function VitalCorrectionForm({ id, current, disabled, onCorrect }: {
   }
   return <form className="staff-form" onSubmit={event => void submit(event)}>
     <p className="staff-muted">The values below become the current vitals; what was recorded is kept. A measurement left blank is not part of the corrected vitals.</p>
-    <div role="group" aria-label="Corrected vital measurements" {...problems.group(`${id}-values`)}><div className="staff-form-row">{VITAL_FIELDS.map(([name, label, step, min, max]) =>
-      <Field key={name} label={label} htmlFor={`${id}-${name}`} error={problems.error(`${id}-${name}`)}><Input id={`${id}-${name}`} name={name} type="number" step={step} min={min} max={max}
+    <div role="group" aria-label="Corrected vital measurements" {...problems.group(`${id}-values`)}><div className="staff-form-row">{VITAL_FIELDS.map(([name, label]) =>
+      <Field key={name} label={label} htmlFor={`${id}-${name}`} error={problems.error(`${id}-${name}`)}><Input id={`${id}-${name}`} name={name} type="text" inputMode="decimal" autoComplete="off"
         defaultValue={current[name] == null ? '' : String(current[name])} {...problems.control(`${id}-${name}`)} /></Field>)}</div>
       <GroupError field={`${id}-values`}>{problems.error(`${id}-values`)}</GroupError></div>
     <Field label="Reason for correction" htmlFor={`${id}-reason`} error={problems.error(`${id}-reason`)} required><Input id={`${id}-reason`} name="reason" minLength={3} maxLength={500} required {...problems.control(`${id}-reason`)} /></Field>
@@ -930,11 +944,13 @@ function ReleasedResults({ facilityId, requestId, purpose = 'direct-care' }: { f
       {error && <p className="staff-error" role="alert">{error}</p>}
       {released && (released.results.length === 0 ? <p>No result released yet.</p> : <>
         <p>{released.test.name} · {released.test.codeSystem} {released.test.code} · accepted by Lab {formatDateTime(released.acceptedAt)}</p>
-        {released.results.map((result, index) => <div className="staff-stack" key={result.id}>
-          <div className="staff-row"><strong>Result {index + 1}</strong>
-            <Badge tone={result.status === 'entered_in_error' ? 'danger' : 'success'}>{result.status === 'entered_in_error' ? 'Entered in error' : 'Released'}</Badge>
+        {released.results.map((result, index) => isWithdrawn(result) ? <div className="staff-stack" key={result.id}>
+          <div className="staff-row"><strong>Result {index + 1}</strong><Badge tone="danger">{WITHDRAWN}</Badge></div>
+          {criticalWithdrawn(result) && <p role="alert"><strong>{criticalWithdrawn(result)}</strong></p>}
+          <p>{withdrawnByLab(result)}</p>
+        </div> : <div className="staff-stack" key={result.id}>
+          <div className="staff-row"><strong>Result {index + 1}</strong><Badge tone="success">Released</Badge>
             {correctionOf(result).pending && <Badge tone="warning">{BEING_CORRECTED}</Badge>}</div>
-          {result.status === 'entered_in_error' && <p>The latest released version was marked entered in error: do not use it.</p>}
           {correctionOf(result).ask && <p><strong>{LAB_CORRECTING.join(' ')}</strong></p>}
           {skipsVersions(result.revisions) && <p className="staff-muted">Version numbers skip revisions that were never released; those are not shown.</p>}
           <RevisionList revisions={result.revisions} />
@@ -1887,7 +1903,7 @@ export function Clinical() {
           <ReleasedResults key={`results-${record.id}`} facilityId={facility.id} requestId={record.id} />}
         {(activeTab === 'lab-requests' || activeTab === 'prescriptions') && novu && orderRouteOf(record) &&
           <OrderRoutePanel key={`route-${record.id}-${orderRouteOf(record)!.id}-${orderRouteOf(record)!.version}`} id={`order-route-${record.id}`}
-            kind={routeKindOf(activeTab)} route={orderRouteOf(record)!} context={routeContext} canWithdraw={canWithdrawRoutes}
+            kind={routeKindOf(activeTab)} route={orderRouteOf(record)!} orderStatus={record.status} context={routeContext} canWithdraw={canWithdrawRoutes}
             onWithdraw={(route, reason) => withdrawRoute(activeTab, record, route, reason)}
             loadViews={() => orderRoutesApi.routes(facility.id, patientId!, selected.id, routeKindOf(activeTab), record.id).then(answer => answer.items)} />}
         {(activeTab === 'lab-requests' || activeTab === 'prescriptions') && canRoute(activeTab) && mayBeSent(record) &&

@@ -94,6 +94,14 @@ describe('a transfer waiting for its check', () => {
     expect(paper.textContent).not.toContain('Received by')
   })
 
+  it('says beside Print and Done that a receipt opened again wasn’t printed', () => {
+    vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('refused') })
+    renderDept(<Receipt bill={waiting()} onDone={() => undefined} />)
+    expect(screen.queryByText(/Not printed/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+    expect(screen.getByText('Not printed. Print it again.').closest('[data-receipt-print]')).toBeNull()
+  })
+
   it('calls a part payment recorded, never "Paid", while something is still due', async () => {
     commerceApi.bill = async () => ok(unpaidBill())
     commerceApi.recordPayment = async () => ok(unpaidBill({ status: 'part_paid', paidKobo: 200000, dueKobo: 450000, version: 6,
@@ -700,6 +708,19 @@ describe('a payment just answered, while its receipt loads', () => {
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
   })
 
+  it('says in the drawer when the receipt wasn’t printed, and not once it is printed again', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('refused') })
+    const { receipts } = await pay(paid())
+    await receipts[0]!(receiptFor(paid()))
+    letPaidBeRead()
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+    const said = within(screen.getByRole('dialog')).getByText('Not printed. Print it again.')
+    expect(said.closest('[role="status"]')).not.toBeNull()
+    print.mockImplementation(() => undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+    expect(screen.queryByText(/Not printed/)).toBeNull()
+  })
+
   it('keeps the second tap of a double tap on Done off the page behind, for half a second', async () => {
     const behind = vi.fn()
     const touched = vi.fn()
@@ -953,12 +974,13 @@ describe('an action on a bill, with the answer lost', () => {
     fireEvent.change(within(sheet).getByLabelText('Why is it refunded?'), { target: { value: 'Fictional wrong item' } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel payment' }))
   }
-  async function addGloves() {
+  async function addGloves(howMany = '1') {
     fireEvent.click(await screen.findByRole('button', { name: 'Add an item' }))
     const sheet = await screen.findByRole('dialog', { name: 'Add an item to this bill' })
     fireEvent.change(within(sheet).getByLabelText('Item'), { target: { value: 'glo' } })
     await within(sheet).findByRole('option', { name: /Gloves/ })
     fireEvent.change(within(sheet).getByLabelText('Choose the item'), { target: { value: 'cat-gloves' } })
+    fireEvent.change(within(sheet).getByLabelText('How many'), { target: { value: howMany } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Add to bill' }))
   }
 
@@ -983,8 +1005,15 @@ describe('an action on a bill, with the answer lost', () => {
     const add = vi.fn(async (..._args: unknown[]) => { now = null; return lost() })
     commerceApi.addLine = add
     await openBill(unpaidBill())
-    await addGloves()
+    await addGloves('2,5')
+    expect(await screen.findByText('Type how many, a whole number from 1 to 10,000.')).toBeTruthy()
+    expect(screen.getByLabelText('How many')).toHaveProperty('value', '2,5')
+    expect(add).not.toHaveBeenCalled()
+    // Pasted from a message, with marks that can't be seen.
+    fireEvent.change(screen.getByLabelText('How many'), { target: { value: '\u200e1\u200e' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
     expect(await screen.findByText('We don’t know yet if this was saved')).toBeTruthy()
+    expect(add.mock.calls[0]).toContainEqual(expect.objectContaining({ quantity: 1 }))
     expect(document.body.textContent).toContain('Press Add to bill again: it won’t be done twice.')
     expect(screen.queryByText('Not saved')).toBeNull()
     // Saved after all: the second press looks again.
@@ -1085,8 +1114,8 @@ describe('where the keyboard goes as the payment drawer closes in Payments', () 
     fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
     await screen.findByRole('button', { name: 'Done' })
     letPaidBeRead()
-    fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // Pressed again until it closes: the key follows what the drawer shows a moment after it is drawn.
+    await waitFor(() => { fireEvent.keyDown(document, { key: 'Escape' }); expect(screen.queryByRole('dialog')).toBeNull() })
   }
   const recorded = (amountKobo: number) => [transfer({ id: 'pay-c', method: 'cash', amountKobo, reference: null, status: 'recorded' })]
 

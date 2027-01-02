@@ -2917,10 +2917,11 @@ read of the same answer (`GET` and `POST /api/v1/auth/service-session`).
   the facility's `permissions` each time the answer is built.
 - `POST /api/v1/auth/google/link` answers `{ linked: true }` to a patient
   session, with no actor, so it has no `modules`.
-- Three routes that sign staff in answer an `actor` without `modules`,
+- Four routes that sign staff in answer an `actor` without `modules`,
   unchanged: `POST /api/v1/identity/provider-enrollments/activate` (a new
-  administrator), `POST /api/v1/identity/outreach-organisers/activate` and
-  `POST /api/v1/identity/outreach-invitations/accept` (outreach
+  administrator), `POST /api/v1/identity/outreach-organisers/activate`,
+  `POST /api/v1/identity/outreach-invitations/accept` and `POST
+  /api/v1/identity/outreach-invitations/accept/with-login` (outreach
   memberships). After them the website reads `GET /api/v1/auth/session`,
   which carries `modules`.
 

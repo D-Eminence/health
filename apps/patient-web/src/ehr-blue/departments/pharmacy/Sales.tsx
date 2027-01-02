@@ -26,6 +26,7 @@ import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import { useAskBeforeNext } from './newHealthId'
 import { GiveHealthId, SALE_CHANGED, SALE_MOVED } from './saleAfter'
+import { useNotPrinted } from '../../../print/notPrinted'
 import { printReceipt } from '../../../print/printPaper'
 
 const LIST = '/provider/pharmacy/sales'
@@ -166,6 +167,7 @@ function SaleRecord({ billId }: { readonly billId: string }) {
   const back = { to: LIST, label: 'Back to sales' }
   const read = useBillRead(facilityId ? `bill:${facilityId}:${billId}` : null, signal => readBill(facilityId!, billId, signal))
   const bill = read.data
+  const { tell, notPrinted } = useNotPrinted()
   const receipt = useCommerceRead<ReceiptData>(facilityId && bill?.receiptNumber ? `receipt:${facilityId}:${billId}:${bill.version}` : null,
     signal => commerce.receipt(facilityId!, billId, signal, keptPaymentId(bill!)))
   const settings = useCommerceRead<PaymentSettings>(facilityId ? `settings:${facilityId}` : null, signal => commerce.paymentSettings(facilityId!, signal))
@@ -256,8 +258,9 @@ function SaleRecord({ billId }: { readonly billId: string }) {
     <GiveHealthId idBase="sale-hid" facilityId={facilityId} bill={bill} closeTo="sale-title" onAttached={read.replace} onUnfinished={onUnfinished} />
     {canPay && notKnown ? <NotKnownNote /> : null}
     <FormActions>
+      {notPrinted}
       {canRefund ? <Button variant="danger" icon={RotateCcw} onClick={() => setRefunding(refundable[0]!.id)}>Refund</Button> : null}
-      <Button variant={canPay ? 'secondary' : 'primary'} size={canPay ? 'md' : 'lg'} icon={Printer} onClick={event => printReceipt(event.currentTarget)}>Print receipt</Button>
+      <Button variant={canPay ? 'secondary' : 'primary'} size={canPay ? 'md' : 'lg'} icon={Printer} onClick={event => printReceipt(event.currentTarget, 'receipt', tell())}>Print receipt</Button>
       {canPay ? <Button variant="primary" size="lg" icon={Wallet} onClick={() => setPaying(true)}>Take payment <span className="tabular">{naira(bill.dueKobo)}</span></Button> : null}
     </FormActions>
     <TakePayment open={paying} bill={bill} onPaid={read.replace} onClose={() => { setPaying(false); focus('sale-title', true) }} />

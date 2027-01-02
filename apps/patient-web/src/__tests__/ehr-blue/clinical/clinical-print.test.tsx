@@ -4,6 +4,7 @@ import {
   DischargeSummaryPaper, LabResultPaper, PrescriptionPaper, clinicianName, doseText, drugLine, durationText, heldDrugs, isListedTest, isPrintable,
   labPaperLines, paperPatient, prescriberName, printableDrugs, routeText, shown, usePaperPrint, type DischargeSummary,
 } from '../../../ehr-blue/clinical/parts/clinicalPrint'
+import type { PaperAllergies } from '../../../ehr-blue/clinical/parts/paperAllergies'
 import type { ClinicalRecord, LabResultRevision } from '../../../staff/api'
 import { COLLEAGUE, SIGNED_IN } from './harness'
 
@@ -26,6 +27,7 @@ function revision(overrides: Partial<LabResultRevision> = {}): LabResultRevision
 }
 
 const PATIENT = { name: 'Ada Example', hid: 'HID-AB12CD', ageSex: '36 years · Female' }
+const NO_ALLERGIES: PaperAllergies = { state: 'shown', recorded: [], reported: null }
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -133,7 +135,7 @@ describe('clinical paper words', () => {
     expect(paperPatient({ name: 'Ada Example', hid: 'HID-AB12CD' }, today).ageSex).toBeNull()
   })
 
-  it('prints the latest released version of each lab result, never one entered in error', () => {
+  it('prints the latest released version of each lab result, and of one that was withdrawn only that', () => {
     const lines = labPaperLines([
       { id: 'r1', status: 'released', revisions: [revision({ version: 1, numericValue: 8.1 }), revision({ version: 2 }), revision({ version: 3, releaseStatus: 'not_released', numericValue: 1 })] },
       { id: 'r2', status: 'entered_in_error', revisions: [revision()] },
@@ -141,32 +143,70 @@ describe('clinical paper words', () => {
     ])
     expect(lines).toEqual([
       expect.objectContaining({ key: 'r1', value: '9.8 g/dL', range: '12.0-15.5', flag: 'Low' }),
+      { key: 'r2', value: 'Not printed: the lab withdrew this result.', text: false, range: '', flag: '', released: '', withheld: true },
       expect.objectContaining({ key: 'r3', value: 'Negative', range: '', flag: '' }),
     ])
+  })
+
+  it('says of a corrected lab result which one it replaces: the last one released before it, never one that wasn’t', () => {
+    const of = (...revisions: LabResultRevision[]) => labPaperLines([{ id: 'r1', status: 'released', revisions }])[0]!.corrected
+    const first = revision({ version: 1, releasedAt: '2026-10-09T12:00:00.000Z' })
+    const second = revision({ version: 2, releasedAt: '2026-10-10T08:30:00.000Z' })
+    expect(of(first)).toBeNull()
+    expect(of(first, second)).toBe('Corrected result: replaces the one released on 9 Oct 2026, 13:00.')
+    // A paper of the first one may still be about, too.
+    expect(of(first, second, revision({ version: 3 }))).toBe('Corrected result: replaces the one released on 10 Oct 2026, 09:30, and any before it.')
+    // A version that was never released isn't on any paper; one released at a time that isn't sent still is.
+    expect(of(revision({ version: 1, releaseStatus: 'verified_not_released', releasedAt: null }), second)).toBeNull()
+    expect(of(revision({ version: 1, releasedAt: null }), second)).toBe('Corrected result: replaces an earlier one.')
+    // A correction that isn't released yet: the paper has the first one still.
+    expect(of(first, revision({ version: 2, releaseStatus: 'not_released', releasedAt: null }))).toBeNull()
   })
 })
 
 describe('clinical paper', () => {
   it('prints a prescription with the facility, patient, Health ID, each medicine, the prescriber and a signature line', () => {
-    const { container } = render(<PrescriptionPaper facility="Demo Hospital" patient={PATIENT} drugs={printableDrugs([rx()])}
+    const { container } = render(<PrescriptionPaper facility="Demo Hospital" patient={PATIENT} allergies={NO_ALLERGIES} drugs={printableDrugs([rx()])}
       prescriber="Dr Demo Clinician" printedAt="11 Nov 2026, 09:00" />)
     const paper = container.textContent ?? ''
     for (const words of ['Demo Hospital', 'Prescription', 'Ada Example', 'HID-AB12CD', '36 years · Female', 'Amoxicillin 500 mg',
       'By mouth · Three times a day · for 7 days (10 Nov 2026 to 16 Nov 2026)', 'After meals', 'Dr Demo Clinician', 'Licence number', 'Signature',
-      'Date: 11 Nov 2026, 09:00']) {
+      'Date: 11 Nov 2026, 09:00',
+      // Said with the signature, which can be on a sheet of its own.
+      'For Ada Example, HID-AB12CD. 1 medicine. Allergies: at the top of the first page.']) {
       expect(paper).toContain(words)
     }
   })
 
+  it('prints under a corrected result which one it replaces, over the whole width', () => {
+    const line = { key: 'r1', value: '9.8 g/dL', text: false, range: '12.0-15.5', flag: 'Low', released: '10 Oct 2026' }
+    const corrected = 'Corrected result: replaces the one released on 9 Oct 2026, 13:00.'
+    const { container } = render(<LabResultPaper facility="Demo Hospital" patient={PATIENT} test="Haemoglobin" printedAt="16 Nov 2026"
+      lines={[{ ...line, corrected }, { ...line, key: 'r2', value: '4.1 g/dL', corrected: null }]} />)
+    expect([...container.querySelectorAll('tbody tr')].map(row => [...row.children].map(cell => cell.textContent)))
+      .toEqual([['9.8 g/dL', '12.0-15.5', 'Low', '10 Oct 2026'], [corrected], ['4.1 g/dL', '12.0-15.5', 'Low', '10 Oct 2026']])
+    expect(container.querySelector('td[colspan="4"]')!.textContent).toBe(corrected)
+  })
+
+  it('keeps its last line with the signature, so that no sheet holds that line alone', () => {
+    const { container } = render(<>
+      <PrescriptionPaper facility="Demo Hospital" patient={PATIENT} allergies={NO_ALLERGIES} drugs={[drugLine(rx())]} prescriber={null} printedAt="16 Nov 2026" />
+      <LabResultPaper facility="Demo Hospital" patient={PATIENT} test="Full blood count" lines={[]} printedAt="16 Nov 2026" />
+    </>)
+    const last = [...container.querySelectorAll('.hid-clinical-paper-foot')]
+    expect(last.map(line => line.textContent)).toEqual(Array(2).fill('Printed from Health ID. Check this paper against the patient’s record before acting on it.'))
+    expect(last.map(line => line === line.closest('.hid-clinical-paper-sign')?.lastElementChild)).toEqual([true, true])
+  })
+
   it('leaves the prescriber’s name to be written when it is not known', () => {
-    render(<PrescriptionPaper facility="Demo Hospital" patient={PATIENT} drugs={[]} prescriber={null} printedAt="11 Nov 2026, 09:00" />)
+    render(<PrescriptionPaper facility="Demo Hospital" patient={PATIENT} allergies={NO_ALLERGIES} drugs={[]} prescriber={null} printedAt="11 Nov 2026, 09:00" />)
     expect(screen.getByText('No medicine to print.')).toBeTruthy()
     expect(screen.getByText('Prescriber’s name').previousElementSibling?.textContent).toBe('')
   })
 
   it('prints a discharge summary from the visit', () => {
     const summary: DischargeSummary = {
-      facility: 'Demo Hospital', patient: PATIENT, visitType: 'Outpatient', startedAt: '2026-11-10T08:00:00.000Z', status: 'Completed',
+      facility: 'Demo Hospital', patient: PATIENT, allergies: NO_ALLERGIES, visitType: 'Outpatient', startedAt: '2026-11-10T08:00:00.000Z', status: 'Completed',
       complaint: 'Fever for two days', diagnoses: shown(['Malaria (fictional)']), note: shown({ content: 'Treated and improving.', signed: false }),
       tests: shown(['Haemoglobin']), drugs: shown(printableDrugs([rx()])), held: heldDrugs([rx({ id: 'rx-9', status: 'on_hold', medicationDisplay: 'Ibuprofen' })]),
       clinician: 'Dr Demo Clinician', printedAt: '11 Nov 2026, 09:00',
@@ -185,7 +225,7 @@ describe('clinical paper', () => {
 
   it('says plainly what a discharge summary has none of', () => {
     const { container } = render(<DischargeSummaryPaper summary={{
-      facility: 'Demo Hospital', patient: PATIENT, visitType: 'Outpatient', startedAt: '2026-11-10T08:00:00.000Z', status: 'In progress',
+      facility: 'Demo Hospital', patient: PATIENT, allergies: NO_ALLERGIES, visitType: 'Outpatient', startedAt: '2026-11-10T08:00:00.000Z', status: 'In progress',
       complaint: '', diagnoses: shown([]), note: shown(null), tests: shown([]), drugs: shown([]), held: [], clinician: null, printedAt: '11 Nov 2026, 09:00',
     }} />)
     const paper = container.textContent ?? ''
@@ -202,7 +242,7 @@ describe('clinical paper', () => {
     ['loading', 'Still loading when this was printed. Check the patient’s record.'],
   ] as const)('never says "none" for a part it could not read (%s)', (state, words) => {
     const { container } = render(<DischargeSummaryPaper summary={{
-      facility: 'Demo Hospital', patient: PATIENT, visitType: 'Outpatient', startedAt: '2026-11-10T08:00:00.000Z', status: 'In progress',
+      facility: 'Demo Hospital', patient: PATIENT, allergies: NO_ALLERGIES, visitType: 'Outpatient', startedAt: '2026-11-10T08:00:00.000Z', status: 'In progress',
       complaint: 'Fever', diagnoses: { state }, note: { state }, tests: { state }, drugs: { state }, held: [], clinician: null, printedAt: '11 Nov 2026, 09:00',
     }} />)
     const paper = container.textContent ?? ''
@@ -212,12 +252,12 @@ describe('clinical paper', () => {
 
   it('says when the record holds more than the paper lists', () => {
     const { container } = render(<DischargeSummaryPaper summary={{
-      facility: 'Demo Hospital', patient: PATIENT, visitType: 'Outpatient', startedAt: '2026-11-10T08:00:00.000Z', status: 'In progress',
+      facility: 'Demo Hospital', patient: PATIENT, allergies: NO_ALLERGIES, visitType: 'Outpatient', startedAt: '2026-11-10T08:00:00.000Z', status: 'In progress',
       complaint: 'Fever', diagnoses: shown(['Malaria (fictional)']), note: shown(null), tests: shown([]), drugs: shown(printableDrugs([rx()]), true), held: [],
       clinician: null, printedAt: '11 Nov 2026, 09:00',
     }} />)
     expect(container.textContent).toContain('More are on later pages of the record and are not on this paper.')
-    render(<PrescriptionPaper facility="Demo Hospital" patient={PATIENT} drugs={printableDrugs([rx()])} prescriber={null} printedAt="11 Nov 2026, 09:00" more />)
+    render(<PrescriptionPaper facility="Demo Hospital" patient={PATIENT} allergies={NO_ALLERGIES} drugs={printableDrugs([rx()])} prescriber={null} printedAt="11 Nov 2026, 09:00" more />)
     expect(screen.getByText(/This visit has more prescriptions on later pages of the record/)).toBeTruthy()
   })
 

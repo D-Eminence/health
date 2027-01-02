@@ -1,4 +1,5 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { formatDateTime, formatTime, lagosDay } from '@hid/ui/display'
+import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { HidApiError, isHidApiError } from '@hid/http'
 import { CheckCheck, Droplet, FlaskConical, History, PackageCheck, Play, RotateCcw, Save, Square, X } from 'lucide-react'
 import { Segmented } from '../../../kasuwa/interactive'
@@ -11,23 +12,33 @@ import {
 import { useFocusById } from '../../../staff/focus'
 import { sampleCheckText } from '../../../staff/orderRoutes'
 import { sameScientistCheck } from '../../../staff/labRevisions'
+import { isCritical, isWithdrawn, WITHDRAWN, withdrawnVersion } from '../../../staff/labWithdrawal'
+import { hasComma, typedNumber } from '../../../typedNumber'
+import { BILLING_WORDS } from '../commerce/api'
 import { errorText } from '../parts/errors'
 import { dateText } from '../parts/format'
+import { NEEDS_DOCTOR, NeedsDoctor } from './NeedsDoctor'
 import {
-  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, REASON_MIN, REASON_SHORT,
-  RESULT_WORDS, revisionText, SPECIMEN_WORDS,
+  ABNORMAL_FLAGS, ACCESSION_WORDS, accessionCreatedText, DECISION_WORDS, EXECUTION_WORDS, FLAG_WORDS, flagFromRange, flagLevel, labResultsReadDoubt, noFlagBecause, reasonLength, reasonProblem,
+  RESULT_WORDS, revisionText, SPECIMEN_WORDS, typedResult,
 } from './labText'
 
 /*
  * The lab's steps on one request, each the one thing to do at its stage, in the shared parts: register the sample (the
  * accession), collect it, receive it, start and finish the test, enter the result, then check and release it. Every
  * request and permission is the Laboratory page's (staffApi); a save that names the patient is confirmed against them
- * first (wrong-patient prevention). A refusal is said where the step is, and one that leaves access in doubt reads the
- * record again (`onRefused`).
+ * first (wrong-patient prevention). A refusal is said where the step is, and one that leaves access in doubt, or says that
+ * the request moved on, reads the record again (`onRefused`).
  */
 
 /** Who the request is for: their name, their banner for the confirm before a save, and whether Lab sent who they are. */
 export interface LabSubject { readonly name: string; readonly banner: ReactNode; readonly named: boolean }
+
+/** A walk-in's request as its checker looks at it: the person, and the version of their details. `urgent`: said once it is checked, where it needs a doctor. */
+export interface CheckedFor { readonly name: string; readonly banner: ReactNode; readonly detailsVersion: number; readonly urgent: string }
+
+/** What a step was pressed on, as it was shown then: a sample, a test, or nothing yet (registering). */
+export type LabStepOn = LabSpecimen | LabExecution | null
 
 interface StepBase {
   readonly facilityId: string
@@ -36,9 +47,23 @@ interface StepBase {
   /** Work from an order another facility sent: a write it refuses as not found means the order closed. */
   readonly routed: boolean
   /** A step was saved: what to say, and the record is read again. */
-  readonly onDone: (message: string) => void
-  readonly onRefused: (caught: unknown) => void
+  readonly onDone: (message: string, on: LabStepOn) => void
+  /** A step was refused or got no answer. */
+  readonly onRefused: (caught: unknown, on: LabStepOn) => void
 }
+
+/** What the laboratory refuses only of a walk-in's sample or result. */
+const COUNTER_REFUSED: Readonly<Record<string, string>> = {
+  SAMPLE_REPLACED: 'This sample was replaced. Use the new sample.',
+  WORK_ENDED: 'This test was cancelled or ended.',
+  CRITICAL_ANSWER_NEEDED: `Answer first: ${NEEDS_DOCTOR[0]!.toLowerCase()}${NEEDS_DOCTOR.slice(1)}`,
+  DETAILS_CHANGED: 'The details changed. Look again, then check.',
+  CHECK_AGAIN: 'Sex or age changed. Save, check and release it again.',
+  SWAP_OPEN: 'The sample may be someone else’s. Settle that first.',
+}
+/** A refused step in the words every page shares, but for those. */
+export const stepProblem = (caught: unknown, fallback: string, routed = false): string =>
+  isHidApiError(caught) && Object.hasOwn(COUNTER_REFUSED, caught.code) ? COUNTER_REFUSED[caught.code]! : errorText(caught, fallback, routed)
 
 function Problem({ text }: { readonly text: string }) {
   return text ? <Alert intent="error" size="sm">{text}</Alert> : null
@@ -56,6 +81,9 @@ const busyMark = (busy: boolean) => ({ 'aria-busy': busy || undefined, 'aria-dis
  * `fallback`.
  */
 function sampleProblem(caught: unknown, fallback: string, routed: boolean) {
+  if (isHidApiError(caught) && caught.code === TIME_REFUSED) return TIME_NOT_ALLOWED
+  // Payment first, asked by Lab itself: said as everywhere else, not as "changed somewhere else".
+  if (isHidApiError(caught) && (caught.code === 'PAYMENT_REQUIRED' || caught.code === 'PAYMENT_PENDING_CHECK')) return BILLING_WORDS[caught.code]!
   return isHidApiError(caught) ? errorText(new HidApiError(caught.status, fallback, { code: caught.code }), fallback, routed) : fallback
 }
 
@@ -124,7 +152,8 @@ function RegisterForm({ facilityId, permissions, routed, onDone, onRefused, item
     event.preventDefault()
     if (busy) return
     // Classic's one message, said at the first field left empty.
-    const found: typeof errors = !type.trim() ? { type: ACCESSION_WORDS.missing } : !reason.trim() ? { reason: ACCESSION_WORDS.missing } : {}
+    const unexplained = reasonProblem(reason, ACCESSION_WORDS.missing)
+    const found: typeof errors = !type.trim() ? { type: ACCESSION_WORDS.missing } : unexplained ? { reason: unexplained } : {}
     setErrors(found); setProblem('')
     const first = found.type ? 'lab-collect-type' : found.reason ? 'lab-collect-reason' : null
     if (first) { document.getElementById(first)?.focus(); return }
@@ -133,10 +162,10 @@ function RegisterForm({ facilityId, permissions, routed, onDone, onRefused, item
     try {
       const accession = await staffApi.createLabAccession(facilityId, item.id, type.trim(), reason.trim())
       onRegistered(accession)
-      onDone(accessionCreatedText(accession.accessionNumber))
+      onDone(accessionCreatedText(accession.accessionNumber), null)
     } catch (caught) {
       setProblem(sampleProblem(caught, ACCESSION_WORDS.failed, routed))
-      onRefused(caught)
+      onRefused(caught, null)
       // A conflict: a colleague registered it, an earlier press's answer was lost, or the order closed. Trying again
       // fails the same way, so the list is read again: a sample registered elsewhere then opens here.
       if (isHidApiError(caught) && caught.status === 409) onListChanged()
@@ -210,11 +239,55 @@ const CUSTODY_STEP = {
   },
 } as const
 
+/** Older than this, a sample isn't used again: the year was mistyped (a date field keeps "26" as the year 26). */
+const TAKEN_DAYS_MAX = 365
+const oldestTaken = () => Date.now() - TAKEN_DAYS_MAX * 24 * 60 * 60 * 1000
+
+/** The moment of a time typed into TakenField, which is Nigeria's; '' where none was. */
+export const takenMoment = (taken: string) => taken && `${taken}:00+01:00`
+
+/** What is wrong with the time typed into the TakenField `id`, or ''. */
+function takenProblem(id: string, taken: string): string {
+  const at = Date.parse(takenMoment(taken))
+  // A field filled in by half reads as empty, which would send the time of this press.
+  if ((document.getElementById(id) as HTMLInputElement | null)?.validity.badInput) return 'Enter the date and the time, or clear both.'
+  if (!taken) return ''
+  if (!(at <= Date.now())) return 'This time is still to come. Enter when the sample was taken. If it is right, check the date and time of this computer.'
+  return at < oldestTaken() ? 'This is more than a year ago. Check the year.' : ''
+}
+
+/** Lab refuses a time typed that can't be true by its own clock: met where this device's date is wrong, as takenProblem goes by that. */
+const TIME_REFUSED = 'SAMPLE_TIME_NOT_ALLOWED'
+const TIME_NOT_ALLOWED = 'The time of this sample can’t be right, so nothing was saved. Check the date you typed, and the date and time of this computer.'
+
+/** From this many days back the date is asked about, and nobody is stopped: a late entry from paper is true. */
+const TAKEN_DAYS_ASKED = 7
+function takenDaysAgo(taken: string): number | null {
+  const at = Date.parse(takenMoment(taken))
+  const days = Math.floor((Date.now() - at) / (24 * 60 * 60 * 1000))
+  return days >= TAKEN_DAYS_ASKED && at >= oldestTaken() ? days : null
+}
+
+/** When a sample taken before now was taken: one used again for a new request. */
+function TakenField({ id, label = 'When it was taken', value, error, onChange }: {
+  readonly id: string; readonly label?: string; readonly value: string; readonly error?: string; readonly onChange: (taken: string) => void
+}) {
+  const days = takenDaysAgo(value)
+  return <Field label={label} htmlFor={id} optional error={error} errorId={`${id}-note`} hint={days ? <strong className="font-medium text-ink">That is {days} days ago. Is the date right?</strong>
+    : 'Only for a sample taken earlier. Leave it empty if you take it now.'} hintId={`${id}-note`}>
+    <Input id={id} type="datetime-local" value={value} min={`${lagosDay(oldestTaken())}T00:00`} max={`${lagosDay()}T${formatTime(Date.now())}`} className="h-11"
+      aria-invalid={error ? true : undefined} aria-describedby={`${id}-note`} onChange={event => onChange(event.target.value)} />
+  </Field>
+}
+
 function SpecimenForm({ facilityId, permissions, subject, routed, onDone, onRefused, specimen, accessionId, test = 'Lab test' }: StepBase & {
   readonly specimen: LabSpecimen; readonly accessionId: string; readonly test?: string
 }) {
   const next = specimen.status === 'required' ? CUSTODY_STEP.required : CUSTODY_STEP.collected
   const [detail, setDetail] = useState('')
+  const [taken, setTaken] = useState('')
+  const [takenError, setTakenError] = useState('')
+  const takenAt = takenMoment(taken)
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState('')
@@ -227,16 +300,18 @@ function SpecimenForm({ facilityId, permissions, subject, routed, onDone, onRefu
   const id = specimen.id
   async function step(action: typeof next.action | 'reject') {
     if (busy) return
-    if (action === 'reject' && !reason.trim()) { setReasonError(SPECIMEN_WORDS.rejectMissing); document.getElementById(`lab-reject-${id}`)?.focus(); return }
+    const unexplained = action === 'reject' ? reasonProblem(reason, SPECIMEN_WORDS.rejectMissing) : ''
+    if (unexplained) { setReasonError(unexplained); document.getElementById(`lab-reject-${id}`)?.focus(); return }
     setBusy(true); setProblem('')
     try {
-      await staffApi.transitionSpecimen(facilityId, accessionId, specimen, action, action === 'reject' ? reason.trim() : detail.trim())
+      await staffApi.transitionSpecimen(facilityId, accessionId, specimen, action, action === 'reject' ? reason.trim() : detail.trim(),
+        ...(action === 'collect' && takenAt ? [new Date(takenAt).toISOString()] : []))
       setAsking(false)
-      onDone(action === 'reject' ? SPECIMEN_WORDS.rejected : next.done)
+      onDone(action === 'reject' ? SPECIMEN_WORDS.rejected : next.done, specimen)
     } catch (caught) {
       setAsking(false)
       setProblem(sampleProblem(caught, SPECIMEN_WORDS.failed, routed))
-      onRefused(caught)
+      onRefused(caught, specimen)
     } finally { setBusy(false) }
   }
   // A form, as on today's page, so Enter in its note or reason does what its main button does.
@@ -245,7 +320,11 @@ function SpecimenForm({ facilityId, permissions, subject, routed, onDone, onRefu
     if (busy) return
     setProblem('')
     if (rejecting) void step('reject')
-    else if (canStep && next.action === 'collect') setAsking(true)
+    else if (canStep && next.action === 'collect') {
+      const wrong = takenProblem(`lab-taken-${id}`, taken)
+      if (wrong) { setTakenError(wrong); document.getElementById(`lab-taken-${id}`)?.focus(); return }
+      setAsking(true)
+    }
     else if (canStep) void step(next.action)
   }
   // The button pressed goes as the form changes, so focus is put where the work goes on: the reason, or Reject sample again.
@@ -263,6 +342,7 @@ function SpecimenForm({ facilityId, permissions, subject, routed, onDone, onRefu
         <Input id={`${next.fieldId}-${id}`} value={detail} maxLength={next.maxLength} autoComplete="off" className="h-11" placeholder={next.placeholder}
           onChange={event => setDetail(event.target.value)} />
       </Field> : null}
+      {canStep && next.action === 'collect' ? <TakenField id={`lab-taken-${id}`} value={taken} error={takenError} onChange={value => { setTaken(value); setTakenError('') }} /> : null}
       {rejecting ? <Field label={SPECIMEN_WORDS.rejectReason} htmlFor={`lab-reject-${id}`} error={reasonError} errorId={`lab-reject-${id}-error`}>
         <Input id={`lab-reject-${id}`} value={reason} maxLength={500} autoComplete="off" className="h-11" aria-invalid={reasonError ? true : undefined}
           aria-describedby={reasonError ? `lab-reject-${id}-error` : undefined} onChange={event => { setReason(event.target.value); setReasonError('') }} />
@@ -276,9 +356,10 @@ function SpecimenForm({ facilityId, permissions, subject, routed, onDone, onRefu
       </FormActions>
     </form> : null}
     {next.action === 'collect' ? <ConfirmSheet open={asking} onClose={() => setAsking(false)} title="Collect the sample" subject={subject.banner} busy={busy}
-      effect={<>Collect the <strong>{test}</strong> sample ({specimen.specimenType}) from <strong>{subject.name}</strong>?</>}
-      undo={subject.named ? 'Check the name with the person before you take it.'
-        : 'Health ID didn’t send this person’s name. Before you take the sample, confirm who they are with the doctor or nurse who asked for the test.'}
+      effect={takenAt ? <>Use the <strong>{test}</strong> sample ({specimen.specimenType}) taken {formatDateTime(takenAt)} for <strong>{subject.name}</strong>?</>
+        : <>Collect the <strong>{test}</strong> sample ({specimen.specimenType}) from <strong>{subject.name}</strong>?</>}
+      undo={[!subject.named && `Health ID didn’t send this person’s name. Before you ${takenAt ? 'use' : 'take'} the sample, confirm who they are with the doctor or nurse who asked for the test.`,
+        takenAt ? 'Use it only if you are sure that it is this person’s.' : subject.named && 'Check the name with the person before you take it.'].filter(Boolean).join(' ')}
       confirmLabel={SPECIMEN_WORDS.collect} onConfirm={() => void step('collect')} /> : null}
   </div>
 }
@@ -294,10 +375,11 @@ function StartForm({ facilityId, permissions, routed, onDone, onRefused, specime
   async function start(event: FormEvent) {
     event.preventDefault()
     if (busy) return
-    if (!details.trim()) { setError('Enter a reason to begin execution.'); document.getElementById(`lab-start-${id}`)?.focus(); return }
+    const unexplained = reasonProblem(details, 'Enter a reason to begin execution.')
+    if (unexplained) { setError(unexplained); document.getElementById(`lab-start-${id}`)?.focus(); return }
     setBusy(true); setProblem('')
-    try { await staffApi.startLabExecution(facilityId, specimen, details.trim(), method); onDone(EXECUTION_WORDS.started) }
-    catch (caught) { setProblem(errorText(caught, EXECUTION_WORDS.startFailed, routed)); onRefused(caught) }
+    try { await staffApi.startLabExecution(facilityId, specimen, details.trim(), method); onDone(EXECUTION_WORDS.started, specimen) }
+    catch (caught) { setProblem(stepProblem(caught, EXECUTION_WORDS.startFailed, routed)); onRefused(caught, specimen) }
     finally { setBusy(false) }
   }
   return <form className="@container flex flex-col gap-4" noValidate onSubmit={event => void start(event)}>
@@ -312,7 +394,7 @@ function StartForm({ facilityId, permissions, routed, onDone, onRefused, specime
       </Field>
     </div>
     <Problem text={problem} />
-    <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" icon={Play} loading={busy}>{busy ? 'Starting…' : 'Start execution'}</Button></FormActions>
+    <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" icon={Play} {...busyMark(busy)}>{busy ? 'Starting…' : 'Start execution'}</Button></FormActions>
   </form>
 }
 
@@ -325,8 +407,8 @@ function FinishForm({ facilityId, permissions, routed, onDone, onRefused, execut
     event.preventDefault()
     if (busy) return
     setBusy(true); setProblem('')
-    try { await staffApi.completeLabExecution(facilityId, execution, notes); onDone(EXECUTION_WORDS.completed) }
-    catch (caught) { setProblem(errorText(caught, EXECUTION_WORDS.completeFailed, routed)); onRefused(caught) }
+    try { await staffApi.completeLabExecution(facilityId, execution, notes); onDone(EXECUTION_WORDS.completed, execution) }
+    catch (caught) { setProblem(stepProblem(caught, EXECUTION_WORDS.completeFailed, routed)); onRefused(caught, execution) }
     finally { setBusy(false) }
   }
   return <form className="flex flex-col gap-4" noValidate onSubmit={event => void finish(event)}>
@@ -335,7 +417,7 @@ function FinishForm({ facilityId, permissions, routed, onDone, onRefused, execut
       <Input id={`lab-finish-${execution.id}`} value={notes} maxLength={1000} autoComplete="off" className="h-11" onChange={event => setNotes(event.target.value)} />
     </Field>
     <Problem text={problem} />
-    <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" icon={Square} loading={busy}>{busy ? 'Completing…' : 'Complete execution'}</Button></FormActions>
+    <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" icon={Square} {...busyMark(busy)}>{busy ? 'Completing…' : 'Complete execution'}</Button></FormActions>
   </form>
 }
 
@@ -352,9 +434,31 @@ const SELF_CHECK_HINT = 'You entered this result. Your lab works as a one-person
 const SELF_CHECK_MIN = 10
 const SELF_CHECK_MAX = 500
 
-/** A reason's length as Lab counts it: characters, not UTF-16 units, after trimming. */
-function reasonLength(reason: string): number {
-  return [...reason.trim()].length
+const RESULT_COMMA = 'Use a point for decimals, like 4.1, and no comma for thousands, like 150000.'
+const RESULT_ONLY_NUMBER = 'Type only the number, without spaces or the unit, like 4.1 or 150000.'
+const RESULT_IN_WORDS = 'This isn’t a number. To write words, or a result like <0.1 or 1:80, choose “Text” above.'
+/** Said once the range is typed: it names no flag, and one that is missing looks like a normal result. */
+const RANGE_UNREAD = 'This reference range can’t be read as numbers, so no flag was set. Choose one.'
+const COUNTED_OTHERWISE = 'This number and its range look counted differently, like 250000 and 150-400 x10^3, so no flag was set. Check both, then choose one.'
+/** A saved flag that the number and its range don't give stays, but never without a word. */
+const FLAG_UNCHECKED = 'This reference range can’t be read as numbers. Check that this flag is right.'
+const FLAG_COUNTED = 'This number and its range look counted differently, like 250000 and 150-400 x10^3. Check that this flag is right.'
+const FLAG_EARLIER = 'This flag was saved with the earlier result. Check that it is still right.'
+const FLAG_GONE = 'The earlier flag was taken off. Choose one if the result is abnormal.'
+
+/** The flags a range gives; the others are always somebody's own. */
+const RANGE_FLAGS: ReadonlySet<LabAbnormalFlag> = new Set(['normal', 'high', 'low'])
+
+/** The flag a saved number and its range give. */
+const flagOf = (revision: LabResultRevision): LabAbnormalFlag =>
+  (revision.resultType === 'numeric' ? flagFromRange(revisionText(revision), revision.referenceRange ?? '', revision.unit ?? '') : null) ?? 'unknown'
+
+/** What is wrong with a number as typed. */
+function numberProblem(typed: string): string {
+  if (!typed.trim()) return 'Enter a valid numeric result.'
+  if (hasComma(typed) && /^[\s\d.,+-]+$/.test(typed)) return RESULT_COMMA
+  // Figures, then at most a unit. Not a titre, a grade ("2+"), "5-10" or "less than 5": they aren't a number.
+  return /^\s*[+-]?\d[\d\s'’]*(?:[.,]\d+)?\s*(?:(?:[a-zµμ%°]|\/\s*[a-zµμ]).*)?$/i.test(typed) ? RESULT_ONLY_NUMBER : RESULT_IN_WORDS
 }
 
 type ResultErrors = Partial<Record<'value' | 'unit' | 'reason', string>>
@@ -363,8 +467,10 @@ type ResultErrors = Partial<Record<'value' | 'unit' | 'reason', string>>
  * Enter a result, or correct one (a new, unverified version; earlier and released versions are kept). A number needs
  * its unit; the flag follows the reference range until it is chosen by hand. Confirmed against the patient.
  */
-export function ResultForm({ facilityId, subject, routed, onDone, onRefused, execution, result, onCancel, facilityOnePerson }: Omit<StepBase, 'permissions'> & {
+export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onLeft, execution, result, onCancel, facilityOnePerson }: Omit<StepBase, 'permissions'> & {
   readonly execution: LabExecution; readonly result: LabResult | null; readonly onCancel?: () => void
+  /** Called as the form goes with something typed in it that was neither saved nor given up: what was typed, in words. */
+  readonly onLeft: (typed: string) => void
   /** The facility's switch as another result in the same record carries it (Lab sends it on results, not executions). */
   readonly facilityOnePerson?: boolean
 }) {
@@ -374,33 +480,57 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
   const [value, setValue] = useState(current ? revisionText(current) : '')
   const [unit, setUnit] = useState(current?.unit ?? '')
   const [range, setRange] = useState(current?.referenceRange ?? '')
-  const [flag, setFlag] = useState<LabAbnormalFlag>(current?.abnormalFlag ?? 'unknown')
-  const [chosen, setChosen] = useState(Boolean(current))
+  // Chosen by hand here; null while the flag follows the number and its range.
+  const [chosen, setChosen] = useState<LabAbnormalFlag | null>(null)
+  const [typingRange, setTypingRange] = useState(false) // or the unit or the number: together they say how it is counted
   const [revisionKind, setRevisionKind] = useState<'correction' | 'amendment'>('correction')
   const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<ResultErrors>({})
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  const follow = (nextValue: string, nextRange: string) => {
-    if (chosen || kind !== 'numeric') return
-    const fromRange = flagFromRange(nextValue, nextRange)
-    if (fromRange) setFlag(fromRange)
-  }
-  const auto = !chosen && kind === 'numeric' && flagFromRange(value, range) !== null
+  const number = typedNumber(value)
+  const fromRange = kind === 'numeric' ? flagFromRange(value, range, unit) : null
+  const noFlag = kind === 'numeric' && number !== null && range.trim() ? noFlagBecause(number, range, unit) : null
+  // A saved flag that its number and range give follows them still: the number put right (71 to 7.1), it is worked out
+  // again. One they don't give was chosen by hand and stays, unless its number and range give none: then it may come from a
+  // wrong reading of them ("150,000" as 150), and goes once the number or the range is changed. The unit alone put right: it stays, to check.
+  const reread = Boolean(current) && (kind !== current!.resultType || value !== revisionText(current!) || range !== (current!.referenceRange ?? ''))
+  const changed = Boolean(current) && (reread || unit !== (current!.unit ?? ''))
+  const misread = Boolean(current?.resultType === 'numeric' && current.referenceRange?.trim() && noFlagBecause(Number(current.numericValue), current.referenceRange, current.unit ?? '') && RANGE_FLAGS.has(current.abnormalFlag))
+  const kept = current && current.abnormalFlag !== flagOf(current) && !(reread && misread) ? current.abnormalFlag : null
+  const flag = chosen ?? kept ?? fromRange ?? 'unknown'
+  const against = fromRange && RANGE_FLAGS.has(flag) && flag !== fromRange ? `The reference range gives ${FLAG_WORDS[fromRange]}. Check this flag.` : undefined
+  const flagHint = chosen ? against
+    : kept ? (noFlag ? (noFlag === 'unread' ? FLAG_UNCHECKED : FLAG_COUNTED) : against ?? (changed ? FLAG_EARLIER : undefined))
+      : fromRange ? 'Set from the reference range. You can change it.'
+        // Its place is kept while the range is typed, so that the button under it doesn't move away from the finger.
+        : noFlag ? <span className={typingRange ? 'invisible' : undefined}>{noFlag === 'unread' ? RANGE_UNREAD : COUNTED_OTHERWISE}</span>
+          : current && current.abnormalFlag !== 'unknown' && (kind === 'text' || number !== null) ? FLAG_GONE : undefined
   // Told before the result is entered (audit rank 22), only when Lab says the facility is two-person; else today's form.
   // A first entry has no result of its own yet, so the switch comes from a sibling result in the same record.
   const twoPerson = (result?.onePersonLab ?? execution.onePersonLab ?? facilityOnePerson) === false
 
+  // Whatever takes the form away (a colleague's step, an order that ended, a read that failed, another test's correction),
+  // it hands over what was typed. A correction starts with the saved result, so only what differs from it is said.
+  const saved = current && value === revisionText(current) && unit === (current.unit ?? '')
+  const typed = !current && !value.trim() ? ''
+    : typedResult({ value: saved ? '' : value, unit, reason, range: range.trim() === (current?.referenceRange ?? '') ? '' : range,
+      flag: chosen === current?.abnormalFlag ? null : chosen })
+  const settled = useRef('')
+  const leaving = useRef({ typed, onLeft })
+  useLayoutEffect(() => { leaving.current = { typed, onLeft } })
+  useLayoutEffect(() => () => { if (leaving.current.typed !== settled.current) leaving.current.onLeft(leaving.current.typed) }, [])
+
   function check(event: FormEvent) {
     event.preventDefault()
     const found: ResultErrors = {}
-    if (kind === 'numeric' && (!value.trim() || !Number.isFinite(Number(value)))) found.value = 'Enter a valid numeric result.'
+    if (kind === 'numeric' && number === null) found.value = numberProblem(value)
     if (kind === 'text' && !value.trim()) found.value = 'Enter the text result.'
     // A number without its unit can't be read safely (mg/dL or mmol/L?): the unit is required.
     if (kind === 'numeric' && !unit.trim()) found.unit = 'Enter the unit, like g/dL or mmol/L.'
-    if (result && !reason.trim()) found.reason = 'Explain the correction or amendment.'
-    else if (result && reasonLength(reason) < REASON_MIN) found.reason = REASON_SHORT
+    const unexplained = result ? reasonProblem(reason, 'Explain the correction or amendment.') : ''
+    if (unexplained) found.reason = unexplained
     setErrors(found); setProblem('')
     const first = (['value', 'unit', 'reason'] as const).find(field => found[field])
     if (first) { document.getElementById(`lab-${first}-${id}`)?.focus(); return }
@@ -409,16 +539,18 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
   async function save() {
     if (busy) return
     const shared = { ...(unit.trim() ? { unit: unit.trim() } : {}), ...(range.trim() ? { referenceRange: range.trim() } : {}), abnormalFlag: flag }
-    const entry: LabResultValue = kind === 'numeric' ? { resultType: 'numeric', numericValue: Number(value), ...shared } : { resultType: 'text', textValue: value.trim(), ...shared }
+    const entry: LabResultValue = kind === 'numeric' ? { resultType: 'numeric', numericValue: number!, ...shared } : { resultType: 'text', textValue: value.trim(), ...shared }
     setBusy(true); setProblem('')
     try {
       if (result) await staffApi.correctLabResult(facilityId, execution, result, entry, reason.trim(), revisionKind)
       else await staffApi.enterLabResult(facilityId, execution, entry)
+      settled.current = typed
       setAsking(false)
-      onDone(result ? RESULT_WORDS.corrected : RESULT_WORDS.entered)
+      onDone(result ? RESULT_WORDS.corrected : RESULT_WORDS.entered, execution)
     } catch (caught) {
       setAsking(false)
-      setProblem(errorText(caught, RESULT_WORDS.failed, routed)); onRefused(caught)
+      setProblem(stepProblem(caught, RESULT_WORDS.failed, routed))
+      onRefused(caught, execution)
     } finally { setBusy(false) }
   }
   // Classic's button (Operations.tsx ResultEntry), saying "not yet verified" where classic says "unverified" (parity 3.3-68).
@@ -435,15 +567,16 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
     </div>
     {kind === 'numeric' ? <div className="grid gap-4 @md:grid-cols-2 @xl:grid-cols-3">
       <Field label="Numeric value" htmlFor={`lab-value-${id}`} error={errors.value} errorId={`lab-value-${id}-error`}>
-        <Input {...control('value')} type="number" step="any" inputMode="decimal" value={value} className="h-12 text-[17px] font-semibold tabular"
-          onChange={event => { setValue(event.target.value); setErrors({}); follow(event.target.value, range) }} />
+        <Input {...control('value')} type="text" inputMode="decimal" autoComplete="off" value={value.replace(/\s*[\r\n]\s*/g, ' ')} className="h-12 text-[17px] font-semibold tabular"
+          onFocus={() => setTypingRange(true)} onBlur={() => setTypingRange(false)} onChange={event => { setValue(event.target.value); setErrors({}) }} />
       </Field>
       <Field label="Unit" htmlFor={`lab-unit-${id}`} error={errors.unit} errorId={`lab-unit-${id}-error`}>
-        <Input {...control('unit')} value={unit} maxLength={80} autoComplete="off" placeholder="g/dL" className="h-12" onChange={event => { setUnit(event.target.value); setErrors({}) }} />
+        <Input {...control('unit')} value={unit} maxLength={80} autoComplete="off" placeholder="g/dL" className="h-12"
+          onFocus={() => setTypingRange(true)} onBlur={() => setTypingRange(false)} onChange={event => { setUnit(event.target.value); setErrors({}) }} />
       </Field>
       <Field label="Reference range" htmlFor={`lab-range-${id}`} optional>
         <Input id={`lab-range-${id}`} value={range} maxLength={240} autoComplete="off" placeholder="12-16" className="h-12"
-          onChange={event => { setRange(event.target.value); follow(value, event.target.value) }} />
+          onFocus={() => setTypingRange(true)} onBlur={() => setTypingRange(false)} onChange={event => setRange(event.target.value)} />
       </Field>
     </div> : <>
       <Field label="Text value" htmlFor={`lab-value-${id}`} error={errors.value} errorId={`lab-value-${id}-error`}>
@@ -458,9 +591,9 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
         </Field>
       </div>
     </>}
-    <Field label="Abnormal flag" htmlFor={`lab-flag-${id}`} hint={auto ? 'Set from the reference range. You can change it.' : undefined} hintId={`lab-flag-${id}-hint`}>
-      <Select id={`lab-flag-${id}`} value={flag} aria-describedby={auto ? `lab-flag-${id}-hint` : undefined} className="[&>select]:h-11"
-        onChange={event => { setFlag(event.target.value as LabAbnormalFlag); setChosen(true) }}>
+    <Field label="Abnormal flag" htmlFor={`lab-flag-${id}`} hint={flagHint} hintId={`lab-flag-${id}-hint`}>
+      <Select id={`lab-flag-${id}`} value={flag} aria-describedby={flagHint ? `lab-flag-${id}-hint` : undefined} className="[&>select]:h-11"
+        onChange={event => setChosen(event.target.value as LabAbnormalFlag)}>
         {ABNORMAL_FLAGS.map(option => <option key={option} value={option}>{FLAG_WORDS[option]}</option>)}
       </Select>
     </Field>
@@ -474,22 +607,22 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
     {twoPerson ? <p className="m-0 text-[14px] text-ink-2">{SECOND_PERSON_AFTER_SAVE}</p> : null}
     <Problem text={problem} />
     <FormActions sticky={false}>
-      {onCancel ? <Button onClick={onCancel}>Cancel</Button> : null}
+      {onCancel ? <Button onClick={() => { settled.current = typed; onCancel() }}>Cancel</Button> : null}
       <Button type="submit" variant="primary" size="lg" icon={Save}>{saveLabel}</Button>
     </FormActions>
     <ConfirmSheet open={asking} onClose={() => setAsking(false)} title={saveLabel} subject={subject.banner} busy={busy}
-      effect={<>Save <strong className={kind === 'text' ? 'tabular whitespace-pre-line' : 'tabular'}>{value.trim()}{unit.trim() ? ` ${unit.trim()}` : ''}</strong> as the {execution.test.name} result for <strong>{subject.name}</strong>?</>}
+      effect={<>Save <strong className={kind === 'text' ? 'tabular whitespace-pre-line' : 'tabular'}>{kind === 'numeric' ? number : value.trim()}{unit.trim() ? ` ${unit.trim()}` : ''}</strong> as the {execution.test.name} result for <strong>{subject.name}</strong>? Flag: <strong>{FLAG_WORDS[flag]}</strong>.{noFlag && flag === 'unknown' ? ` ${noFlag === 'unread' ? RANGE_UNREAD : COUNTED_OTHERWISE}` : ''}</>}
       undo="It is checked and released in the next step; until then only the lab sees it." confirmLabel={saveLabel} onConfirm={() => void save()} />
   </form>
 }
 
-/** A result's current value with its unit and flag, and the range under it. */
-export function ResultValue({ result }: { readonly result: LabResult }) {
-  const current = result.revisions.find(revision => revision.version === result.currentVersion) ?? result.revisions.at(-1)
+/** A result's current value with its unit and flag, and the range under it; or that of another of its versions. */
+export function ResultValue({ result, version, range = true }: { readonly result: LabResult; readonly version?: number; readonly range?: boolean }) {
+  const current = result.revisions.find(revision => revision.version === (version ?? result.currentVersion)) ?? (version === undefined ? result.revisions.at(-1) : undefined)
   if (!current) return <span className="text-ink-3">Not recorded</span>
   return <span className="flex flex-col gap-0.5">
     <span className="text-[17px]"><Value value={revisionText(current)} unit={current.unit} flag={flagLevel(current.abnormalFlag)} lines={current.resultType === 'text'} /></span>
-    {current.referenceRange ? <span className="text-caption text-ink-3">Reference range {current.referenceRange}</span> : null}
+    {range && current.referenceRange ? <span className="text-caption text-ink-3">Reference range {current.referenceRange}</span> : null}
   </span>
 }
 
@@ -510,11 +643,11 @@ const REASON_REFUSED: ReadonlySet<string> = new Set(['LAB_RESULT_SELF_CHECK_REAS
 /**
  * A refused verify or release in classic's words (Operations.tsx ResultGovernance): errorText with classic's sentence,
  * which says no connection, signed out, Health ID unavailable and the rest in the words every page shares (parity row
- * 10). Only the one-person lab's refusals, which classic never meets, have their own sentences.
+ * 10). Only the refusals of the one-person lab and of a walk-in's result, which classic never meets, have their own sentences.
  */
 function decisionProblem(caught: unknown, routed: boolean): string {
   if (isHidApiError(caught) && Object.hasOwn(SELF_CHECK_REFUSED, caught.code)) return SELF_CHECK_REFUSED[caught.code]!
-  return errorText(caught, DECISION_WORDS.failed, routed)
+  return stepProblem(caught, DECISION_WORDS.failed, routed)
 }
 
 /** Each decision's permission and words, as on today's Laboratory page (Operations.tsx, ResultGovernance). */
@@ -539,8 +672,14 @@ const DECISIONS = {
  * verify by the person who entered it: someone else checks), then release the verified one to authorized readers, as
  * classic says it. Each is its own request with its own permission and its own typed reason, so the
  * audit says why each was done; one press never does both. Confirmed against the patient first.
+ *
+ * A walk-in's result asks its checker one thing more, every time: whether it needs a doctor now. `counter` is the request as it
+ * was read, null until it is: it is checked for the person as the request has them, and sent with the version they looked at. `onSaid`:
+ * whether it needs a doctor, by the answer or by its flag, once it is saved and also where no answer came.
  */
-export function CheckStep({ facilityId, permissions, subject, routed, onDone, onRefused, execution }: StepBase & { readonly execution: LabExecution }) {
+export function CheckStep({ facilityId, permissions, subject, routed, onDone, onRefused, execution, counter, onSaid }: StepBase & {
+  readonly execution: LabExecution; readonly counter?: CheckedFor | null; readonly onSaid?: (result: LabResult, needsDoctor: boolean) => void
+}) {
   const result = execution.result!
   const needsVerify = result.status === 'entered_unverified'
   const current = result.revisions.find(revision => revision.version === result.currentVersion)
@@ -553,31 +692,45 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
   const words = DECISIONS[decision]
   const can = permissions.includes(words.permission)
   const [asking, setAsking] = useState(false)
+  // The person as they were when the window opened: what is read behind it isn't what was looked at.
+  const [person, setPerson] = useState<CheckedFor | null>(null)
+  const [critical, setCritical] = useState<boolean | null>(null)
+  const [unanswered, setUnanswered] = useState(false)
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  const doctorId = `lab-needs-doctor-${execution.id}`
   const reasonId = `lab-${decision === 'selfCheck' ? 'self-check' : decision}-reason-${execution.id}`
   const typed = reasonLength(reason)
   async function run() {
     if (busy) return
-    if (!reason.trim()) { setReasonError('Enter a reason for this decision.'); document.getElementById(reasonId)?.focus(); return }
-    if (selfCheck && (typed < SELF_CHECK_MIN || typed > SELF_CHECK_MAX)) {
-      setReasonError('Enter a reason of 10 to 500 characters.'); document.getElementById(reasonId)?.focus(); return
+    // A self-check needs a longer one, said below.
+    const unexplained = selfCheck && reason.trim() ? typed < SELF_CHECK_MIN || typed > SELF_CHECK_MAX ? 'Enter a reason of 10 to 500 characters.' : ''
+      : reasonProblem(reason, 'Enter a reason for this decision.')
+    const noAnswer = person !== null && critical === null
+    if (unexplained || noAnswer) {
+      setReasonError(unexplained); setUnanswered(noAnswer)
+      document.getElementById(noAnswer ? doctorId : reasonId)?.focus(); return
     }
+    const checked = person && critical !== null ? { counter: { critical, detailsVersion: person.detailsVersion } } : null
+    // “No” leaves a critical flag as it is.
+    const needsDoctor = critical === true || isCritical(current)
     setBusy(true); setProblem('')
     try {
       // A self-check sends the reason exactly as typed (Lab counts it after trimming); the other two as today.
-      if (decision === 'selfCheck') await staffApi.verifyLabResult(facilityId, result, reason, { selfCheck: true })
-      else if (decision === 'verify') await staffApi.verifyLabResult(facilityId, result, reason.trim())
+      if (decision === 'selfCheck') await staffApi.verifyLabResult(facilityId, result, reason, { selfCheck: true, ...checked })
+      else if (decision === 'verify') await (checked ? staffApi.verifyLabResult(facilityId, result, reason.trim(), checked) : staffApi.verifyLabResult(facilityId, result, reason.trim()))
       else await staffApi.releaseLabResult(facilityId, result, reason.trim())
-      setAsking(false); onDone(words.done)
+      if (checked) onSaid?.(result, needsDoctor)
+      setAsking(false); onDone(person && needsDoctor ? `${words.done} ${person.urgent}` : words.done, execution)
     } catch (caught) {
       const said = decisionProblem(caught, routed)
+      if (checked && labResultsReadDoubt(caught) === 'unverified') onSaid?.(result, needsDoctor)
       if (selfCheck && isHidApiError(caught) && REASON_REFUSED.has(caught.code)) {
         setReasonError(said); document.getElementById(reasonId)?.focus()
       } else { setAsking(false); setProblem(said) }
-      onRefused(caught)
+      onRefused(caught, execution)
     } finally { setBusy(false) }
   }
   return <div className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-inset ring-line">
@@ -592,11 +745,14 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
     {selfCheck && can ? <p className="m-0 text-[14px] text-ink-2">{SELF_CHECK_HINT}</p> : null}
     <Problem text={problem} />
     {secondPerson ? <Alert intent="info" size="sm">{SECOND_PERSON} You entered it, so a colleague who can verify results checks it.</Alert>
-      : can ? <FormActions sticky={false}><Button variant="primary" size="lg" icon={CheckCheck} onClick={() => { setReason(''); setReasonError(''); setAsking(true) }}>{words.action}</Button></FormActions>
+      : can && needsVerify && counter === null ? <p className="m-0 text-[14px] text-ink-2">It can be checked once the request is read.</p>
+      : can ? <FormActions sticky={false}><Button variant="primary" size="lg" icon={CheckCheck} onClick={() => {
+        setReason(''); setReasonError(''); setCritical(null); setUnanswered(false); setPerson(needsVerify && counter ? counter : null); setAsking(true)
+      }}>{words.action}</Button></FormActions>
         : <p className="m-0 text-[14px] text-ink-2">{needsVerify ? 'Waiting for someone who can verify results.' : 'Waiting for someone who can release results.'}</p>}
-    <ConfirmSheet open={asking} onClose={() => setAsking(false)} title={words.action} subject={subject.banner} busy={busy}
+    <ConfirmSheet open={asking} onClose={() => setAsking(false)} title={words.action} subject={person?.banner ?? subject.banner} busy={busy}
       effect={selfCheck
-        ? <>Check version {result.currentVersion} of the {execution.test.name} result for <strong>{subject.name}</strong> yourself?</>
+        ? <>Check version {result.currentVersion} of the {execution.test.name} result for <strong>{person?.name ?? subject.name}</strong> yourself?</>
         : needsVerify
           ? <>Verify version {result.currentVersion} after independent review.</>
           : <>Release verified version {result.currentVersion} to authorized readers.</>}
@@ -604,6 +760,10 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
         ? 'Your reason is kept with the check, and the result’s history shows it was checked by the same scientist who entered it.'
         : needsVerify ? 'The person who entered it cannot verify it.' : undefined}
       confirmLabel={words.action} onConfirm={() => void run()}>
+      {person ? <>
+        <div id={`${doctorId}-about`}><p className="m-0 text-title-3 text-ink">{execution.test.name}</p><ResultValue result={result} /></div>
+        <NeedsDoctor id={doctorId} about={`${doctorId}-about`} answer={critical} wrong={unanswered} busy={busy} result={result} onAnswer={answer => { setCritical(answer); setUnanswered(false) }} />
+      </> : null}
       <Field label={words.reason} htmlFor={reasonId} error={reasonError} errorId={`${reasonId}-error`}
         hint={selfCheck ? `${SELF_CHECK_HINT} ${typed} of ${SELF_CHECK_MAX} characters; at least ${SELF_CHECK_MIN}.` : undefined}
         hintId={selfCheck ? `${reasonId}-hint` : undefined}>
@@ -629,16 +789,18 @@ const RELEASE_WORDS: Readonly<Record<LabResultRevision['releaseStatus'], string>
   not_released: 'not released', verified_not_released: 'verified, not released', released: 'released',
 }
 const CHECK_WORDS: Readonly<Record<LabResultRevision['verificationStatus'], string>> = {
-  unverified: 'Not verified', verified: 'Verified', entered_in_error: 'Entered in error',
+  unverified: 'Not verified', verified: 'Verified', entered_in_error: WITHDRAWN,
 }
 
 /**
  * "Preserved versions & amendments": every version of a result, kept by Lab, read only when asked (today's Laboratory
- * page's history). A refusal of the read says something about access, so the record is read again (`onRefused`); a
+ * page's history). A version that was withdrawn, and every version once the result is, is marked so. Its value shows here
+ * alone and to the laboratory's own staff (`showWithdrawn`), so that they can tell the doctor what it was; anyone else sees
+ * only its times. A refusal of the read says something about access, so the record is read again (`onRefused`); a
  * result never released answers 404 to someone who reads only released results, which is not a refusal.
  */
-export function ResultHistory({ facilityId, execution, onRefused }: {
-  readonly facilityId: string; readonly execution: LabExecution; readonly onRefused: (caught: unknown) => void
+export function ResultHistory({ facilityId, execution, showWithdrawn = false, onRefused }: {
+  readonly facilityId: string; readonly execution: LabExecution; readonly showWithdrawn?: boolean; readonly onRefused: (caught: unknown) => void
 }) {
   const result = execution.result!
   const [open, setOpen] = useState(false)
@@ -649,6 +811,8 @@ export function ResultHistory({ facilityId, execution, onRefused }: {
   const reading = useRef(0)
   const unreleased = result.currentReleasedVersion == null
   const panel = `lab-history-${execution.id}`
+  // Withdrawn while this was open too: what was read before says nothing of its values any more.
+  const gone = isWithdrawn(result) || (history !== null && isWithdrawn(history))
   async function load() {
     const mine = ++reading.current
     setLoading(true); setError('')
@@ -674,22 +838,33 @@ export function ResultHistory({ facilityId, execution, onRefused }: {
         <Button size="sm" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={toggle}>{open ? 'Hide result history' : 'View result history'}</Button>
       </>} />
     <div id={panel} className="flex flex-col gap-3 p-5">
-      {!open ? <p className="m-0 text-[14px] text-ink-2">Every version of this result is kept. View the history to read them.</p> : null}
+      {!open ? <p className="m-0 text-[14px] text-ink-2">{!gone ? 'Every version of this result is kept. View the history to read them.'
+        : showWithdrawn ? 'Only the lab can still read what this result was. View the history if the doctor asks for the number.'
+          : 'Every version of this result is kept. The lab can still read them.'}</p> : null}
       {open && loading ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading result history…</p> : null}
       {open && error ? <Alert intent="error" size="sm">{error}</Alert> : null}
       {open && !loading && !error && history ? <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {history.revisions.map(entry => <li key={entry.version}><details className="rounded-lg ring-1 ring-inset ring-line">
-          <summary className="cursor-pointer px-4 py-3 text-[14px] font-medium text-ink">Version {entry.version} · {RELEASE_WORDS[entry.releaseStatus]}
-            {entry.verificationStatus === 'entered_in_error' ? ' · entered in error' : ''}{entry.correctionReason ? ` · ${entry.correctionReason}` : ''}</summary>
-          <div className="px-4 pb-3"><DescriptionList items={[
-            ['Value', <span className={entry.resultType === 'text' ? 'whitespace-pre-line' : undefined}>{`${revisionText(entry)}${entry.unit ? ` ${entry.unit}` : ''} · ${FLAG_WORDS[entry.abnormalFlag]}`}</span>],
-            ['Entered', dateText(entry.enteredAt)],
-            ['Verification', CHECK_WORDS[entry.verificationStatus]],
-            entry.releasedAt ? ['Released', dateText(entry.releasedAt)] : null,
-            entry.referenceRange ? ['Reference range', entry.referenceRange] : null,
-            entry.correctionReason ? ['Reason', entry.correctionReason] : null,
-          ]} />{sameScientist(entry)}</div>
-        </details></li>)}
+        {history.revisions.map(entry => {
+          const withdrawn = gone || withdrawnVersion(entry)
+          if (withdrawn && !showWithdrawn) return <li key={entry.version} className="flex flex-col gap-0.5 rounded-lg px-4 py-3 text-[14px] ring-1 ring-inset ring-line">
+            <span className="font-medium text-ink">Version {entry.version} · {WITHDRAWN}</span>
+            <span className="text-ink-2">Entered {dateText(entry.enteredAt)}{entry.releasedAt ? ` · released ${dateText(entry.releasedAt)}` : ''}</span>
+          </li>
+          return <li key={entry.version}><details className="rounded-lg ring-1 ring-inset ring-line">
+            <summary className="cursor-pointer px-4 py-3 text-[14px] font-medium text-ink">Version {entry.version} · {withdrawn ? WITHDRAWN : RELEASE_WORDS[entry.releaseStatus]}
+              {entry.correctionReason ? ` · ${entry.correctionReason}` : ''}</summary>
+            <div className="px-4 pb-3">
+              {withdrawn ? <p className="m-0 pb-2 text-[14px] font-medium text-danger-ink">{WITHDRAWN}: do not use this value.</p> : null}
+              <DescriptionList items={[
+                ['Value', <span className={entry.resultType === 'text' ? 'whitespace-pre-line' : undefined}>{`${revisionText(entry)}${entry.unit ? ` ${entry.unit}` : ''} · ${FLAG_WORDS[entry.abnormalFlag]}`}</span>],
+                ['Entered', dateText(entry.enteredAt)],
+                withdrawn ? null : ['Verification', CHECK_WORDS[entry.verificationStatus]],
+                entry.releasedAt ? ['Released', dateText(entry.releasedAt)] : null,
+                entry.referenceRange ? ['Reference range', entry.referenceRange] : null,
+                entry.correctionReason ? ['Reason', entry.correctionReason] : null,
+              ]} />{sameScientist(entry)}</div>
+          </details></li>
+        })}
       </ul> : null}
     </div>
   </Card>

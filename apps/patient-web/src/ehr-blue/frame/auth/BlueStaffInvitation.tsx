@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { isHidApiError } from '@hid/http'
 import { PasswordInput } from '@hid/ui'
 import { Alert, Button, buttonClass } from '../../../kasuwa/ui'
-import { useDocumentTitle } from '../../../authSteps'
+import { newPasswordRefusal, passwordLength, useDocumentTitle } from '../../../authSteps'
 import { Turnstile } from '../../../Turnstile'
 import { STAFF_JOIN_PATH, STAFF_SIGN_IN_PATH, staffHostForInvitation, staffPagesOrigin } from '../../../productHostname'
 import { OpenStaffPage, sameStaffPageOn } from '../../../staffSignIn'
@@ -146,7 +146,7 @@ function InvitationSteps() {
     event.preventDefault()
     if (busy || !opened) return
     setError(''); setFieldError('')
-    if (password.length < 12) { setFieldError('Choose a password of at least 12 characters.'); return }
+    if (passwordLength(password) < 8) { setFieldError('Choose a password of at least 8 characters.'); return }
     if (password !== confirm) { setFieldError('The two passwords don’t match.'); return }
     setBusy(true)
     try {
@@ -154,9 +154,12 @@ function InvitationSteps() {
       setAccepted({ facilityName: done.facilityName || opened.facilityName, roleCode: done.roleCode || opened.roleCode })
       setPassword(''); setConfirm('')
     } catch (caught) {
+      // The password itself was refused: what was typed stays, to be changed.
+      const refusal = newPasswordRefusal(caught, password)
+      if (refusal) { setFieldError(refusal); return }
       setPassword(''); setConfirm('')
       if (isHidApiError(caught) && caught.code === 'STAFF_INVITATION_SESSION_INVALID') setOpened(null)
-      if (isHidApiError(caught) && caught.code === 'VALIDATION_FAILED') setFieldError('Choose a password of 12 to 256 characters.')
+      if (isHidApiError(caught) && caught.code === 'VALIDATION_FAILED') setFieldError('Choose a password of 8 to 256 characters.')
       else setError(joinProblemText(caught, opened.facilityName))
     } finally { setBusy(false) }
   }
@@ -282,20 +285,20 @@ function Opened({ opened, link, busy, password, confirm, onPassword, onConfirm, 
         <FocusedHeading id="blue-invitation-opened-title">{dormant ? 'Set a new password' : 'Choose a password'}</FocusedHeading>
         {intro}
         <p id="blue-invitation-password-hint" className={NOTE}>{dormant
-          ? `Your Health ID staff account ${opened.email} isn’t active at any facility now. Choose a new password of at least 12 `
+          ? `Your Health ID staff account ${opened.email} isn’t active at any facility now. Choose a new password of at least 8 `
             + `characters to use it at ${opened.facilityName}. Your old password will stop working.`
-          : `Your Health ID staff account will use ${opened.email}. Choose a password of at least 12 characters.`}</p>
+          : `Your Health ID staff account will use ${opened.email}. Choose a password of at least 8 characters.`}</p>
         {/* Lets a password manager save the new password with its email. */}
         <input type="email" hidden readOnly autoComplete="username" value={opened.email} />
         <div className="auth-field-label">
           <label htmlFor="blue-invitation-password">Password</label>
-          <PasswordInput appearance="plain" id="blue-invitation-password" autoComplete="new-password" minLength={12} maxLength={256} value={password}
+          <PasswordInput appearance="plain" id="blue-invitation-password" autoComplete="new-password" minLength={8} maxLength={256} value={password}
             aria-describedby="blue-invitation-password-hint" onChange={event => onPassword(event.target.value)} />
         </div>
         <div className="auth-field-label">
           <label htmlFor="blue-invitation-confirm">Confirm password</label>
           <PasswordInput appearance="plain" id="blue-invitation-confirm" toggleLabel="Show confirmed password" autoComplete="new-password"
-            minLength={12} maxLength={256} value={confirm} onChange={event => onConfirm(event.target.value)} />
+            minLength={8} maxLength={256} value={confirm} onChange={event => onConfirm(event.target.value)} />
         </div>
         {fieldError ? <Alert intent="error" size="sm">{fieldError}</Alert> : null}
         <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy}>{busy ? 'Joining…' : `Join ${opened.facilityName}`}</Button>

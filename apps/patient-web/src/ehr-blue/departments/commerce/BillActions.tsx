@@ -6,6 +6,7 @@ import { ConfirmSheet, ClosedSheet } from '../../../kasuwa/parts'
 import { Alert, Button, Field, Input, Select, Textarea, cx } from '../../../kasuwa/ui'
 import { useToast } from '../../../kasuwa/toast'
 import { useFocusById } from '../../../staff/focus'
+import { wholeNumber } from '../../../typedNumber'
 import { useDeptAccess } from '../parts/access'
 import {
   BILL_LINE_WORDS, commerce, dayTills, KIND_LABEL, METHOD_LABEL, billName, lineHoldsCover, voidTakesTill,
@@ -310,7 +311,7 @@ function ActionSheet({ bill, sheet, tills, hmos = [], onStale, onSettingsStale, 
   const reasonError = needsReason && (reason.trim().length < REASON_MIN || reason.trim().length > reasonMax)
     ? `Say why, in ${REASON_MIN} to ${reasonMax} characters.` : null
   const reasonShown = (tried ? reasonError : null) ?? (refused === 'reason' ? NOT_ACCEPTED : null)
-  const count = Number(quantity)
+  const count = wholeNumber(quantity)
   const lineError = sheet.kind === 'add-line' ? !item ? 'Choose an item from the price list.'
     : !Number.isInteger(count) || count < 1 || count > LIMITS.saleQuantity ? 'Type how many, a whole number from 1 to 10,000.' : null : null
   // With a day per till, a cancelled payment (not a waiver) goes in the open day of the till it is given back from.
@@ -525,7 +526,7 @@ export function AddLineFields({ id, kind, start = '', item, onItem, quantity, on
         {items.map(entry => <option key={entry.id} value={entry.id}>{entry.name}{entry.strength ? ` ${entry.strength}` : ''} · {KIND_LABEL[entry.kind]} · {naira(entry.prices.cashKobo)}</option>)}
       </Select> : null}
     {onQuantity ? <Field label="How many" htmlFor={`${ids}-n`}>
-      <Input id={`${ids}-n`} type="number" inputMode="numeric" min={1} max={10000} value={quantity} onChange={event => onQuantity(event.target.value)} />
+      <Input id={`${ids}-n`} type="text" inputMode="numeric" autoComplete="off" value={quantity} onChange={event => onQuantity(event.target.value)} />
     </Field> : null}
     {error ? <p role="alert" className="m-0 text-xs font-medium text-danger-ink">{error}</p> : null}
   </>

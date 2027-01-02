@@ -130,7 +130,7 @@ function statusesSaying() {
 }
 
 function fillDispensing(item: HTMLElement, values: { quantity?: string; unit?: string; reason?: string }) {
-  if (values.quantity !== undefined) fireEvent.change(within(item).getByRole('spinbutton', { name: 'Quantity dispensed' }), { target: { value: values.quantity } })
+  if (values.quantity !== undefined) fireEvent.change(within(item).getByRole('textbox', { name: 'Quantity dispensed' }), { target: { value: values.quantity } })
   if (values.unit !== undefined) fireEvent.change(within(item).getByRole('textbox', { name: 'Unit' }), { target: { value: values.unit } })
   if (values.reason !== undefined) fireEvent.change(within(item).getByRole('textbox', { name: 'Reason' }), { target: { value: values.reason } })
 }
@@ -515,12 +515,12 @@ describe('full dispensing', () => {
     const open = await findItem(AMOXICILLIN)
     expect(within(open).getByRole('button', { name: 'Record full dispensing' })).toBeTruthy()
     expect((within(open).getByRole('textbox', { name: 'Unit' }) as HTMLInputElement).value).toBe('capsule')
-    expect((within(open).getByRole('spinbutton', { name: 'Quantity dispensed' }) as HTMLInputElement).value).toBe('')
+    expect((within(open).getByRole('textbox', { name: 'Quantity dispensed' }) as HTMLInputElement).value).toBe('')
 
     for (const medication of [METFORMIN, SALBUTAMOL]) {
       const done = await findItem(medication)
       expect(within(done).queryByRole('button', { name: 'Record full dispensing' })).toBeNull()
-      expect(within(done).queryByRole('spinbutton', { name: 'Quantity dispensed' })).toBeNull()
+      expect(within(done).queryByRole('textbox', { name: 'Quantity dispensed' })).toBeNull()
     }
   })
 
@@ -594,17 +594,28 @@ describe('full dispensing', () => {
     const item = await findItem(AMOXICILLIN)
 
     fillDispensing(item, { quantity, reason: 'Full course dispensed at counter' })
-    // Submit the form directly: the input's min attribute would stop a browser
-    // first, and this checks the page's own guard behind it.
     const form = within(item).getByRole('button', { name: 'Record full dispensing' }).closest('form')
     if (!form) throw new Error('Dispensing form not found')
     fireEvent.submit(form)
 
-    expect(refusal(within(item).getByRole('spinbutton', { name: 'Quantity dispensed' }))).toBe('Enter a positive quantity and unit.')
+    expect(refusal(within(item).getByRole('textbox', { name: 'Quantity dispensed' }))).toBe('Enter a number above 0.')
     expect(confirmation(item)).toBe('')
     expect(within(item).getByRole('button', { name: 'Record full dispensing' }).hasAttribute('disabled')).toBe(false)
     expect(api.dispense).not.toHaveBeenCalled()
     expect(api.pharmacyWorkItems).toHaveBeenCalledTimes(1)
+  })
+
+  it('records 2.5 where 2,5 was typed, and refuses 1,250, which can be read in two ways', async () => {
+    render(<Pharmacy />)
+    const item = await findItem(AMOXICILLIN)
+    fillDispensing(item, { quantity: '1,250', reason: 'Full course dispensed at counter' })
+    fireEvent.click(within(item).getByRole('button', { name: 'Record full dispensing' }))
+    expect(refusal(within(item).getByRole('textbox', { name: 'Quantity dispensed' }))).toBe('Use a point for decimals, like 2.5, and no comma for thousands, like 1000.')
+    expect(api.dispense).not.toHaveBeenCalled()
+    fillDispensing(item, { quantity: '2,5' })
+    fireEvent.click(within(item).getByRole('button', { name: 'Record full dispensing' }))
+    await waitFor(() => expect(api.dispense).toHaveBeenCalledTimes(1))
+    expect(api.dispense.mock.calls[0]![2]).toBe(2.5)
   })
 
   it('rejects a blank unit without calling the API', async () => {
@@ -744,7 +755,7 @@ describe('full dispensing', () => {
     const item = await findItem(AMOXICILLIN)
     expect(within(item).getByText('Accepted')).toBeTruthy()
     expect(within(item).queryByRole('button', { name: 'Record full dispensing' })).toBeNull()
-    expect(within(item).queryByRole('spinbutton', { name: 'Quantity dispensed' })).toBeNull()
+    expect(within(item).queryByRole('textbox', { name: 'Quantity dispensed' })).toBeNull()
     expect(within(item).queryByRole('textbox', { name: 'Reason' })).toBeNull()
     // Positive control: the same render still offers reversal where it applies.
     expect(within(await findItem(METFORMIN)).getByRole('button', { name: 'Reverse dispensing' })).toBeTruthy()
@@ -952,7 +963,7 @@ describe('dispensing reversal', () => {
     expect(within(item).queryByRole('button', { name: 'Record full dispensing' })).toBeNull()
     expect(within(item).queryByRole('button', { name: 'Reverse dispensing' })).toBeNull()
     expect(within(item).queryByRole('textbox')).toBeNull()
-    expect(within(item).queryByRole('spinbutton')).toBeNull()
+    expect(within(item).queryByRole('textbox', { name: 'Quantity dispensed' })).toBeNull()
     // Positive controls: with the same permissions the other items offer their forms.
     expect(within(await findItem(AMOXICILLIN)).getByRole('button', { name: 'Record full dispensing' })).toBeTruthy()
     expect(within(await findItem(METFORMIN)).getByRole('button', { name: 'Reverse dispensing' })).toBeTruthy()

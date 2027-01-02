@@ -181,8 +181,10 @@ const CONTROL = /[\u0000-\u001F\u007F-\u009F]/g
 
 /** A one-line value as typed, without control characters (a tab or a pasted line break becomes a space). */
 export const oneLine = (value: string): string => value.replace(/[\t\r\n]+/g, ' ').replace(CONTROL, '')
-/** A text area's value as typed: line breaks kept as newlines, a tab a space, other control characters dropped. */
-export const multiLine = (value: string): string => value.replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(CONTROL_BUT_NEWLINE, '')
+/** A text with each of its line breaks as one that the page shows. */
+export const withLines = (text: string): string => text.replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n')
+/** A text area's value as typed: every sign that breaks a line a newline, a tab a space, other control characters dropped. */
+export const multiLine = (value: string): string => withLines(value).replace(/\t/g, ' ').replace(CONTROL_BUT_NEWLINE, '')
 /** What is sent for a field: its text trimmed, or null when nothing is left. */
 export const sentText = (value: string): string | null => value.trim() === '' ? null : value.trim()
 
@@ -190,9 +192,18 @@ export const sentText = (value: string): string | null => value.trim() === '' ? 
  * What says that there is nothing, as somebody answers a question about their health (Lane D's list, and "NA"), or a text
  * without a single letter ("-", "?").
  */
-const SAYS_NOTHING = new Set(['none', 'nil', 'no', 'nothing', 'nkda', 'nka', 'n/a', 'na', 'not applicable', 'unknown', 'not known', 'none known', 'no allergy',
+export const SAYS_NOTHING = new Set(['none', 'nil', 'no', 'nothing', 'nkda', 'nka', 'n/a', 'na', 'not applicable', 'unknown', 'not known', 'none known', 'no allergy',
   'no allergies', 'no known allergy', 'no known allergies', 'no known drug allergy', 'no known drug allergies', 'no allergies known'])
-export const saysSomething = (text: string) => /\p{L}/u.test(text) && !SAYS_NOTHING.has(text.trim().replace(/\s*\.+$/, '').replace(/\s+/g, ' ').toLowerCase())
+export const answer = (text: string) => text.trim().replace(/\s*\.+$/, '').replace(/\s+/g, ' ').toLowerCase()
+export const saysSomething = (text: string) => /\p{L}/u.test(text) && !SAYS_NOTHING.has(answer(text))
+
+/** What somebody answers who doesn't know their blood group or genotype. Of an allergy it is something to be told. */
+const NOT_KNOWN = new Set(['dont know', 'i dont know', 'not sure'])
+/** The same for an old blood group or genotype, where a digit or a plus says something too: "0+", with a zero. */
+export const saysFact = (text: string) => /[\p{L}\p{N}+]/u.test(text) && !SAYS_NOTHING.has(answer(text)) && !NOT_KNOWN.has(answer(text).replace(/['’]/g, ''))
+
+/** Whether anything in it can be seen: not only spaces, characters that show nothing, or one of the letters and signs that are blank. */
+export const hasVisible = (text: string) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(text.replace(/[\u115F\u1160\u2800\u3164\uFFA0]/g, ''))
 
 /**
  * A blood group hid-1.0 kept as free text ("O+", "o positive", "AB -ve", "O Rhesus negative", "Group O-positive"), as one of the choices, or null when it is

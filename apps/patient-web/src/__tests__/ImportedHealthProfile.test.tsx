@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import { parseImportedHealthProfile } from '../importedRecords'
+import { saysNoAllergy } from '../oldTextsThatSayNone'
+import { allergiesOnFront, mayReadAsNone } from '../firstAllergy'
 import { ProfilePage } from '../routes/Portal'
 import { json, openSection, problem, profile, renderPortal, sectionToggle, type Handler } from './portalHarness'
 
@@ -83,8 +85,58 @@ describe('reading the hid-1.0 health details', () => {
 
   it('shows any other form as it is written, as clinicians see it, so that nothing is dropped', () => {
     expect(parseImportedHealthProfile({ content: { allergies: ['Dust', { name: 'Penicillin' }, 7], genotype: 5, medical_notes: { note: 'Asthma' }, chronic_conditions: null } }))
-      .toEqual({ content: { allergies: 'Dust, {"name":"Penicillin"}, 7', genotype: '5', medical_notes: '{"note":"Asthma"}' }, updatedAt: null })
-    expect(parseImportedHealthProfile({ content: { allergies: {}, current_medications: [[]] } })).toBeNull()
+      .toEqual({ content: { allergies: 'Dust, Penicillin, 7', genotype: '5', medical_notes: '{"note":"Asthma"}' }, updatedAt: null })
+    expect(parseImportedHealthProfile({ content: { chronic_conditions: {}, current_medications: [[]] } })).toBeNull()
+  })
+
+  const allergies = (kept: unknown) => parseImportedHealthProfile({ content: { allergies: kept } })?.content.allergies ?? null
+
+  it.each([
+    [{ name: ' Penicillin ' }, 'Penicillin'], [[{ name: 'Penicillin' }, { name: 'Latex' }], 'Penicillin, Latex'], [[{ name: 'None' }], 'None'],
+    // Left out only beside others: alone, a blank card would say that there is no allergy.
+    [[{}, { name: ' \u200b' }, { name: null }, 'Latex'], 'Latex'], [{}, '{}'], [[{ name: '' }], '{"name":""}'], [[{}, null, {}], '{}, {}'],
+  ])('names an allergy kept as an object by its name, where that is all it holds: %j', (kept, shown) => { expect(allergies(kept)).toBe(shown) })
+
+  it.each([
+    [{ drug: ['Penicillin'], food: 'None' }, '{"drug":["Penicillin"],"food":"None"}'], [[{ code: 91936005, reaction: 'None' }], '[{"code":91936005,"reaction":"None"}]'.slice(1, -1)],
+    [{ Penicillin: 'rash' }, '{"Penicillin":"rash"}'], [{ Penicillin: true, note: 'severe' }, '{"Penicillin":true,"note":"severe"}'],
+    [[{ name: 'Other', other: 'Latex' }], '{"name":"Other","other":"Latex"}'], [[{ substances: ['Penicillin', 'Latex'] }, 'Eggs'], '{"substances":["Penicillin","Latex"]}, Eggs'],
+    [[{ name: '102' }, { name: '🥜' }, 'Latex'], '102, 🥜, Latex'], [[{ name: ['Penicillin'] }], '{"name":["Penicillin"]}'], [[{ name: 'None', reaction: '' }], '{"name":"None","reaction":""}'],
+    [[{ Name: 'Penicillin' }], '{"Name":"Penicillin"}'], [['Eggs', ['Latex']], 'Eggs, ["Latex"]'],
+  ])('shows every other object whole, as it is written: %j', (kept, shown) => { expect(allergies(kept)).toBe(shown) })
+
+  it('loses no allergy and makes none of it a “none”, whatever form an old account kept them in', () => {
+    let seed = 20261231
+    const next = (below: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor(seed / 2 ** 32 * below) }
+    const TEXTS = ['Penicillin', 'none', 'None', 'No known allergies', 'no', 'Latex', 'eggs, milk', 'Cow’s milk', 'say "nuts"', 'two\nlines', 'Unknown', '', ' ', '\u200b', '-', '102', '🥜', 'Ìrẹsì', 'null']
+    const KEYS = ['name', 'name', 'name', 'reaction', 'drug', 'food', 'Septrin', 'Name', '']
+    const text = () => TEXTS[next(TEXTS.length)]!
+    const value = (depth: number): unknown => {
+      const kind = next(depth > 0 ? 8 : 5)
+      if (kind < 3) return text()
+      if (kind === 3) return [null, true, false, 0, 7][next(5)]
+      if (kind === 4) return { name: text() }
+      if (kind < 7) return Object.fromEntries(Array.from({ length: next(4) }, () => [KEYS[next(KEYS.length)]!, value(depth - 1)]))
+      return Array.from({ length: next(4) }, () => value(depth - 1))
+    }
+    /** Every text kept, and what the keys say where they are more than a name alone. */
+    const texts = (kept: unknown): string[] => typeof kept === 'string' ? [kept] : Array.isArray(kept) ? kept.flatMap(texts)
+      : kept && typeof kept === 'object' ? [...(Object.keys(kept).join() === 'name' ? [] : Object.keys(kept)), ...Object.values(kept).flatMap(texts)] : []
+    const letters = (one: string) => /\p{L}/u.test(one)
+    let shownWhole = 0, none = 0
+    for (let run = 0; run < 5_000; run += 1) {
+      const kept = value(3), said = texts(kept).filter(letters), shown = allergies(kept)
+      for (const one of said) expect([kept, shown], one).toEqual([kept, expect.stringMatching(new RegExp([one.trim(), JSON.stringify(one).slice(1, -1)].map(form => form.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'u'))])
+      const allSayNone = said.every(saysNoAllergy)
+      if (shown === null || saysNoAllergy(shown)) { none += 1; expect([kept, shown, allSayNone]).toEqual([kept, shown, true]) }
+      else shownWhole += 1
+      // The front, too: what it prints of it is never a "none" unless that is all that was kept.
+      const front = shown === null ? null : allergiesOnFront(shown)
+      if (front && !allSayNone) expect([kept, front.first, saysNoAllergy(front.first) || mayReadAsNone(front.first)]).toEqual([kept, front.first, false])
+      if (shown && /[{[]/.test(shown)) expect([kept, front]).toEqual([kept, null])
+      if (front) expect([kept, front.first]).toEqual([kept, expect.not.stringMatching(/^(?:true|false)$/i)])
+    }
+    expect(Math.min(shownWhole, none)).toBeGreaterThan(500)
   })
 
   it('is null when there is nothing to show, or the answer cannot be read', () => {

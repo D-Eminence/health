@@ -101,12 +101,14 @@ export function PageState({ loading, error, hasData, onRetry, retryLabel = 'Try 
  * Before a consequential action: what it acts on (`subject`, e.g. the patient banner or the facility), what will happen
  * (`effect`), and how to undo it (`undo`, or that it can't be). Destructive actions are red. Cancel is as easy as confirm.
  */
-export function ConfirmSheet({ open, onClose, title, subject, effect, undo, confirmLabel, destructive = false, busy = false, onConfirm, children }: {
+export function ConfirmSheet({ open, onClose, title, subject, effect, undo, confirmLabel, closeLabel = 'Cancel', destructive = false, busy = false, onConfirm, children }: {
   open: boolean; onClose: () => void; title: string; subject?: ReactNode; effect: ReactNode; undo?: ReactNode
-  confirmLabel: string; destructive?: boolean; busy?: boolean; onConfirm: () => void; children?: ReactNode
+  confirmLabel: string
+  /** Another word than "Cancel", where what is confirmed is itself to cancel something. */
+  closeLabel?: string; destructive?: boolean; busy?: boolean; onConfirm: () => void; children?: ReactNode
 }) {
   return <Modal open={open} onClose={() => { if (!busy) onClose() }} title={title} size="sm"
-    footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button>
+    footer={<><Button onClick={onClose} disabled={busy}>{closeLabel}</Button>
       <Button variant={destructive ? 'destructive' : 'primary'} loading={busy} disabled={busy} onClick={onConfirm}>{confirmLabel}</Button></>}>
     <div className="flex flex-col gap-4">
       {subject}

@@ -12,10 +12,12 @@ export function ignorePressesBehind() {
     event.preventDefault()
     event.stopPropagation()
   }
+  // Taken now: a test's window has lost it by the time the timer ends.
+  const stop = window.removeEventListener.bind(window)
   window.addEventListener('mousedown', ignore, true)
   window.addEventListener('click', ignore, true)
   setTimeout(() => {
-    window.removeEventListener('mousedown', ignore, true)
-    window.removeEventListener('click', ignore, true)
+    stop('mousedown', ignore, true)
+    stop('click', ignore, true)
   }, DOUBLE_TAP_MS)
 }

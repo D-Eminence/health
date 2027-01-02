@@ -139,11 +139,11 @@ describe('provider enrollment', () => {
     ['lab.healthidentitydirectory.com', ['Laboratory'], ['laboratory'],
       'Registering a hospital or clinic? Use Health ID EHR. Registering a pharmacy? Use Health ID Pharmacy.'],
     ['pharmacy.healthidentitydirectory.com', ['Pharmacy'], ['pharmacy'],
-      'Registering a hospital or clinic? Use Health ID EHR. Registering a laboratory? Use Health ID Laboratory.'],
+      'Registering a hospital or clinic? Use Health ID EHR. Registering a laboratory? Use Health ID Lab.'],
     ['ehr.healthidentitydirectory.com', ['Hospital', 'Clinic', 'Other healthcare provider'], ['ehr'],
-      'Registering a laboratory? Use Health ID Laboratory. Registering a pharmacy? Use Health ID Pharmacy.'],
+      'Registering a laboratory? Use Health ID Lab. Registering a pharmacy? Use Health ID Pharmacy.'],
     ['migrate.healthidentitydirectory.com', ['Hospital', 'Clinic', 'Other healthcare provider'], ['migrate'],
-      'Registering a laboratory? Use Health ID Laboratory. Registering a pharmacy? Use Health ID Pharmacy.'],
+      'Registering a laboratory? Use Health ID Lab. Registering a pharmacy? Use Health ID Pharmacy.'],
   ])('on %s, offers %o with %o only, and names the other sites', (hostname, types, products, others) => {
     vi.stubGlobal('location', { ...window.location, hostname, replace: vi.fn() })
     open()
@@ -206,7 +206,7 @@ describe('provider enrollment', () => {
       + 'reviewed by our team before activation.')).toBeTruthy()
   })
 
-  it('verifies the six-digit code, then activates with a password of at least 12 characters', async () => {
+  it('verifies the six-digit code, then activates with a password of at least 8 characters', async () => {
     const reload = vi.fn()
     // An Identity before hid-system #71 signs the administrator in at activation, so the page reloads into the workspace.
     vi.stubGlobal('location', { ...window.location, hostname: 'localhost', reload })
@@ -228,13 +228,13 @@ describe('provider enrollment', () => {
     // It can be shown (@hid/ui PasswordInput), and the step's hint describes it.
     expect(screen.getByRole('button', { name: 'Show password', pressed: false }).getAttribute('aria-controls')).toBe(password.id)
     expect(password.getAttribute('aria-describedby')).toBe('provider-password-hint')
-    fireEvent.change(password, { target: { value: 'short-pass' } })
+    fireEvent.change(password, { target: { value: '7 chars' } })
     expect((screen.getByRole('button', { name: 'Create provider account' }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.change(password, { target: { value: 'a-long-enough-password' } })
+    fireEvent.change(password, { target: { value: '8 chars.' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create provider account' }))
 
     expect(await screen.findByRole('heading', { name: 'Provider workspace' })).toBeTruthy()
-    expect(api.activate).toHaveBeenCalledWith('a-long-enough-password')
+    expect(api.activate).toHaveBeenCalledWith('8 chars.')
     // The browser holds the session the activation answered with: the other tabs are told.
     expect(TabChannel.posted).toEqual([TOLD])
     expect(TabChannel.open.size).toBe(0)
@@ -487,7 +487,7 @@ describe('facility self sign-up on Novu (P4)', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: 'Email verification code' }), { target: { value: '123456' } })
     fireEvent.click(screen.getByRole('button', { name: 'Verify email' }))
     expect((await screen.findByLabelText('Password')).getAttribute('aria-describedby')).toBe('provider-password-hint')
-    expect(document.getElementById('provider-password-hint')?.textContent).toBe('Choose a password of at least 12 characters. '
+    expect(document.getElementById('provider-password-hint')?.textContent).toBe('Choose a password of at least 8 characters. '
       + 'You’ll use it with ada@example.test to sign in. Once your account is created, you go straight into the Provider Portal '
       + 'as your facility’s administrator.')
     expect(screen.queryByText(/authenticator/i)).toBeNull()
@@ -496,6 +496,26 @@ describe('facility self sign-up on Novu (P4)', () => {
     const username = document.querySelector('input[autocomplete="username"]') as HTMLInputElement
     expect(username.value).toBe('ada@example.test')
     expect(username.hidden).toBe(true)
+  })
+
+  it.each([
+    ['a very common password', 'PASSWORD_TOO_COMMON', 'This password is too easy to guess. Choose another one.'],
+    ['a password of 9 characters that can’t be taken just now', 'VALIDATION_FAILED', 'This password couldn’t be taken right now. Try a longer one, with 12 characters or more, or try again later.'],
+  ])('says %s at its field, and creates the account with another one', async (_what, code, words) => {
+    api.activate.mockRejectedValueOnce(new HidApiError(400, 'x', { code }))
+    await toPassword()
+    const password = screen.getByLabelText('Password')
+    fireEvent.change(password, { target: { value: 'password1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create provider account' }))
+    const refusal = await screen.findByText(words)
+    expect(password.getAttribute('aria-describedby')?.split(' ')).toContain(refusal.id)
+    expect(password.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(password)
+    expect((password as HTMLInputElement).value).toBe('password1')
+    fireEvent.change(password, { target: { value: 'yellow kettle by the window' } })
+    expect(screen.queryByText(words)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Create provider account' }))
+    await waitFor(() => expect(api.activate).toHaveBeenLastCalledWith('yellow kettle by the window'))
   })
 
   // P4b: what opens depends on the facility's type, once Health ID support has checked it; a laboratory's and a
@@ -607,6 +627,23 @@ describe('facility self sign-up on Novu (P4)', () => {
     expect(await screen.findByRole('heading', { name: 'Provider workspace' })).toBeTruthy()
     expect(reload).toHaveBeenCalledTimes(1)
     expect(TabChannel.posted).toEqual([TOLD])
+  })
+
+  it('says to sign in, never that they are signed in, when the facility is set up and only the first sign-in failed', async () => {
+    api.activate.mockResolvedValueOnce({ activated: true, organizationId: 'org-1', facilityId: 'facility-1', accountId: 'account-1', signedIn: false })
+    await toPassword()
+    vi.stubGlobal('location', { ...window.location, hostname: 'ehr.healthidentitydirectory.com', reload: vi.fn(), replace: vi.fn() })
+    createAccount()
+
+    const heading = await screen.findByRole('heading', { name: 'Your facility is set up' })
+    await waitFor(() => expect(document.activeElement).toBe(heading))
+    expect(screen.getByText('Sign in to the Provider Portal with ada@example.test and the password you just chose. If it doesn’t let you in, wait 15 minutes, then try again.')).toBeTruthy()
+    expect(screen.getByText(ORGANIZATION_TYPE_NOTES.hospital)).toBeTruthy()
+    expect(screen.queryByText(/You’re signed in/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Continue to the Provider Portal' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Sign in to the Provider Portal' })).toBeTruthy()
+    // No session came: the other tabs have nothing to ask about.
+    expect(TabChannel.posted).toEqual([])
   })
 
   it('outside production, says to sign in to the Provider Portal next time, and gives a laboratory its own note', async () => {
@@ -1848,7 +1885,7 @@ describe('provider enrollment opened on a site that serves no staff pages', () =
   it.each([
     ['admin.healthidentitydirectory.com', '/provider/enroll', 'https://ehr.healthidentitydirectory.com/provider/enroll', 'Health ID EHR'],
     ['app.healthidentitydirectory.com', '/provider/enroll?product=laboratory',
-      'https://lab.healthidentitydirectory.com/provider/enroll?product=laboratory', 'Health ID Laboratory'],
+      'https://lab.healthidentitydirectory.com/provider/enroll?product=laboratory', 'Health ID Lab'],
     ['admin.staging.healthidentitydirectory.com', '/provider/enroll?product=pharmacy',
       'https://pharmacy.staging.healthidentitydirectory.com/provider/enroll?product=pharmacy', 'Health ID Pharmacy'],
     ['app.healthidentitydirectory.com', '/provider/enroll?product=https://evil.example',

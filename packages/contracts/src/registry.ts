@@ -169,6 +169,9 @@ const OUTREACH_CAMPAIGN_ADMINS = 'Outreach campaign admins (hid-system#222, 0111
  * open" and show nothing else; every sign-up route also answers 423 OUTREACH_ORGANISER_SIGNUP_UNAVAILABLE while the
  * control outreach_organiser_signup_enabled (seeded off) is off.
  */
+/** The answer of a new account whose own first sign-in may fail: the account is made all the same. */
+const SIGNED_IN_OR_NOT = 'With signedIn: true, or absent from an Identity before it; false, with no session, actor or expiresAt, when '
+  + 'only that sign-in could not be completed: they sign in themselves.'
 const OUTREACH_SIGNUP = 'Open sign-up on outreach. (proposed: identity-api outreach organisers); not served by hid-system main (404).'
 /**
  * The same POST on a Novu build (hid-system staging-novu-ci-20261005, "Patient chat safety PR 1", #167): the staging
@@ -628,7 +631,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'direct-care. Body { firstName?, lastName?, dateOfBirth?, healthId?, phone? } (the strong and weak key rule); 200 '
     + '{ mode, outcome: found | no_match | no_such_patient | too_many, reach: everywhere | here, message, patients: [{ matchRef, '
     + 'matchRefExpiresAt, fullName, sex, dateOfBirth, healthIdLast4, ninStatus }] }. 400 PATIENT_SEARCH_TOO_BROAD, '
-    + 'PATIENT_SEARCH_PHONE_INVALID, PATIENT_SEARCH_DATE_INVALID; 429 PATIENT_SEARCH_LIMITED; 503 PATIENT_SEARCH_UNAVAILABLE.')),
+    + 'PATIENT_SEARCH_PHONE_INVALID, PATIENT_SEARCH_DATE_INVALID; 429 PATIENT_SEARCH_LIMITED, '
+    + 'PATIENT_SEARCH_HEALTH_ID_LIMITED; 503 PATIENT_SEARCH_UNAVAILABLE.')),
   proposed(r('identity.patientEmergencySearch','identity','/api/v1/identity/patient-search/emergency',P,false,
     one('POST','identity.break-glass.write'),
     'Release A (0132, ID-3b) on hid-system staging-novu-ci-20261005; not served by hid-system main. X-Facility-ID, '
@@ -831,7 +835,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + `ORGANIZATION_COMPLETION_SESSION_INVALID without a live, ready session. ${SELF_SIGN_UP_CLOSED}`)),
   r('enrollment.providerActivate','enrollment','/api/v1/identity/provider-enrollments/activate',P,true,undefined,
     'Accountless; uses the enrollment cookie. On Novu it signs the administrator in: the session cookies and '
-    + `{ activated, organizationId, facilityId, accountId, actor, expiresAt }. ${SELF_SIGN_UP_CLOSED} `
+    + `{ activated, organizationId, facilityId, accountId, actor, expiresAt }. ${SIGNED_IN_OR_NOT} ${SELF_SIGN_UP_CLOSED} `
     + 'On hid-system main since #71 it returns an MFA status, not a session. On Novu since P4b the administrator '
     + 'holds org_admin_awaiting_review until support\'s review, and the actor\'s facility carries selfService '
     + "{ review: 'pending', organizationType }."),
@@ -851,9 +855,9 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'STAFF_INVITATION_RATE_LIMITED, 410 STAFF_INVITATION_SUPERSEDED, _EXPIRED or _WITHDRAWN, 409 '
     + `STAFF_INVITATION_ALREADY_ACCEPTED. ${STAFF_INVITATIONS_CLOSED}`)),
   proposed(r('enrollment.staffInvitationAccept','enrollment','/api/v1/identity/staff-invitations/accept',P,true,undefined,
-    `${STAFF_P4B_NOVU} Accountless; Origin and the hid_staff_invitation cookie that open sets. Body { password } (12 to `
+    `${STAFF_P4B_NOVU} Accountless; Origin and the hid_staff_invitation cookie that open sets. Body { password } (8 to `
     + '256). 200 { accepted: true, facilityName, roleCode }: the cookie cleared and no session cookie; the person signs '
-    + 'in on their role\'s host. 401 STAFF_INVITATION_SESSION_INVALID, 410 _EXPIRED or _WITHDRAWN, 409 _ACCOUNT_EXISTS, '
+    + 'in on their role\'s host. 400 PASSWORD_TOO_COMMON, 401 STAFF_INVITATION_SESSION_INVALID, 410 _EXPIRED or _WITHDRAWN, 409 _ACCOUNT_EXISTS, '
     + `_ACCOUNT_CHANGED, _PATIENT_ACCOUNT or _ACCOUNT_UNAVAILABLE. ${STAFF_INVITATIONS_CLOSED}`)),
   // Clinician self sign-up and its status page (hid-system ADR-066, branch
   // claude/clinician-self-signup at fa58e2b, re-checked at 9e981e4, and P3's
@@ -1276,14 +1280,38 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   // Any one of pharmacy.walk-in.create, lab.walk-in.create or billing.catalogue.manage (permissions here are all-required).
   proposed(r('files.orderPhotos','files','/api/v1/files/order-photos',P,false,undefined,
     `${POINT_OF_CARE} Multipart, one image (field "file"), max 10 MB; answers { fileId }. Needs pharmacy.walk-in.create, `
-    + 'lab.walk-in.create or billing.catalogue.manage.')),
+    + 'lab.walk-in.create or billing.catalogue.manage. The laboratory\'s New request sends none.')),
 
+  // `?accessionNumber=` finds one request by its sample number, of any age; a backend without it answers its whole list.
   r('lab.workItems','lab','/api/v1/lab/work-items',G,false,one('GET','lab.work-item.read'),WORK_LISTS_P4C),
   r('lab.workItem','lab','/api/v1/lab/work-items/:workItemId',G,false,one('GET','lab.work-item.read')),
-  // Point of care (docs/POINT_OF_CARE_SPEC.md): walk-in requests and results sent to outside doctors. Proposed; 404 until served.
-  proposed(r('lab.walkInRequests','lab','/api/v1/lab/walk-in-requests',P,false,one('POST','lab.walk-in.create'),POINT_OF_CARE)),
-  proposed(r('lab.resultShares','lab','/api/v1/lab/accessions/:accessionId/result-shares',P,false,one('POST','lab.result.share'),
-    `${POINT_OF_CARE} Body { email }; answers { shareId, sentTo, expiresAt }.`)),
+  // Point of care (docs/POINT_OF_CARE_SPEC.md): people who walk in to a laboratory. Proposed; 404 until served.
+  proposed(r('lab.walkInTests','lab','/api/v1/lab/walk-in-tests',G,false,one('GET','lab.walk-in.create'),
+    `${POINT_OF_CARE} ?q= a test's name. What the laboratory takes at its counter, each with its price and its rules.`)),
+  proposed(r('lab.walkInRequests','lab','/api/v1/lab/walk-in-requests',P,false,one('POST','lab.walk-in.create'),
+    `${POINT_OF_CARE} One request with its tests, what the patient agreed to and its bill, all saved or nothing.`)),
+  proposed(r('lab.walkInRequest','lab','/api/v1/lab/walk-in-requests/:requestId',G,false,one('GET','lab.work-item.read'),
+    `${POINT_OF_CARE} One request with how to reach the patient, and each of its tests with its sample.`)),
+  proposed(r('lab.walkInSearch','lab','/api/v1/lab/walk-in-requests/search',P,false,one('POST','lab.work-item.read'),
+    `${POINT_OF_CARE} Requests by their number, a phone number or a name, however old. What is looked for is in the body, never in the address.`)),
+  proposed(r('lab.walkInDetails','lab','/api/v1/lab/walk-in-requests/:requestId/details',P,false,one('POST','lab.walk-in.create'),
+    `${POINT_OF_CARE} What was written down wrongly about the same person, or what they agreed to now.`)),
+  proposed(r('lab.walkInCancel','lab','/api/v1/lab/walk-in-requests/:requestId/cancel',P,false,one('POST','lab.walk-in.create'),
+    `${POINT_OF_CARE} Tests that won't be done: off the bill before their sample is taken, and on it after.`)),
+  proposed(r('lab.walkInCollect','lab','/api/v1/lab/walk-in-requests/:requestId/collect',P,false,one('POST','lab.specimen.collect'),
+    `${POINT_OF_CARE} The samples of the tests named, taken in one press, also a new one where the last can't be used. All saved or none.`)),
+  proposed(r('lab.walkInSampleNoGood','lab','/api/v1/lab/walk-in-requests/:requestId/sample-no-good',P,false,one('POST','lab.specimen.reject'),
+    `${POINT_OF_CARE} A sample that was taken can't be used: its tests wait for a new one.`)),
+  proposed(r('lab.walkInSwapAnswers','lab','/api/v1/lab/walk-in-requests/:requestId/swap-answers',P,false,one('POST','lab.walk-in.create'),
+    `${POINT_OF_CARE} Whether a sample could be someone else's, and of which other requests: their results wait until that is settled.`)),
+  proposed(r('lab.criticalCalls','lab','/api/v1/lab/critical-calls',G,false,one('GET','lab.result.enter'),
+    `${POINT_OF_CARE} Whom the laboratory must still call about a test, in the order to work through.`)),
+  proposed(r('lab.walkInContacts','lab','/api/v1/lab/walk-in-requests/:requestId/contacts',P,false,one('POST','lab.result.enter'),
+    `${POINT_OF_CARE} One call, try or message about a request, or a call handed on to a colleague.`)),
+  proposed(r('lab.walkInHandOvers','lab','/api/v1/lab/walk-in-requests/:requestId/hand-overs',P,false,one('POST','lab.result.share'),
+    `${POINT_OF_CARE} One result given out on paper or as a file, or several on one paper: who took it is written down, and the answer is what to print.`)),
+  proposed(r('lab.walkInWrongAddress','lab','/api/v1/lab/walk-in-requests/:requestId/hand-overs/:handOverId/wrong-address',P,false,one('POST','lab.result.share'),
+    `${POINT_OF_CARE} A file went to a wrong number or address.`)),
   r('lab.imports','lab','/api/v1/lab/imports',P,false,one('POST','lab.import.write')),
   r('lab.import','lab','/api/v1/lab/imports/:importId',G,false,one('GET','lab.import.read')),
   // A patient's imported Lab evidence (hid-system Session B, branch claude/ecstatic-ramanujan-q4i1eo-lab-patient-imports;
@@ -1309,6 +1337,11 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'LAB_RESULT_SECOND_CHECK_REQUIRED, LAB_RESULT_SELF_CHECK_REASON_REQUIRED, LAB_RESULT_SELF_CHECK_NOT_YOURS; 400 '
     + 'LAB_RESULT_SELF_CHECK_REASON_INVALID.'),
   r('lab.releaseResult','lab','/api/v1/lab/results/:resultId/release',P,false,one('POST','lab.result.release')),
+  // A laboratory withdraws its own result, checked or not, released or not. The permission is an old one; the route is new.
+  proposed(r('lab.withdrawResult','lab','/api/v1/lab/results/:resultId/withdraw',P,false,one('POST','lab.result.entered-in-error'),
+    'Not served by hid-system main yet: 404 until it is. Body: expectedResultVersion and reason (other_person, sample_mix_up, '
+    + 'sample_unusable, result_not_reliable or wrong_test_or_double) only; Idempotency-Key required. 409 LAB_RESULT_WITHDRAWN on '
+    + 'entering, correcting, checking or releasing a result after it was withdrawn.')),
   r('lab.resultHistory','lab','/api/v1/lab/results/:resultId/history',G,false,one('GET','lab.result.released.read')),
   // hid-system #51: the released results of the Lab work item accepted from one EHR lab request.
   r('lab.releasedResultsForOrder','lab','/api/v1/lab/ehr-orders/:sourceEhrOrderId/released-results',G,false,one('GET','lab.result.released.read')),
@@ -1442,6 +1475,14 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'and names the next page in X-Next-Cursor.')),
   r('outreach.case','outreach','/api/v1/outreach/registration-cases/:caseId',G,false,one('GET','outreach.registration.read')),
   r('outreach.linkExisting','outreach','/api/v1/outreach/registration-cases/:caseId/link-existing',P,false,one('POST','outreach.registration.write')),
+  // A saved age corrected from the volunteer's paper (outreach-api 0180): proposed until served; a 404 NOT_FOUND or
+  // API_ROUTE_NOT_FOUND hides "Correct the age".
+  proposed(r('outreach.caseAge','outreach','/api/v1/outreach/registration-cases/:caseId/age',['PATCH'],false,one('PATCH','outreach.registration.write'),
+    'A saved age corrected (outreach-api 0180); not served by hid-system main (404). Idempotency-Key; { ageYears (0..130), '
+    + 'expectedAgeYears, guardianName? } answers 200 with the registration, also when the age is saved already. 409 '
+    + 'OUTREACH_AGE_CHANGED (details.ageYears is the saved age), OUTREACH_CAMPAIGN_ENDED (without outreach.campaign.write), '
+    + 'OUTREACH_AGE_HEALTH_ID_EXISTS (to under 18 with a Health ID made) or OUTREACH_REGISTRATION_REDACTED, 422 '
+    + 'OUTREACH_GUARDIAN_REQUIRED, 404 OUTREACH_REGISTRATION_NOT_FOUND.')),
   // Health checks at an outreach event (outreach-api 0118): proposed until served; a 404 NOT_FOUND or API_ROUTE_NOT_FOUND
   // hides the page's Health checks section.
   proposed(r('outreach.caseScreening','outreach','/api/v1/outreach/registration-cases/:caseId/screening',['GET','PUT'],false,
@@ -1470,7 +1511,15 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'VERSION_CONFLICT, 409 OUTREACH_SENSITIVE_TESTS_EXIST, IDEMPOTENCY_CONFLICT or OUTREACH_SENSITIVE_TEST_OFF (a test the '
     + 'owner switched off at the facility), 422 OUTREACH_SENSITIVE_TEST_INCOMPLETE (details name the missing field), '
     + 'OUTREACH_SENSITIVE_TEST_RESULT_INVALID, '
-    + 'OUTREACH_SENSITIVE_TESTS_DUPLICATE or OUTREACH_PREGNANCY_TEST_NOT_APPLICABLE.')),
+    + 'OUTREACH_SENSITIVE_TESTS_DUPLICATE or OUTREACH_PREGNANCY_TEST_NOT_APPLICABLE. From hid-system#447 each entry answered '
+    + 'also says followUpNeeded and followUpMissing (answered only: a PUT carrying them is refused).')),
+  // "Follow-up needed" (hid-system#447): online only, read when opened or asked for again, kept in the page's memory only.
+  proposed(r('outreach.sensitiveFollowUps','outreach','/api/v1/outreach/sensitive-follow-ups',G,false,one('GET','outreach.sensitive-test.read'),
+    'People whose reactive or positive result is saved with its follow-up not recorded (hid-system#447); not served by hid-system '
+    + 'main (404, and the list is not shown). Optional campaignId, limit (1 to 100, 50 when not given) and before (the last page\'s nextCursor). '
+    + 'Answers { items: [{ caseId, fullName, ageYears, phone, campaignId, waitingSince, missing }], total, nextCursor? }, longest '
+    + 'waiting first, one item a person, never naming the test or its result. Cache-Control: no-store. 400 '
+    + 'OUTREACH_LIST_CURSOR_INVALID, 503 OUTREACH_FOLLOW_UPS_BUSY (the gateway answers it as 503 UPSTREAM_UNAVAILABLE).')),
   // Assisted Health ID at an outreach event (outreach-api 0119): proposed until served; each way hides on a 404
   // NOT_FOUND or API_ROUTE_NOT_FOUND of its own route.
   proposed(r('outreach.healthIdStart','outreach','/api/v1/outreach/registration-cases/:caseId/health-id/start',P,false,one('POST','outreach.registration.write'),
@@ -1482,7 +1531,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   proposed(r('outreach.healthIdCreateUnverified','outreach','/api/v1/outreach/registration-cases/:caseId/health-id/create-unverified',P,false,
     one('POST','outreach.registration.write'),
     'Unverified Health ID (outreach-api, after 0119); not served by hid-system main (404). Idempotency-Key, body {}; answers 201 '
-    + '{ healthId, claimCode, registration }, the claim code this once only.')),
+    + '{ healthId, claimCode, registration }, the claim code this once only. Under 18, once served: claimCode null, and 422 '
+    + 'OUTREACH_GUARDIAN_REQUIRED with no parent or guardian named; until then 422 OUTREACH_HEALTH_ID_UNDER_18.')),
   // Open sign-up on outreach. (owner decisions of 11 November 2026): the public sign-up, a signed-in account's "Start an
   // outreach group", the organiser's team invitations and accepting one.
   proposed(r('enrollment.outreachOrganiserAvailability','enrollment','/api/v1/identity/outreach-organisers/availability',G,true,undefined,
@@ -1500,9 +1550,9 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${OUTREACH_SIGNUP} Accountless; the sign-up cookie. Body { challengeId, code (6 digits) }. 200 { verified: true }; 400 `
     + 'OTP_INVALID, 410 OTP_EXPIRED, 429 OTP_ATTEMPTS_EXHAUSTED, 401 OUTREACH_ORGANISER_SIGNUP_SESSION_INVALID.')),
   proposed(r('enrollment.outreachOrganiserActivate','enrollment','/api/v1/identity/outreach-organisers/activate',P,true,undefined,
-    `${OUTREACH_SIGNUP} Accountless; the sign-up cookie. Body { termsVersion: '2026-11-01', acceptTerms: true, password (12 `
+    `${OUTREACH_SIGNUP} Accountless; the sign-up cookie. Body { termsVersion: '2026-11-01', acceptTerms: true, password (8 `
     + 'to 256) }. Signs the organiser in as a staff sign-in does: 200 { activated, organizationId, facilityId, accountId, '
-    + 'organiserStatus: \'active\', label: \'Unverified organiser\', actor, expiresAt }. 409 OUTREACH_ORGANISER_TERMS_REQUIRED '
+    + `organiserStatus: 'active', label: 'Unverified organiser', actor, expiresAt }. ${SIGNED_IN_OR_NOT} 400 PASSWORD_TOO_COMMON, 409 OUTREACH_ORGANISER_TERMS_REQUIRED `
     + 'when the terms accepted are not the ones Identity holds now (the page asks for a reload). '
     + 'No Health ID check follows: the group\'s campaigns can go live at once (owner decision Q38).')),
   proposed(r('identity.outreachGroupAvailability','identity','/api/v1/identity/outreach-organisers/for-my-account/availability',G,false,undefined,
@@ -1521,12 +1571,30 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'expiresAt, deliveryOutcome, replayed: false }. Not replayed: the same person again answers 409 '
     + 'OUTREACH_INVITATION_ALREADY_SENT. 429 OUTREACH_INVITATION_PENDING_LIMIT, 409 OUTREACH_INVITEE_ALREADY_MEMBER, 423 '
     + 'OUTREACH_ORGANISER_SUSPENDED.')),
+  proposed(r('identity.outreachTeamMemberRemove','identity','/api/v1/identity/outreach-team/:membershipId/remove',P,false,
+    one('POST','outreach.campaign.write'),
+    `${OUTREACH_SIGNUP} The organiser at the X-Facility-ID outreach group only (403), no password. Body {} or { reason (at `
+    + 'most 300) }. 200 { membershipId, status: \'ended\', endedAt, campaignsHandedOver }: the helper\'s membership and '
+    + 'its roles end, their login and all they recorded stay, and the organiser becomes an admin of each open campaign only '
+    + 'they were running. The same answer when asked again. 404 OUTREACH_TEAM_MEMBER_NOT_FOUND, 409 '
+    + 'OUTREACH_TEAM_MEMBER_ORGANISER (an organiser, the caller included).')),
+  proposed(r('identity.outreachInvitationRevoke','identity','/api/v1/identity/outreach-invitations/:invitationId/revoke',P,false,
+    { POST: ['outreach.campaign.write'] },
+    `${OUTREACH_SIGNUP} The organiser at the X-Facility-ID outreach group cancels an invitation still waiting: no body fields; 200 { `
+    + 'revoked: true, invitationId }. Its link stops working. 404 OUTREACH_INVITATION_NOT_FOUND when it is not waiting any more, '
+    + '403 OUTREACH_ORGANISER_REQUIRED.')),
   proposed(r('enrollment.outreachInvitationAccept','enrollment','/api/v1/identity/outreach-invitations/accept',P,true,undefined,
     `${OUTREACH_SIGNUP} Accountless (409 OUTREACH_INVITATION_REQUIRES_SIGN_OUT when signed in); Origin and Turnstile action `
     + 'outreach-invitation. Body { invitationId, token } (the link only: the email has no code), with password, turnstileAction and '
     + 'turnstileToken. Signs the helper in: 200 { accepted, facilityId, membershipId, roleCode, actor, expiresAt } (no group '
-    + 'name). 409 OUTREACH_INVITATION_SIGN_IN_REQUIRED for an email that already has a login, 409 '
+    + `name). ${SIGNED_IN_OR_NOT} ` + '400 PASSWORD_TOO_COMMON, 409 OUTREACH_INVITATION_SIGN_IN_REQUIRED for an email that already has a login, 409 '
     + 'OUTREACH_INVITATION_PATIENT_LOGIN for a patient\'s login.')),
+  proposed(r('enrollment.outreachInvitationAcceptWithLogin','enrollment','/api/v1/identity/outreach-invitations/accept/with-login',P,true,undefined,
+    `${OUTREACH_SIGNUP} As outreachInvitationAccept, for anyone with a staff login (owner, 30 December 2026): body { `
+    + 'invitationId, token, email, password, turnstileAction, turnstileToken }, and the same 200. 401 AUTHENTICATION_REQUIRED as '
+    + 'at sign-in, counted with it, before anything of the invitation is said; then 403 OUTREACH_INVITATION_WRONG_ACCOUNT, 409 '
+    + 'OUTREACH_INVITATION_ALREADY_ACCEPTED or OUTREACH_INVITEE_ALREADY_MEMBER (an ordinary sign-in works), 403 '
+    + 'OUTREACH_INVITATION_NOT_ELIGIBLE.')),
   proposed(r('identity.outreachInvitationSignedInAccept','identity','/api/v1/identity/outreach-invitations/signed-in/accept',P,false,undefined,
     `${OUTREACH_SIGNUP} A signed-in account, no X-Facility-ID. Body { invitationId, token } (the link only). 200 { accepted, `
     + 'facilityId, membershipId, roleCode } (no group name). 403 OUTREACH_INVITATION_WRONG_ACCOUNT, 409 '

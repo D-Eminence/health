@@ -5,7 +5,7 @@ import { isHidApiError } from '@hid/http'
 import { ChevronRight, CircleCheck, Megaphone, Plus, RotateCcw, Search, UserPlus, Users } from 'lucide-react'
 import { PageState } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, cx, FilterTabs, Input } from '../../../kasuwa/ui'
-import { staffApi, type OutreachCampaign, type OutreachCase, type OutreachOrganiserStatus } from '../../../staff/api'
+import { staffApi, type OutreachCampaign, type OutreachCase, type OutreachFollowUp, type OutreachOrganiserStatus } from '../../../staff/api'
 import { useStaff } from '../../../staff/App'
 import { useFocusById } from '../../../staff/focus'
 import { focusLost } from '../../../pageFocus'
@@ -17,18 +17,23 @@ import { useFacilityRead } from '../parts/useFacilityRead'
 import { OutreachCampaignNew } from './OutreachCampaignNew'
 import { CampaignMembersRead, OutreachCampaignView } from './OutreachCampaignView'
 import { OutreachCaseView } from './OutreachCaseView'
-import { CaseCard, ShowMore, useOutreachCases, type CasesRead } from './OutreachCaseList'
+import { CaseCard, ShowMore, useOutreachCases, type AgeNow, type CasesRead } from './OutreachCaseList'
 import { OutreachNumbers, useOutreachTotals, type OutreachTotals } from './outreachNumbers'
 import { GetHealthIdNow } from './GetHealthIdNow'
 import { OutreachExport } from './OutreachExport'
+import { FollowUpsLink, OutreachFollowUpPerson, OutreachFollowUpsPage, useFollowUpList, usePhoneResults } from './OutreachFollowUps'
 import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachDeviceQueue, type OutreachGroupForm } from './OutreachNew'
-import { isOrganiser, isOutreachGroup, keptChecksProps, OutreachClearedNote, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
+import { isOrganiser, isOutreachGroup, keptChecksProps, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
+import { mayExportRegistrations } from './outreachRoles'
+import { OutreachClearedNote } from './OutreachClearedNote'
 import { checksSendable, claimSend, noConnection, useOutreachQueue, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult } from './offlineQueue'
 import type { PendingSensitiveTests } from './sensitiveQueue'
+import { caseMadeFor } from './sentRegistrations'
 import { showKeptResults } from './SensitiveTests'
 import { checksMovedText, KeptHealthChecksPage, leaveHealthChecks, PendingHealthChecksPage, sensitiveKeptOnThisSite, sensitiveOfferedFor } from './HealthChecks'
 import { keptCampaign, offlineStartFor, outreachSnapshotOf, readOutreachSnapshot, saveOutreachSnapshot } from './offlineStart'
-import { noteOutreachRegistrations, outreachServed } from './outreachServed'
+import { savedPerson, type SavedPerson } from './nextPerson'
+import { campaignHasEnded, noteOutreachRegistrations, outreachServed } from './outreachServed'
 import { historyEntryOf, markHistoryEntry, newHistoryEntry, pushHistoryEntry, type LeaveGuard } from './outreachHistory'
 import { NO_SIGNAL_DEVICE_TEXT, NoSignalBanner, readFailedForLackOfNetwork } from './noSignal'
 import { offlineShellAtStart } from '../../../productHostname'
@@ -76,12 +81,16 @@ function useMinuteClock(enabled: boolean) {
 type View =
   | { kind: 'list'; section?: Section }
   /** `resume`: opened by "Continue the registration you started", so the registration kept for later goes back on it. */
-  | { kind: 'new'; resume?: true }
+  /** `saved`: opened with "Next person" from the person just saved, and the view to go back to them. */
+  | { kind: 'new'; resume?: true; saved?: SavedPerson & { readonly back: View } }
   | { kind: 'case'; id: string; snapshot: OutreachCase; created: boolean; from?: { kind: 'campaign'; id: string; snapshot: OutreachCampaign } }
   | { kind: 'campaign'; id: string; snapshot: OutreachCampaign; created?: boolean }
   | { kind: 'newCampaign' }
+  /** "Follow-up needed", and a person opened from it, as the list answered them (OutreachFollowUps.tsx). */
+  | { kind: 'followUps' }
+  | { kind: 'followUp'; item: OutreachFollowUp }
   /** Health checks for a registration still waiting on this device. */
-  | { kind: 'checks'; localCommandId: string; temporaryPatientId: string; name: string; ageYears?: number; sex?: string }
+  | { kind: 'checks'; localCommandId: string; temporaryPatientId: string; name: string; ageYears?: number; sex?: string; campaignId?: string }
   /** Health checks kept on this device that can't be sent where they are, read only. */
   | { kind: 'kept'; entryId: string }
 
@@ -148,9 +157,10 @@ export function Outreach() {
   const canReadCases = permissions.includes('outreach.registration.read')
   const canReadCampaigns = permissions.includes('outreach.campaign.read')
   const canWrite = permissions.includes('outreach.registration.write')
-  // Export puts every registration's personal and health details in a file: at an outreach group, for its organiser only
-  // (as the session's roles say it), never a helper; a hospital's outreach team keeps it with reading registrations.
-  const canExport = canReadCases && (!group || organiser)
+  const canReadSensitive = permissions.includes('outreach.sensitive-test.read')
+  // Export puts every registration's personal and health details in a file: for the group's organiser or the hospital's
+  // administrator only, as the session's roles say it.
+  const canExport = canReadCases && mayExportRegistrations(facility)
   // Work kept on this device with no signal (offlineQueue.ts; owner, 14 Dec 2026: "outreach ... suppose to work 100%
   // offline"): at an outreach group, and at a hospital's outreach team for a membership that may register people. A
   // hospital membership that only reads opens nothing on the device.
@@ -196,11 +206,11 @@ export function Outreach() {
       return { facilityId: facilityId ?? '', ids }
     })
   }, [facilityId])
-  // Only active registration campaigns containing this facility membership, inside their start and end times, can take a
-  // case: judged at each render, and at least every minute.
+  // Only active registration campaigns containing this facility membership, inside their start and end times, and not known
+  // from Health ID to have ended since the list was read, can take a case: judged at each render, and at least every minute.
   useMinuteClock(canReadCampaigns)
   const runningCampaigns = (campaigns.value ?? []).filter(campaign => campaign.status === 'active'
-    && campaign.services.includes('registration') && campaignOpenNow(campaign))
+    && campaign.services.includes('registration') && campaignOpenNow(campaign) && !campaignHasEnded(campaign))
   const caseCampaigns = runningCampaigns.filter(campaign => eligibleCampaigns.facilityId === facilityId && eligibleCampaigns.ids.has(campaign.id))
 
   // Outreach with no signal (offlineStart.ts), on Health ID Outreach's own site at an outreach group, and on the hospital
@@ -266,7 +276,7 @@ export function Outreach() {
     if (focusRequest.ifLost && !focusLost()) return
     const target = (focusRequest.id ? document.getElementById(focusRequest.id) : null) ?? root.current?.querySelector<HTMLElement>('h1') ?? null
     if (!target) return
-    if (target.tagName === 'H1' && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
+    if (/^H[12]$/.test(target.tagName) && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
     target.focus()
   }, [focusRequest, lock])
   const show = useCallback((next: View, focusId?: string) => {
@@ -386,6 +396,17 @@ export function Outreach() {
   const clearCreatedNote = useCallback(() => setCreatedNote(null), [])
   const refreshCases = cases.refresh
 
+  // An age corrected on a person's page, or found changed there: in the list, and in the view's own copy of the person
+  // (one from an older page may not be in the list as it is read again). The view stays, with what is typed on it.
+  const correctListedAge = cases.correctAge
+  const onAge = useCallback((now: AgeNow) => {
+    correctListedAge(now)
+    const top = opened.current[opened.current.length - 1]!
+    if (top.view.kind !== 'case' || top.view.id !== now.id) return
+    top.view = { ...top.view, snapshot: { ...top.view.snapshot, ageYears: now.ageYears, rowVersion: now.rowVersion } }
+    setPlace({ facilityId, view: top.view })
+  }, [correctListedAge, facilityId])
+
   // A registration (or health checks) that could not be sent waits on this device and is sent again (offlineQueue.ts).
   const queue = useOutreachQueue(keepsOnDevice ? actorId : undefined, facilityId ?? '', useCallback((created: OutreachCase) => {
     noteOutreachRegistrations([created])
@@ -436,7 +457,7 @@ export function Outreach() {
   // Health checks can be recorded for a registration still on this device where Outreach takes them (outreachServed.ts).
   const addChecks = canWrite && healthChecksServed
     ? (entry: Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>) => open({ kind: 'checks', localCommandId: entry.localCommandId,
-      temporaryPatientId: entry.temporaryPatientId, name: entry.input.fullName, ageYears: entry.input.ageYears, sex: entry.input.sex })
+      temporaryPatientId: entry.temporaryPatientId, name: entry.input.fullName, ageYears: entry.input.ageYears, sex: entry.input.sex, campaignId: entry.input.campaignId })
     : undefined
   // Health checks someone else's beat to Health ID: their registration is opened, to check them there. Only one in the
   // list loaded can be (Outreach reads no single registration): for any other the panel says how to find it.
@@ -453,6 +474,11 @@ export function Outreach() {
   // Each registration's health checks kept on this device, for its card in the list.
   const checksByCase = new Map(queue.checks.flatMap(entry => ('caseId' in entry.target ? [[entry.target.caseId, entry.state] as const] : [])))
   const checksWaiting = queue.checks.filter(entry => checksSendable(entry, queue.entries)).length
+  // "Follow-up needed" is read as it is opened (OutreachFollowUps.tsx), and let go with it.
+  const followUpsOpen = view.kind === 'followUps' || view.kind === 'followUp'
+  const onThisPhone = usePhoneResults(keepsOnDevice ? actorId : undefined, facilityId, followUpsOpen, queue.sensitive)
+  const unsentHere = queue.sensitive.length > 0 || onThisPhone.held === true
+  const followUps = useFollowUpList(facilityId, followUpsOpen, unsentHere)
   // Each registration's sensitive results kept on this device: "More results waiting to send" on its card, no count, never which or their results.
   const sensitiveByCase = new Map(queue.sensitive.flatMap(entry => ('caseId' in entry.target ? [[entry.target.caseId, entry] as const] : [])))
   // A registration the list already holds (Health ID took it, and its answer was lost or is still on its way) is shown
@@ -519,10 +545,33 @@ export function Outreach() {
     else open({ kind: 'list', section: next }, focusId)
   }
 
+  // To the list itself, at what waits on this device where anything does.
+  const openList = () => backTo(0, 'outreach-queue-heading')
+  // Back to the person saved before a "Next person". One registered with no signal may have been sent since (this page's
+  // list of what waits is read again only once the whole round is over), or not accepted: they are opened where they are
+  // now, else the list says what became of them.
+  const backToSaved = (to: View) => {
+    if (to.kind !== 'checks') { swap(to); return }
+    const madeAs = caseMadeFor(to.localCommandId)
+    if (!madeAs && queue.entries.some(entry => entry.localCommandId === to.localCommandId && entry.state === 'waiting')) { swap(to); return }
+    const sent = cases.value?.find(item => item.id === madeAs || item.temporaryPatientId === to.temporaryPatientId)
+    if (sent) swap({ kind: 'case', id: sent.id, snapshot: sent, created: false })
+    else openList()
+  }
+
+  /** New registration in place of the person on screen (`person`, to go back to); nothing once they have been left, as a slow save lands. */
+  const toNew = (person: View, saved?: SavedPerson) => {
+    if (opened.current[opened.current.length - 1]!.view !== view) return
+    swap({ kind: 'new', ...(saved && { saved: { ...saved, back: person } }) })
+  }
+
   let content: ReactNode
   if (view.kind === 'new' && canWrite) {
     content = <OutreachNew facilityId={facilityId} accountId={actorId} showCampaign={canReadCampaigns} campaigns={caseCampaigns} campaignsUnread={campaignsUnread}
       attempt={caseAttempt} group={groupForm} keep={group ? undefined : deviceQueue} healthChecksServed={healthChecksServed} resume={view.resume}
+      notAccepted={queueShown.some(({ state }) => state === 'refused') || queue.checks.some(({ state }) => state !== 'waiting') || queue.sensitive.some(({ state, stopped }) => state !== 'waiting' || Boolean(stopped))}
+      saved={view.saved} onBackToSaved={view.saved && (() => backToSaved(view.saved!.back))}
+      onOpenList={openList}
       onBack={() => back()} leaveRef={leaveRef} onSending={() => { clearCreatedNote(); setQueuedNote(null); setSendNote(null) }} onCreated={onCreated} />
   } else if (view.kind === 'case' && (canReadCases || view.created)) {
     const listed = cases.value?.find(item => item.id === view.id)
@@ -530,18 +579,25 @@ export function Outreach() {
     // or refused; or older registrations are left unread, as when it was opened after "Show more"), or it was opened
     // from a campaign's page (read on its own), or the create form has just made it.
     const settled = canReadCases && cases.value !== null && !cases.loading && !cases.error && !cases.more.available
-    const item = listed ?? (view.created || view.from || !settled ? view.snapshot : null)
+    // Only the answer to the registration says that they may be registered already: the list, read again, doesn't.
+    const item = listed ? view.created && view.snapshot.possibleDuplicate ? { ...listed, possibleDuplicate: true } : listed
+      : view.created || view.from || !settled ? view.snapshot : null
     // Back to what it was opened from: the list, or the campaign whose registrations it was opened from.
     const caseBack = () => back(`outreach-case-${view.id}-open`)
     const caseBackLabel = view.from ? 'Back to campaign' : 'Back to list'
     content = item
       ? <OutreachCaseView key={item.id} facilityId={facilityId} item={item} campaign={campaignOf(item.campaignId)} canLink={canWrite && !group} canWrite={canWrite} group={group}
         keepOffline={keepsOnDevice} created={view.created} listError={cases.error} onBack={caseBack} backLabel={caseBackLabel} leaveRef={leaveRef}
-        onNew={canWrite ? () => swap({ kind: 'new' }) : undefined}
-        onChanged={cases.refresh} onFocusHeading={focusHeadingIfLost} />
+        onNew={canWrite ? saved => toNew({ kind: 'case', id: item.id, snapshot: item, created: false, from: view.from }, saved) : undefined}
+        onChanged={cases.refresh} onAge={onAge} onFocusHeading={focusHeadingIfLost} />
       : <RecordNotFound onBack={caseBack} backLabel={caseBackLabel} />
   } else if (view.kind === 'checks' && canWrite) {
-    content = <PendingHealthChecksPage facilityId={facilityId} registration={view} onBack={() => back()} />
+    content = <PendingHealthChecksPage facilityId={facilityId} registration={view} onBack={() => back()} onNext={saved => {
+      // Sent while their page was open, and not accepted: said on the new form, as the list is not passed on the way.
+      const refused = queue.entries.some(entry => entry.localCommandId === view.localCommandId && entry.state === 'refused')
+      const person = refused ? savedPerson(saved.name, 'stuck', saved) : saved
+      toNew(view, campaignHasEnded(campaignOf(view.campaignId)) ? { ...person, campaignEnded: true } : person)
+    }} />
   } else if (view.kind === 'kept' && keepsOnDevice && queue.checks.some(entry => entry.entryId === view.entryId)) {
     const entry = queue.checks.find(item => item.entryId === view.entryId)!
     content = <KeptHealthChecksPage entry={entry} {...keptChecksProps(entry, queue.entries, queue.checks)} onBack={() => back()}
@@ -549,6 +605,19 @@ export function Outreach() {
         setMovedNote({ facilityId, localCommandId: to.localCommandId, text: checksMovedText(to.input.fullName) })
         back()
       }} />
+  } else if (view.kind === 'followUps' && canReadSensitive) {
+    // Outreach shows a campaign's people only to its members: one this membership isn't in is not offered.
+    const mine = (campaigns.value ?? []).filter(campaign => campaign.id === followUps.campaignId
+      || membersOf(campaign.id)?.items?.some(member => member.membershipId === membershipId) !== false)
+    content = <OutreachFollowUpsPage list={followUps} unsent={unsentHere} unread={onThisPhone.held === null} onRead={onThisPhone.check} onPhone={sensitiveByCase} campaigns={mine} onBack={() => back('outreach-follow-ups-open')}
+      onOpen={(item, returnFocus) => open({ kind: 'followUp', item }, undefined, returnFocus)} />
+  } else if (view.kind === 'followUp' && canReadSensitive) {
+    content = <OutreachFollowUpPerson key={view.item.caseId} facilityId={facilityId} item={view.item} sex={cases.value?.find(item => item.id === view.item.caseId)?.sex}
+      campaign={campaignOf(view.item.campaignId ?? undefined)} canWrite={permissions.includes('outreach.sensitive-test.write')}
+      mayCorrectEnded={permissions.includes('outreach.campaign.write')} canOpenRegistration={canReadCases} unsent={sensitiveByCase.has(view.item.caseId)}
+      // Results are kept here that the page's own queue doesn't list: whether they are theirs isn't known.
+      unread={onThisPhone.held === null || (onThisPhone.held && queue.sensitive.length === 0)}
+      onStanding={standing => followUps.settle(view.item, standing)} onNotAllowed={followUps.refuse} onBack={() => back()} leaveRef={leaveRef} />
   } else if (view.kind === 'newCampaign' && canManage) {
     content = <OutreachCampaignNew facilityId={facilityId} onBack={() => back('outreach-new-campaign')} leaveRef={leaveRef}
       onUnsure={() => void campaigns.refresh()}
@@ -602,7 +671,7 @@ export function Outreach() {
             onDiscard={id => void queue.discard(id)} checks={queue.checks} onAddChecks={addChecks} onOpenChecks={openChecks}
             canOpenChecks={entry => listedCase(entry) !== undefined} onShowChecks={entry => open({ kind: 'kept', entryId: entry.entryId })}
             onDiscardChecks={id => void queue.discardChecks(id)} hospital={!group} opensOffline={opensOffline} sensitive={queue.sensitive} showResults={showKeptResults} />
-          {/* The person is still here: they can get their own Health ID on their phone while this one waits for signal. After
+          {/* The person is still here: 18 or over, they can get their own Health ID on their phone while this one waits for signal. After
               the list of what waits to be sent (phone round 2, m1), so what was just saved is seen first. */}
           {/* "Open it to create their Health ID", unless Outreach is known to make none (not from the list alone, which a
               page opened with no signal has not read). */}
@@ -611,7 +680,9 @@ export function Outreach() {
         tab={listTab} onTab={setListTab}
         waitingOnPhone={keepsOnDevice && (group || waitingHere > 0) ? waitingHere : undefined}
         checksWaitingOnPhone={keepsOnDevice ? checksWaiting : undefined} checksByCase={checksByCase} sensitiveByCase={sensitiveByCase} checksOnPhone={keepsOnDevice ? queue.checks.length : 0}
-        bottom={organiser ? <OutreachTeam facilityId={facilityId} /> : undefined}
+        bottom={organiser && facility ? <OutreachTeam key={facilityId} facilityId={facilityId} groupName={facility.name} ownMembershipId={membershipId}
+          onRemoved={() => void refreshMembers()} /> : undefined}
+        onFollowUps={canReadSensitive && served.followUps ? () => { open({ kind: 'followUps' }, undefined, 'outreach-follow-ups-open'); void followUps.read('') } : undefined}
         onNewCampaign={canManage ? () => open({ kind: 'newCampaign' }, undefined, 'outreach-new-campaign') : undefined}
         onOpenCase={item => open({ kind: 'case', id: item.id, snapshot: item, created: false }, undefined, `outreach-case-${item.id}-open`)}
         onOpenCampaign={campaign => open({ kind: 'campaign', id: campaign.id, snapshot: campaign }, undefined, `outreach-campaign-${campaign.id}-open`)}
@@ -691,7 +762,7 @@ function useAutoRefresh(cases: CasesRead, searchFoundNothing: boolean) {
  * The list view: "New registration" as the one main action, then the registrations as cards (who, status, and the next
  * step on each), filtered by what still needs doing, then the campaigns (read only).
  */
-function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cases, totals, campaigns, refreshMembers, group, top, bottom, campaignOf, onNew, onNewCampaign,
+function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cases, totals, campaigns, refreshMembers, group, top, bottom, campaignOf, onNew, onNewCampaign, onFollowUps,
   onOpenCase, onOpenCampaign, waitingOnPhone, checksWaitingOnPhone, checksByCase, sensitiveByCase, checksOnPhone = 0, tab: chosenTab, onTab, sections, section,
   onSection, offline = false }: {
   /** A read of the lists failed for want of a network: the No-signal line shows at the top, in place of its refresh error. */
@@ -715,7 +786,7 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
   readonly tab: CaseTab
   readonly onTab: (tab: CaseTab) => void
   readonly canReadCases: boolean
-  /** Export is offered: reading registrations, and at an outreach group, its organiser. */
+  /** Export is offered: the group's organiser, or the hospital's administrator. */
   readonly canExport: boolean
   /** An outreach group's own Outreach (open sign-up on outreach.): nobody here links a Health ID. */
   readonly group: boolean
@@ -735,6 +806,8 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
   readonly onNew: () => void
   /** Opens "New campaign", where Outreach serves campaign management to this membership. */
   readonly onNewCampaign?: () => void
+  /** Opens "Follow-up needed", where this membership may read sensitive results and Outreach serves the list. */
+  readonly onFollowUps?: () => void
   readonly onOpenCase: (item: OutreachCase) => void
   readonly onOpenCampaign: (campaign: OutreachCampaign) => void
 }) {
@@ -802,6 +875,7 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
         {canReadCampaigns && campaignsRefreshError ? <Alert intent="error" title="Couldn’t refresh campaigns">{campaigns.error}</Alert> : null}
         {switcher ? <SectionSwitcher sections={sections} section={section} onSection={onSection} /> : null}
         {top}
+        {onFollowUps ? <FollowUpsLink onOpen={onFollowUps} className={canReadCases ? hiddenOnPhone('registrations') : undefined} /> : null}
         {canReadCases ? (
           <section aria-labelledby="outreach-cases-heading" className={cx('flex flex-col gap-3', hiddenOnPhone('registrations'))}>
             <h2 id="outreach-cases-heading" className="m-0 text-title-2 text-ink">Registrations</h2>

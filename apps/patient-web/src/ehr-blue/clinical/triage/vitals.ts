@@ -5,7 +5,7 @@ import { refusalText } from '../../../staff/fieldProblem'
 import type { Chart } from '../parts/chart'
 import { decimalText, formatWhen } from '../parts/format'
 import type { KeyValue } from '../parts/KeyValueList'
-import { vitalFlag, worstFlag } from './ranges'
+import { vitalFlag, vitalsAge, worstFlag, type VitalsAge } from './ranges'
 
 /** The sidebar label, the list's heading; the create page's heading ("New " + the label, lower case). */
 export const TITLE = 'Triage & Vitals'
@@ -24,7 +24,7 @@ export const SAVE_CORRECTION = 'Save correction'
 /**
  * Today's vital measurements, each as EHR's VitalMeasurementsDto accepts it (hid-system ehr/shared/clinical.dto.ts;
  * staff/routes/Clinical.tsx:35-48, classic's VITAL_FIELDS): a plain label, its unit, the input step (whole numbers or a
- * number of decimal places) and the range. The browser refuses anything else before it is sent, and nothing EHR accepts
+ * number of decimal places) and the range. The form refuses anything else before it is sent, and nothing EHR accepts
  * is refused: temperature to one decimal place, SpO₂ to two, weight to three (a newborn's 3.255 kg) and height to two,
  * so a reading classic saved can be corrected as it stands.
  */
@@ -115,10 +115,21 @@ export function vitalNumber(value: unknown): string {
 }
 
 /**
- * Body mass index to one decimal place, from kilograms and centimetres within the vitals form's own limits; null
- * otherwise. Worked out for display only, never sent (QA P1-11).
+ * The age a saved reading goes by (vitalsAge): the patient's when it was taken, as its form said (`recordedAt`), or,
+ * without that, when the EHR saved it. A corrected reading keeps the time it was taken, whenever it was corrected.
  */
-export function bodyMassIndex(weightKg: unknown, heightCm: unknown): string | null {
+export function readingAge(facts: Chart['facts'], vital: ClinicalRecord): VitalsAge {
+  const { recordedAt } = vital
+  return vitalsAge(facts, typeof recordedAt === 'string' && Number.isFinite(Date.parse(recordedAt)) ? recordedAt : vital.createdAt)
+}
+
+/**
+ * Body mass index to one decimal place, from kilograms and centimetres within the vitals form's own limits; null
+ * otherwise, and for a child, whose BMI is read against charts by age and sex. Worked out for display only, never sent
+ * (QA P1-11).
+ */
+export function bodyMassIndex(weightKg: unknown, heightCm: unknown, age: VitalsAge): string | null {
+  if (age.group === 'child') return null
   const number = (value: unknown) => typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value.trim()) : NaN
   const weight = number(weightKg)
   const height = number(heightCm) / 100
@@ -126,7 +137,7 @@ export function bodyMassIndex(weightKg: unknown, heightCm: unknown): string | nu
   return (weight / (height * height)).toFixed(1)
 }
 
-/** One part of a reading's one-line summary ("SpO₂ 92%"), with its flag outside the adult range (ranges.ts). */
+/** One part of a reading's one-line summary ("SpO₂ 92%"), with its flag outside the range for its age (ranges.ts). */
 export interface VitalPart {
   readonly key: string
   readonly text: string
@@ -136,9 +147,9 @@ export interface VitalPart {
 /**
  * A reading's parts, in today's order ("BP 120/80 mmHg", "36.6 °C", "72 bpm", …), each value through vitalNumber and
  * flagged as the vitals entry flags it (measurementItems); then the BMI from its weight and height, as the form works it
- * out. Only what was recorded.
+ * out. Only what was recorded, and flags and the BMI only for `age`, the patient's when it was taken (readingAge).
  */
-export function vitalParts(values: VitalValues): VitalPart[] {
+export function vitalParts(values: VitalValues, age: VitalsAge): VitalPart[] {
   const parts: VitalPart[] = []
   const add = (key: string, value: string, text: string, flag: FlagLevel | null = null) => {
     if (value) parts.push({ key, text, flag })
@@ -146,35 +157,36 @@ export function vitalParts(values: VitalValues): VitalPart[] {
   const systolic = vitalNumber(values.systolicMmhg)
   const diastolic = vitalNumber(values.diastolicMmhg)
   add('bp', systolic && diastolic, `BP ${systolic}/${diastolic} mmHg`,
-    worstFlag(vitalFlag('systolicMmhg', values.systolicMmhg), vitalFlag('diastolicMmhg', values.diastolicMmhg)))
+    worstFlag(vitalFlag('systolicMmhg', values.systolicMmhg, age), vitalFlag('diastolicMmhg', values.diastolicMmhg, age)))
   const temperature = vitalNumber(values.temperatureC)
-  add('temperatureC', temperature, `${temperature} °C`, vitalFlag('temperatureC', values.temperatureC))
+  add('temperatureC', temperature, `${temperature} °C`, vitalFlag('temperatureC', values.temperatureC, age))
   const pulse = vitalNumber(values.pulseBpm)
-  add('pulseBpm', pulse, `${pulse} bpm`, vitalFlag('pulseBpm', values.pulseBpm))
+  add('pulseBpm', pulse, `${pulse} bpm`, vitalFlag('pulseBpm', values.pulseBpm, age))
   const respirations = vitalNumber(values.respiratoryRate)
-  add('respiratoryRate', respirations, `${respirations} breaths/min`, vitalFlag('respiratoryRate', values.respiratoryRate))
+  add('respiratoryRate', respirations, `${respirations} breaths/min`, vitalFlag('respiratoryRate', values.respiratoryRate, age))
   const saturation = vitalNumber(values.oxygenSaturationPercent)
-  add('oxygenSaturationPercent', saturation, `SpO₂ ${saturation}%`, vitalFlag('oxygenSaturationPercent', values.oxygenSaturationPercent))
+  add('oxygenSaturationPercent', saturation, `SpO₂ ${saturation}%`, vitalFlag('oxygenSaturationPercent', values.oxygenSaturationPercent, age))
   const weight = vitalNumber(values.weightKg)
   add('weightKg', weight, `${weight} kg`)
   const height = vitalNumber(values.heightCm)
   add('heightCm', height, `${height} cm`)
-  const bmi = bodyMassIndex(values.weightKg, values.heightCm)
+  const bmi = bodyMassIndex(values.weightKg, values.heightCm, age)
   add('bmi', bmi ?? '', `BMI ${bmi} kg/m²`)
   return parts
 }
 
 /** Today's one-line summary ("BP 120/80 mmHg · 36.6 °C · 72 bpm"), as plain text: the parts of vitalParts. */
-export function vitalSummary(values: VitalValues) {
-  return vitalParts(values).map(part => part.text).join(' · ')
+export function vitalSummary(values: VitalValues, age: VitalsAge) {
+  return vitalParts(values, age).map(part => part.text).join(' · ')
 }
 
 /**
  * The measurements as a saved record lists them: "BP 120/80 mmHg", "Pulse 80 bpm", "Temperature 37.2 °C", each with
- * its unit and, outside the adult range (ranges.ts), its flag; only those recorded. Then the BMI, when the weight and
- * height give one (bodyMassIndex), as the reading's one-line summary has it.
+ * its unit and, outside the range for its age (ranges.ts), its flag; only those recorded. Then the BMI, when the weight and
+ * height give one (bodyMassIndex), as the reading's one-line summary has it. Both go by `age`, the patient's when the
+ * reading was taken (readingAge).
  */
-export function measurementItems(values: VitalValues): KeyValue[] {
+export function measurementItems(values: VitalValues, age: VitalsAge): KeyValue[] {
   const items: KeyValue[] = []
   const add = (label: string, value: string, unit: string, flag: ReturnType<typeof vitalFlag>) => {
     if (value) items.push({ label, value: createElement(Value, { value, unit, flag }) })
@@ -182,13 +194,13 @@ export function measurementItems(values: VitalValues): KeyValue[] {
   const systolic = vitalNumber(values.systolicMmhg)
   const diastolic = vitalNumber(values.diastolicMmhg)
   add('BP', systolic && diastolic ? `${systolic}/${diastolic}` : '', 'mmHg',
-    worstFlag(vitalFlag('systolicMmhg', values.systolicMmhg), vitalFlag('diastolicMmhg', values.diastolicMmhg)))
+    worstFlag(vitalFlag('systolicMmhg', values.systolicMmhg, age), vitalFlag('diastolicMmhg', values.diastolicMmhg, age)))
   for (const name of ['pulseBpm', 'temperatureC', 'oxygenSaturationPercent', 'respiratoryRate', 'weightKg', 'heightCm'] as const) {
     const field = VITAL_FIELDS.find(item => item.name === name)!
-    add(field.label, vitalNumber(values[name]), field.unit, vitalFlag(name, values[name]))
+    add(field.label, vitalNumber(values[name]), field.unit, vitalFlag(name, values[name], age))
   }
   // The BMI from this reading's weight and height, as vitalParts (the row's search text) and the form work it out.
-  add('BMI', bodyMassIndex(values.weightKg, values.heightCm) ?? '', 'kg/m²', null)
+  add('BMI', bodyMassIndex(values.weightKg, values.heightCm, age) ?? '', 'kg/m²', null)
   return items
 }
 

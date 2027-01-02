@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LabOrderReleasedResults, LabResult, LabResultRevision } from '../../../staff/api'
 import { ReleasedResults } from '../../../ehr-blue/clinical/consult/orders/Results'
+import type { PdfLost } from '../../../print/printPaper'
 import type { LabPaperLine } from '../../../ehr-blue/clinical/parts/clinicalPrint'
 
 /**
@@ -29,10 +30,12 @@ const answer = (...results: LabResult[]): LabOrderReleasedResults => ({
 const corrected = answer(result('r1', { currentVersion: 2, currentReleasedVersion: 2, revisions: [revision(), revision({ version: 2, numericValue: 9.8, correctionReason: 'Wrong tube' })] }))
 
 /** The paper's print, as the order's page gives it: started in the press, then printed or dropped. */
-const paper = { started: vi.fn(), print: vi.fn<(test: string, lines: readonly LabPaperLine[]) => void>(), cancel: vi.fn() }
+const paper = { started: vi.fn(), print: vi.fn<(test: string, lines: readonly LabPaperLine[], tell: (what: PdfLost) => void) => void>(), cancel: vi.fn() }
 const onPrint = () => { paper.started(); return { print: paper.print, cancel: paper.cancel } }
 const onShown = vi.fn()
 const page = (revisionShown = 0) => <ReleasedResults facilityId="facility-1" requestId="lab-1" revision={revisionShown} onRefresh={() => {}} onShown={onShown} onPrint={onPrint} />
+/** What is said of the read; the other line says that a paper wasn't printed. */
+const reading = () => screen.getAllByRole('status')[0]!.textContent
 const printButton = () => screen.getByRole('button', { name: 'Print result' })
 
 /** The results shown as `first`, then "Print result" pressed; `next` answers its read. */
@@ -58,17 +61,37 @@ describe('Print result', () => {
     expect(paper.started).toHaveBeenCalledTimes(1)
     expect(api.labReleasedResultsForOrder).toHaveBeenLastCalledWith('facility-1', 'lab-1', 'direct-care')
     expect(paper.print).not.toHaveBeenCalled()
-    expect(screen.getByRole('status').textContent).toBe('Reading the results again before printing…')
+    expect(reading()).toBe('Reading the results again before printing…')
     // What was read stays on the page meanwhile.
     expect(screen.getByText(/7\.1 g\/dL/)).toBeTruthy()
     await answered(answer(result('r1')))
     expect(paper.print).toHaveBeenCalledTimes(1)
-    expect(paper.print).toHaveBeenCalledWith('Haemoglobin', [expect.objectContaining({ key: 'r1', value: '7.1 g/dL' })])
+    expect(paper.print).toHaveBeenCalledWith('Haemoglobin', [expect.objectContaining({ key: 'r1', value: '7.1 g/dL' })], expect.any(Function))
     expect(paper.cancel).not.toHaveBeenCalled()
     expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('status').textContent).toBe('')
+    expect(reading()).toBe('')
     expect(screen.queryByRole('alert')).toBeNull()
     expect(document.activeElement).toBe(printButton())
+  })
+
+  it('says when the browser didn’t print it, until Print result is pressed again', async () => {
+    const { answer: answered } = await press(answer(result('r1')))
+    await answered(answer(result('r1')))
+    act(() => { paper.print.mock.calls[0]![2]('refused') })
+    expect(screen.getByText('Not printed. Print it again.').closest('[role="status"]')).toBeTruthy()
+    api.labReleasedResultsForOrder.mockResolvedValueOnce(answer(result('r1')))
+    await act(async () => { fireEvent.click(printButton()) })
+    expect(screen.queryByText('Not printed. Print it again.')).toBeNull()
+  })
+
+  it('doesn’t ask to print it again once it can’t be printed', async () => {
+    const { answer: answered, rerender } = await press(answer(result('r1')))
+    await answered(answer(result('r1')))
+    act(() => { paper.print.mock.calls[0]![2]('refused') })
+    api.labReleasedResultsForOrder.mockResolvedValueOnce(answer(result('r1', { correctionPending: true })))
+    await act(async () => { rerender(page(1)) })
+    expect(screen.queryByRole('button', { name: 'Print result' })).toBeNull()
+    expect(screen.queryByText('Not printed. Print it again.')).toBeNull()
   })
 
   it.each([
@@ -91,7 +114,7 @@ describe('Print result', () => {
 
   it.each([
     ['is being corrected', answer(result('r1', { correctionPending: true })), 'Not printed: the lab is correcting this result.'],
-    ['was entered in error', answer(result('r1', { status: 'entered_in_error', verificationStatus: 'entered_in_error', revisions: [revision({ verificationStatus: 'entered_in_error' })] })), /do not use it/],
+    ['was entered in error', answer(result('r1', { status: 'entered_in_error', verificationStatus: 'entered_in_error', revisions: [revision({ verificationStatus: 'entered_in_error' })] })), /[Dd]o not use it/],
   ] as const)('prints nothing where the one result, since it was opened, %s', async (_what, now, words) => {
     const { answer: answered } = await press(answer(result('r1')))
     await answered(now)
@@ -135,11 +158,11 @@ describe('Print result', () => {
     expect(paper.cancel).not.toHaveBeenCalled()
     await act(async () => { await vi.advanceTimersByTimeAsync(14_999) })
     expect(paper.cancel).not.toHaveBeenCalled()
-    expect(screen.getByRole('status').textContent).toBe('Reading the results again before printing…')
+    expect(reading()).toBe('Reading the results again before printing…')
     await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     expect(paper.cancel).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('alert').textContent).toBe('The results could not be read again in time. Nothing was printed. Press Print result again.')
-    expect(screen.getByRole('status').textContent).toBe('')
+    expect(reading()).toBe('')
     expect(screen.getByText(/7\.1 g\/dL/)).toBeTruthy()
     await answered(answer(result('r1')))
     expect(paper.print).not.toHaveBeenCalled()
@@ -167,7 +190,7 @@ describe('Print result', () => {
     // The late answer doesn't take the place of the newer read either.
     expect(screen.getByText(/9\.8 g\/dL/)).toBeTruthy()
     expect(screen.queryByText(/7\.1 g\/dL/)).toBeNull()
-    expect(screen.getByRole('status').textContent).toBe('')
+    expect(reading()).toBe('')
   })
 
   it('reads and prints once, however often it is pressed meanwhile', async () => {

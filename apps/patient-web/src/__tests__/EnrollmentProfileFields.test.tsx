@@ -12,7 +12,7 @@ vi.mock('../Turnstile', () => ({
 
 const anonymous = { state: { status: 'anonymous', principal: null } } as const
 const ACTIVATE = '/identity/patient-enrollments/activate'
-const PASSWORD = 'a-long-enough-password'
+const PASSWORD = '8 chars.'
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -200,22 +200,24 @@ describe('a NIN record without a date of birth or gender (ADR-061)', () => {
  */
 describe('sending the password step with Enter in the password field', () => {
   const DATE_DETAIL = 'Enter a real date of birth. It cannot be before 1 January 1900 or in the future.'
-  async function enterInPassword(date: string) {
+  async function enterInPassword(date: string, value = PASSWORD) {
     fireEvent.change(await screen.findByLabelText('Date of birth'), { target: { value: date } })
     const password = screen.getByLabelText('Password')
-    fireEvent.change(password, { target: { value: PASSWORD } })
+    fireEvent.change(password, { target: { value } })
     password.focus()
     await act(async () => { fireEvent.submit(password.closest('form')!) })
     return password
   }
 
-  it.each<[string, string, Handler, string]>([
+  it.each<[string, string, Handler, string, string?]>([
     ['a date outside 1900 to today, refused here', '1899-12-31', () => json({ stage: 'active', hidCode: 'HID-ABCDEF23' }), DATE_DETAIL],
     ['400 DATE_OF_BIRTH_INVALID', '1990-02-03', () => problem(400, 'DATE_OF_BIRTH_INVALID', DATE_DETAIL), DATE_DETAIL],
-    ['400 PASSWORD_INVALID', '1990-02-03', () => problem(400, 'PASSWORD_INVALID', 'Choose a password that is harder to guess'), 'This password can’t be used. Choose a password of at least 12 characters that isn’t easy to guess.'],
-  ])('announces %s as an alert', async (_case, date, activate, text) => {
+    ['400 PASSWORD_INVALID', '1990-02-03', () => problem(400, 'PASSWORD_INVALID', 'Choose a password that is harder to guess'), 'This password can’t be used. Choose a password of at least 8 characters that isn’t easy to guess.'],
+    ['400 PASSWORD_TOO_COMMON', '1990-02-03', () => problem(400, 'PASSWORD_TOO_COMMON', 'x'), 'This password is too easy to guess. Choose another one.'],
+    ['400 VALIDATION_FAILED for a password of 8 to 11 characters', '1990-02-03', () => problem(400, 'VALIDATION_FAILED', 'x'), 'This password couldn’t be taken right now. Try a longer one, with 12 characters or more, or try again later.', 'short one'],
+  ])('announces %s as an alert', async (_case, date, activate, text, value) => {
     renderPortal(<Enrollment />, gateway(atPassword(['dateOfBirth']), activate), anonymous)
-    const password = await enterInPassword(date)
+    const password = await enterInPassword(date, value)
     expect(shownText(await screen.findByRole('alert'))).toBe(text)
     expect(document.activeElement).toBe(password)
   })

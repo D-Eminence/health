@@ -21,11 +21,13 @@ const staff = vi.hoisted(() => ({
   state: { status: 'signed-out' } as { status: string; reason?: string },
   login: vi.fn(), completeSignIn: vi.fn(), verifyMfa: vi.fn(), sendEnrollmentCode: vi.fn(), startEnrollment: vi.fn(), activateEnrollment: vi.fn(),
 }))
+// No site key, so no Turnstile, except where a test sets one.
+const env = vi.hoisted(() => ({ turnstileSiteKey: null as string | null }))
 const recovery = vi.hoisted(() => ({ start: vi.fn(), verify: vi.fn(), complete: vi.fn() }))
 const invitations = vi.hoisted(() => ({ open: vi.fn(), accept: vi.fn() }))
 
 vi.mock('../../../../staff/App', () => ({ useStaff: () => staff }))
-vi.mock('../../../../staff/env', () => ({ getEnvironment: () => ({ apiBaseUrl: 'https://gateway.example.test', turnstileSiteKey: null, name: 'local' }) }))
+vi.mock('../../../../staff/env', () => ({ getEnvironment: () => ({ apiBaseUrl: 'https://gateway.example.test', turnstileSiteKey: env.turnstileSiteKey, name: 'local' }) }))
 vi.mock('../../../../env', () => ({ getEnvironment: () => ({ apiBaseUrl: 'https://gateway.example.test', turnstileSiteKey: null, name: 'local' }) }))
 vi.mock('../../../../staff/clinicianApplicationApi', () => ({ clinicianApplicationApi: { availability: vi.fn().mockResolvedValue({ open: false }) } }))
 vi.mock('../../../../recoveryApi', () => ({ createPrincipalRecoveryApi: () => recovery }))
@@ -330,6 +332,147 @@ describe('BlueSignIn', () => {
   })
 })
 
+describe('BlueSignIn: a security check that gives no token', () => {
+  beforeEach(() => { env.turnstileSiteKey = 'test-site-key' })
+  afterEach(() => { env.turnstileSiteKey = null; vi.unstubAllGlobals() })
+  const show = () => open('/provider/sign-in', <BlueSignIn />)
+  type Widget = { options: Record<string, (given?: unknown) => unknown> & { action?: unknown }; id: string }
+  const SCRIPT = 'script[src*="challenges.cloudflare.com/turnstile"]'
+  const NOT_PASSED = 'The security check did not pass in this browser. Try again. If it keeps failing, turn off any VPN or ad blocker, '
+    + 'use a private window or another browser, or try another network.'
+  const CLOCK = 'The security check did not pass in this browser. Check that the date and time on this device are right, then try again. '
+    + 'If it keeps failing, turn off any VPN or ad blocker, use a private window or another browser, or try another network.'
+  const NOT_LOADED = 'The security check could not load. Check your connection, then try again.'
+  const NOT_SET_UP = 'The security check is not working on this site. Nothing is wrong with your device. Tell Health ID support the code below.'
+
+  function cloudflare() {
+    const widgets: Widget[] = []
+    const remove = vi.fn()
+    const turnstile = { render: vi.fn((_host: HTMLElement, options: Record<string, unknown>) => {
+      widgets.push({ options: options as Widget['options'], id: `widget-${widgets.length + 1}` })
+      return `widget-${widgets.length}`
+    }), remove, reset: vi.fn() }
+    return { widgets, remove, turnstile }
+  }
+  const fail = (widget: Widget | undefined, code?: unknown) => act(() => { widget!.options['error-callback']!(code) })
+  const email = () => screen.getByRole('textbox', { name: 'Work email' }) as HTMLInputElement
+  const password = () => screen.getByLabelText(/^Password/) as HTMLInputElement
+  const submit = () => screen.getByRole('button', { name: 'Sign in' }) as HTMLButtonElement
+  function type() {
+    fireEvent.change(email(), { target: { value: 'demo.nurse@example.test' } })
+    fireEvent.change(password(), { target: { value: 'fictional-password-1' } })
+  }
+  async function shown() {
+    const site = cloudflare()
+    vi.stubGlobal('turnstile', site.turnstile)
+    show()
+    await waitFor(() => expect(site.widgets).toHaveLength(1))
+    return site
+  }
+
+  it('takes the message away when Cloudflare\'s own retry gives a token', async () => {
+    const { widgets } = await shown()
+    fail(widgets[0], '300030')
+    expect(screen.getByRole('alert').textContent).toBe(NOT_PASSED)
+    expect(submit().disabled).toBe(true)
+    act(() => { widgets[0]!.options.callback!('token-after-retry') })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(/^Code/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(submit().disabled).toBe(false)
+  })
+
+  it('Try again renders a new widget in place, keeps what was typed, and keeps focus with the check', async () => {
+    const { widgets, remove, turnstile } = await shown()
+    type()
+    fail(widgets[0], 300030)
+    const retry = screen.getByRole('button', { name: 'Try again' })
+    retry.focus()
+    await act(async () => { fireEvent.click(retry) })
+    await waitFor(() => expect(widgets).toHaveLength(2))
+    expect(remove).toHaveBeenCalledWith('widget-1')
+    expect(turnstile.render.mock.calls[1]![0].isConnected).toBe(true)
+    expect(widgets[1]!.options.action).toBe(widgets[0]!.options.action)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Security check' }))
+    expect(email().value).toBe('demo.nurse@example.test')
+    expect(password().value).toBe('fictional-password-1')
+    // It fails again: focus goes to the new Try again, once.
+    fail(widgets[1], 300030)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' }))
+    expect(submit().disabled).toBe(true)
+    // Late answers of the widget that was replaced change nothing.
+    act(() => { widgets[0]!.options.callback!('late-token') })
+    expect(submit().disabled).toBe(true)
+    // Cloudflare's own retry passes: the button goes, and focus stays with the check.
+    act(() => { widgets[1]!.options.callback!('second-token') })
+    expect(submit().disabled).toBe(false)
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Security check' }))
+    fail(widgets[0], 300030)
+    act(() => { widgets[0]!.options['expired-callback']!() })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(submit().disabled).toBe(false)
+    expect(staff.login).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['300030', NOT_PASSED, 'Code 300030'],
+    [600010, NOT_PASSED, 'Code 600010'],
+    ['110600', CLOCK, 'Code 110600'],
+    [200100, CLOCK, 'Code 200100'],
+    ['200500', NOT_LOADED, 'Code 200500'],
+    ['110200', NOT_SET_UP, 'Code 110200'],
+    [400020, NOT_SET_UP, 'Code 400020'],
+    ['<b>300030</b>', NOT_PASSED, null],
+    [undefined, NOT_PASSED, null],
+  ])('for %s says what to do, and shows the code only when it is digits', async (code, words, line) => {
+    const { widgets } = await shown()
+    fail(widgets[0], code)
+    expect(screen.getByRole('alert').textContent).toBe(words)
+    expect(screen.queryByText(/^Code/)?.textContent ?? null).toBe(line)
+  })
+
+  it('says one problem once, and leaves focus where it is, however often Cloudflare reports it', async () => {
+    const { widgets } = await shown()
+    password().focus()
+    fail(widgets[0], '300030')
+    const alert = screen.getByRole('alert')
+    const changes = new MutationObserver(() => undefined)
+    changes.observe(alert, { childList: true, characterData: true, subtree: true, attributes: true })
+    fail(widgets[0], '300030')
+    fail(widgets[0], '300031')
+    fail(widgets[0], 300030)
+    expect(screen.getAllByRole('alert')).toEqual([alert])
+    expect(changes.takeRecords()).toEqual([])
+    changes.disconnect()
+    expect(document.activeElement).toBe(password())
+    expect(widgets).toHaveLength(1)
+  })
+
+  it('Try again loads a script that failed to load again, keeping what was typed', async () => {
+    vi.stubGlobal('turnstile', undefined)
+    show()
+    type()
+    const tags = () => document.head.querySelectorAll<HTMLScriptElement>(SCRIPT)
+    try {
+      await waitFor(() => expect(tags()).toHaveLength(1))
+      await act(async () => { tags()[0]!.dispatchEvent(new Event('error')) })
+      expect((await screen.findByRole('alert')).textContent).toBe(NOT_LOADED)
+      expect(screen.queryByText(/^Code/)).toBeNull()
+      expect(tags()).toHaveLength(0)
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })) })
+      await waitFor(() => expect(tags()).toHaveLength(1))
+      const { widgets, turnstile } = cloudflare()
+      vi.stubGlobal('turnstile', turnstile)
+      await act(async () => { tags()[0]!.dispatchEvent(new Event('load')) })
+      await waitFor(() => expect(widgets).toHaveLength(1))
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(email().value).toBe('demo.nurse@example.test')
+      expect(password().value).toBe('fictional-password-1')
+    } finally { tags().forEach(tag => tag.remove()) }
+  })
+})
+
 describe('BlueRecovery', () => {
   const CHALLENGE = { accepted: true, challengeId: 'challenge-1', deliveryChannels: ['email', 'sms'], expiresInSeconds: 600, resendAfterSeconds: 60 }
   const REFUSED = 'That code is wrong or has expired. Check the latest message, or start again for a new code.'
@@ -367,17 +510,27 @@ describe('BlueRecovery', () => {
     // One new password, with Show and app.'s hint; no confirmation to match.
     const password = await screen.findByLabelText('New password')
     expect(currentStep()).toBe('3New password')
-    expect(screen.getByText('At least 12 characters. Tap Show to check it.')).toBeDefined()
+    expect(screen.getByText('At least 8 characters. Tap Show to check it.')).toBeDefined()
     expect(screen.getByRole('button', { name: 'Show new password' })).toBeDefined()
     expect(screen.queryByLabelText('Confirm new password')).toBeNull()
-    fireEvent.change(password, { target: { value: 'too-short' } })
+    fireEvent.change(password, { target: { value: '7 chars' } })
     fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
-    expect(screen.getByText('Use at least 12 characters.')).toBeDefined()
+    expect(screen.getByText('Use at least 8 characters.')).toBeDefined()
     expect(recovery.complete).not.toHaveBeenCalled()
-    fireEvent.change(password, { target: { value: 'a-fictional-passphrase' } })
+    recovery.complete.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'PASSWORD_TOO_COMMON' }))
+    fireEvent.change(password, { target: { value: 'password1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    const refusal = await screen.findByText('This password is too easy to guess. Choose another one.')
+    expect(password.getAttribute('aria-describedby')?.split(' ')).toContain(refusal.closest('[id]')?.id)
+    // One of 8 to 11 characters that can't be taken just now: said, and kept.
+    recovery.complete.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
+    expect(await screen.findByText('This password couldn’t be taken right now. Try a longer one, with 12 characters or more, or try again later.')).toBeDefined()
+    expect((password as HTMLInputElement).value).toBe('password1')
+    fireEvent.change(password, { target: { value: '8 chars.' } })
     fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
     expect(await screen.findByRole('heading', { level: 2, name: 'Your password is reset.' })).toBeDefined()
-    expect(recovery.complete).toHaveBeenCalledWith('challenge-1', 'verified-1', 'a-fictional-passphrase')
+    expect(recovery.complete).toHaveBeenCalledWith('challenge-1', 'verified-1', '8 chars.')
     expect(screen.queryByRole('list', { name: 'Steps to reset your password' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/provider/sign-in')
   })
@@ -476,15 +629,42 @@ describe('BlueStaffInvitation', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Choose a password' })).toBeDefined()
     expect(invitations.open).toHaveBeenCalledWith({ email: 'new.nurse@example.test', code: '654321' }, 'local-turnstile-disabled')
     expect(screen.getByText(/Demo Admin invited you to join/).textContent).toContain('Demo Hospital')
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: '7 chars' } })
     fireEvent.click(screen.getByRole('button', { name: 'Join Demo Hospital' }))
-    expect(screen.getByRole('alert').textContent).toBe('Error: Choose a password of at least 12 characters.')
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'a-fictional-passphrase' } })
-    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'a-fictional-passphrase' } })
+    expect(screen.getByRole('alert').textContent).toBe('Error: Choose a password of at least 8 characters.')
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: '8 chars.' } })
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: '8 chars.' } })
     fireEvent.click(screen.getByRole('button', { name: 'Join Demo Hospital' }))
     const done = await screen.findByRole('heading', { level: 2, name: 'You’ve joined Demo Hospital' })
-    expect(invitations.accept).toHaveBeenCalledWith('a-fictional-passphrase')
+    expect(invitations.accept).toHaveBeenCalledWith('8 chars.')
     expect(within(done.closest('section')!).getByRole('link', { name: 'Go to staff sign-in' })).toBeDefined()
+  })
+
+  it.each([
+    ['a very common password', 'PASSWORD_TOO_COMMON', 'This password is too easy to guess. Choose another one.'],
+    ['a password of 9 characters that can’t be taken just now', 'VALIDATION_FAILED', 'This password couldn’t be taken right now. Try a longer one, with 12 characters or more, or try again later.'],
+  ])('says %s with the password fields, and joins with another one', async (_what, code, words) => {
+    invitations.open.mockResolvedValue({ invitationId: 'invitation-1', facilityName: 'Demo Hospital', roleCode: 'nurse', inviterName: 'Demo Admin',
+      inviteeName: 'Demo Nurse', email: 'new.nurse@example.test', expiresAt: '2026-11-02T12:00:00.000Z', accountCase: 'new', linkRequired: false })
+    invitations.accept.mockRejectedValueOnce(new HidApiError(400, 'x', { code }))
+      .mockResolvedValueOnce({ accepted: true, facilityName: 'Demo Hospital', roleCode: 'nurse' })
+    open('/provider/invitation', <BlueStaffInvitation />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Email address' }), { target: { value: 'new.nurse@example.test' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Invitation code' }), { target: { value: '654321' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }))
+    const send = (value: string) => {
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value } })
+      fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value } })
+      fireEvent.click(screen.getByRole('button', { name: 'Join Demo Hospital' }))
+    }
+    await screen.findByLabelText('Password')
+    send('password1')
+    expect((await screen.findByRole('alert')).textContent).toBe(`Error: ${words}`)
+    expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe('password1')
+    expect((screen.getByLabelText('Confirm password') as HTMLInputElement).value).toBe('password1')
+    send('yellow kettle by the window')
+    expect(await screen.findByRole('heading', { level: 2, name: 'You’ve joined Demo Hospital' })).toBeDefined()
+    expect(invitations.accept).toHaveBeenLastCalledWith('yellow kettle by the window')
   })
 
   // Parity report 3.3-46: classic's words when invitations are unavailable, and classic's header link to the sign-in.

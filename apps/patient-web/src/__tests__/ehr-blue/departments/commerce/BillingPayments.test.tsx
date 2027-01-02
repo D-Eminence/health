@@ -55,6 +55,12 @@ describe('Payments', () => {
     expect(document.body.textContent).not.toMatch(/HID-[A-Z0-9]/)
   })
 
+  it('puts how many before the name on a bill’s card, as Take payment does, so a name that ends in a number is read right', async () => {
+    commerceApi.bills = async () => ok({ items: [unpaidBill({ lines: unpaidBill().lines.map(line => line.id === LINE_2 ? { ...line, name: 'Strip of 10', quantity: 2 } : line) })], nextPage: null })
+    renderDept(<Payments />)
+    expect(await screen.findByText('Consultation, 2 × Strip of 10')).toBeTruthy()
+  })
+
   it('narrows by source on the server, and never sends a Health ID or NIN typed in the search', async () => {
     const calls: unknown[] = []
     commerceApi.bills = async (...args: never[]) => { calls.push(args[1]); return ok({ items: [], nextPage: null }) }
@@ -482,6 +488,15 @@ describe('a bill’s actions', () => {
 })
 
 describe('Take payment', () => {
+  it('lists how many of each thing are paid for, one of a thing too, and never cuts off that a quantity must be checked', async () => {
+    const lines = unpaidBill().lines.map(line => line.id === LINE_1 ? { ...line, checkQuantity: true } : line)
+    commerceApi.bill = async () => ok(unpaidBill({ lines }))
+    renderDept(<TakePayment open bill={unpaidBill({ lines })} onClose={() => undefined} />)
+    await screen.findByRole('radio', { name: /Cash/ })
+    const listed = within(screen.getByRole('dialog', { name: /Take payment/ })).getAllByRole('listitem')
+    expect(listed.map(line => line.textContent)).toEqual([`1 × Consultation · check quantity${naira(500000)}`, `10 × Paracetamol 500 mg tablet${naira(150000)}`])
+    for (const line of listed) expect(line.querySelector('.truncate')).toBeNull()
+  })
   it('records HMO cover as owed by the HMO, never paid, with no receipt', async () => {
     const bill = unpaidBill()
     commerceApi.bill = async () => ok(bill)
@@ -813,6 +828,29 @@ describe('Take payment', () => {
     fireEvent.change(screen.getByLabelText('Amount to pay'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: /Take payment/ }))
     expect(await screen.findByText('That is more than is due. Enter the amount due or less.')).toBeTruthy()
+  })
+
+  it('refuses "2,5" as the amount and as the cash given, and says how to write it', async () => {
+    commerceApi.bill = async () => ok(unpaidBill())
+    const recordPayment = vi.fn()
+    commerceApi.recordPayment = recordPayment
+    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+    const HOW = 'Write thousands like 1,250 and kobo after a point, like 1,250.50.'
+    const box = await screen.findByLabelText('Amount to pay')
+    fireEvent.change(box, { target: { value: '12,50' } })
+    expect(screen.getByText(HOW).id).toBe(box.getAttribute('aria-describedby'))
+    fireEvent.click(screen.getByRole('button', { name: /Take payment/ }))
+    expect(box).toHaveProperty('value', '12,50')
+    fireEvent.change(box, { target: { value: '1,250.00' } })
+    expect(screen.queryByText(HOW)).toBeNull()
+    const given = screen.getByLabelText(/^Amount given/)
+    fireEvent.change(given, { target: { value: '2000,5' } })
+    expect(screen.getByText(HOW).id).toBe(given.getAttribute('aria-describedby'))
+    expect(screen.queryByText(/Change to give/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Take payment/ }))
+    expect(recordPayment).not.toHaveBeenCalled()
+    fireEvent.change(given, { target: { value: '2,000' } })
+    expect(screen.getByText(/Change to give/).textContent).toContain('₦750.00')
   })
 
   it('takes a POS reference of 6 to 20 letters and digits only, and offers no waiver without billing.payment.waive', async () => {

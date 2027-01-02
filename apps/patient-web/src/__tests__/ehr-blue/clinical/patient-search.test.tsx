@@ -101,6 +101,21 @@ describe('Search by name on Find a patient', () => {
     expect(screen.queryByRole('heading', { name: 'Search by name' })).toBeNull()
   })
 
+  it('searches nobody with a date of birth that can’t be, or one typed by half, and says what to type', () => {
+    open()
+    fillAndSearch({ first: 'Ada', last: 'Fictional', born: '2999-01-01' })
+    expect(within(nameSearch()).getByRole('alert').textContent).toBe('The date of birth can’t be after today.')
+    expect(document.activeElement).toBe(field('Date of birth'))
+    fillAndSearch({ born: '0090-04-12' })
+    expect(within(nameSearch()).getByRole('alert').textContent).toBe('Type the year of birth in full, like 1990.')
+    const born = field('Date of birth')
+    fireEvent.change(born, { target: { value: '' } })
+    Object.defineProperty(born, 'validity', { configurable: true, value: { badInput: true } })
+    fireEvent.click(within(nameSearch()).getByRole('button', { name: 'Search' }))
+    expect(within(nameSearch()).getByRole('alert').textContent).toBe('Type the whole date of birth: day, month and year.')
+    expect(api.searchPatients).not.toHaveBeenCalled()
+  })
+
   it('sends the keys typed, at this facility, and shows each card: name, sex, date of birth, the last four and the NIN status', async () => {
     api.searchPatients.mockResolvedValue(found(CARD, OTHER_CARD))
     open()
@@ -193,6 +208,15 @@ describe('Search by name on Find a patient', () => {
     expect(said.textContent).toBe('You’ve reached the search limit: 30 searches in 10 minutes for each person, and 300 an hour for this '
       + 'facility. Try again later (it can take up to an hour), or use the patient’s Health ID.')
     expect(said.textContent).not.toMatch(/few minutes/)
+  })
+
+  it('says that a Health ID was tried with wrong details too often, for how long, and what still finds the patient', async () => {
+    api.searchPatients.mockRejectedValue(new HidApiError(429, 'Too Many Requests', { code: 'PATIENT_SEARCH_HEALTH_ID_LIMITED' }))
+    open()
+    fillAndSearch({ last: 'Fictional', hid: 'HID-ZDEMQRS3' })
+    const said = await within(nameSearch()).findByText(/^This Health ID was searched/)
+    expect(said.textContent).toBe('This Health ID was searched with a wrong name or date of birth too many times at this facility. '
+      + 'Try again in an hour. If the patient has been here before, search with the Health ID alone.')
   })
 
   it('says a search that is too broad in plain words', async () => {

@@ -4,9 +4,10 @@ import { CircleCheck, PackagePlus, Plus, Search, Trash2 } from 'lucide-react'
 import { FormActions, FormPage, Step } from '../../../kasuwa/parts'
 import { Button, Card, EmptyState, Field, Input } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
+import { wholeNumber } from '../../../typedNumber'
 import { commerce, type CatalogueItem, type StockReceipt } from '../commerce/api'
 import { LIMITS, namesField, NOT_ACCEPTED } from '../commerce/limits'
-import { naira, parseNaira } from '../commerce/money'
+import { amountWords, naira, parseNaira } from '../commerce/money'
 import { NotSaved } from '../commerce/NotSaved'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
@@ -32,8 +33,9 @@ function checkLine(line: LineDraft, today: string): LineErrors {
   if (!line.expires) errors.expires = 'Type the expiry date on the pack.'
   else if (!isDay(line.expires)) errors.expires = 'Type the expiry date with a four-digit year.'
   else if (line.expires <= today) errors.expires = 'This batch has expired. Don’t put it on the shelf.'
-  if (!/^\d+$/.test(line.quantity.trim()) || Number(line.quantity) <= 0 || Number(line.quantity) > LIMITS.stockQuantity) errors.quantity = 'Type how many, as a whole number up to 1,000,000.'
-  if (line.cost.trim() && parseNaira(line.cost) === null) errors.cost = 'Type an amount like 1,250 or 1250.00.'
+  const quantity = wholeNumber(line.quantity)
+  if (!(quantity > 0 && quantity <= LIMITS.stockQuantity)) errors.quantity = 'Type how many, as a whole number up to 1,000,000.'
+  if (line.cost.trim() && parseNaira(line.cost) === null) errors.cost = amountWords(line.cost, 'Type an amount like 1,250 or 1250.00.')
   else if ((parseNaira(line.cost) ?? 0) > LIMITS.priceKobo) errors.cost = `The most an item can cost is ${naira(LIMITS.priceKobo)}.`
   return errors
 }
@@ -67,7 +69,7 @@ function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
   const [off, setOff] = useState(false)
   const [saved, setSaved] = useState<number | null>(null)
   const today = lagosDay()
-  const totalCost = lines.reduce((sum, line) => sum + (parseNaira(line.cost) ?? 0) * (Number(line.quantity) || 0), 0)
+  const totalCost = lines.reduce((sum, line) => sum + (parseNaira(line.cost) ?? 0) * (wholeNumber(line.quantity) || 0), 0)
 
   const change = (key: string, patch: Partial<LineDraft>) => {
     setLines(current => current.map(line => line.key === key ? { ...line, ...patch } : line))
@@ -92,7 +94,7 @@ function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
     const receipt: StockReceipt = {
       supplier: supplier.trim() || null, invoiceNumber: invoice.trim() || null,
       lines: lines.map(line => ({ catalogueItemId: line.item!.id, batchNumber: line.batch.trim(), expiresOn: line.expires,
-        quantity: Number(line.quantity), unitCostKobo: line.cost.trim() ? parseNaira(line.cost) : null })),
+        quantity: wholeNumber(line.quantity), unitCostKobo: line.cost.trim() ? parseNaira(line.cost) : null })),
     }
     setBusy(true)
     const key = keyFor(JSON.stringify([facilityId, receipt]))
@@ -183,7 +185,7 @@ function ReceiveLine({ n, facilityId, line, errors, today, onChange, onRemove }:
         <Input id={`${id}-expires`} {...described('expires')} type="date" min={today} value={line.expires} className="h-11" onChange={event => onChange({ expires: event.target.value })} />
       </Field>
       <Field label="Quantity" htmlFor={`${id}-quantity`} error={errors.quantity} errorId={`${id}-quantity-error`} hint="In the unit you count on the shelf." hintId={`${id}-quantity-hint`}>
-        <Input id={`${id}-quantity`} {...described('quantity')} aria-describedby={errors.quantity ? `${id}-quantity-error` : `${id}-quantity-hint`} type="number" inputMode="numeric" min={1}
+        <Input id={`${id}-quantity`} {...described('quantity')} aria-describedby={errors.quantity ? `${id}-quantity-error` : `${id}-quantity-hint`} type="text" inputMode="numeric" autoComplete="off"
           value={line.quantity} className="h-11" onChange={event => onChange({ quantity: event.target.value })} />
       </Field>
       <Field label="Cost each (₦)" htmlFor={`${id}-cost`} optional error={errors.cost} errorId={`${id}-cost-error`}>

@@ -8,6 +8,7 @@ import {
 } from '../../../staff/api'
 import { ninStatusLabel, type PatientSearchCard } from '../../../staff/patientSearch'
 import { useFocusById } from '../../../staff/focus'
+import { birthDateProblem, halfTypedDate } from '../../../typedDate'
 import { noCardText, searchRefusal } from '../../clinical/patients/searchWords'
 import { useDeptAccess } from '../parts/access'
 import { DeptNotice } from '../parts/DeptNotice'
@@ -22,6 +23,7 @@ import {
 } from './edRules'
 import { useIdempotencyKeys } from './hooks'
 import { PrintHeader } from '../../frame/PrintHeader'
+import { useNotPrinted } from '../../../print/notPrinted'
 import { printPaper, receiptFor, type PaperPrint } from '../../../print/printPaper'
 // Prints a [data-receipt-print] paper alone, black on white, on a slip (as the new Health ID slip in Pharmacy).
 import '../commerce/commerce.css'
@@ -98,7 +100,8 @@ export function NewArrival({ facilityId }: { readonly facilityId: string }) {
   function arrivalInput(): EdArrivalInput | string {
     if (details.mode === '') return 'Choose how the patient came.'
     const input: { -readonly [K in keyof EdArrivalInput]: EdArrivalInput[K] } = { arrivalMode: details.mode }
-    if (details.time) {
+    // A time typed by half reads as empty, which would say that they arrived just now.
+    if (details.time || halfTypedDate('ed-arrival-time')) {
       const moment = arrivalMoment(details.time)
       if (!moment) return 'Enter the arrival time as hours and minutes, for example 09:05.'
       input.arrivedAt = moment
@@ -311,6 +314,7 @@ function Arrived({ done, onAnother }: {
  */
 function Wristband({ made }: { readonly made: UnknownPatientMade }) {
   const { facility } = useDeptAccess()
+  const { tell, notPrinted } = useNotPrinted()
   return (
     <DeptSection title="Wristband" headingId="ed-wristband" className="hid-ehr-dept-emergency-wristband">
       <p className="hid-ehr-dept-waiting-hint">Write or print this on the patient’s wristband now. It is not shown again once you leave this page.</p>
@@ -319,9 +323,10 @@ function Wristband({ made }: { readonly made: UnknownPatientMade }) {
       <div className="hid-ehr-dept-form-actions">
         {/* The wristband slip alone, as a paper (printPaper: a PDF in Safari and on an iPhone or iPad, so no browser
             prints its web address on it, owner 23 Nov 2026), never the page as it is. */}
-        <EhrButton variant="secondary" onClick={event => printPaper(receiptFor(event.currentTarget, 'health-id'), WRISTBAND_PAPER)}>
+        <EhrButton variant="secondary" onClick={event => printPaper(receiptFor(event.currentTarget, 'health-id'), WRISTBAND_PAPER, tell())}>
           Print wristband
         </EhrButton>
+        {notPrinted}
       </div>
       <section data-receipt-print="health-id" aria-hidden="true" className="hidden print:block">
         <div className="flex flex-col gap-2 p-4 text-black">
@@ -347,7 +352,7 @@ function UnknownFields({ value, onChange }: { readonly value: Unknown; readonly 
           </EhrSelect>
         </EhrField>
         <EhrField label="Estimated age in years (optional)" controlId="ed-unknown-age">
-          <EhrInput inputMode="numeric" value={value.age} onChange={event => onChange({ age: event.target.value })} maxLength={3} autoComplete="off" />
+          <EhrInput inputMode="numeric" value={value.age} onChange={event => onChange({ age: event.target.value })} maxLength={20} autoComplete="off" />
         </EhrField>
         <EhrField label="Why they cannot say who they are" controlId="ed-unknown-reason">
           <EhrSelect value={value.reason} onChange={event => onChange({ reason: event.target.value as Unknown['reason'] })}>
@@ -389,6 +394,8 @@ function ArrivalSearch({ facilityId, chosen, onChoose, onPicked }: {
     if (busy) return
     const keys = searchKeys(values)
     setError(''); setSaid(null)
+    const birthProblem = birthDateProblem('ed-search-date-of-birth', values.dateOfBirth)
+    if (birthProblem) { setError(birthProblem); focus('ed-search-date-of-birth'); return }
     if (!keys) { setError(SEARCH_EMPTY); return }
     setBusy(true)
     onChoose(null)

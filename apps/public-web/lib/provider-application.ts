@@ -7,7 +7,7 @@ import { getEnvironment } from './env'
 export const APPLICATION_PRODUCTS = [
   { code: 'ehr', label: 'Health ID EHR' },
   { code: 'migrate', label: 'Health ID Migrate' },
-  { code: 'laboratory', label: 'Health ID Laboratory' },
+  { code: 'laboratory', label: 'Health ID Lab' },
   { code: 'pharmacy', label: 'Health ID Pharmacy' },
 ] as const
 

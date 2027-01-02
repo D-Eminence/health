@@ -397,6 +397,16 @@ describe('application boundaries', () => {
     expect(findEndpoint('admin.selfServiceApplicationWaiveRefusal')?.note).toContain('404 SELF_SERVICE_REFUSAL_NOT_FOUND')
   })
 
+  it('registers the laboratory\'s withdrawal of its own result for the provider portal only', () => {
+    expect(findEndpoint('lab.withdrawResult')).toMatchObject({ service: 'lab', methods: ['POST'], status: 'proposed', auth: { kind: 'authenticated' },
+      permissions: { POST: ['lab.result.entered-in-error'] } })
+    expect(assertRegisteredBrowserRequest('POST', '/api/v1/lab/results/0f2b6d0e-6a55-4b4c-9a7e-2f4b8c1d3e5a/withdraw').name).toBe('lab.withdrawResult')
+    expect(() => assertEndpointAllowed('staff-web', 'lab.withdrawResult')).not.toThrow()
+    for (const app of ['patient-web', 'admin-web', 'public-web'] as const) {
+      expect(() => assertEndpointAllowed(app, 'lab.withdrawResult'), app).toThrow(BoundaryViolationError)
+    }
+  })
+
   it('registers the facility administrator\'s One-person lab read and switch (hid-system 0111) for the provider portal only', () => {
     const routes = [
       ['identity.facilitySettings', 'GET', '/api/v1/identity/facility-settings'],
@@ -412,6 +422,40 @@ describe('application boundaries', () => {
       for (const app of ['patient-web', 'admin-web', 'public-web'] as const) {
         expect(() => assertEndpointAllowed(app, name), `${app}: ${name}`).toThrow(BoundaryViolationError)
       }
+    }
+  })
+
+  it('registers correcting a saved outreach age for the provider portal only, as PATCH and nothing else', () => {
+    const path = '/api/v1/outreach/registration-cases/1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d/age'
+    expect(assertRegisteredBrowserRequest('PATCH', path).name).toBe('outreach.caseAge')
+    expect(() => assertRegisteredBrowserRequest('POST', path)).toThrow(BrowserRouteError)
+    expect(findEndpoint('outreach.caseAge')).toMatchObject({ status: 'proposed', permissions: { PATCH: ['outreach.registration.write'] } })
+    expect(() => assertEndpointAllowed('staff-web', 'outreach.caseAge')).not.toThrow()
+    expect(() => assertEndpointAllowed('patient-web', 'outreach.caseAge')).toThrow()
+  })
+
+  it('registers accepting an outreach invitation with a login as public, for the provider portal only', () => {
+    const name = 'enrollment.outreachInvitationAcceptWithLogin'
+    expect(findEndpoint(name)).toMatchObject({ methods: ['POST'], status: 'proposed', auth: { kind: 'public' } })
+    expect(assertRegisteredBrowserRequest('POST', '/api/v1/identity/outreach-invitations/accept/with-login').name).toBe(name)
+    expect(() => assertEndpointAllowed('staff-web', name)).not.toThrow()
+    for (const app of ['patient-web', 'admin-web', 'public-web'] as const) {
+      expect(() => assertEndpointAllowed(app, name), app).toThrow(BoundaryViolationError)
+    }
+  })
+
+  it('registers the organiser\'s removal of a helper for the provider portal only', () => {
+    const name = 'identity.outreachTeamMemberRemove'
+    const path = '/api/v1/identity/outreach-team/1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d/remove'
+    const endpoint = findEndpoint(name)
+    expect(endpoint).toMatchObject({ service: 'identity', methods: ['POST'], status: 'proposed', auth: { kind: 'authenticated' },
+      permissions: { POST: ['outreach.campaign.write'] } })
+    expect(endpoint?.note).toContain('OUTREACH_TEAM_MEMBER_NOT_FOUND')
+    expect(assertRegisteredBrowserRequest('POST', path).name).toBe(name)
+    expect(() => assertRegisteredBrowserRequest('GET', path)).toThrow(BrowserRouteError)
+    expect(() => assertEndpointAllowed('staff-web', name)).not.toThrow()
+    for (const app of ['patient-web', 'admin-web', 'public-web'] as const) {
+      expect(() => assertEndpointAllowed(app, name), app).toThrow(BoundaryViolationError)
     }
   })
 

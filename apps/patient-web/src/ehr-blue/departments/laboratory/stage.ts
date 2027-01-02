@@ -1,6 +1,9 @@
-import { ageInYears } from '@hid/ui/display'
+import { ageInYears, formatDate } from '@hid/ui/display'
 import type { LabAccession, LabExecution, LabResult, LabWorkItem } from '../../../staff/api'
+import { ageText, type WalkInAge, type WalkInRow } from '../../../staff/labWalkIns'
+import { WITHDRAWN } from '../../../staff/labWithdrawal'
 import { patientLabel } from '../parts/routedWork'
+import { babysAge } from './walkInForm'
 
 /*
  * Where a lab request is, in the lab's own words, mapped in this one place from what Lab sends: the work item (its
@@ -11,7 +14,7 @@ import { patientLabel } from '../parts/routedWork'
  *   Testing             sample taken (collected: receive it), received (start the test) or a test running
  *   Enter results       a test finished and has no result yet
  *   Check & release     a result entered (to verify) or verified (to release)
- *   Done                every result released (or Lab says the work is completed)
+ *   Done                every result released (or Lab says the work is completed), or withdrawn with no other sample waiting
  */
 
 export type LabStage = 'collect' | 'testing' | 'enter' | 'check' | 'done'
@@ -20,19 +23,9 @@ export const STAGE_LABEL: Readonly<Record<LabStage, string>> = {
   collect: 'Waiting for sample', testing: 'Testing', enter: 'Enter results', check: 'Check & release', done: 'Done',
 }
 
-/** A walk-in's basics (§4): enough to label the sample, read results against the right ranges and send them by SMS. */
-export interface WalkInBasics {
-  readonly name: string
-  readonly ageYears: number
-  readonly sex: 'female' | 'male'
-  readonly phone: string
-  readonly healthId?: string | null
-  readonly clinicalNote?: string | null
-}
-
 /**
- * What a lab work item may carry beyond today's fields (proposed, §4): the walk-in's basics, the request it belongs to
- * (several tests asked for together), and the statuses of its tests and results so the work list can say the stage.
+ * What a lab work item may carry beyond today's fields (proposed, §4): the statuses of its tests and results, so the work
+ * list can say the stage.
  */
 interface LabRequestFields {
   /**
@@ -41,22 +34,46 @@ interface LabRequestFields {
    * work list (hid-system#162); today's Lab does not send it.
    */
   readonly clinicalIndication?: string | null
-  readonly walkIn?: WalkInBasics | null
-  readonly request?: { readonly id: string; readonly number: string } | null
+  /** The doctor's request that asked for several tests together (hid-system ORD-6), on this facility's own work; null for a test asked for by itself. */
+  readonly requestGroupId?: string | null
   readonly executionStatuses?: readonly LabExecution['status'][]
   readonly resultStatuses?: readonly LabResult['status'][]
   readonly releasedAt?: string | null
   /**
    * Lab's own answer to "is there work left on this request": false once every test it asks for has a released result
-   * that is not marked entered in error. Proposed only; today's Lab neither computes nor sends it (its list is ordered
+   * that was not withdrawn, or nothing is left to do as it was. Proposed only; today's Lab neither computes nor sends it (its list is ordered
    * by when the work was accepted).
    */
   readonly openWork?: boolean
 }
 const fields = (item: object) => item as LabRequestFields
 
-export const walkInOf = (item: LabWorkItem): WalkInBasics | null => fields(item).walkIn ?? null
-export const requestOf = (item: LabWorkItem) => fields(item).request ?? null
+/** Somebody who walked in, without an order on Health ID: their request at this laboratory's counter. */
+export const walkInOf = (item: LabWorkItem): WalkInRow | null => item.walkIn ?? null
+/** The request made at the counter, with every test asked for together. */
+export const requestOf = (item: LabWorkItem) => item.walkIn ? { id: item.walkIn.requestId, number: item.walkIn.number } : null
+
+/**
+ * The other tests on the list that were asked for together with this one, by a walk-in's request or by a doctor's. Those of a
+ * doctor's request keep a card each on the list, as each has its own bill.
+ */
+export function askedTogether(item: LabWorkItem, items: readonly LabWorkItem[]): LabWorkItem[] {
+  const key = (of: LabWorkItem) => requestOf(of)?.id ?? fields(of).requestGroupId ?? null
+  const own = key(item)
+  return own === null ? [] : items.filter(other => other.id !== item.id && key(other) === own)
+}
+
+/**
+ * The other tests on the list that this patient had sent to the lab on the same day. After a mix-up they are doubted too:
+ * tests asked for one by one, as doctors do until requests are grouped, say nothing of each other.
+ */
+export function sentSameDay(item: LabWorkItem, items: readonly LabWorkItem[]): LabWorkItem[] {
+  const day = (of: LabWorkItem) => formatDate(of.acceptedAt, '')
+  const own = day(item)
+  // Nobody who walked in has a patient here: without one, other people's tests would count as theirs.
+  return own === '' || !item.patientId ? [] : items.filter(other => other.id !== item.id && other.patientId === item.patientId && day(other) === own)
+}
+
 export const releasedAtOf = (item: LabWorkItem) => fields(item).releasedAt ?? null
 /** The request's clinical information, or null when Lab sent none. */
 export const clinicalIndicationOf = (item: LabWorkItem): string | null => {
@@ -82,13 +99,17 @@ const FINISHED_WORK: ReadonlySet<string> = new Set(['completed', 'resulted', 're
 
 /** The stage, from the facts. Checked in this order so the most urgent unfinished step wins. */
 export function stageFrom(facts: StageFacts): LabStage {
+  // A withdrawn result closes its test: Lab takes no other result on it, and none of it is left to give.
   const results = facts.results.filter(status => status !== 'entered_in_error')
+  const withdrawn = facts.results.length - results.length
   if (results.some(status => status === 'entered_unverified' || status === 'verified_not_released')) return 'check'
-  if (facts.executions.filter(status => status === 'completed').length > results.length) return 'enter'
+  if (facts.executions.filter(status => status === 'completed').length > facts.results.length) return 'enter'
   if (facts.executions.includes('in_progress')) return 'testing'
   if (results.length > 0 && results.every(status => status === 'released')) return 'done'
   if (facts.status && FINISHED_WORK.has(facts.status.toLowerCase())) return 'done'
   if (facts.open === false) return 'done'
+  if (withdrawn > 0 && !facts.specimens.some(status => status === 'required' || status === 'collected')
+    && facts.specimens.filter(status => status === 'received').length <= facts.executions.length) return 'done'
   if (!facts.accessioned) return 'collect'
   if (facts.specimens.some(status => status === 'collected' || status === 'received')) return 'testing'
   return 'collect'
@@ -103,7 +124,19 @@ export function factsOfItem(item: LabWorkItem): StageFacts {
   }
 }
 
-export const stageOf = (item: LabWorkItem): LabStage => stageFrom(factsOfItem(item))
+export function stageOf(item: LabWorkItem): LabStage {
+  if (item.walkIn?.ended) return 'done'
+  // Their last sample can't be used: whatever was done with it, a new one comes first.
+  return item.walkIn?.takeAgain ? 'collect' : stageFrom(factsOfItem(item))
+}
+
+/** Whether nothing is left to do on the request because the laboratory withdrew its result: there is no result to give. */
+export const withdrawnItem = (item: LabWorkItem): boolean => item.withdrawn === true && stageOf(item) === 'done'
+
+/** Of a walk-in's test that is over without a result of its own. */
+export const ENDED = 'Cancelled or ended'
+/** The request's stage in the words of the lists. */
+export const stageText = (item: LabWorkItem): string => withdrawnItem(item) ? WITHDRAWN : item.walkIn?.ended ? ENDED : STAGE_LABEL[stageOf(item)]
 
 /**
  * Whether the work list says this item's stage past the sample: its tests' or results' statuses, or Lab's openWork
@@ -144,36 +177,36 @@ export function nextAction(stage: LabStage, facts: StageFacts, paymentFirst: boo
 /** Who the request is for, as every lab screen shows it. */
 export interface LabPerson {
   readonly name: string
-  /** "34 y", from the walk-in's age or the date of birth. */
+  /** "34 y", or a baby's in months or days: from the date of birth, or the age a walk-in gave. */
   readonly age: string | null
   readonly sex: string | null
-  readonly phone: string | null
   readonly dateOfBirth: string | null
-  readonly healthId: string | null
-  /** The Health ID line: the Health ID, "ending 1234", or that there is none. */
+  /** The Health ID line: "ending 1234", or that there is none. */
   readonly hidText: string
 }
 
-function yearsSince(dateOfBirth: string | null | undefined): number | null {
-  if (!dateOfBirth) return null
-  return ageInYears(dateOfBirth)
+/** In whole years: as a walk-in said it, or from the date of birth. Null when neither is known. */
+export const wholeYears = (said: WalkInAge | null | undefined, dateOfBirth: string | null | undefined): number | null =>
+  said ? said.unit === 'years' ? said.value : Math.floor(said.value / (said.unit === 'months' ? 12 : 366)) : dateOfBirth ? ageInYears(dateOfBirth) : null
+export const yearsOf = (item: LabWorkItem) => wholeYears(item.walkIn?.age, item.patient?.dateOfBirth)
+/** Whom pregnancy and the last period are asked of. */
+export const mayBePregnant = (sex: string | null, years: number | null) => sex?.toLowerCase() === 'female' && (years === null || (years >= 10 && years <= 55))
+
+/** "34 y", or a baby's in months or days: from the date of birth, or the age a walk-in gave. */
+export function ageWords(said: WalkInAge | null | undefined, dateOfBirth: string | null | undefined): string | null {
+  const years = wholeYears(said, dateOfBirth)
+  return said && said.unit !== 'years' ? ageText(said) : babysAge(dateOfBirth ?? null) ?? (years === null ? null : `${years} y`)
 }
 
-const sexWord = (sex: string | null | undefined) => sex ? sex.replace(/^./, letter => letter.toUpperCase()) : null
+export const sexWord = (sex: string | null | undefined) => sex ? sex.replace(/^./, letter => letter.toUpperCase()) : null
 
 export function personOf(item: LabWorkItem): LabPerson {
-  const walkIn = walkInOf(item)
-  if (walkIn) return {
-    name: walkIn.name, age: `${walkIn.ageYears} y`, sex: sexWord(walkIn.sex), phone: walkIn.phone, dateOfBirth: null,
-    healthId: walkIn.healthId ?? null, hidText: walkIn.healthId ? walkIn.healthId : 'No Health ID',
-  }
   const patient = item.patient
-  const years = yearsSince(patient?.dateOfBirth)
   return {
-    name: patient?.fullName ?? patientLabel(item), age: years === null ? null : `${years} y`, sex: sexWord(patient?.sex), phone: null,
-    dateOfBirth: patient?.dateOfBirth ?? null, healthId: null,
+    name: patient?.fullName ?? patientLabel(item), age: ageWords(item.walkIn?.age, patient?.dateOfBirth), sex: sexWord(patient?.sex),
+    dateOfBirth: patient?.dateOfBirth ?? null,
     // Routed work's Health ID comes from the sending facility; own work carries no patient details until the backend sends them.
-    hidText: patient?.healthIdLast4 ? `Health ID ending ${patient.healthIdLast4}`
+    hidText: item.walkIn ? 'No Health ID' : patient?.healthIdLast4 ? `Health ID ending ${patient.healthIdLast4}`
       : item.orderRoute ? 'Health ID not sent' : 'Health ID not shown',
   }
 }

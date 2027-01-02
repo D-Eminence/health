@@ -11,7 +11,8 @@ import { Button, IconChip, cx } from '../kasuwa/ui'
 import { ButtonR } from './profileParts'
 import { PHOTO_SIDE, PhotoProblem, base64Of, reencodePhoto } from '../photoImage'
 import { useAnnounceProfileChange } from '../profileChange'
-import { saysSomething } from '../profileParity'
+import { allergiesOnFront } from '../firstAllergy'
+import { withLines } from '../profileParity'
 import { useSession } from '../session'
 import { HealthIdCode } from './HealthIdCode'
 import { useActionFocus } from './actionFocus'
@@ -121,9 +122,7 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
 
   const face = photo.url
     ? <img src={photo.url} alt="" width={PHOTO_SIDE} height={PHOTO_SIDE} className="size-full object-cover" />
-    : <span className="text-[5.4cqw] font-light tracking-[.12em] text-white/85" aria-hidden="true">{initialsOf(profile)}</span>
-  // Allergies are free text; each one is listed, and the card prints the first with how many more (never cut off silently).
-  const allergyList = allergyItems(allergies)
+    : <span className="text-[calc(var(--cq)*5.4)] font-light tracking-[.12em] text-white/85" aria-hidden="true">{initialsOf(profile)}</span>
   const facts = cardFacts(bloodGroup, genotype)
   const [allergiesOpen, setAllergiesOpen] = useState(false)
   const [adviceHost, setAdviceHost] = useState<HTMLDivElement | null>(null)
@@ -133,12 +132,12 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
   const [back, setBack] = useState(false)
 
   return <div className={cx('flex flex-col gap-3', className)}>
-    {back ? <CardBack name={profile.fullName} hid={profile.hid} /> : <CardFace name={profile.fullName} hid={<HealthIdCode code={profile.hid} adviceIn={adviceHost} />} verified={verified} facts={facts} allergies={allergyList} factsNote={healthNote}
-      onAllergies={() => setAllergiesOpen(true)} medallion={editable ? <label className="group/photo absolute inset-0 cursor-pointer rounded-full">
-        <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full bg-[#071a3d] ring-[.5cqw] ring-white/25 group-focus-within/photo:ring-white">{face}</span>
+    {back ? <CardBack name={profile.fullName} hid={profile.hid} /> : <CardFace name={profile.fullName} hid={<HealthIdCode code={profile.hid} adviceIn={adviceHost} />} verified={verified} facts={facts} factsNote={healthNote}
+      allergies={allergies ? { text: allergies, onOpen: () => setAllergiesOpen(true), note: oldAllergies ? OLD_ALLERGIES : undefined } : null} medallion={editable ? <label className="group/photo absolute inset-0 cursor-pointer rounded-full">
+        <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full bg-[#071a3d] ring-[calc(var(--cq)*.5)] ring-white/25 group-focus-within/photo:ring-white">{face}</span>
         {/* Seen as a control: a pill that says what it does; the whole medallion (well over 44px) is its target. */}
-        <span aria-hidden="true" className="absolute -bottom-[2.6cqw] left-1/2 inline-flex -translate-x-1/2 items-center gap-[1cqw] rounded-full bg-white px-[2.4cqw] py-[1.1cqw] text-[3cqw] leading-none font-semibold whitespace-nowrap text-[#0d3f99] shadow-[0_2px_6px_rgba(2,5,11,.35)] group-hover/photo:bg-[#eef3fb]">
-          <Camera className="size-[3.2cqw]" />{photo.url ? 'Change photo' : 'Add photo'}</span>
+        <span aria-hidden="true" className="print:hidden absolute -bottom-[calc(var(--cq)*2.6)] left-1/2 inline-flex -translate-x-1/2 items-center gap-[calc(var(--cq)*1)] rounded-full bg-white px-[calc(var(--cq)*2.4)] py-[calc(var(--cq)*1.1)] text-[calc(var(--cq)*3)] leading-none font-semibold whitespace-nowrap text-[#0d3f99] shadow-[0_2px_6px_rgba(2,5,11,.35)] group-hover/photo:bg-[#eef3fb]">
+          <Camera className="size-[calc(var(--cq)*3.2)]" />{photo.url ? 'Change photo' : 'Add photo'}</span>
         <input ref={picker} type="file" accept="image/jpeg,image/png" className="sr-only" disabled={busy !== null}
           aria-label={photo.url ? 'Change the photo on your card' : 'Add a photo to your card'} onChange={event => void choose(event)} />
       </label> : undefined} face={face} />}
@@ -158,14 +157,9 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
       {links.includes('profile') && <Button to="/profile" icon={UserRound} className="flex-1">View profile</Button>}
     </div>}
 
-    <Drawer open={allergiesOpen} onClose={() => setAllergiesOpen(false)} title={allergyList.length === 1 ? 'Allergy' : `${allergyList.length} allergies`}
-      icon={<IconChip icon={CircleAlert} tone="warn" />} description={oldAllergies ? OLD_ALLERGIES : 'On your card, and shown to clinicians you share your records with.'}
-      footer={<><Button onClick={() => setAllergiesOpen(false)}>Close</Button><Button to="/profile#health-information" variant="primary" onClick={() => setAllergiesOpen(false)}>Edit allergies</Button></>}>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {allergyList.map(item => <li key={item} className="flex items-center gap-3 rounded-xl bg-warn-soft/50 px-4 py-3 text-sm font-medium [overflow-wrap:anywhere] text-ink ring-1 ring-line">
-          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-warn" />{item}</li>)}
-      </ul>
-    </Drawer>
+    {allergies && <AllergyList text={allergies} open={allergiesOpen} onClose={() => setAllergiesOpen(false)}
+      description={oldAllergies ? OLD_ALLERGIES : 'On your card, and shown to clinicians you share your records with.'}
+      action={<Button to="/profile#health-information" variant="primary" onClick={() => setAllergiesOpen(false)}>Edit allergies</Button>} />}
 
     <Drawer open={open} onClose={close} title="Your card photo" icon={<IconChip icon={Camera} tone="brand" />}
       description="Clinicians see it when you share your records, so they know it’s you."
@@ -186,21 +180,33 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
 }
 
 /**
+ * What the allergies on a card open: the patient's text, whole and as they wrote it (Lane D), with no number and nothing split.
+ */
+export function AllergyList({ text, open, onClose, description, action }: { text: string; open: boolean; onClose: () => void; description?: string; action?: ReactNode }) {
+  return <Drawer open={open} onClose={onClose} title="Allergies" icon={<IconChip icon={CircleAlert} tone="warn" />} description={description}
+    footer={<><Button onClick={onClose}>Close</Button>{action}</>}>
+    <p className="m-0 rounded-xl bg-warn-soft/50 px-4 py-3 text-sm font-medium whitespace-pre-wrap [overflow-wrap:anywhere] text-ink ring-1 ring-line">{withLines(text)}</p>
+  </Drawer>
+}
+
+/** The allergies on a card: the patient's text, what to know of it on paper (`note`), and what opens it. The one never comes without the other, as the front may say "See list". */
+export interface CardAllergies { text: string; onOpen: () => void; note?: string }
+
+/**
  * The card itself, as it looks wherever it appears: on Home and Profile, and on the preview of the page a provider will open
- * (off until its link works, CARD_LINK_OPENS). Everything on it is sized to its own width (cqw), so it is the same card, in the same proportion
+ * (off until its link works, CARD_LINK_OPENS). Everything on it is sized to its own width (--cq, a hundredth of it: index.css), so it is the same card, in the same proportion
  * (ISO ID-1, 85.6 × 54 mm), at any size. The wrapper sways a little when idle; the card leans toward a mouse and a light
  * follows it (through CSS variables, never React state). `medallion` replaces the portrait with a control (the photo
- * picker); `onAllergies` makes the allergies a button.
+ * picker).
  */
-export function CardFace({ name, hid, verified, facts, allergies, factsNote = null, onAllergies, medallion, face, label = 'Patient card', still = false }: {
+export function CardFace({ name, hid, verified, facts, allergies = null, factsNote = null, medallion, face, label = 'Patient card', still = false }: {
   name: string
   hid: ReactNode
   verified: boolean | null
   facts: ReadonlyArray<readonly [string, string]>
-  allergies: readonly string[]
+  allergies?: CardAllergies | null
   /** Printed in the place of blood group, genotype and allergies while they aren't known: that is never left blank (HCS-04). */
   factsNote?: string | null
-  onAllergies?: () => void
   medallion?: ReactNode
   face: ReactNode
   label?: string
@@ -227,69 +233,74 @@ export function CardFace({ name, hid, verified, facts, allergies, factsNote = nu
     for (const name of ['--hid-rx', '--hid-ry', '--hid-mx', '--hid-my']) el.style.removeProperty(name)
     delete el.dataset.lit
   }
-  const firstAllergy = allergies[0] ?? null
-  const allergyText = firstAllergy && <>
-    <span className="truncate text-[3.2cqw] leading-none font-medium tracking-[.02em]">{firstAllergy}</span>
-    {allergies.length > 1 && <span className="shrink-0 rounded-full bg-white/20 px-[1.2cqw] py-[.5cqw] text-[3cqw] leading-none font-semibold">+{allergies.length - 1}</span>}
-    <span className="sr-only">, all allergies: {allergies.join(', ')}.{onAllergies ? ' Open the list.' : ''}</span></>
-  return <div className={cx('@container mx-auto w-full max-w-[480px] [perspective:1100px]', !still && 'motion-safe:animate-[hid-card-idle_7s_ease-in-out_infinite] motion-safe:hover:[animation-play-state:paused]')}>
+  // There is room for about ten letters: where those could read as no allergy, "See list" stands in their place (Lane D).
+  const front = allergies && allergiesOnFront(allergies.text)
+  const allAllergies = allergies && withLines(allergies.text)
+  return <div className={cx('hid-card-sizes @container mx-auto w-full max-w-[480px] [perspective:1100px]', !still && 'motion-safe:animate-[hid-card-idle_7s_ease-in-out_infinite] motion-safe:hover:[animation-play-state:paused]')}>
     <section ref={card} aria-label={`${name}’s Health ID card`} onPointerMove={tilt} onPointerLeave={untilt}
-      className="hid-card relative isolate aspect-[1.586/1] w-full overflow-hidden rounded-[4.6cqw] text-white select-none [background:linear-gradient(135deg,#1570ef_0%,#0d3f99_36%,#071a3d_68%,#02050b_100%)] shadow-[0_28px_50px_-26px_rgba(2,5,11,.85),0_2px_6px_rgba(16,24,40,.14)]">
+      className="hid-card relative isolate aspect-[1.586/1] w-full overflow-hidden rounded-[calc(var(--cq)*4.6)] text-white select-none [background:linear-gradient(135deg,#1570ef_0%,#0d3f99_36%,#071a3d_68%,#02050b_100%)] shadow-[0_28px_50px_-26px_rgba(2,5,11,.85),0_2px_6px_rgba(16,24,40,.14)]">
       <CardPrint />
       {/* Light: a glare that follows the pointer, and a sheen that passes over every few seconds. */}
-      {!still && <span aria-hidden="true" className="hid-card-glare pointer-events-none absolute inset-0 mix-blend-soft-light" />}
-      {!still && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-[linear-gradient(100deg,transparent_0%,rgba(255,255,255,.14)_50%,transparent_100%)] motion-safe:animate-[hid-card-sheen_7s_ease-in-out_infinite]" />}
+      {!still && <span aria-hidden="true" className="hid-card-glare pointer-events-none absolute inset-0 mix-blend-soft-light print:hidden" />}
+      {!still && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 print:hidden bg-[linear-gradient(100deg,transparent_0%,rgba(255,255,255,.14)_50%,transparent_100%)] motion-safe:animate-[hid-card-sheen_7s_ease-in-out_infinite]" />}
       <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-white/15 ring-inset" />
 
       {/* The top: the logo and what the card is. */}
-      <img src={logoSrc} alt="Health ID" width={890} height={264} className="absolute top-[7.2cqw] left-[7.5cqw] h-[5.6cqw] w-auto brightness-0 invert" />
-      <span className="absolute top-[8.2cqw] right-[7.5cqw] text-[3cqw] leading-none font-medium tracking-[.12em] text-white/80 uppercase">{label}</span>
+      <img src={logoSrc} alt="Health ID" width={890} height={264} className="absolute top-[calc(var(--cq)*7.2)] left-[calc(var(--cq)*7.5)] h-[calc(var(--cq)*5.6)] w-auto brightness-0 invert" />
+      <span className="absolute top-[calc(var(--cq)*8.2)] right-[calc(var(--cq)*7.5)] text-[calc(var(--cq)*3)] leading-none font-medium tracking-[.12em] text-white/80 uppercase">{label}</span>
 
       {/* The chip and the contactless mark, where a card has them. */}
-      <span aria-hidden="true" className="absolute top-[19.5cqw] left-[7.5cqw] h-[8.6cqw] w-[11.2cqw] overflow-hidden rounded-[1.6cqw] [background:linear-gradient(135deg,#eef2f6_0%,#b9c2cc_40%,#e6ebf0_62%,#a7b0bb_100%)] shadow-[inset_0_0_0_1px_rgba(40,50,60,.35),0_1px_2px_rgba(0,0,0,.4)]">
+      <span aria-hidden="true" className="absolute top-[calc(var(--cq)*19.5)] left-[calc(var(--cq)*7.5)] h-[calc(var(--cq)*8.6)] w-[calc(var(--cq)*11.2)] overflow-hidden rounded-[calc(var(--cq)*1.6)] [background:linear-gradient(135deg,#eef2f6_0%,#b9c2cc_40%,#e6ebf0_62%,#a7b0bb_100%)] shadow-[inset_0_0_0_1px_rgba(40,50,60,.35),0_1px_2px_rgba(0,0,0,.4)]">
         <span className="absolute inset-x-0 top-1/3 h-px bg-black/25" /><span className="absolute inset-x-0 top-2/3 h-px bg-black/25" />
         <span className="absolute inset-y-0 left-[30%] w-px bg-black/25" /><span className="absolute inset-y-0 left-[70%] w-px bg-black/25" />
-        <span className="absolute top-1/3 bottom-1/3 left-[30%] right-[30%] rounded-[.6cqw] border border-black/25" />
+        <span className="absolute top-1/3 bottom-1/3 left-[30%] right-[30%] rounded-[calc(var(--cq)*.6)] border border-black/25" />
       </span>
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="absolute top-[21.1cqw] left-[20.5cqw] h-[5.4cqw] w-auto text-white/75" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="absolute top-[calc(var(--cq)*21.1)] left-[calc(var(--cq)*20.5)] h-[calc(var(--cq)*5.4)] w-auto text-white/75" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
         <path d="M8.5 8.5a5 5 0 0 1 0 7" /><path d="M12 6a8.5 8.5 0 0 1 0 12" /><path d="M15.5 3.5a12 12 0 0 1 0 17" />
       </svg>
 
       {/* The medallion: the holder's portrait in engraved rings, where a premium card has its emblem. */}
-      <div className="absolute top-[16cqw] right-[8cqw] size-[25cqw]">
-        {medallion ?? <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full bg-[#071a3d] ring-[.5cqw] ring-white/25">{face}</span>}
+      <div className="absolute top-[calc(var(--cq)*16)] right-[calc(var(--cq)*8)] size-[calc(var(--cq)*25)]">
+        {medallion ?? <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full bg-[#071a3d] ring-[calc(var(--cq)*.5)] ring-white/25">{face}</span>}
       </div>
 
       {/* What an emergency team needs first, printed under the chip; while it isn't known, the card says so. */}
-      {factsNote ? <p className="absolute top-[31cqw] left-[7.5cqw] m-0 w-[59cqw] text-[3.4cqw] leading-tight font-medium tracking-[.02em] text-white/90">{factsNote}</p>
-        : (facts.length > 0 || firstAllergy) && <dl className={cx('absolute top-[30.5cqw] left-[7.5cqw] m-0 flex w-[59cqw]', facts.some(([, value]) => value.length > SHORT) ? 'gap-[2.5cqw]' : 'gap-[3.5cqw]')}>
+      {factsNote ? <p className="absolute top-[calc(var(--cq)*31)] left-[calc(var(--cq)*7.5)] m-0 w-[calc(var(--cq)*59)] text-[calc(var(--cq)*3.4)] leading-tight font-medium tracking-[.02em] text-white/90">{factsNote}</p>
+        : (facts.length > 0 || allergies) && <dl className={cx('absolute top-[calc(var(--cq)*30.5)] left-[calc(var(--cq)*7.5)] m-0 flex w-[calc(var(--cq)*59)]', facts.some(([, value]) => value.length > SHORT) ? 'gap-[calc(var(--cq)*2.5)]' : 'gap-[calc(var(--cq)*3.5)]')}>
         {/* Never wider than this: an old answer in the patient's own words leaves the allergies their place. */}
-        {facts.map(([factLabel, value]) => <div key={factLabel} className={cx('min-w-0 shrink-0', factLabel === 'Blood' ? 'max-w-[15cqw]' : 'max-w-[18cqw]')}>
-          <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{factLabel}</dt>
+        {facts.map(([factLabel, value]) => <div key={factLabel} className={cx('min-w-0 shrink-0', factLabel === 'Blood' ? 'max-w-[calc(var(--cq)*15)]' : 'max-w-[calc(var(--cq)*18)]')}>
+          <dt className="text-[calc(var(--cq)*3)] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{factLabel}</dt>
           {/* An old answer in the patient's own words is smaller, over two lines, so that its end isn't cut off. It never breaks at a
               hyphen: "AB-" alone on the first line would read as another blood group. */}
-          <dd title={value} className={cx('m-0 mt-[1.4cqw] font-semibold tracking-[.02em] text-white', value.length > SHORT ? 'line-clamp-2 text-[2.6cqw] leading-[1.2] break-words' : 'truncate text-[3.6cqw] leading-none')}>{value.length > SHORT ? value.replaceAll('-', '\u2011') : value}</dd></div>)}
-        {firstAllergy && <div className="min-w-0 flex-1">
-          <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{allergies.length > 1 ? 'Allergies' : 'Allergy'}</dt>
-          <dd className="m-0 mt-[.8cqw]">{onAllergies
-            // A pill with a chevron, so it reads as something to tap; its target reaches 44px above and below.
-            ? <button type="button" onClick={onAllergies} title={allergies.join(', ')} className="relative flex max-w-full cursor-pointer items-center gap-[1cqw] rounded-full border-0 bg-white/15 py-[.8cqw] pr-[.8cqw] pl-[1.8cqw] text-left font-[inherit] text-white ring-1 ring-white/40 after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-[''] hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-white">{allergyText}</button>
-            : <span title={allergies.join(', ')} className="flex max-w-full items-center gap-[1.2cqw] text-white/95">{allergyText}</span>}</dd></div>}
+          <dd title={value} className={cx('m-0 mt-[calc(var(--cq)*1.4)] font-semibold tracking-[.02em] text-white', value.length > SHORT ? 'line-clamp-2 text-[calc(var(--cq)*2.6)] leading-[1.2] break-words' : 'truncate text-[calc(var(--cq)*3.6)] leading-none')}>{value.length > SHORT ? value.replaceAll('-', '\u2011') : value}</dd></div>)}
+        {allergies && <div className="min-w-0 flex-1">
+          <dt className="text-[calc(var(--cq)*3)] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{front?.more === 0 ? 'Allergy' : 'Allergies'}</dt>
+          {/* A pill, so it reads as something to tap; its target reaches 44px above and below. */}
+          <dd className="m-0 mt-[calc(var(--cq)*.8)]"><button type="button" onClick={allergies.onOpen} title={allAllergies ?? undefined} className="relative flex max-w-full cursor-pointer items-center gap-[calc(var(--cq)*1)] rounded-full border-0 bg-white/15 py-[calc(var(--cq)*.8)] pr-[calc(var(--cq)*.8)] pl-[calc(var(--cq)*1.8)] text-left font-[inherit] text-white ring-1 ring-white/40 after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-[''] hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-white">
+            <span className="truncate text-[calc(var(--cq)*3.2)] leading-none font-medium tracking-[.02em]">{front ? front.first : 'See list'}</span>
+            {front && front.more > 0 && <span className="shrink-0 rounded-full bg-white/20 px-[calc(var(--cq)*1.2)] py-[calc(var(--cq)*.5)] text-[calc(var(--cq)*3)] leading-none font-semibold">+{front.more}</span>}
+            <span className="sr-only">, all allergies: {allAllergies}. Open the list.</span></button></dd></div>}
       </dl>}
 
       {/* The holder: name, NIN and the ID. */}
-      <div className="absolute right-[7.5cqw] bottom-[6.5cqw] left-[7.5cqw] flex items-end justify-between gap-[4cqw]">
+      <div className="absolute right-[calc(var(--cq)*7.5)] bottom-[calc(var(--cq)*6.5)] left-[calc(var(--cq)*7.5)] flex items-end justify-between gap-[calc(var(--cq)*4)]">
         <div className="min-w-0">
           {/* The whole name, over two lines if it must, a step smaller when long; the NIN mark beside it, never cut off (HCS-05). */}
-          <p className="m-0 flex items-start gap-[1.2cqw] text-white/90">
-            <span className={cx('line-clamp-2 min-w-0 font-medium tracking-[.12em] break-words uppercase', (name?.length ?? 0) > 28 ? 'text-[2.8cqw] leading-[1.2]' : 'text-[3.2cqw] leading-[1.15]')}>{name}</span>
-            {verified !== null && (verified ? <BadgeCheck className="mt-[.15cqw] size-[2.9cqw] shrink-0 text-[#8ee6c1]" aria-label="NIN verified" />
-              : <CircleAlert className="mt-[.15cqw] size-[2.9cqw] shrink-0 text-amber-200" aria-label="NIN not verified" />)}</p>
+          <p className="m-0 flex items-start gap-[calc(var(--cq)*1.2)] text-white/90">
+            <span className={cx('line-clamp-2 min-w-0 font-medium tracking-[.12em] break-words uppercase', (name?.length ?? 0) > 28 ? 'text-[calc(var(--cq)*2.8)] leading-[1.2]' : 'text-[calc(var(--cq)*3.2)] leading-[1.15]')}>{name}</span>
+            {verified !== null && (verified ? <BadgeCheck className="mt-[calc(var(--cq)*.15)] size-[calc(var(--cq)*2.9)] shrink-0 text-[#8ee6c1]" aria-label="NIN verified" />
+              : <CircleAlert className="mt-[calc(var(--cq)*.15)] size-[calc(var(--cq)*2.9)] shrink-0 text-amber-200" aria-label="NIN not verified" />)}</p>
           {/* "Health ID copied." sits under the code, out of the holder's flow, so the name never moves when it shows (R1-HCS-05). */}
-          <div className="mt-[1.8cqw] text-[4.9cqw] leading-none font-medium tracking-[.16em] whitespace-nowrap text-[#eef3fb] [filter:drop-shadow(0_1px_0_rgba(0,0,0,.45))] [&_.patient-hid]:gap-0 [&_.patient-hid-code]:p-0 [&_.patient-hid-code]:text-[4.9cqw] [&_.patient-hid-code]:leading-none [&_.patient-hid-code]:font-medium [&_.patient-hid-code]:tracking-[.16em] [&_.patient-hid-code]:whitespace-nowrap [&_.patient-hid-code]:text-[#eef3fb] [&_.patient-hid]:relative [&_.patient-hid-note]:absolute [&_.patient-hid-note]:top-full [&_.patient-hid-note]:left-0 [&_.patient-hid-note]:mt-[1.2cqw] [&_.patient-hid-note]:text-[3cqw] [&_.patient-hid-note]:tracking-normal [&_.patient-hid-note]:text-white/80">{hid}</div>
+          <div className="mt-[calc(var(--cq)*1.8)] text-[calc(var(--cq)*4.9)] leading-none font-medium tracking-[.16em] whitespace-nowrap text-[#eef3fb] [filter:drop-shadow(0_1px_0_rgba(0,0,0,.45))] [&_.patient-hid]:gap-0 [&_.patient-hid-code]:p-0 [&_.patient-hid-code]:text-[calc(var(--cq)*4.9)] [&_.patient-hid-code]:leading-none [&_.patient-hid-code]:font-medium [&_.patient-hid-code]:tracking-[.16em] [&_.patient-hid-code]:whitespace-nowrap [&_.patient-hid-code]:text-[#eef3fb] [&_.patient-hid]:relative [&_.patient-hid-note]:absolute [&_.patient-hid-note]:top-full [&_.patient-hid-note]:left-0 [&_.patient-hid-note]:mt-[calc(var(--cq)*1.2)] [&_.patient-hid-note]:text-[calc(var(--cq)*3)] [&_.patient-hid-note]:tracking-normal [&_.patient-hid-note]:text-white/80">{hid}</div>
         </div>
       </div>
     </section>
+    {/* Paper opens no list: the allergies are printed whole under the card, as the front has room for one at most. */}
+    {allergies && !factsNote && <div data-card-allergies="" aria-hidden="true" className="mt-3 hidden break-inside-avoid text-black print:block">
+      <p className="m-0 text-[13px] font-semibold">Allergies</p>
+      <p className="m-0 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{allAllergies}</p>
+      {allergies.note && <p className="m-0 mt-1 text-[11px]">{allergies.note}</p>}
+    </div>}
   </div>
 }
 
@@ -299,20 +310,20 @@ export function CardFace({ name, hid, verified, facts, allergies, factsNote = nu
  * the records still open only once the patient approves, or gives their Access PIN.
  */
 export function CardBack({ name, hid }: { name: string; hid: string }) {
-  return <div className="@container mx-auto w-full max-w-[480px]">
+  return <div className="hid-card-sizes @container mx-auto w-full max-w-[480px]">
     <section aria-label={`${name}’s Health ID card, back`}
-      className="relative isolate aspect-[1.586/1] w-full overflow-hidden rounded-[4.6cqw] text-white [background:linear-gradient(135deg,#1570ef_0%,#0d3f99_36%,#071a3d_68%,#02050b_100%)] shadow-[0_28px_50px_-26px_rgba(2,5,11,.85),0_2px_6px_rgba(16,24,40,.14)]">
+      className="relative isolate aspect-[1.586/1] w-full overflow-hidden rounded-[calc(var(--cq)*4.6)] text-white [background:linear-gradient(135deg,#1570ef_0%,#0d3f99_36%,#071a3d_68%,#02050b_100%)] shadow-[0_28px_50px_-26px_rgba(2,5,11,.85),0_2px_6px_rgba(16,24,40,.14)]">
       <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-white/15 ring-inset" />
       {/* The magnetic stripe, where a card has it. */}
-      <span aria-hidden="true" className="absolute inset-x-0 top-[7cqw] h-[10cqw] bg-[#02050b]" />
-      <div className="absolute right-[7.5cqw] bottom-[7cqw] left-[7.5cqw] flex items-end gap-[5cqw]">
-        <div className="shrink-0 rounded-[2.4cqw] bg-white p-[1.2cqw]">
-          <QrCode text={hid} label={`QR code of the Health ID ${hid}`} className="block size-[30cqw]" />
+      <span aria-hidden="true" className="absolute inset-x-0 top-[calc(var(--cq)*7)] h-[calc(var(--cq)*10)] bg-[#02050b]" />
+      <div className="absolute right-[calc(var(--cq)*7.5)] bottom-[calc(var(--cq)*7)] left-[calc(var(--cq)*7.5)] flex items-end gap-[calc(var(--cq)*5)]">
+        <div className="shrink-0 rounded-[calc(var(--cq)*2.4)] bg-white p-[calc(var(--cq)*1.2)]">
+          <QrCode text={hid} label={`QR code of the Health ID ${hid}`} className="block size-[calc(var(--cq)*30)]" />
         </div>
-        <div className="flex min-w-0 flex-col gap-[1.6cqw] pb-[.6cqw]">
-          <p className="m-0 text-[4.2cqw] leading-tight font-semibold">Scan the QR code to access details</p>
-          <p className="m-0 text-[3.1cqw] leading-snug text-white/85">For healthcare providers on Health ID. Records open only after the patient approves.</p>
-          <p className="m-0 text-[3.6cqw] leading-none font-medium tracking-[.14em] whitespace-nowrap text-[#eef3fb]">{hid}</p>
+        <div className="flex min-w-0 flex-col gap-[calc(var(--cq)*1.6)] pb-[calc(var(--cq)*.6)]">
+          <p className="m-0 text-[calc(var(--cq)*4.2)] leading-tight font-semibold">Scan the QR code to access details</p>
+          <p className="m-0 text-[calc(var(--cq)*3.1)] leading-snug text-white/85">For healthcare providers on Health ID. Records open only after the patient approves.</p>
+          <p className="m-0 text-[calc(var(--cq)*3.6)] leading-none font-medium tracking-[.14em] whitespace-nowrap text-[#eef3fb]">{hid}</p>
         </div>
       </div>
     </section>
@@ -325,23 +336,6 @@ export function cardFacts(bloodGroup?: string | null, genotype?: string | null):
   if (bloodGroup) facts.push(['Blood', bloodGroup])
   if (genotype) facts.push(['Genotype', genotype])
   return facts
-}
-
-/**
- * Allergies as the patient wrote them, one per item: split on commas, semicolons, new lines and a final "and", with
- * repeats dropped. "Penicillin, sulfa drugs and peanuts" is three. That there is none stays as written where it is all they
- * wrote; beside an allergy it goes, as the card prints the first one only.
- */
-export function allergyItems(text: string | null | undefined): string[] {
-  if (!text) return []
-  const seen = new Set<string>()
-  const items = text.split(/[,;\n]+|\s+and\s+/i).map(item => item.trim().replace(/\.$/, '')).filter(item => {
-    const key = item.toLowerCase()
-    if (!item || seen.has(key)) return false
-    seen.add(key); return true
-  }).map(item => item.charAt(0).toUpperCase() + item.slice(1))
-  const allergies = items.filter(saysSomething)
-  return allergies.length > 0 ? allergies : items.slice(0, 1)
 }
 
 /**

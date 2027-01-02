@@ -10,7 +10,9 @@ import { FieldInputError, problemProps, problemText, refusal, refusalText, type 
 import { BUSY, focusIsLost, UNAVAILABLE, useFocusById } from '../focus'
 import { useFieldProblems } from '../useFieldProblems'
 import { RevisionList } from '../labRevisions'
+import { WITHDRAWN, WITHDRAW_PERMISSION, criticalSteps, isWithdrawn, savedOverWithdrawn, withdrawReason, type AskedBy } from '../labWithdrawal'
 import { usesNovuBackend } from '../../backendContract'
+import { amountProblem, hasComma, typedNumber, wholeNumber } from '../../typedNumber'
 import { learnWrongPatientServed } from '../../wrongPatientServed'
 import { learnLateCorrectionServed, saysLateCorrection, useLateCorrectionServed } from '../../lateCorrectionServed'
 import { learnCannotCompleteFrom, useCannotCompleteServed } from '../../cannotCompleteServed'
@@ -28,9 +30,13 @@ import {
   CannotCompleteEndings, endingKey, OrderEndingActions, type CannotCompleteEnding, type OrderEndingMode,
 } from './CannotComplete'
 import { useLearnDocumentTypesServed, useWorkItemDocumentsOffered, WorkItemDocuments, workItemDocumentsTitleId } from './WorkItemDocuments'
+import { reasonProblem } from '../../ehr-blue/departments/laboratory/labText'
+import { QUANTITY_AND_UNIT, quantityProblem } from '../../ehr-blue/departments/pharmacy/pharmacyText'
 import { campaignStatusLabel, createdText, memberRoleLabel, sexText, statusLabel } from '../../ehr-blue/departments/outreach/outreachParts'
 import { notAnOcrId } from '../ocrIdWords'
 import { jobStatusWords } from '../../ehr-blue/departments/migrate/ocrSteps'
+import { walkInOf, yearsOf } from '../../ehr-blue/departments/laboratory/stage'
+import { outsideOf } from '../../ehr-blue/departments/pharmacy/pocFields'
 
 /**
  * OCR's answer when EHR, Lab or Pharmacy refused OCR's own workload identity
@@ -49,6 +55,8 @@ const SERVICE_AUTH_UNAVAILABLE: ReadonlySet<string> = new Set(['EHR_SERVICE_AUTH
 /** Refusals whose meaning a step must keep, in plain words (never the service's own text or code). */
 const STEP_REFUSALS: Readonly<Record<string, string>> = {
   LAB_RESULT_SELF_VERIFICATION: 'The person who entered a result can’t check it. Ask a colleague to check it.',
+  LAB_RESULT_VERIFIER_NOT_INDEPENDENT: 'You entered this result, so someone else at your lab must check it. If you work alone, ask your administrator to add another laboratory person.',
+  LAB_RESULT_WITHDRAWN: 'This result was withdrawn, so this was not saved.',
   OCR_DOCUMENT_NOT_READY: 'This document hasn’t finished its virus check yet. Try again once it has.',
 }
 
@@ -66,6 +74,9 @@ const LAB_NOT_FOUND_FOR_WRITING = /^LAB_[A-Z_]+_NOT_FOUND$/
 
 /** Whether the accession shown is work from an order another facility sent (its writes may be refused as above). */
 const RoutedAccession = createContext(false)
+/** Whom the accession's tests were asked for by: for a walk-in there may be no doctor to phone or to ask. */
+const AskedAccession = createContext<AskedBy>({ walkIn: false, doctor: true })
+const askedBy = (item: LabWorkItem): AskedBy => ({ walkIn: walkInOf(item) !== null, doctor: walkInOf(item) === null || outsideOf(item) !== null, adult: (yearsOf(item) ?? 0) >= 18 })
 
 // A refusal's message, with each field a 400 VALIDATION_FAILED names. `routed`: a Lab write on work from an order another
 // facility sent, whose 404 for writing means the order closed (ROUTED_WRITE_CLOSED).
@@ -146,7 +157,7 @@ function useFacilityRead<T>(facilityId: string | undefined, enabled: boolean, lo
 }
 
 /** Who the patient is on a work row: named once an order from another facility is accepted, else said in words, never by id. */
-function patientLabel(item: { patientId: string; patient?: LabWorkItem['patient'] }): string {
+function patientLabel(item: { patient?: LabWorkItem['patient'] }): string {
   return item.patient ? patientCard(item.patient) : 'Patient (name not shown)'
 }
 
@@ -254,7 +265,10 @@ function AccessionForm({ facilityId, item, onCreated }: { facilityId: string; it
     const specimenType = String(form.get('specimenType') ?? '').trim()
     const reason = String(form.get('reason') ?? '').trim()
     setError(''); problems.clear()
-    if (!specimenType || !reason) return problems.refuse(!specimenType ? 'lab-specimen-type' : 'lab-accession-reason', 'Enter a specimen type and clinical reason.')
+    const missing = 'Enter a specimen type and clinical reason.'
+    if (!specimenType) return problems.refuse('lab-specimen-type', missing)
+    const unexplained = reasonProblem(reason, missing)
+    if (unexplained) return problems.refuse('lab-accession-reason', unexplained)
     setBusy(true)
     try { onCreated(await staffApi.createLabAccession(facilityId, item.id, specimenType, reason)) }
     catch (caught) { setError(errorText(caught, 'Accession could not be created.')) }
@@ -275,8 +289,9 @@ const SPECIMEN_STEP_DONE: Record<SpecimenActionKind, string> = {
 }
 
 function SpecimenAction({ facilityId, accessionId, specimen, permissions, onStarted, onChanged, onRefused }: { facilityId: string; accessionId: string; specimen: LabSpecimen; permissions: string[]; onStarted: () => void; onChanged: (message: string) => void; onRefused: (error: unknown) => void }) {
+  // Lab rejects only a sample already taken (hid-system 0019:184-185).
   const actions: SpecimenActionKind[] = specimen.status === 'required'
-    ? ['collect', 'reject'] : specimen.status === 'collected' ? ['receive', 'reject'] : []
+    ? ['collect'] : specimen.status === 'collected' ? ['receive', 'reject'] : []
   const allowed = actions.filter(action => permissions.includes(`lab.specimen.${action}`))
   const [action, setAction] = useState<SpecimenActionKind>(allowed[0] ?? 'collect')
   const [busy, setBusy] = useState(false)
@@ -288,7 +303,8 @@ function SpecimenAction({ facilityId, accessionId, specimen, permissions, onStar
     if (busy) return
     const detail = String(new FormData(event.currentTarget).get('detail') ?? '').trim()
     setError(''); problems.clear()
-    if (action === 'reject' && !detail) return problems.refuse(`lab-detail-${specimen.id}`, 'Enter a rejection reason.')
+    const unexplained = action === 'reject' ? reasonProblem(detail, 'Enter a rejection reason.') : ''
+    if (unexplained) return problems.refuse(`lab-detail-${specimen.id}`, unexplained)
     setBusy(true); onStarted()
     try { await staffApi.transitionSpecimen(facilityId, accessionId, specimen, action, detail); onChanged(SPECIMEN_STEP_DONE[action]) }
     catch (caught) { setError(errorText(caught, 'Specimen could not be updated. Refresh and try again.', routed)); onRefused(caught) }
@@ -318,8 +334,13 @@ function resultValue(form: FormData, resultType: 'numeric' | 'text', id: string)
   }
   if (resultType === 'numeric') {
     const raw = String(form.get('numericValue') ?? '').trim()
-    if (!raw || !Number.isFinite(Number(raw))) throw new FieldInputError(`lab-numeric-${id}`, 'Enter a valid numeric result.')
-    return { resultType, numericValue: Number(raw), ...shared }
+    const number = typedNumber(raw)
+    if (number === null) {
+      throw new FieldInputError(`lab-numeric-${id}`, !raw ? 'Enter a valid numeric result.' : hasComma(raw) && /^[\s\d.,+-]+$/.test(raw)
+        ? 'Use a point for decimals, like 4.1, and no comma for thousands, like 150000.'
+        : 'Enter only the number, without spaces or the unit. For words, or a result like <0.1 or 1:80, choose Text as the result type.')
+    }
+    return { resultType, numericValue: number, ...shared }
   }
   const textValue = String(form.get('textValue') ?? '').trim()
   if (!textValue) throw new FieldInputError(`lab-text-${id}`, 'Enter the text result.')
@@ -349,7 +370,8 @@ function ResultEntry({ facilityId, execution, result, onStarted, onChanged, onRe
       return
     }
     const reason = String(form.get('reason') ?? '').trim()
-    if (result && !reason) return problems.refuse(`lab-result-reason-${execution.id}`, 'Explain the correction or amendment.')
+    const unexplained = result ? reasonProblem(reason, 'Explain the correction or amendment.') : ''
+    if (unexplained) return problems.refuse(`lab-result-reason-${execution.id}`, unexplained)
     setBusy(true); onStarted()
     try {
       const updated = result
@@ -365,7 +387,7 @@ function ResultEntry({ facilityId, execution, result, onStarted, onChanged, onRe
     <form className="staff-form" onSubmit={event => void submit(event)}>
       <Field label="Result type" htmlFor={`lab-result-type-${execution.id}`}><Select id={`lab-result-type-${execution.id}`} value={resultType} onChange={event => setResultType(event.target.value as 'numeric' | 'text')}><option value="numeric">Numeric</option><option value="text">Text</option></Select></Field>
       {resultType === 'numeric'
-        ? <Field label="Numeric value" htmlFor={`lab-numeric-${execution.id}`} error={problems.error(`lab-numeric-${execution.id}`)} required><Input id={`lab-numeric-${execution.id}`} name="numericValue" type="number" step="any" defaultValue={current?.resultType === 'numeric' ? current.numericValue ?? '' : ''} required {...problems.control(`lab-numeric-${execution.id}`)} /></Field>
+        ? <Field label="Numeric value" htmlFor={`lab-numeric-${execution.id}`} error={problems.error(`lab-numeric-${execution.id}`)} required><Input id={`lab-numeric-${execution.id}`} name="numericValue" type="text" inputMode="decimal" autoComplete="off" defaultValue={current?.resultType === 'numeric' ? current.numericValue ?? '' : ''} required {...problems.control(`lab-numeric-${execution.id}`)} /></Field>
         : <Field label="Text value" htmlFor={`lab-text-${execution.id}`} error={problems.error(`lab-text-${execution.id}`)} required><Textarea id={`lab-text-${execution.id}`} name="textValue" maxLength={4000} defaultValue={current?.resultType === 'text' ? current.textValue ?? '' : ''} required {...problems.control(`lab-text-${execution.id}`)} /></Field>}
       <div className="staff-form-row">
         <Field label="Unit" htmlFor={`lab-unit-${execution.id}`}><Input id={`lab-unit-${execution.id}`} name="unit" maxLength={80} defaultValue={current?.unit ?? ''} /></Field>
@@ -393,7 +415,8 @@ function ResultGovernance({ facilityId, result, action, onStarted, onChanged, on
     if (busy) return
     const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim()
     setError(''); problems.clear()
-    if (!reason) return problems.refuse(reasonId, 'Enter a reason for this decision.')
+    const unexplained = reasonProblem(reason, 'Enter a reason for this decision.')
+    if (unexplained) return problems.refuse(reasonId, unexplained)
     setBusy(true); onStarted()
     try {
       const value = action === 'verify'
@@ -411,7 +434,7 @@ function ResultGovernance({ facilityId, result, action, onStarted, onChanged, on
   </form>
 }
 
-function ResultHistory({ facilityId, result, onRefused }: { facilityId: string; result: LabResult; onRefused: (error: unknown) => void }) {
+function ResultHistory({ facilityId, result, showWithdrawn, onRefused }: { facilityId: string; showWithdrawn: boolean; result: LabResult; onRefused: (error: unknown) => void }) {
   const [open, setOpen] = useState(false)
   const [revision, setRevision] = useState(0)
   const [history, setHistory] = useState<LabResult | null>(null)
@@ -437,7 +460,7 @@ function ResultHistory({ facilityId, result, onRefused }: { facilityId: string; 
     {open && <><Button tone="secondary" size="sm" aria-disabled={loading || undefined} className={UNAVAILABLE} onClick={() => { if (!loading) setRevision(value => value + 1) }}>Refresh history</Button>
       {loading && <p role="status">Loading result history…</p>}
       {error && <p className="staff-error" role="alert">{error}</p>}
-      {!loading && !error && history && <RevisionList revisions={history.revisions} />}
+      {!loading && !error && history && <RevisionList revisions={history.revisions} withdrawn={isWithdrawn(result) || isWithdrawn(history)} showWithdrawn={showWithdrawn} />}
     </>}
   </div>
 }
@@ -450,6 +473,7 @@ function ExecutionCard({ facilityId, execution, permissions, onStarted, onExecut
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const routed = useContext(RoutedAccession)
+  const asked = useContext(AskedAccession)
   const result = execution.result
   const current = result?.revisions.find(revision => revision.version === result.currentVersion)
   async function complete(event: FormEvent<HTMLFormElement>) {
@@ -461,7 +485,12 @@ function ExecutionCard({ facilityId, execution, permissions, onStarted, onExecut
     catch (caught) { setError(errorText(caught, 'Execution could not be completed. Refresh before retrying.', routed)); onRefused(caught) }
     finally { setBusy(false) }
   }
-  const canCorrect = Boolean(result && permissions.includes('lab.result.correct') &&
+  // Nothing more is taken on a result once a version of it was withdrawn, and a withdrawn one never shows its value.
+  const withdrawn = Boolean(result && isWithdrawn(result))
+  const reason = withdrawReason(result?.withdrawal?.reason)
+  const critical = withdrawn && result ? criticalSteps(result, reason ? [reason] : [], asked) : { steps: [], again: false }
+  const over = withdrawn || Boolean(result && !routed && savedOverWithdrawn(result))
+  const canCorrect = Boolean(result && !over && permissions.includes('lab.result.correct') &&
     (result.currentReleasedVersion !== result.currentVersion || permissions.includes('lab.result.revise-released')))
   return <div className="staff-list-item staff-stack">
     <div className="staff-row"><strong id={`lab-execution-${execution.id}-title`} tabIndex={-1}>{execution.test.name} · {execution.test.codeSystem} {execution.test.code}</strong><Badge tone={execution.status === 'completed' ? 'success' : 'information'}>{execution.status.replaceAll('_', ' ')}</Badge></div>
@@ -470,12 +499,13 @@ function ExecutionCard({ facilityId, execution, permissions, onStarted, onExecut
     {execution.status === 'in_progress' && permissions.includes('lab.execution.complete') && <form className="staff-form" onSubmit={event => void complete(event)}><Field label="Completion notes" htmlFor={`lab-completion-${execution.id}`}><Textarea id={`lab-completion-${execution.id}`} name="notes" maxLength={1000} /></Field><Button type="submit" size="sm" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Completing…' : 'Complete execution'}</Button></form>}
     {error && <p className="staff-error" role="alert">{error}</p>}
     {execution.status === 'completed' && !result && permissions.includes('lab.result.enter') && <ResultEntry facilityId={facilityId} execution={execution} result={null} onStarted={onStarted} onChanged={onResultChanged} onRefused={onRefused} />}
-    {result && <><div className="staff-row"><strong>Manual result · version {result.currentVersion}</strong><Badge tone={result.status === 'released' ? 'success' : 'warning'}>{result.status.replaceAll('_', ' ')}</Badge></div>
-      {current && <p className={current.resultType === 'text' ? 'staff-multiline' : undefined}>{current.resultType === 'numeric' ? current.numericValue == null ? 'Not recorded' : `${current.numericValue} ${current.unit ?? ''}` : current.textValue ?? 'Not recorded'} · {current.abnormalFlag.replaceAll('_', ' ')}</p>}
+    {result && <><div className="staff-row"><strong>Manual result · version {result.currentVersion}</strong><Badge tone={withdrawn ? 'danger' : result.status === 'released' ? 'success' : 'warning'}>{withdrawn ? WITHDRAWN : result.status.replaceAll('_', ' ')}</Badge></div>
+      {withdrawn && <p>{['The laboratory withdrew this result.', ...critical.steps, critical.again ? '' : `If this patient still needs the test, ${asked.walkIn ? 'make' : 'ask the doctor for'} a new request.`].filter(Boolean).join(' ')}</p>}
+      {current && !withdrawn && <p className={current.resultType === 'text' ? 'staff-multiline' : undefined}>{current.resultType === 'numeric' ? current.numericValue == null ? 'Not recorded' : `${current.numericValue} ${current.unit ?? ''}` : current.textValue ?? 'Not recorded'} · {current.abnormalFlag.replaceAll('_', ' ')}</p>}
       {canCorrect && <ResultEntry key={`${result.id}-${result.currentVersion}`} facilityId={facilityId} execution={execution} result={result} onStarted={onStarted} onChanged={onResultChanged} onRefused={onRefused} />}
-      {result.status === 'entered_unverified' && permissions.includes('lab.result.verify') && <ResultGovernance facilityId={facilityId} result={result} action="verify" onStarted={onStarted} onChanged={onResultChanged} onRefused={onRefused} />}
-      {result.status === 'verified_not_released' && permissions.includes('lab.result.release') && <ResultGovernance facilityId={facilityId} result={result} action="release" onStarted={onStarted} onChanged={onResultChanged} onRefused={onRefused} />}
-      {permissions.includes('lab.result.released.read') && <ResultHistory facilityId={facilityId} result={result} onRefused={onRefused} />}
+      {!over && result.status === 'entered_unverified' && permissions.includes('lab.result.verify') && <ResultGovernance facilityId={facilityId} result={result} action="verify" onStarted={onStarted} onChanged={onResultChanged} onRefused={onRefused} />}
+      {!over && result.status === 'verified_not_released' && permissions.includes('lab.result.release') && <ResultGovernance facilityId={facilityId} result={result} action="release" onStarted={onStarted} onChanged={onResultChanged} onRefused={onRefused} />}
+      {permissions.includes('lab.result.released.read') && <ResultHistory facilityId={facilityId} result={result} showWithdrawn={permissions.includes(WITHDRAW_PERMISSION)} onRefused={onRefused} />}
     </>}
   </div>
 }
@@ -564,7 +594,8 @@ function ExecutionPanel({ facilityId, specimen, permissions, generation, recheck
   // mean read access ended or cannot be confirmed. Reload to find out: a failed reload
   // hides the values. Without lab.execution.read there is no reload, so hide at once.
   const recheckAccess = useCallback((caught: unknown) => {
-    const doubt = labResultsReadDoubt(caught)
+    // Refused as it was withdrawn meanwhile: its value goes with the read that shows it so.
+    const doubt = isHidApiError(caught) && caught.code === 'LAB_RESULT_WITHDRAWN' ? 'unverified' : labResultsReadDoubt(caught)
     if (!doubt) return
     if (canRead) setRevision(current => current + 1)
     else endAccess(doubt)
@@ -598,7 +629,8 @@ function ExecutionPanel({ facilityId, specimen, permissions, generation, recheck
     const reason = String(form.get('reason') ?? '').trim()
     const method = String(form.get('method') ?? '').trim()
     setStartError(''); startProblems.clear()
-    if (!reason) return startProblems.refuse(`lab-start-reason-${specimen.id}`, 'Enter a reason to begin execution.')
+    const unexplained = reasonProblem(reason, 'Enter a reason to begin execution.')
+    if (unexplained) return startProblems.refuse(`lab-start-reason-${specimen.id}`, unexplained)
     setBusy(true); setNotice('')
     try { changedExecution(await staffApi.startLabExecution(facilityId, specimen, reason, method), 'Analytical execution started.') }
     catch (caught) { setStartError(errorText(caught, 'Execution could not be started. Refresh the specimen first.', routed)); recheckAccess(caught) }
@@ -975,10 +1007,10 @@ export function Laboratory() {
   // what its row offers (B3): the form only for work without an accession whose order may still be worked, never on a
   // closed order nor on work already accessioned that this member cannot open.
   const prepareOffered = !selection?.documents || (!selected?.accessionId && !routeClosedForWork(selectedRoute))
-  const accessionPanel = selected?.accessionId && permissions.includes('lab.accession.read') ? <AccessionView key={`${facilityId}-${selected.accessionId}`} facilityId={facilityId} id={selected.accessionId} permissions={permissions} created={selection?.created} routed={Boolean(selectedRoute)} closed={routeClosedForWork(selectedRoute)} onChanged={() => void list.refresh()} /> : selected && permissions.includes('lab.accession.create') && prepareOffered ? <AccessionForm facilityId={facilityId} item={selected} onCreated={accession => { setSelection({ facilityId, item: { ...selected, accessionId: accession.id, accessionNumber: accession.accessionNumber }, created: `Accession ${accession.accessionNumber} created.` }); focus('lab-accession-title', true); void list.refresh() }} /> : null
+  const accessionPanel = selected?.accessionId && permissions.includes('lab.accession.read') ? <AskedAccession.Provider value={askedBy(selected)}><AccessionView key={`${facilityId}-${selected.accessionId}`} facilityId={facilityId} id={selected.accessionId} permissions={permissions} created={selection?.created} routed={Boolean(selectedRoute)} closed={routeClosedForWork(selectedRoute)} onChanged={() => void list.refresh()} /></AskedAccession.Provider> : selected && permissions.includes('lab.accession.create') && prepareOffered ? <AccessionForm facilityId={facilityId} item={selected} onCreated={accession => { setSelection({ facilityId, item: { ...selected, accessionId: accession.id, accessionNumber: accession.accessionNumber }, created: `Accession ${accession.accessionNumber} created.` }); focus('lab-accession-title', true); void list.refresh() }} /> : null
   // Once offered, the chosen work's result documents below it: never attached to once its order has closed. The work
   // item's own patient is sent, and never shown.
-  const resultDocuments = documents && selected ? <WorkItemDocuments kind="lab" facilityId={facilityId} workItemId={selected.id}
+  const resultDocuments = documents && selected?.patientId ? <WorkItemDocuments kind="lab" facilityId={facilityId} workItemId={selected.id}
     patientId={selected.patientId} permissions={permissions} writable={!routeClosedForWork(selectedRoute)}
     about={selected.testName ?? 'Lab test'} /> : null
   return <>
@@ -1039,11 +1071,14 @@ function PharmacyAction({ facilityId, item, permissions, said, documents, onChan
     const form = new FormData(event.currentTarget)
     const reason = String(form.get('reason') ?? '').trim()
     if (reason.length < 8) return problems.refuse(reverse ? `pharmacy-reversal-${item.id}` : `pharmacy-reason-${item.id}`, 'Enter a reason of at least 8 characters.')
-    const quantity = Number(form.get('quantity'))
+    const typed = String(form.get('quantity') ?? '')
+    const wrong = reverse ? null : amountProblem(typed)
+    if (wrong) return problems.refuse(`pharmacy-quantity-${item.id}`, wrong)
+    const quantity = typedNumber(typed) ?? 0
     const unit = String(form.get('unit') ?? '').trim()
-    if (!reverse && (!Number.isFinite(quantity) || quantity <= 0 || !unit)) {
-      return problems.refuse(!Number.isFinite(quantity) || quantity <= 0 ? `pharmacy-quantity-${item.id}` : `pharmacy-unit-${item.id}`, 'Enter a positive quantity and unit.')
-    }
+    const wrongQuantity = reverse ? '' : quantityProblem(quantity)
+    if (wrongQuantity) return problems.refuse(`pharmacy-quantity-${item.id}`, wrongQuantity)
+    if (!reverse && !unit) return problems.refuse(`pharmacy-unit-${item.id}`, QUANTITY_AND_UNIT)
     setBusy(true)
     try {
       if (reverse) {
@@ -1078,7 +1113,7 @@ function PharmacyAction({ facilityId, item, permissions, said, documents, onChan
     <p>{item.routeCode ? `Route: ${item.routeCode}` : 'Route not recorded'}</p>
     <RoutedWorkLines route={item.orderRoute} />
     {item.instructions && <p className="staff-note-content">{item.instructions}</p>}
-    {canDispense && <form className="staff-form" onSubmit={event => void submit(event)}><div className="staff-form-row"><Field label="Quantity dispensed" htmlFor={`pharmacy-quantity-${item.id}`} error={problems.error(`pharmacy-quantity-${item.id}`)} required><Input id={`pharmacy-quantity-${item.id}`} name="quantity" type="number" min="0.0001" step="0.0001" required {...problems.control(`pharmacy-quantity-${item.id}`)} /></Field><Field label="Unit" htmlFor={`pharmacy-unit-${item.id}`} error={problems.error(`pharmacy-unit-${item.id}`)} required><Input id={`pharmacy-unit-${item.id}`} name="unit" maxLength={80} defaultValue={item.doseUnit ?? ''} required {...problems.control(`pharmacy-unit-${item.id}`)} /></Field></div><Field label="Reason" htmlFor={`pharmacy-reason-${item.id}`} error={problems.error(`pharmacy-reason-${item.id}`)} required><Textarea id={`pharmacy-reason-${item.id}`} name="reason" minLength={8} maxLength={500} required {...problems.control(`pharmacy-reason-${item.id}`)} /></Field>{route && item.patient && <p className="staff-muted">{handOverCheckText(item.patient.fullName)}</p>}<Button type="submit" size="sm" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Recording…' : 'Record full dispensing'}</Button></form>}
+    {canDispense && <form className="staff-form" onSubmit={event => void submit(event)}><div className="staff-form-row"><Field label="Quantity dispensed" htmlFor={`pharmacy-quantity-${item.id}`} error={problems.error(`pharmacy-quantity-${item.id}`)} required><Input id={`pharmacy-quantity-${item.id}`} name="quantity" type="text" inputMode="decimal" autoComplete="off" required {...problems.control(`pharmacy-quantity-${item.id}`)} /></Field><Field label="Unit" htmlFor={`pharmacy-unit-${item.id}`} error={problems.error(`pharmacy-unit-${item.id}`)} required><Input id={`pharmacy-unit-${item.id}`} name="unit" maxLength={80} defaultValue={item.doseUnit ?? ''} required {...problems.control(`pharmacy-unit-${item.id}`)} /></Field></div><Field label="Reason" htmlFor={`pharmacy-reason-${item.id}`} error={problems.error(`pharmacy-reason-${item.id}`)} required><Textarea id={`pharmacy-reason-${item.id}`} name="reason" minLength={8} maxLength={500} required {...problems.control(`pharmacy-reason-${item.id}`)} /></Field>{route && item.patient && <p className="staff-muted">{handOverCheckText(item.patient.fullName)}</p>}<Button type="submit" size="sm" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Recording…' : 'Record full dispensing'}</Button></form>}
     {canReverse && <form className="staff-form" onSubmit={event => void submit(event, true)}><Field label="Reversal reason" htmlFor={`pharmacy-reversal-${item.id}`} error={problems.error(`pharmacy-reversal-${item.id}`)} required><Textarea id={`pharmacy-reversal-${item.id}`} name="reason" minLength={8} maxLength={500} required {...problems.control(`pharmacy-reversal-${item.id}`)} /></Field><Button type="submit" tone="secondary" size="sm" aria-disabled={busy || undefined} className={UNAVAILABLE}>{busy ? 'Recording…' : 'Reverse dispensing'}</Button></form>}
     {undispensable && !item.dispensing && <p className="staff-error" role="alert">{item.orderRoute
       ? `Not dispensable: ${item.orderRoute.orderingFacilityName ?? 'the prescribing facility'} changed or cancelled this prescription, or its time for dispensing has ended. A new prescription is needed.`
@@ -1808,7 +1843,7 @@ export function Outreach() {
     const fullName = String(form.get('fullName') ?? '').trim()
     const sex = String(form.get('sex') ?? 'unknown')
     const age = String(form.get('ageYears') ?? '').trim()
-    const ageYears = Number(age)
+    const ageYears = wholeNumber(age)
     const phone = String(form.get('phone') ?? '').trim() || undefined
     const operationalNotes = String(form.get('operationalNotes') ?? '').trim() || undefined
     // The last answer no longer applies, nor does a field refused before.
@@ -1817,7 +1852,7 @@ export function Outreach() {
     // and operational notes are taken at 3 characters or more, or none, as sent: trimmed, which a native
     // minLength does not check.
     if (!fullName) return caseProblems.refuse('outreach-case-name', 'Enter the registrant\'s full name.')
-    if (!age || !Number.isInteger(ageYears) || ageYears < 0 || ageYears > 130) return caseProblems.refuse('outreach-case-age', 'Enter an age in whole years, from 0 to 130.')
+    if (!age || !(ageYears <= 130)) return caseProblems.refuse('outreach-case-age', 'Enter an age in whole years, from 0 to 130.')
     if (phone !== undefined && phone.length < 3) return caseProblems.refuse('outreach-case-phone', 'Enter a phone number of at least 3 characters, or leave it blank.')
     if (operationalNotes !== undefined && operationalNotes.length < 3) return caseProblems.refuse('outreach-case-notes', 'Enter operational notes of at least 3 characters, or leave them blank.')
     const input = { campaignId, fullName, sex, ageYears, phone, operationalNotes }
@@ -1842,7 +1877,7 @@ export function Outreach() {
       {canReadCampaigns && <Card className="staff-card"><div className="staff-row"><h2>Campaigns</h2><RefreshButton loading={campaigns.loading} onRefresh={campaigns.refresh}>Refresh</RefreshButton></div><ListState loading={campaigns.loading} error={campaigns.error} empty="No campaigns" retry={() => void campaigns.refresh()} hasItems={Boolean(campaigns.items?.length)} />{campaigns.items?.map((campaign: OutreachCampaign) => <CampaignCard key={campaign.id} facilityId={facilityId} membershipId={membershipId} campaign={campaign} onMembershipChange={recordMembership} />)}</Card>}
     </div><div className="staff-stack">
       {canReadCases && <Card className="staff-card"><div className="staff-row"><h2>Registration cases</h2><RefreshButton loading={cases.loading} onRefresh={cases.refresh}>Refresh</RefreshButton></div><ListState loading={cases.loading} error={cases.error} empty="No registration cases" retry={() => void cases.refresh()} hasItems={Boolean(cases.items?.length)} />{cases.items?.map((item: OutreachCase) => <OutreachCaseCard key={item.id} facilityId={facilityId} item={item} canLink={permissions.includes('outreach.registration.write')} onChanged={cases.refresh} />)}</Card>}
-      {permissions.includes('outreach.registration.write') && <Card className="staff-card"><h2>New registration case</h2><form className="staff-form" noValidate onSubmit={event => void createCase(event)}>{canReadCampaigns && <Field label="Campaign" htmlFor="outreach-case-campaign" hint="Only active registration campaigns containing your facility membership appear here. A case may also be created without a campaign."><Select id="outreach-case-campaign" name="campaignId"><option value="">No campaign</option>{campaigns.items?.filter(campaign => campaign.status === 'active' && campaign.services.includes('registration') && eligibleCampaigns.facilityId === facilityId && eligibleCampaigns.ids.has(campaign.id)).map(campaign => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}</Select></Field>}<Field label="Full name" htmlFor="outreach-case-name" error={caseProblems.error('outreach-case-name')} required><Input id="outreach-case-name" name="fullName" maxLength={200} required {...caseProblems.control('outreach-case-name')} /></Field><div className="staff-form-row"><Field label="Sex" htmlFor="outreach-case-sex" required><Select id="outreach-case-sex" name="sex" required><option value="unknown">Unknown</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></Select></Field><Field label="Age (years)" htmlFor="outreach-case-age" error={caseProblems.error('outreach-case-age')} required><Input id="outreach-case-age" name="ageYears" type="number" min="0" max="130" required {...caseProblems.control('outreach-case-age')} /></Field></div><Field label="Phone" htmlFor="outreach-case-phone" error={caseProblems.error('outreach-case-phone')}><Input id="outreach-case-phone" name="phone" minLength={3} maxLength={32} {...caseProblems.control('outreach-case-phone')} /></Field><Field label="Operational notes" htmlFor="outreach-case-notes" error={caseProblems.error('outreach-case-notes')}><Textarea id="outreach-case-notes" name="operationalNotes" minLength={3} maxLength={2000} {...caseProblems.control('outreach-case-notes')} /></Field><Button type="submit" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Creating…' : 'Create case'}</Button></form></Card>}
+      {permissions.includes('outreach.registration.write') && <Card className="staff-card"><h2>New registration case</h2><form className="staff-form" noValidate onSubmit={event => void createCase(event)}>{canReadCampaigns && <Field label="Campaign" htmlFor="outreach-case-campaign" hint="Only active registration campaigns containing your facility membership appear here. A case may also be created without a campaign."><Select id="outreach-case-campaign" name="campaignId"><option value="">No campaign</option>{campaigns.items?.filter(campaign => campaign.status === 'active' && campaign.services.includes('registration') && eligibleCampaigns.facilityId === facilityId && eligibleCampaigns.ids.has(campaign.id)).map(campaign => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}</Select></Field>}<Field label="Full name" htmlFor="outreach-case-name" error={caseProblems.error('outreach-case-name')} required><Input id="outreach-case-name" name="fullName" maxLength={200} required {...caseProblems.control('outreach-case-name')} /></Field><div className="staff-form-row"><Field label="Sex" htmlFor="outreach-case-sex" required><Select id="outreach-case-sex" name="sex" required><option value="unknown">Unknown</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></Select></Field><Field label="Age (years)" htmlFor="outreach-case-age" error={caseProblems.error('outreach-case-age')} required><Input id="outreach-case-age" name="ageYears" inputMode="numeric" autoComplete="off" required {...caseProblems.control('outreach-case-age')} /></Field></div><Field label="Phone" htmlFor="outreach-case-phone" error={caseProblems.error('outreach-case-phone')}><Input id="outreach-case-phone" name="phone" minLength={3} maxLength={32} {...caseProblems.control('outreach-case-phone')} /></Field><Field label="Operational notes" htmlFor="outreach-case-notes" error={caseProblems.error('outreach-case-notes')}><Textarea id="outreach-case-notes" name="operationalNotes" minLength={3} maxLength={2000} {...caseProblems.control('outreach-case-notes')} /></Field><Button type="submit" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Creating…' : 'Create case'}</Button></form></Card>}
     </div></div>
   </>
 }

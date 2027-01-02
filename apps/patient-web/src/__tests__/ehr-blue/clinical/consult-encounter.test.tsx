@@ -7,13 +7,15 @@ import { ENCOUNTER_STATUS_UPDATED, RELOAD_FAILED, REVISION_RECORDED } from '../.
 import { CONFIRM_BODY } from '../../../ehr-blue/clinical/parts/Detail'
 import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { TONE_OUTLINE } from '../../../kasuwa/ui'
-import { COLLEAGUE, DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, SIGNED_IN, activePatient, allowedLookup, labelled, patientBanner, renderPage, type SignedIn } from './harness'
+import { COLLEAGUE, DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, SIGNED_IN, activePatient, allowedLookup, labelled, patientBanner, renderPage, type SignedIn, pressPrint } from './harness'
 import { consultationLabel } from '../../../plainLabels'
 import { refusalText } from '../../../staff/fieldProblem'
 import { SAID_CHANGED, SAID_FIELDS_REFUSED, SAID_REFUSED, SAID_UNAVAILABLE } from '../../said'
 import { OWN_DOCUMENTS_ONLY, STARTS_WITH_OTHERS } from '../../../scanAccess'
 import { useRecordList } from '../../../ehr-blue/clinical/consult/records'
 import type { Chart } from '../../../ehr-blue/clinical/parts/chart'
+import { NOT_PRINTED_CHANGED, NOT_PRINTED_LEFT, NOT_PRINTED_OVER, NOT_PRINTED_VISIT_UNREAD, NOT_PRINTED_VISIT_UNSURE, medicineMayHaveChanged } from '../../../ehr-blue/clinical/parts/usePapers'
+import { closePrintTabs } from '../../../print/printPaper'
 
 /**
  * Consultation, one encounter: the design's record page (Saved record, Available actions with the typed SIGN
@@ -22,7 +24,7 @@ import type { Chart } from '../../../ehr-blue/clinical/parts/chart'
  */
 
 const api = vi.hoisted(() => ({
-  lookupPatient: vi.fn(), consentStatus: vi.fn(), encounters: vi.fn(), encounter: vi.fn(), createEncounter: vi.fn(), updateEncounter: vi.fn(),
+  allergies: vi.fn(), lookupPatient: vi.fn(), consentStatus: vi.fn(), encounters: vi.fn(), encounter: vi.fn(), createEncounter: vi.fn(), updateEncounter: vi.fn(),
   records: vi.fn(), createRecord: vi.fn(), updateRecord: vi.fn(), updateDiagnosis: vi.fn(), noteRevisions: vi.fn(), addNoteRevision: vi.fn(),
   documents: vi.fn(), documentDownload: vi.fn(), uploadDocument: vi.fn(), reportedHealthProfile: vi.fn(),
 }))
@@ -33,7 +35,7 @@ vi.mock('../../../staff/App', async () => {
   const harness = await import('./harness')
   return { useStaff: () => harness.staffValue(staff as never) }
 })
-vi.mock('../../../staff/session', () => ({ staffSessionGeneration: () => 1, untilStaffSessionReady: async () => {} }))
+vi.mock('../../../staff/session', () => ({ staffSessionGeneration: () => 1, untilStaffSessionReady: async () => {}, staffSessionActor: () => null, staffSessionReadyFor: () => true }))
 vi.mock('../../../staff/env', () => ({ getEnvironment: () => ({ name: 'test' }) }))
 const paperPdf = vi.hoisted(() => vi.fn<(root: Element, options: { size: string; title: string }) => Promise<Blob>>())
 vi.mock('../../../print/paperPdf', () => ({ paperPdf: (root: Element, options: { size: string; title: string }) => paperPdf(root, options) }))
@@ -97,6 +99,7 @@ beforeEach(() => {
   api.updateEncounter.mockImplementation(async (_f: string, _p: string, _e: string, input: { status: string }) => ({ ...ENCOUNTER, status: input.status, rowVersion: 4 }))
   api.createRecord.mockResolvedValue({ id: 'dx-2', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, createdAt: '2026-10-30T09:00:00.000Z' })
   api.updateDiagnosis.mockResolvedValue({ ...DIAGNOSIS, verificationStatus: 'confirmed', rowVersion: 2 })
+  api.allergies.mockResolvedValue({ recorded: [], patientReported: { allergies: null, updatedAt: null } })
   api.documentDownload.mockResolvedValue({ url: 'https://storage.example.test/doc-1?signature=x', expiresInSeconds: 60 })
   api.uploadDocument.mockResolvedValue('doc-2')
 })
@@ -259,9 +262,9 @@ describe('Consultation record', () => {
     })
     await openEncounter()
     const printing = within(card('Actions'))
-    fireEvent.click(await printing.findByRole('button', { name: 'Print prescription' }))
+    await pressPrint(await printing.findByRole('button', { name: 'Print prescription' }))
     act(() => { window.dispatchEvent(new Event('afterprint')) })
-    fireEvent.click(printing.getByRole('button', { name: 'Print discharge summary' }))
+    await pressPrint(printing.getByRole('button', { name: 'Print discharge summary' }))
     expect(printSpy).toHaveBeenCalledTimes(2)
     for (const words of [FACILITY_NAME, PATIENT_HID, 'Artemether-lumefantrine 4 tablets', 'By mouth · Twice a day · for 3 days', 'With food', 'Demo Clinician']) {
       expect(papers.prescription).toContain(words)
@@ -283,7 +286,7 @@ describe('Consultation record', () => {
     let printed = ''
     vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-clinical-print]')?.textContent ?? '' })
     await openEncounter()
-    fireEvent.click(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
+    await pressPrint(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
     expect(printed).toContain('Cough for three days.')
     expect(printed).not.toContain('Demo Clinician')
     expect(document.querySelector('[data-clinical-print] .hid-clinical-paper-sign .hid-clinical-paper-line')?.textContent).toBe('')
@@ -299,7 +302,7 @@ describe('Consultation record', () => {
     const papers: string[] = []
     vi.spyOn(window, 'print').mockImplementation(() => { papers.push(document.querySelector('[data-clinical-print="prescription"]')?.textContent ?? '') })
     await openEncounter()
-    fireEvent.click(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
+    await pressPrint(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
     act(() => { window.dispatchEvent(new Event('afterprint')) })
     expect(papers[0]).toContain('Demo Clinician')
     // A prescription written under a colleague's membership: the name is left for handwriting.
@@ -309,7 +312,7 @@ describe('Consultation record', () => {
     ]
     cleanup()
     await openEncounter()
-    fireEvent.click(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
+    await pressPrint(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
     expect(papers[1]).toContain('Ibuprofen')
     expect(papers[1]).not.toContain('Demo Clinician')
   })
@@ -319,7 +322,7 @@ describe('Consultation record', () => {
     let printed = ''
     vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-clinical-print]')?.textContent ?? '' })
     await openEncounter()
-    fireEvent.click(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
+    await pressPrint(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
     // ALL carries no prescription or lab request read.
     expect(printed).toMatch(/Medicines on discharge\s*Not available to you\. Check the patient’s record\./)
     expect(printed).not.toContain('None active at this visit')
@@ -413,6 +416,236 @@ describe('Consultation record', () => {
     })
   })
 
+  describe('with the patient’s allergies on it (question 322)', () => {
+    const RX = { id: 'rx-1', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, createdAt: '2026-10-30T08:40:00.000Z', status: 'active', medicationDisplay: 'Artemether-lumefantrine' }
+    const LATEX = { recorded: [{ id: 'al-1', substance: 'Latex', severity: 'severe', reaction: 'Swelling', status: 'active', rowVersion: 1 }], patientReported: { allergies: 'Peanuts', updatedAt: null } }
+    const papers: string[] = []
+    let answer: (value: unknown) => void
+    beforeEach(() => {
+      papers.length = 0
+      staff.permissions = [...ALL, 'ehr.prescription.read']
+      records.prescriptions = [RX]
+      api.allergies.mockImplementation(() => new Promise(done => { answer = done }))
+      vi.spyOn(window, 'print').mockImplementation(() => {
+        const paper = document.querySelector('[data-clinical-print]')
+        papers.push(`${paper?.getAttribute('data-clinical-print')}: ${paper?.querySelector('[data-paper-allergies]')?.textContent}`)
+      })
+    })
+    const printed = () => { act(() => { window.dispatchEvent(new Event('afterprint')) }) }
+
+    it('reads them for each paper only when Print is pressed, and says so meanwhile', async () => {
+      await openEncounter()
+      const prescription = await within(card('Actions')).findByRole('button', { name: 'Print prescription' })
+      const discharge = within(card('Actions')).getByRole('button', { name: 'Print discharge summary' })
+      expect(api.allergies).not.toHaveBeenCalled()
+      await pressPrint(prescription)
+      expect(papers).toEqual([])
+      expect(within(card('Actions')).getByText('Getting the paper ready to print…')).toBeTruthy()
+      expect([prescription, discharge].map(button => button.getAttribute('aria-disabled'))).toEqual(['true', null])
+      await act(async () => { answer(LATEX) })
+      expect(papers).toEqual(['prescription: AllergiesLatex (severe: Swelling)Reported by the patient, not checked by a clinician: Peanuts'])
+      expect(within(card('Actions')).queryByText('Getting the paper ready to print…')).toBeNull()
+      expect([prescription, discharge].map(button => button.getAttribute('aria-disabled'))).toEqual([null, null])
+      printed()
+      await pressPrint(discharge)
+      expect(papers).toHaveLength(1)
+      await act(async () => { answer({ recorded: [], patientReported: { allergies: null, updatedAt: null } }) })
+      expect(papers[1]).toBe('discharge: Allergies: No allergies recorded. Ask the patient.')
+      expect(api.allergies).toHaveBeenCalledTimes(2)
+    })
+
+    it('prints a discharge summary that waited for its parts after a prescription pressed meanwhile, each with the allergies its own press read', async () => {
+      staff.permissions = [...ALL, 'ehr.prescription.read', 'ehr.lab-request.read']
+      let labs: (value: unknown) => void = () => {}
+      const answers: Array<(value: unknown) => void> = []
+      api.allergies.mockImplementation(() => new Promise(done => { answers.push(done) }))
+      api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string) =>
+        kind === 'lab-requests' ? new Promise(done => { labs = done }) : { items: records[kind] ?? [], nextCursor: null })
+      await openEncounter()
+      const prescription = await within(card('Actions')).findByRole('button', { name: 'Print prescription' })
+      await pressPrint(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
+      await pressPrint(prescription)
+      // Each is asked for in its press: in Safari nothing more is sent once the paper's own tab is in front.
+      expect([papers.length, answers.length]).toEqual([0, 2])
+      await act(async () => { answers[1]!(LATEX) })
+      expect(papers.map(paper => paper.split(':')[0])).toEqual(['prescription'])
+      printed()
+      await act(async () => { labs({ items: [], nextCursor: null }) })
+      expect(papers).toHaveLength(1)
+      await act(async () => { answers[0]!(LATEX) })
+      expect(papers.map(paper => paper.split(':')[0])).toEqual(['prescription', 'discharge'])
+      expect(papers[1]).toContain('Latex (severe: Swelling)')
+      expect(answers).toHaveLength(2)
+    })
+
+    it('prints all the same where they can’t be read, and says to ask the patient', async () => {
+      api.allergies.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'UNAVAILABLE' }))
+      await openEncounter()
+      await pressPrint(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
+      printed()
+      await pressPrint(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
+      const words = 'Allergies: Allergies couldn’t be loaded when this was printed. Ask the patient.'
+      expect(papers).toEqual([`prescription: ${words}`, `discharge: ${words}`])
+    })
+
+    describe('left before they are read (a side drawer that closes draws this page again)', () => {
+      afterEach(() => { closePrintTabs() })
+      const says = (words: string) => within(card('Actions')).queryByText(words) !== null
+
+      it('prints it once all the same, says so meanwhile, and a second press does nothing', async () => {
+        await openEncounter()
+        await pressPrint(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
+        cleanup()
+        await openEncounter()
+        expect(says('Getting the paper ready to print…')).toBe(true)
+        await pressPrint(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
+        expect(api.allergies).toHaveBeenCalledTimes(1)
+        await act(async () => { answer(LATEX) })
+        await waitFor(() => expect(papers).toEqual(['prescription: AllergiesLatex (severe: Swelling)Reported by the patient, not checked by a clinician: Peanuts']))
+        expect(says('Getting the paper ready to print…')).toBe(false)
+        printed()
+        await act(async () => {})
+        expect(document.querySelector('[data-clinical-print]')).toBeNull()
+      })
+
+      it('says that it wasn’t printed where the visit itself was still being read', async () => {
+        staff.permissions = [...ALL, 'ehr.prescription.read', 'ehr.lab-request.read']
+        const read = api.records.getMockImplementation()!
+        api.records.mockImplementation((...args: unknown[]) => args[3] === 'lab-requests' ? new Promise(() => {}) : read(...args))
+        await openEncounter()
+        await pressPrint(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
+        cleanup()
+        await openEncounter()
+        expect(says(NOT_PRINTED_LEFT)).toBe(true)
+        await act(async () => { answer(LATEX) })
+        expect(papers).toEqual([])
+      })
+
+      it.each(['Print prescription', 'Print discharge summary'])('doesn’t print where its medicine is changed on its own page meanwhile, and says so here (%s)', async name => {
+        await openEncounter()
+        await within(card('Actions')).findByRole('button', { name: 'Print prescription' })
+        await pressPrint(within(card('Actions')).getByRole('button', { name }))
+        act(() => { medicineMayHaveChanged('rx-1') })
+        cleanup()
+        await openEncounter()
+        expect(says(NOT_PRINTED_CHANGED)).toBe(true)
+        await act(async () => { answer(LATEX) })
+        expect(papers).toEqual([])
+      })
+    })
+
+    it('reads its prescriptions again once one is changed on its own page: the next paper is without it', async () => {
+      await openEncounter()
+      const button = await within(card('Actions')).findByRole('button', { name: 'Print prescription' })
+      const reads = () => api.records.mock.calls.filter(call => call[3] === 'prescriptions').length
+      const before = reads()
+      act(() => { medicineMayHaveChanged('rx-1') })
+      expect(reads()).toBe(before)
+      act(() => { medicineMayHaveChanged('rx-of-another-visit', { answered: true }) })
+      expect(reads()).toBe(before)
+      records.prescriptions = [{ ...RX, status: 'cancelled' }]
+      act(() => { medicineMayHaveChanged('rx-1', { answered: true }) })
+      expect(reads()).toBe(before + 1)
+      // Pressed before that read is answered.
+      await pressPrint(button)
+      await act(async () => { answer(LATEX) })
+      expect(papers).toEqual([])
+      expect(within(card('Actions')).queryByText(NOT_PRINTED_OVER)).not.toBeNull()
+    })
+
+    it('doesn’t print a summary that waited where the visit was changed and couldn’t be read again: signed, it would still say draft', async () => {
+      await openEncounter()
+      await pressPrint(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
+      const diagnoses = within(card('Diagnoses'))
+      fireEvent.click(diagnoses.getByRole('button', { name: 'Change this diagnosis' }))
+      const row = within(diagnoses.getByText('Malaria (fictional)').closest('li') as HTMLElement)
+      fireEvent.change(row.getByLabelText(labelled('Verification')), { target: { value: 'confirmed' } })
+      fireEvent.change(row.getByLabelText(labelled('Reason for change')), { target: { value: 'Smear positive' } })
+      api.records.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'UNAVAILABLE' }))
+      fireEvent.click(row.getByRole('button', { name: 'Update diagnosis' }))
+      expect(await screen.findByText('Diagnosis updated.')).toBeTruthy()
+      await waitFor(() => expect(within(card('Actions')).queryByText(NOT_PRINTED_VISIT_UNSURE)).not.toBeNull())
+      await act(async () => { answer(LATEX) })
+      expect(papers).toEqual([])
+      // Pressed now, it prints as the page shows it.
+      await pressPrint(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
+      await act(async () => { answer(LATEX) })
+      expect(papers).toHaveLength(1)
+    })
+
+    describe('where the visit is cancelled while they wait', () => {
+      const says = (words: string) => within(card('Actions')).queryByText(words) !== null
+      const CANCELLED = { ...ENCOUNTER, status: 'cancelled', rowVersion: 4 }
+      const pressBoth = async () => {
+        await openEncounter()
+        await pressPrint(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
+        await pressPrint(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
+      }
+      const cancelVisit = async () => {
+        chooseMore('Cancel consultation')
+        fireEvent.change(actions().getByLabelText(labelled('Reason for change')), { target: { value: 'Booked in error' } })
+        fireEvent.click(submitOf('Cancel consultation'))
+        fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel consultation' }))
+        await waitFor(() => expect(api.updateEncounter).toHaveBeenCalled())
+      }
+      let answers: Array<(value: unknown) => void>
+      beforeEach(() => {
+        answers = []
+        api.allergies.mockImplementation(() => new Promise(done => { answers.push(done) }))
+      })
+      const answerAll = () => act(async () => { for (const give of answers) give(LATEX) })
+
+      it('prints nothing until its records are read again: then no prescription that went with it, and the summary as it is now', async () => {
+        await pressBoth()
+        api.updateEncounter.mockResolvedValue(CANCELLED)
+        api.encounter.mockResolvedValue(CANCELLED)
+        let lists: Array<() => void> = []
+        const read = api.records.getMockImplementation()!
+        api.records.mockImplementation((...args: unknown[]) => new Promise(done => { lists.push(() => { done(read(...args)) }) }))
+        await cancelVisit()
+        await waitFor(() => expect(lists.length).toBeGreaterThan(0))
+        await answerAll()
+        expect(papers).toEqual([])
+        expect(says('Getting the paper ready to print…')).toBe(true)
+        records.prescriptions = [{ ...RX, status: 'cancelled' }]
+        while (lists.length > 0) { const now = lists; lists = []; await act(async () => { for (const give of now) give() }) }
+        await waitFor(() => expect(papers.map(paper => paper.split(':')[0])).toEqual(['discharge']))
+        await waitFor(() => expect(says(NOT_PRINTED_OVER)).toBe(true))
+      })
+
+      it.each([
+        ['its prescriptions couldn’t be read again', () => {
+          api.updateEncounter.mockResolvedValue(CANCELLED)
+          api.encounter.mockResolvedValue(CANCELLED)
+          const read = api.records.getMockImplementation()!
+          api.records.mockImplementation((...args: unknown[]) => args[3] === 'prescriptions' ? Promise.reject(new HidApiError(500, 'x', { code: 'INTERNAL' })) : read(...args))
+        }],
+        ['its answer was lost', () => { api.updateEncounter.mockRejectedValue(new TypeError('Failed to fetch')) }],
+        ['no answer came in time', () => { api.updateEncounter.mockRejectedValue(new HidApiError(408, 'x', { code: 'REQUEST_TIMEOUT' })) }],
+        ['a colleague had cancelled it first', () => {
+          api.updateEncounter.mockRejectedValue(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+          api.encounter.mockResolvedValue(CANCELLED)
+        }],
+        ['neither its answer nor the read after it told what it is now', () => {
+          api.updateEncounter.mockResolvedValue(undefined)
+          api.encounter.mockRejectedValue(new HidApiError(503, 'x', { code: 'UNAVAILABLE' }))
+        }],
+      ])('prints nothing of it, now or at the next press, where %s', async (_what, arrange) => {
+        await pressBoth()
+        arrange()
+        await cancelVisit()
+        await waitFor(() => expect(says(NOT_PRINTED_VISIT_UNREAD)).toBe(true))
+        await answerAll()
+        const again = within(card('Actions')).queryByRole('button', { name: 'Print prescription' })
+        if (again) await pressPrint(again)
+        await pressPrint(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
+        await answerAll()
+        expect(says(NOT_PRINTED_VISIT_UNREAD)).toBe(true)
+        expect(papers).toEqual([])
+      })
+    })
+  })
+
   it('says on the paper when the visit has more prescriptions than the first page', async () => {
     staff.permissions = [...ALL, 'ehr.prescription.read']
     records.prescriptions = [{ id: 'rx-1', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, createdAt: '2026-10-30T08:40:00.000Z', status: 'active', medicationDisplay: 'Artemether-lumefantrine' }]
@@ -424,9 +657,9 @@ describe('Consultation record', () => {
       if (paper) papers[paper.getAttribute('data-clinical-print')!] = paper.textContent ?? ''
     })
     await openEncounter()
-    fireEvent.click(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
+    await pressPrint(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
     act(() => { window.dispatchEvent(new Event('afterprint')) })
-    fireEvent.click(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
+    await pressPrint(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
     expect(papers.prescription).toContain('This visit has more prescriptions on later pages of the record')
     expect(papers.discharge).toContain('More are on later pages of the record')
   })
@@ -499,12 +732,15 @@ describe('Consultation record', () => {
         ownProgress: { status: 'not_received', ...none } },
       { id: 'lab-2', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, testDisplay: 'Haemoglobin (fictional)', status: 'active', orderRoute: null,
         ownProgress: { status: 'unknown', ...none } },
+      { id: 'lab-3', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, testDisplay: 'Urea (fictional)', status: 'active', orderRoute: null,
+        ownProgress: { status: 'received', ...none, sampleRejected: true, sampleRejectedAt: '2026-10-30T10:05:00.000Z' } },
     ]
     await openEncounter()
     const row = (name: string) => within(history().getByRole('link', { name }).closest('li') as HTMLElement)
     expect(row('Laboratory · Malaria smear (fictional)').getByText(/^Not received by .* laboratory yet$/).className).toContain('hid-ehr-clinical-caution-line')
     const asked = row('Laboratory · Haemoglobin (fictional)').getByText('Progress not available right now')
     expect(asked.className).not.toContain('hid-ehr-clinical-caution-line')
+    expect(row('Laboratory · Urea (fictional)').getByText('Sample rejected 30 Oct 2026, 11:05').className).toContain('hid-ehr-clinical-caution-line')
   })
 
   it('gap: vitals past the encounter’s first page are reached with the Vitals card’s record pages, as today’s Vitals tab, History following', async () => {

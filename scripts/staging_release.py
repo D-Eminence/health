@@ -61,8 +61,13 @@ def validate_config(config, environment='staging'):
         raise ValueError('Exact ' + environment + ' frontend hosts required')
     if config.get('api_origin') != api_origin or config.get('portal_origin') != portal_origin:
         raise ValueError('Exact ' + environment + ' API/portal required')
-    if set(config) - {'backend_contract', 'sentry_dsn'} != {'environment', 'hosts', 'api_origin', 'portal_origin', 'turnstile_site_key', 'google_client_id', 'chat'}:
+    if set(config) - {'backend_contract', 'sentry_dsn', 'page_build'} != {'environment', 'hosts', 'api_origin', 'portal_origin', 'turnstile_site_key', 'google_client_id', 'chat'}:
         raise ValueError('Unexpected configuration fields')
+    # The commit whose number the portal pages keep (production_deployment_held_pages.py). Production only.
+    if 'page_build' in config:
+        held = config['page_build']
+        if environment != 'production' or not isinstance(held, str) or not re.fullmatch(r'[a-f0-9]{40}', held):
+            raise ValueError('"page_build" is for production only and needs the whole 40-character commit, or take it out')
     # Error reports (owner's approval, 2026-11-03): null keeps them off; a public DSN turns them on in every app.
     dsn = config.get('sentry_dsn')
     if dsn is not None and not (isinstance(dsn, str) and SENTRY_DSN.fullmatch(dsn)):

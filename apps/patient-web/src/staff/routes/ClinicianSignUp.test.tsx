@@ -554,15 +554,15 @@ describe('your details', () => {
 })
 
 describe('the password, declarations and submit', () => {
-  it('needs a password of 12 characters, typed twice, and both declarations', async () => {
+  it('needs a password of 8 characters, typed twice, and both declarations', async () => {
     await toPassword()
     expect(currentStep()).toBe('Password')
-    type(screen.getByLabelText(/^Password\*?$/), 'short')
+    type(screen.getByLabelText(/^Password\*?$/), '7 chars')
     type(screen.getByLabelText(/^Confirm password\*?$/), 'shorter')
     press('Submit application')
     const summary = await screen.findByRole('alert')
     expect(within(summary).getAllByRole('link').map(link => link.textContent)).toEqual([
-      'Choose a password of at least 12 characters.', 'Type the same password again.',
+      'Choose a password of at least 8 characters.', 'Type the same password again.',
       'Confirm that the information is accurate and the licence is yours.', 'Agree to the licence, identity and employment checks.'])
     expect(screen.getByText(/HID may check my licence with Medical and Dental Council of Nigeria \(MDCN\), contact me by video call/)).toBeTruthy()
     expect(screen.getByText(/contact Lagos General Hospital to confirm that I work there/)).toBeTruthy()
@@ -571,14 +571,14 @@ describe('the password, declarations and submit', () => {
 
   it('submits the application as Identity takes it, once, and clears the password', async () => {
     await toPassword()
-    fillPassword()
+    fillPassword('8 chars.')
     press('Submit application')
     await stepShown('Set up your authenticator')
     expect(api.submit).toHaveBeenCalledTimes(1)
-    expect(api.submit).toHaveBeenCalledWith({ email: 'ada@example.test', fullName: 'Ada Obi', password: 'a-long-enough-password',
+    expect(api.submit).toHaveBeenCalledWith({ email: 'ada@example.test', fullName: 'Ada Obi', password: '8 chars.',
       profession: 'doctor', regulator: 'MDCN', licenceNumber: 'MDCN/12345', licenceValidUntil: VALID_UNTIL,
       facilityId: FACILITY.facilityId, declarations: { accurate: true, verificationConsent: true } }, 'submission-key-1')
-    expect(document.body.innerHTML).not.toContain('a-long-enough-password')
+    expect(document.body.innerHTML).not.toContain('8 chars.')
     expect(currentStep()).toBe('Authenticator')
   })
 
@@ -714,7 +714,7 @@ describe('the password, declarations and submit', () => {
     ['PLATFORM_MAINTENANCE', 503, 'Health ID is under maintenance. Your details are still here; try again later.'],
     ['CLINICIAN_SIGNUP_CLOSED', 503, "New clinician applications aren't open right now. Your details are still here; try again later."],
     ['CLINICIAN_APPLICATION_REQUIRES_SIGN_OUT', 409, "You're signed in to Health ID in this browser. Sign out, then come back to apply."],
-    ['PASSWORD_INVALID', 400, 'Choose a password of 12 to 256 characters.'],
+    ['PASSWORD_INVALID', 400, 'Choose a password of 8 to 256 characters.'],
   ])('says why a submit was refused (%s) and stays', async (code, status, message) => {
     api.submit.mockRejectedValueOnce(problem(status, code))
     await toPassword()
@@ -740,6 +740,28 @@ describe('the password, declarations and submit', () => {
     const field = screen.getByLabelText(/^Password\*?$/) as HTMLInputElement
     await waitFor(() => expect(document.activeElement).toBe(field))
     expect(field.value).toBe('')
+  })
+
+  it.each([
+    ['a very common password', 'PASSWORD_TOO_COMMON', 'This password is too easy to guess. Choose another one.'],
+    ['a password of 9 characters that can’t be taken just now', 'VALIDATION_FAILED', 'This password couldn’t be taken right now. Try a longer one, with 12 characters or more, or try again later.'],
+  ])('says %s at its field, never another reason, and sends another one under a new key', async (_what, code, said) => {
+    api.submit.mockRejectedValueOnce(problem(400, code))
+    await toPassword()
+    fillPassword('password1')
+    press('Submit application')
+    const password = screen.getByLabelText(/^Password\*?$/)
+    await waitFor(() => expect(password.getAttribute('aria-invalid')).toBe('true'))
+    const words = (password.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent).join(' ')
+    expect(words).toContain(said)
+    expect(document.body.textContent).not.toContain('Some details weren\'t accepted')
+    expect((password as HTMLInputElement).value).toBe('password1')
+    type(password, 'yellow kettle by the window')
+    type(screen.getByLabelText(/^Confirm password\*?$/), 'yellow kettle by the window')
+    press('Submit application')
+    await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(2))
+    expect(api.submit.mock.calls[1]![0]).toMatchObject({ password: 'yellow kettle by the window' })
+    expect(api.submit.mock.calls[1]![1]).not.toBe(api.submit.mock.calls[0]![1])
   })
 
   it('explains an address that already has an account at submit too', async () => {

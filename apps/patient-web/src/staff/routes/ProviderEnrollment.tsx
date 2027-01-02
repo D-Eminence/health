@@ -4,7 +4,7 @@ import { isHidApiError, plainErrorText } from '@hid/http'
 import { Field, Input, PasswordInput, Select } from '@hid/ui'
 import './providerSetup.css'
 import { AuthLayout } from '../../AuthLayout'
-import { useDocumentTitle } from '../../authSteps'
+import { NOT_IN_YET, newPasswordRefusal, passwordLength, useDocumentTitle } from '../../authSteps'
 import { Turnstile } from '../../Turnstile'
 import { usesNovuBackend } from '../../backendContract'
 import {
@@ -25,7 +25,7 @@ type OrganizationType = 'clinic' | 'hospital' | 'laboratory' | 'pharmacy' | 'oth
 
 const products: Array<{ code: Product; label: string }> = [
   { code: 'ehr', label: 'Health ID EHR' },
-  { code: 'laboratory', label: 'Health ID Laboratory' },
+  { code: 'laboratory', label: 'Health ID Lab' },
   { code: 'pharmacy', label: 'Health ID Pharmacy' },
   { code: 'migrate', label: 'Health ID Migrate' },
 ]
@@ -480,7 +480,7 @@ export function hasOtherFacilitySignUps(): boolean {
 
 /**
  * For someone on a product site registering another kind of facility: where that kind signs up ("Registering a
- * laboratory? Use Health ID Laboratory."), with a plain link to that site's own sign-up. Nothing anywhere else. In a
+ * laboratory? Use Health ID Lab."), with a plain link to that site's own sign-up. Nothing anywhere else. In a
  * paragraph of its own, or `inline` in one the caller draws (a field's hint).
  */
 export function OtherFacilitySignUps({ className, linkClassName, inline = false }: {
@@ -523,6 +523,8 @@ function EnrollmentSteps() {
   const [challengeId, setChallengeId] = useState('')
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
+  // Identity refused the password as a very common one: said at the field until it is changed.
+  const [passwordRefused, setPasswordRefused] = useState<string | undefined>()
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   const [resetKey, setResetKey] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -562,6 +564,8 @@ function EnrollmentSteps() {
   // Novu: what the confirmed sign-up registers (…/profile), and whether reading it failed for a fault.
   const [registering, setRegistering] = useState<Registering | null>(null)
   const [registeringFailed, setRegisteringFailed] = useState(false)
+  /** The account is made, but this browser isn't signed in with it. */
+  const [signInFirst, setSignInFirst] = useState(false)
 
   useEffect(() => {
     if (!novu) return
@@ -874,9 +878,10 @@ function EnrollmentSteps() {
 
   async function activate(event: FormEvent) {
     event.preventDefault()
-    if (busy || password.length < 12) return
+    if (busy || passwordLength(password) < 8) return
     setBusy(true)
     setError(null)
+    setPasswordRefused(undefined)
     try {
       const activated = await providerEnrollmentApi.activate(password)
       setPassword('')
@@ -888,13 +893,19 @@ function EnrollmentSteps() {
         setBusy(false)
         return
       }
-      // Novu (and main before #71) answers with the session, which the browser now holds: the other tabs are told.
-      announceStaffSessionChange()
+      // Novu (and main before #71) answers with the session, which the browser now holds: the other tabs are told. Or it
+      // says that there is none.
+      if (activated.signedIn === false) setSignInFirst(true)
+      else announceStaffSessionChange()
       // On Novu the administrator is told first where to sign in next time; main keeps its own path.
-      if (novu) { setStage('done'); setBusy(false) }
+      if (novu || activated.signedIn === false) { setStage('done'); setBusy(false) }
       else openWorkspace()
     } catch (reason) {
-      await refuse(reason, 'activate')
+      const refusal = newPasswordRefusal(reason, password)
+      if (refusal) {
+        setPasswordRefused(refusal)
+        document.getElementById('provider-password')?.focus()
+      } else await refuse(reason, 'activate')
       setBusy(false)
     }
   }
@@ -1181,17 +1192,18 @@ function EnrollmentSteps() {
               <button type="button" className="patient-text-button" disabled={busy} onClick={() => void notMine()}>This isn’t my organization</button>
             </div>}
             <p id="provider-password-hint" className="patient-field-hint">{novu
-              ? `Choose a password of at least 12 characters. You’ll use it with ${accountEmail} to sign in. Once your account `
+              ? `Choose a password of at least 8 characters. You’ll use it with ${accountEmail} to sign in. Once your account `
                 + 'is created, you go straight into the Provider Portal as your facility’s administrator.'
-              : 'Choose a password of at least 12 characters. After activation, you will set up an authenticator app, then enter '
+              : 'Choose a password of at least 8 characters. After activation, you will set up an authenticator app, then enter '
                 + 'the Provider Portal as your facility administrator.'}</p>
             {/* Lets a password manager save the new password with its email. */}
             <input type="email" hidden readOnly autoComplete="username" value={accountEmail} />
-            <Field label="Password" htmlFor="provider-password">
-              <PasswordInput id="provider-password" required autoComplete="new-password" minLength={12} maxLength={256}
-                aria-describedby="provider-password-hint" value={password} onChange={event => setPassword(event.target.value)} />
+            <Field label="Password" htmlFor="provider-password" error={passwordRefused}>
+              <PasswordInput id="provider-password" required autoComplete="new-password" minLength={8} maxLength={256}
+                aria-describedby="provider-password-hint" value={password}
+                onChange={event => { setPassword(event.target.value); setPasswordRefused(undefined) }} />
             </Field>
-            <button type="submit" className="patient-primary-button" disabled={busy || password.length < 12}>
+            <button type="submit" className="patient-primary-button" disabled={busy || passwordLength(password) < 8}>
               {busy ? 'Creating provider account…' : 'Create provider account'}
             </button>
           </form>
@@ -1205,7 +1217,7 @@ function EnrollmentSteps() {
 
         {!closed && stage === 'sign-in' && (novu ? <MaybeActive email={accountEmail} organizationType={registering?.organizationType ?? organizationType} /> : <SignInToFinish reason={signInReason} />)}
 
-        {!closed && stage === 'done' && <FacilityReady email={accountEmail} ordersOn={ordersOn}
+        {!closed && stage === 'done' && <FacilityReady email={accountEmail} ordersOn={ordersOn} signInFirst={signInFirst}
           organizationType={registering?.organizationType ?? organizationType} onContinue={openWorkspace} />}
 
         {!closed && stage === 'help' && help && <section className="patient-form" aria-labelledby="provider-enroll-help-title">
@@ -1239,14 +1251,21 @@ function EnrollmentSteps() {
 /**
  * The administrator is signed in on this site, where the sign-up ran: each product site has its own (a site that
  * serves no staff pages opens the EHR site's sign-up instead, so a sign-up never ends there), and the workspace opens here.
+ * `signInFirst`: only that sign-in failed, so they sign in with the account they just made.
  */
-function FacilityReady({ email, organizationType, ordersOn, onContinue }: { email: string; organizationType: OrganizationType; ordersOn: boolean; onContinue: () => void }) {
+function FacilityReady({ email, organizationType, ordersOn, signInFirst, onContinue }: { email: string; organizationType: OrganizationType; ordersOn: boolean; signInFirst: boolean; onContinue: () => void }) {
   return <section className="patient-form" aria-labelledby="provider-enroll-done-title">
     <FocusedHeading id="provider-enroll-done-title">Your facility is set up</FocusedHeading>
-    <p className="patient-field-hint">You’re signed in as your facility’s administrator.</p>
-    <p className="patient-field-hint">{`Next time, sign in to the Provider Portal with ${email} and the password you just chose.`}</p>
-    <p className="patient-field-hint">{organizationTypeNote(organizationType, ordersOn)}</p>
-    <button type="button" className="patient-primary-button" onClick={onContinue}>Continue to the Provider Portal</button>
+    {signInFirst ? <>
+      <p className="patient-field-hint">{`Sign in to the Provider Portal with ${email} and the password you just chose. ${NOT_IN_YET}`}</p>
+      <p className="patient-field-hint">{organizationTypeNote(organizationType, ordersOn)}</p>
+      <SignInLink organizationType={organizationType}>Sign in to the Provider Portal</SignInLink>
+    </> : <>
+      <p className="patient-field-hint">You’re signed in as your facility’s administrator.</p>
+      <p className="patient-field-hint">{`Next time, sign in to the Provider Portal with ${email} and the password you just chose.`}</p>
+      <p className="patient-field-hint">{organizationTypeNote(organizationType, ordersOn)}</p>
+      <button type="button" className="patient-primary-button" onClick={onContinue}>Continue to the Provider Portal</button>
+    </>}
   </section>
 }
 

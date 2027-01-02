@@ -1,5 +1,6 @@
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import type { ClinicalRecord } from '../../../../staff/api'
+import { ONE_WITHDRAWN, OPEN_REQUEST } from '../../../../staff/labWithdrawal'
 import { routedElsewhere } from '../../../../staff/orderRoutes'
 import type { OrderKind } from './orders'
 import {
@@ -48,7 +49,7 @@ const PHARMACY_STATUSES: ReadonlySet<string> = new Set([
   'not_received', 'received', 'accepted', 'dispensed', 'dispensing_reversed', 'withdrawn', 'sent_elsewhere', 'unknown',
 ])
 const LAB_STATUSES: ReadonlySet<string> = new Set([
-  'not_received', 'received', 'sample_collected', 'some_results_ready', 'results_ready', 'unknown',
+  'not_received', 'received', 'sample_collected', 'some_results_ready', 'results_ready', 'result_withdrawn', 'unknown',
 ])
 
 /** "11:05" today in Lagos, else "21 Nov 2026, 11:05", so an order read days later is not taken for today's; '' for no time. */
@@ -80,8 +81,28 @@ export function labHasNoCopy(record: ClinicalRecord | { readonly status?: unknow
     && (progress as Record<string, unknown>).status === 'not_received'
 }
 
+/**
+ * Whether this hospital's own laboratory rejected the lab request's sample and waits for no other: no result will come
+ * from the request, though its status stays `received` (live contract, ORD-3's marks). Lab has no step to take another
+ * sample on a request, so a test still needed takes a new one. A mark the answer leaves out isn't "no": nothing is said
+ * then, as before the mark.
+ */
+export function labSampleRejected(record: Parameters<typeof labHasNoCopy>[0]): boolean {
+  const progress = record.ownProgress
+  if (typeof progress !== 'object' || progress === null) return false
+  const { status, sampleRejected } = progress as Record<string, unknown>
+  return status === 'received' && sampleRejected === true
+}
+
+/**
+ * Whether an active lab request waits for the prescriber, as this hospital's own laboratory rejected its sample. The EHR
+ * sends no request elsewhere once that laboratory has it; were one routed all the same, its route says where it stands.
+ */
+export const labNeedsNewRequest = (record: Parameters<typeof labHasNoCopy>[0]) =>
+  record.status === 'active' && labSampleRejected(record) && !routedElsewhere(readOrderRoute(record.orderRoute))
+
 /** What this hospital's own laboratory has done with its copy of the lab request, or null where the read shows none. */
-function labCopyStatus(record: ClinicalRecord): string | null {
+function labCopyStatus(record: ClinicalRecord | { readonly ownProgress?: unknown }): string | null {
   const progress = record.ownProgress
   const status = typeof progress === 'object' && progress !== null ? (progress as Record<string, unknown>).status : undefined
   return typeof status === 'string' && LAB_STATUSES.has(status) && status !== 'not_received' && status !== 'unknown' ? status : null
@@ -101,8 +122,28 @@ export function labHoldsThisVersion(record: ClinicalRecord): boolean {
   return time(record.updatedAt) < time((record.ownProgress as Record<string, unknown>).receivedAt)
 }
 
-/** Whether every result of this hospital's own laboratory is ready, as the lab request was read. */
+/**
+ * Whether this hospital's own laboratory withdrew the result and has nothing left to do on the request: the test has to be
+ * asked for again, and this request can be cancelled, as there is no test left to stop.
+ */
+export const labResultWithdrawn = (record: ClinicalRecord | { readonly ownProgress?: unknown }) => labCopyStatus(record) === 'result_withdrawn'
+
+/**
+ * Whether it withdrew any result of the request, whatever became of the others: "Some results ready" and "Results ready" alone would hide it.
+ * hid-system sends `withdrawn: true` beside the progress; a backend from before that says so only where nothing else is left.
+ */
+export const labWithdrewAny = (record: ClinicalRecord | { readonly ownProgress?: unknown }) => labResultWithdrawn(record)
+  || (labCopyStatus(record) !== null && (record.ownProgress as Record<string, unknown>).withdrawn === true)
+
+/** Whether a lab request, wherever one is listed, waits for someone to act on it: no laboratory has it, its sample was rejected, or a result of it was withdrawn. */
+export const labNeedsAttention = (record: Parameters<typeof labHasNoCopy>[0]) => labHasNoCopy(record) || labNeedsNewRequest(record) || labWithdrewAny(record)
+
+/** Whether every result of this hospital's own laboratory is ready, as the lab request was read; and whether at least one is. */
 export const labResultsReady = (record: ClinicalRecord) => labCopyStatus(record) === 'results_ready'
+export const labSomeReady = (record: ClinicalRecord) => labResultsReady(record) || labCopyStatus(record) === 'some_results_ready'
+
+/** What the laboratory has done, as read: another read with the same says nothing new. */
+export const labProgressRead = (record: ClinicalRecord) => JSON.stringify([labCopyStatus(record), labWithdrewAny(record), (record.ownProgress as Record<string, unknown> | undefined)?.lastResultAt])
 
 /** Whether the lab request, as read, is one that can go to this hospital's own laboratory: active, and not with another facility. */
 export const canGoToLab = (record: ClinicalRecord) => record.status === 'active' && !routedElsewhere(readOrderRoute(record.orderRoute))
@@ -117,7 +158,8 @@ export function besideProgress(text: string, record: ClinicalRecord): string {
 }
 
 /** A warning without its part that asks for Send to Lab, where the request, read since, can't be sent there any more or needn't be. */
-export const askedBeside = (text: string, record: ClinicalRecord) => canGoToLab(record) && !labHoldsThisVersion(record) ? text : text.replace(ASKS_TO_SEND, '.')
+export const askedBeside = (text: string, record: ClinicalRecord) =>
+  canGoToLab(record) && !labHoldsThisVersion(record) && !labNeedsNewRequest(record) && !labWithdrewAny(record) ? text : text.replace(ASKS_TO_SEND, '.')
 
 /** `said` (words.ts labHasIt) where the request is still at `version` and the laboratory has a copy: it can hold no other. */
 export function onceReceived(said: string | undefined, version: number | null): (record: ClinicalRecord) => string | null {
@@ -126,20 +168,28 @@ export function onceReceived(said: string | undefined, version: number | null): 
 
 /**
  * Why "Cancel request" didn't cancel it, by the request as read since: a cancellation isn't passed to the laboratory, so
- * the page doesn't cancel it here once the laboratory may have it.
+ * the page doesn't cancel it here once the laboratory may have it, unless it rejected the sample: then it does nothing more.
  */
 export function notCancelledText(record: ClinicalRecord | undefined, laboratory: string): string {
   if (record?.status === 'cancelled') return 'This lab request is already cancelled.'
-  if (record && labHasCopy(record)) return `${named(laboratory)} has this request now, so it was not cancelled here. ${CONTACT_TO_STOP}`
-  if (record && canGoToLab(record) && !labHasNoCopy(record)) return `${CANCEL_NOT_CHECKED} ${CONTACT_TO_STOP}`
+  if (record && labResultWithdrawn(record)) return `This lab request changed since it was loaded, so it was not cancelled. ${CHECK_REQUEST}`
+  if (record && labHasCopy(record) && !labNeedsNewRequest(record)) return `${named(laboratory)} has this request now, so it was not cancelled here. ${CONTACT_TO_STOP}`
+  if (record && canGoToLab(record) && !cancelsHere(record)) return `${CANCEL_NOT_CHECKED} ${CONTACT_TO_STOP}`
   return `This lab request changed since it was loaded, so it was not cancelled. ${CHECK_REQUEST}`
 }
 
 /** How a cancellation of a lab request ended: never sent, as the check before it failed, refused, or sent with no answer. */
 export type CancelEnd = 'unchecked' | 'refused' | 'unanswered'
 
-/** Whether the lab request, as read, is as it was at `version` and the laboratory has no copy of it: it can be cancelled here. */
-export const canBeCancelled = (record: ClinicalRecord, version: number | null) => labHasNoCopy(record) && rowVersion(record.rowVersion) === version
+/** Whether a request still open here waits for the test to be asked for again: its result was withdrawn, and it is with no other facility. */
+export const asksAgain = (record: ClinicalRecord) => (record.status === 'active' || record.status === 'on_hold')
+  && !routedElsewhere(readOrderRoute(record.orderRoute)) && labResultWithdrawn(record)
+
+/** Whether a lab request can be cancelled here, as no laboratory is working on it: it has no copy of it, rejected its sample, or withdrew its result. */
+export const cancelsHere = (record: ClinicalRecord) => labHasNoCopy(record) || labNeedsNewRequest(record) || asksAgain(record)
+
+/** Whether the lab request, as read, is as it was at `version` and can still be cancelled here. */
+export const canBeCancelled = (record: ClinicalRecord, version: number | null) => cancelsHere(record) && rowVersion(record.rowVersion) === version
 
 /**
  * What a cancellation that didn't cancel the request says, or may not have, by the request as read since (`undefined`: it
@@ -149,19 +199,23 @@ export const canBeCancelled = (record: ClinicalRecord, version: number | null) =
 export function cancelEndText(end: CancelEnd, record: ClinicalRecord | undefined, laboratory: string, version: number | null): string {
   if (!record) return `${end === 'unanswered' ? CANCEL_UNCONFIRMED : CANCEL_NOT_THROUGH} ${CHECK_REQUEST}`
   if (record.status === 'cancelled') return ''
-  if (labHasCopy(record)) return notCancelledText(record, laboratory)
-  if (end === 'unchecked') return labHasNoCopy(record) ? `${CANCEL_NOT_CHECKED} Try again.` : notCancelledText(record, laboratory)
+  if (labHasCopy(record) && !labResultWithdrawn(record) && !labNeedsNewRequest(record)) return notCancelledText(record, laboratory)
+  if (end === 'unchecked') return cancelsHere(record) ? `${CANCEL_NOT_CHECKED} Try again.` : notCancelledText(record, laboratory)
   if (!canBeCancelled(record, version)) return `${end === 'unanswered' ? CANCEL_UNCONFIRMED : CANCEL_NOT_THROUGH} ${CHECK_REQUEST}`
-  return end === 'unanswered' ? `${CANCEL_UNCONFIRMED} ${STILL_STANDS} Cancel it again if the test should not be done.` : `${CANCEL_NOT_THROUGH} ${STILL_STANDS}`
+  return end === 'unanswered' ? `${CANCEL_UNCONFIRMED} ${STILL_STANDS} Cancel it again${labResultWithdrawn(record) ? '' : ' if the test should not be done'}.` : `${CANCEL_NOT_THROUGH} ${STILL_STANDS}`
 }
 
 /**
  * What a cancelled request that the laboratory has a copy of says, by what it has done since: a cancellation isn't passed
- * on to it, and a result on a cancelled request is easily missed (Lane D, 28 Dec 2026). Null where the read shows no copy.
+ * on to it, and a result on a cancelled request is easily missed (Lane D, 28 Dec 2026). Null where the read shows no copy,
+ * where the laboratory withdrew the result, as there is no test to stop then, and where it rejected the sample: it does
+ * nothing more on it, so there is no one to tell.
  */
 export function cancelNotTold(record: ClinicalRecord, laboratory: string): string | null {
+  if (labSampleRejected(record)) return null
   switch (labCopyStatus(record)) {
-    case null: return null
+    case null:
+    case 'result_withdrawn': return null
     case 'results_ready': return `This request was cancelled here, but ${laboratory} did the test and the results are ready. Check them.`
     case 'some_results_ready': return `This request was cancelled here, but ${laboratory} has some results ready. Check them, and contact the laboratory if the rest should not be done.`
     default: return `${named(laboratory)} has this request, and isn’t told that it was cancelled here. ${CONTACT_TO_STOP}`
@@ -195,10 +249,16 @@ export function ownProgressText(kind: OrderKind, record: ClinicalRecord, now: Da
  *
  * Given `laboratory`, the name of this hospital's own laboratory (orders.ts ownDepartment), a lab request it received
  * says where it went instead: "Sent to Demo Hospital laboratory at 10:40" (QA of 1 Dec, item 5). ORD-3 reads only this
- * facility's own work, so that laboratory is the one that received it.
+ * facility's own work, so that laboratory is the one that received it. A request whose sample the laboratory rejected says
+ * that instead ("Sample rejected 11:05"), whatever `laboratory` is.
  */
 export function ownProgressWords(kind: OrderKind, record: { readonly status?: unknown; readonly ownProgress?: unknown; readonly orderRoute?: unknown },
   now: Date = new Date(), laboratory?: string): string | null {
+  const words = progressWords(kind, record, now, laboratory)
+  return words && kind === 'laboratory' && labWithdrewAny(record) && !labResultWithdrawn(record) ? `${words}. ${ONE_WITHDRAWN}` : words
+}
+
+function progressWords(kind: OrderKind, record: Parameters<typeof ownProgressWords>[1], now: Date, laboratory?: string): string | null {
   const progress = record.ownProgress
   if (progress === undefined || progress === null) return null
   if (typeof progress !== 'object' || Array.isArray(progress)) return PROGRESS_UNAVAILABLE
@@ -207,6 +267,7 @@ export function ownProgressWords(kind: OrderKind, record: { readonly status?: un
   if (!(kind === 'pharmacy' ? PHARMACY_STATUSES : LAB_STATUSES).has(status)) return PROGRESS_UNAVAILABLE
   if (status === 'not_received') return kind === 'laboratory' && labHasNoCopy(record) ? notReceivedText(laboratory) : null
   if (status === 'unknown') return PROGRESS_UNAVAILABLE
+  if (kind === 'laboratory' && labSampleRejected(record)) return at('Sample rejected', value.sampleRejectedAt, now)
   if (status === 'received' && kind === 'laboratory' && laboratory) {
     const time = progressTime(value.receivedAt, now)
     return time ? `Sent to ${laboratory} at ${time}` : `Sent to ${laboratory}`
@@ -229,6 +290,7 @@ export function ownProgressWords(kind: OrderKind, record: { readonly status?: un
   }
   switch (status) {
     case 'sample_collected': return at('Sample taken', value.collectedAt, now)
+    case 'result_withdrawn': return OPEN_REQUEST
     case 'some_results_ready': return at('Some results ready', value.lastResultAt, now)
     default: return at('Results ready', value.lastResultAt, now)
   }

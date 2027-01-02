@@ -804,7 +804,7 @@ test('a site without its public-site binding, or whose public site fails, says s
     'not a page': { fetch: async () => new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }) },
   }
   // Staff sign in at the workspace's entrance; patients at the portal's sign-in, as "/" is this page to them.
-  const sites = [['lab', 'lab.healthidentitydirectory.com', '/provider', 'Health ID Laboratory'],
+  const sites = [['lab', 'lab.healthidentitydirectory.com', '/provider', 'Health ID Lab'],
     ['web', 'app.healthidentitydirectory.com', '/sign-in', 'Health ID']]
   for (const [app, host, signIn, name] of sites) {
     for (const [failure, binding] of Object.entries(failures)) {

@@ -6,7 +6,9 @@ import { App } from './App'
 import { AppErrorBoundary } from './AppErrorBoundary'
 import { listenForBack } from './browserBack'
 import { rootErrorOptions, startPortalErrorReporting } from './errorReporting'
+import { keepFocusInView } from './focusInView'
 import { listenForInstallPrompt } from './installPrompt'
+import { keepTypedNumbers } from './numberBoxes'
 import '@fontsource-variable/figtree'
 import './index.css'
 import './print.css'
@@ -37,6 +39,12 @@ listenForInstallPrompt(window)
 
 // Before the router: a page with something unfinished asks before the browser's Back leaves it (browserBack.ts).
 listenForBack(window)
+
+// Scrolling the page never changes a number already typed (numberBoxes.ts).
+keepTypedNumbers(window)
+
+// The title or box the focus moves to comes into view in Safari too (focusInView.ts).
+keepFocusInView(window)
 
 createRoot(container, rootErrorOptions(errorReporter)).render(
   <StrictMode>

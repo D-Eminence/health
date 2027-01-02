@@ -1,5 +1,5 @@
 import { formatPhone } from '@hid/ui/display'
-import { useCallback, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useId, useMemo, useState, type FormEvent } from 'react'
 import {
   adminApi,
   type AdminActor,
@@ -12,6 +12,8 @@ import {
 } from './api'
 import { isHidApiError } from '@hid/http'
 import { Card } from '../kasuwa/ui'
+import { typedText } from '../typedNumber'
+import { amountWords, naira, parseNaira } from '../ehr-blue/departments/commerce/money'
 import {
   ActionForm, ConfirmAction, Subject, LoadMore, Page, Pager, Refresh, ResourceView, Status, Table, date, has, label, pageNumber, useCursorPages,
   useGovernedSubmit, useResource, useUrlFilters,
@@ -96,9 +98,37 @@ function PriceEdit({ price, reload }: { price: CommercialPrice; reload: () => vo
   </>
 }
 
+/** An amount typed in minor units: plain digits only, so "2,5" is never 25 and "1,250" is never guessed. Null for anything else. */
+function minorAmount(typed: string): number | null {
+  const text = typedText(typed)
+  return /^(0|[1-9]\d*)$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : null
+}
+/** What an amount is typed in: naira, as everywhere on the site, or for another currency its minor units. What is sent is always minor units. */
+const typedIn = (currency: string) => currency === 'NGN' ? 'naira' : `minor ${currency} units`
+const typedAmount = (typed: string, currency: string) => currency === 'NGN' ? parseNaira(typed) : minorAmount(typed)
+/** An amount as its box first shows it: "12,500.00". Empty for one that did not come as a number. */
+const amountText = (amount: number | null, currency: string) => amount === null || !Number.isSafeInteger(amount) ? '' : currency === 'NGN' ? naira(amount).replace('₦', '') : String(amount)
+const amountHelp = (typed: string, currency: string) => currency === 'NGN' ? amountWords(typed, 'Type an amount in naira, like 12,500 or 12500.00.')
+  : `Enter the amount as a whole number of minor ${currency} units, with no comma, point or space, like 1250000.`
+/** "₦12,500.00", or for another currency its minor units: "1,250,000 minor USD units". Never "₦0.00" for one that did not come as a number. */
+const priceAmount = (amount: number, currency: string) => !Number.isSafeInteger(amount) ? 'No amount' : currency === 'NGN' ? naira(amount) : `${new Intl.NumberFormat('en-NG').format(amount)} ${typedIn(currency)}`
+
+/** The amount of a price, with how it is read under it, and the price of now beside another one: a hundredfold slip is seen before it is saved. */
+function AmountField({ value, now, currency, busy, onChange }: { value: string; now: number | null; currency: string; busy: boolean; onChange: (value: string) => void }) {
+  const id = useId()
+  const inNaira = currency === 'NGN'
+  const amount = typedAmount(value, currency)
+  const before = now !== null && Number.isSafeInteger(now) && now !== amount ? ` The price is ${naira(now)} now.` : ''
+  return <>
+    <label>Amount in {typedIn(currency)}<input inputMode={inNaira ? 'decimal' : 'numeric'} autoComplete="off" required aria-describedby={inNaira ? `${id}-naira` : undefined}
+      value={value} readOnly={busy} onChange={event => onChange(event.target.value)} /></label>
+    {inNaira && <p id={`${id}-naira`} className="admin-hint">{amount === null ? `In naira, like 12,500.00.${before}` : `That is ${naira(amount)}.${before}`}</p>}
+  </>
+}
+
 function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdit: () => void; onSaved: () => void }) {
   const [visibility, setVisibility] = useState<CommercialPrice['visibility']>(price.visibility)
-  const [amount, setAmount] = useState(price.amount_minor === null ? '' : String(price.amount_minor))
+  const [amount, setAmount] = useState(() => amountText(price.amount_minor, price.currency))
   const [active, setActive] = useState(price.active)
   const [reason, setReason] = useState('')
   const governed = useGovernedSubmit()
@@ -108,10 +138,8 @@ function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdi
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || reason.trim().length < 8) return
-    const amountMinor = needsAmount ? Number(amount) : null
-    if (needsAmount && (!/^(0|[1-9]\d*)$/.test(amount) || !Number.isSafeInteger(amountMinor))) {
-      governed.setError('Enter a valid whole number of minor currency units.'); return
-    }
+    const amountMinor = needsAmount ? typedAmount(amount, price.currency) : null
+    if (needsAmount && amountMinor === null) { governed.setError(amountHelp(amount, price.currency)); return }
     onEdit()
     const done = await governed.submit(idempotencyKey => adminApi.command(
       `/api/v1/admin/pricing/products/${encodeURIComponent(price.product_slug)}/prices/${encodeURIComponent(price.context)}`,
@@ -122,11 +150,10 @@ function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdi
   }
 
   return <details className="admin-action"><summary>Edit price</summary><form className="admin-action-form" onSubmit={event => void submit(event)}>
-    <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as CommercialPrice['visibility'])}>
+    <label>Visibility<select value={visibility} onChange={event => { setVisibility(event.target.value as CommercialPrice['visibility']); governed.setError(null) }}>
       {['fixed', 'starting_from', 'contact_sales', 'custom_quote', 'hidden'].map(value => <option key={value} value={value}>{label(value)}</option>)}
     </select></label>
-    {needsAmount && <label>Amount in minor {price.currency} units<input type="number" min="0" step="1" required
-      value={amount} onChange={event => setAmount(event.target.value)} /></label>}
+    {needsAmount && <AmountField value={amount} now={price.amount_minor} currency={price.currency} busy={busy} onChange={value => { setAmount(value); governed.setError(null) }} />}
     <label className="admin-checkbox"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active</label>
     <label>Reason for this change<textarea minLength={8} maxLength={500} required rows={3}
       value={reason} onChange={event => setReason(event.target.value)} /></label>
@@ -135,9 +162,9 @@ function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdi
   </form></details>
 }
 
-/** A price's terms in words: "₦12,500.00 a month · Active". Amounts are minor units, shown as such where there is no unit. */
+/** A price's terms in words: "Fixed · ₦12,500.00 · Active". */
 function terms(value: PriceTerms, currency: string) {
-  const amount = value.amountMinor === null ? 'No amount' : `${new Intl.NumberFormat('en-NG').format(value.amountMinor)} minor ${currency} units`
+  const amount = value.amountMinor === null ? 'No amount' : priceAmount(value.amountMinor, currency)
   return `${label(value.visibility)} · ${amount} · ${value.active ? 'Active' : 'Inactive'}`
 }
 
@@ -156,7 +183,7 @@ function proposalsRead(signal?: AbortSignal): Promise<ProposalsState> {
 
 function ProposeEditor({ price, onSent }: { price: CommercialPrice; onSent: () => void }) {
   const [visibility, setVisibility] = useState<CommercialPrice['visibility']>(price.visibility)
-  const [amount, setAmount] = useState(price.amount_minor === null ? '' : String(price.amount_minor))
+  const [amount, setAmount] = useState(() => amountText(price.amount_minor, price.currency))
   const [active, setActive] = useState(price.active)
   const [reason, setReason] = useState('')
   const governed = useGovernedSubmit()
@@ -166,10 +193,8 @@ function ProposeEditor({ price, onSent }: { price: CommercialPrice; onSent: () =
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || reason.trim().length < 8) return
-    const amountMinor = needsAmount ? Number(amount) : null
-    if (needsAmount && (!/^(0|[1-9]\d*)$/.test(amount) || !Number.isSafeInteger(amountMinor))) {
-      governed.setError('Enter a valid whole number of minor currency units.'); return
-    }
+    const amountMinor = needsAmount ? typedAmount(amount, price.currency) : null
+    if (needsAmount && amountMinor === null) { governed.setError(amountHelp(amount, price.currency)); return }
     const done = await governed.submit(idempotencyKey => adminApi.command('/api/v1/admin/pricing/proposals',
       { productSlug: price.product_slug, context: price.context, priceVersion: price.version, visibility, amountMinor,
         active, reason: reason.trim() }, { idempotencyKey }), 'The proposal could not be sent.')
@@ -177,11 +202,10 @@ function ProposeEditor({ price, onSent }: { price: CommercialPrice; onSent: () =
   }
 
   return <details className="admin-action"><summary>Propose a change</summary><form className="admin-action-form" onSubmit={event => void submit(event)}>
-    <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as CommercialPrice['visibility'])}>
+    <label>Visibility<select value={visibility} onChange={event => { setVisibility(event.target.value as CommercialPrice['visibility']); governed.setError(null) }}>
       {['fixed', 'starting_from', 'contact_sales', 'custom_quote', 'hidden'].map(value => <option key={value} value={value}>{label(value)}</option>)}
     </select></label>
-    {needsAmount && <label>Amount in minor {price.currency} units<input type="number" min="0" step="1" required
-      value={amount} onChange={event => setAmount(event.target.value)} /></label>}
+    {needsAmount && <AmountField value={amount} now={price.amount_minor} currency={price.currency} busy={busy} onChange={value => { setAmount(value); governed.setError(null) }} />}
     <label className="admin-checkbox"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active</label>
     <label>Why this change<textarea minLength={8} maxLength={500} required rows={3}
       value={reason} onChange={event => setReason(event.target.value)} /></label>
@@ -278,7 +302,7 @@ export function PricingPage({ actor }: { actor: AdminActor }) {
           : <div className="admin-price-list">{catalog.prices.filter(price => price.product_slug === product.slug).map(price =>
             <div className="admin-price" key={price.context}>
               <div><strong>{label(price.context)}</strong><span>{label(price.visibility)} · {price.active ? 'Active' : 'Inactive'}</span>
-                <small>{price.amount_minor === null ? 'Amount available on request' : `${new Intl.NumberFormat('en-NG').format(price.amount_minor)} minor ${price.currency} units`}
+                <small>{price.amount_minor === null ? 'Amount available on request' : priceAmount(price.amount_minor, price.currency)}
                   {price.billing_period ? ` · ${label(price.billing_period)}` : ''}{price.unit ? ` · ${price.unit}` : ''}</small></div>
               {canManage && <div><PriceEdit price={price} reload={resource.reload} /></div>}
               {proposing && <div><ProposeEditor key={price.version} price={price}

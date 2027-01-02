@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Field, PasswordInput } from '@hid/ui'
-import { useDocumentTitle } from '../../authSteps'
+import { newPasswordProblem, newPasswordRefusal, useDocumentTitle } from '../../authSteps'
 import { CLINICIAN_SIGNUP_PATH, CLINICIAN_STATUS_PATH, STAFF_RECOVERY_PATH, clinicianOtherSiteHref } from '../../productHostname'
 import { servesClinicianApplications } from '../../backendContract'
 import { CLINICIAN_REGULATOR_OF, clinicianApplicationApi, newClinicianIdempotencyKey, type ClinicianSignUp as SignUpInput,
@@ -39,7 +39,7 @@ type Screen = 'steps' | 'in-use' | 'expired' | 'ended'
 const KEPT = 'Your details are still here; try again later.'
 /** A refused submit's own words, where they differ from any step's. */
 const SUBMIT_REFUSAL: Readonly<Record<string, string>> = {
-  PASSWORD_INVALID: 'Choose a password of 12 to 256 characters.',
+  PASSWORD_INVALID: 'Choose a password of 8 to 256 characters.',
   PLATFORM_MAINTENANCE: `Health ID is under maintenance. ${KEPT}`,
   CLINICIAN_SIGNUP_CLOSED: SIGNUP_CLOSED_KEPT,
 }
@@ -170,7 +170,14 @@ function SignUp() {
       setSubmitted(answer)
       goTo('authenticator')
     } catch (caught) {
-      // The password is typed again for each attempt; everything else stays.
+      // The password itself was refused: said at its field, with what was typed kept, to be changed.
+      const refusal = newPasswordRefusal(caught, password)
+      if (refusal) {
+        setProblems([{ field: 'clinician-password', message: refusal }])
+        setSummaryKey(value => value + 1)
+        return
+      }
+      // Otherwise the password is typed again for each attempt; everything else stays.
       setPassword('')
       setConfirm('')
       submitRefused(caught)
@@ -330,7 +337,7 @@ function SignUp() {
       <p className="patient-field-hint">Choose the password you'll sign in with once your access is turned on. All fields are required.</p>
       <StepError error={error} />
       <ErrorSummary problems={problems} focusKey={summaryKey} />
-      <Field label="Password" htmlFor="clinician-password" hint="At least 12 characters." error={fieldError(problems, 'clinician-password')} required>
+      <Field label="Password" htmlFor="clinician-password" hint="At least 8 characters." error={fieldError(problems, 'clinician-password')} required>
         <PasswordInput id="clinician-password" autoComplete="new-password" maxLength={256} value={password}
           onChange={event => setPassword(event.target.value)} />
       </Field>
@@ -400,7 +407,7 @@ async function passwordDigest(password: string): Promise<string> {
 
 function passwordProblems(password: string, confirm: string): Problem[] {
   const problems: Problem[] = []
-  if (password.length < 12 || password.length > 256) problems.push({ field: 'clinician-password', message: 'Choose a password of at least 12 characters.' })
+  if (newPasswordProblem(password)) problems.push({ field: 'clinician-password', message: 'Choose a password of at least 8 characters.' })
   if (confirm !== password || !confirm) problems.push({ field: 'clinician-password-confirm', message: 'Type the same password again.' })
   return problems
 }

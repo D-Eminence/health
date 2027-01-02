@@ -136,16 +136,16 @@ describe('on the production portal, every staff page is the same page on the EHR
 
 describe('on the production portal, a staff address that names a product opens that product’s own site', () => {
   it.each([
-    ['/provider/enroll?product=laboratory', 'https://lab.healthidentitydirectory.com', 'Health ID Laboratory'],
-    ['/provider/enroll?type=laboratory', 'https://lab.healthidentitydirectory.com', 'Health ID Laboratory'],
+    ['/provider/enroll?product=laboratory', 'https://lab.healthidentitydirectory.com', 'Health ID Lab'],
+    ['/provider/enroll?type=laboratory', 'https://lab.healthidentitydirectory.com', 'Health ID Lab'],
     ['/provider/enroll?product=pharmacy', 'https://pharmacy.healthidentitydirectory.com', 'Health ID Pharmacy'],
     ['/provider/enroll?type=pharmacy&product=pharmacy', 'https://pharmacy.healthidentitydirectory.com', 'Health ID Pharmacy'],
     ['/provider/enroll?product=migrate', 'https://migrate.healthidentitydirectory.com', 'Health ID Migrate'],
-    ['/provider/laboratory', 'https://lab.healthidentitydirectory.com', 'Health ID Laboratory'],
+    ['/provider/laboratory', 'https://lab.healthidentitydirectory.com', 'Health ID Lab'],
     ['/Provider/Pharmacy/queue', 'https://pharmacy.healthidentitydirectory.com', 'Health ID Pharmacy'],
     ['/provider/ocr', 'https://migrate.healthidentitydirectory.com', 'Health ID Migrate'],
     ['/provider/outreach', 'https://outreach.healthidentitydirectory.com', 'Health ID Outreach'],
-    ['/provider/sign-in?returnTo=/provider/laboratory', 'https://lab.healthidentitydirectory.com', 'Health ID Laboratory'],
+    ['/provider/sign-in?returnTo=/provider/laboratory', 'https://lab.healthidentitydirectory.com', 'Health ID Lab'],
     // Anything the sign-up does not know stays on the EHR site.
     ['/provider/enroll?product=https://evil.example', EHR, 'Health ID EHR'],
     ['/provider/enroll?product=outreach', EHR, 'Health ID EHR'],

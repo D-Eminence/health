@@ -89,7 +89,11 @@ class ErrorReportingConfigTests(unittest.TestCase):
     """Error reports (owner's approval, 2026-11-03): off until a public DSN is configured, and tagged with the build."""
 
     def config(self, environment):
-        return json.loads((CONFIG / (environment + '.json')).read_text(encoding='utf-8'))
+        config = json.loads((CONFIG / (environment + '.json')).read_text(encoding='utf-8'))
+        # These tests are about a build with the release's own number. A release that keeps the portal pages' number
+        # (page_build) has its own: test_production_deployment_held_pages.py.
+        config.pop('page_build', None)
+        return config
 
     def test_production_reports_to_the_owners_eu_project_and_staging_stays_off(self):
         self.assertEqual(self.config('production')['sentry_dsn'], PRODUCTION_DSN)

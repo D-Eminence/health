@@ -83,7 +83,7 @@ describe('the clinic switch chooses the page at /provider/enroll', () => {
     vi.stubGlobal('location', { ...window.location, hostname: 'app.healthidentitydirectory.com', replace })
     clinic.switchedOn = true
     await openPortal('/provider/enroll?product=laboratory')
-    expect(screen.getByRole('status').textContent).toBe('Opening Health ID Laboratory…')
+    expect(screen.getByRole('status').textContent).toBe('Opening Health ID Lab…')
     expect(replace).toHaveBeenCalledWith('https://lab.healthidentitydirectory.com/provider/enroll?product=laboratory')
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(api.availability).not.toHaveBeenCalled()
@@ -215,16 +215,16 @@ describe('the blue registration on a product site, and where it is not', () => {
       [['Health ID EHR', 'https://ehr.healthidentitydirectory.com/provider/enroll'],
         ['Health ID Pharmacy', 'https://pharmacy.healthidentitydirectory.com/provider/enroll']]],
     ['pharmacy.healthidentitydirectory.com', ['pharmacy'], ['pharmacy'],
-      'Registering a hospital or clinic? Use Health ID EHR. Registering a laboratory? Use Health ID Laboratory.',
+      'Registering a hospital or clinic? Use Health ID EHR. Registering a laboratory? Use Health ID Lab.',
       [['Health ID EHR', 'https://ehr.healthidentitydirectory.com/provider/enroll'],
-        ['Health ID Laboratory', 'https://lab.healthidentitydirectory.com/provider/enroll']]],
+        ['Health ID Lab', 'https://lab.healthidentitydirectory.com/provider/enroll']]],
     ['ehr.healthidentitydirectory.com', ['hospital', 'clinic', 'other'], ['ehr'],
-      'Registering a laboratory? Use Health ID Laboratory. Registering a pharmacy? Use Health ID Pharmacy.',
-      [['Health ID Laboratory', 'https://lab.healthidentitydirectory.com/provider/enroll'],
+      'Registering a laboratory? Use Health ID Lab. Registering a pharmacy? Use Health ID Pharmacy.',
+      [['Health ID Lab', 'https://lab.healthidentitydirectory.com/provider/enroll'],
         ['Health ID Pharmacy', 'https://pharmacy.healthidentitydirectory.com/provider/enroll']]],
     ['migrate.staging.healthidentitydirectory.com', ['hospital', 'clinic', 'other'], ['migrate'],
-      'Registering a laboratory? Use Health ID Laboratory. Registering a pharmacy? Use Health ID Pharmacy.',
-      [['Health ID Laboratory', 'https://lab.staging.healthidentitydirectory.com/provider/enroll'],
+      'Registering a laboratory? Use Health ID Lab. Registering a pharmacy? Use Health ID Pharmacy.',
+      [['Health ID Lab', 'https://lab.staging.healthidentitydirectory.com/provider/enroll'],
         ['Health ID Pharmacy', 'https://pharmacy.staging.healthidentitydirectory.com/provider/enroll']]],
     ['staging.healthidentitydirectory.com', ['hospital', 'clinic', 'laboratory', 'pharmacy', 'other'],
       ['ehr', 'laboratory', 'pharmacy', 'migrate'], '', []],
@@ -245,7 +245,7 @@ describe('the blue registration on a product site, and where it is not', () => {
     ['admin.staging.healthidentitydirectory.com', '/provider/enroll?product=pharmacy',
       'https://pharmacy.staging.healthidentitydirectory.com/provider/enroll?product=pharmacy', 'Health ID Pharmacy'],
     ['app.healthidentitydirectory.com', '/provider/enroll?product=laboratory',
-      'https://lab.healthidentitydirectory.com/provider/enroll?product=laboratory', 'Health ID Laboratory'],
+      'https://lab.healthidentitydirectory.com/provider/enroll?product=laboratory', 'Health ID Lab'],
     ['app.healthidentitydirectory.com', '/provider/enroll?product=https://evil.example',
       'https://ehr.healthidentitydirectory.com/provider/enroll?product=https://evil.example', 'Health ID EHR'],
   ])('on %s (%s), which serves no staff pages, opens %s at once and sends nothing', async (hostname, entry, href, name) => {

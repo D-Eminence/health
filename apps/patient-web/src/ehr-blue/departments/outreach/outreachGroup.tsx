@@ -3,14 +3,18 @@ import { EhrButton, EhrInput } from '@hid/ui/ehr'
 import { CloudOff, UserPlus } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader } from '../../../kasuwa/ui'
 import { staffApi, type Facility, type OutreachInvitation, type OutreachOrganiserStatus, type OutreachTeamMember } from '../../../staff/api'
+import { OUTREACH_ACCESS_ENDED } from '../../../staff/outreachAccess'
 import { invitationSendProblemText, isOutreachProblem } from '../../../outreachProblems'
 import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { controlProps, ErrorBox, OutreachField } from './outreachParts'
-import { checksSendable, sensitiveSendable, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult, type WaitReason } from './offlineQueue'
+import { TeamInvitations } from './TeamInvitations'
+import { checksSendable, sensitiveSendable, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult, type SessionWait, type WaitReason } from './offlineQueue'
 import { moreResultsText, oldestTypedAt, sensitiveWaitingText, type PendingSensitiveTests } from './sensitiveQueue'
-import type { ClearedCounts } from './tabMemory'
+import { people, registrations } from './clearedText'
+import { onForgetOutreachTab } from './tabMemory'
 import { CHECKS_BADGE } from './screening'
+import { TeamMembers } from './TeamMembers'
 
 /*
  * An outreach group (open sign-up on outreach., owner decisions of 11 November 2026): a volunteer, NGO or community
@@ -47,29 +51,37 @@ export function OutreachGroupBanner({ status }: { readonly status: OutreachOrgan
   return null
 }
 
-const INVITATION_STATUS: Readonly<Record<string, { label: string; tone: 'success' | 'warn' | 'neutral' }>> = {
-  pending: { label: 'Waiting to accept', tone: 'warn' },
-  accepted: { label: 'Joined', tone: 'success' },
-  expired: { label: 'Expired', tone: 'neutral' },
-  revoked: { label: 'Withdrawn', tone: 'neutral' },
-  superseded: { label: 'Replaced by a newer invitation', tone: 'neutral' },
-}
-
 /** The team as Identity answers it: who has joined, then the invitations still waiting. */
 interface Team { readonly members: readonly OutreachTeamMember[]; readonly invitations: readonly OutreachInvitation[] }
-
-const ROLE_WORDS: Readonly<Record<string, string>> = { outreach_organiser: 'Organiser', outreach_volunteer: 'Helper' }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const NAME = /^[\p{L}\p{M}0-9][\p{L}\p{M}0-9 .,'&()/-]*$/u
 
+/** Said beside someone in a campaign's list whose access to the outreach group has ended. */
+export const NO_LONGER_IN_GROUP = 'no longer in the group'
+/** Whose access has ended at the group whose team this page last read (their names, by membership): this page's memory only. */
+let leftGroup: { readonly facilityId: string; readonly names: ReadonlyMap<string, string> } | null = null
+onForgetOutreachTab(() => { leftGroup = null })
+/** The same, for the campaign page: nobody until the team list was read here, which only the group's organiser can do. */
+export const leftTheGroup = (facilityId: string): ReadonlyMap<string, string> => (leftGroup?.facilityId === facilityId ? leftGroup.names : new Map())
+
 /**
  * "Your team" (the organiser's): invite helpers by email, each as an outreach volunteer, and see who has joined. Helpers
- * register people at the group's campaigns; they can't see any hospital's records.
+ * register people at the group's campaigns; they can't see any hospital's records. One who leaves is removed (TeamMembers.tsx).
  */
-export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
+export function OutreachTeam({ facilityId, groupName, ownMembershipId, onRemoved }: {
+  readonly facilityId: string
+  readonly groupName: string
+  readonly ownMembershipId?: string
+  /** A helper was removed, so campaigns they were running may be the organiser's now: read who is in them again. */
+  readonly onRemoved?: () => void
+}) {
   const load = useCallback((id: string) => staffApi.outreachInvitations(id)
-    .then((answer): Team => ({ members: answer?.members ?? [], invitations: answer?.invitations ?? [] })), [])
+    .then((answer): Team => {
+      const members = answer?.members ?? []
+      leftGroup = { facilityId: id, names: new Map(members.filter(member => member.status === 'ended').map(member => [member.membershipId, member.name ?? ''])) }
+      return { members, invitations: answer?.invitations ?? [] }
+    }), [])
   const team = useFacilityRead<Team>(facilityId, true, load, 'Your team could not be loaded. Try again.')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -77,6 +89,7 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [sentCount, setSentCount] = useState(0)
   // The same helper sent again keeps its key. Identity itself refuses a second invitation to someone who has one waiting.
   const attempt = useRef<{ signature: string; key: string } | null>(null)
 
@@ -101,7 +114,10 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
       setEmail('')
       setNotice(sent.deliveryOutcome === 'definitive_failure'
         ? `The invitation to ${trimmed} was made, but the email could not be delivered. Check the address.`
+        // One address is sent at most three in a day (Identity): after that the invitation is made and no email goes.
+        : sent.deliveryOutcome === 'unknown' ? `The invitation to ${trimmed} was made, but we can’t be sure the email went out. If it doesn’t arrive today, cancel the invitation and invite them again tomorrow.`
         : `Invitation sent to ${trimmed}. They join when they open the link in the email.`)
+      setSentCount(count => count + 1)
       void team.refresh()
     } catch (caught) {
       // Already waiting (say, the first answer was lost): the list read again shows it.
@@ -116,7 +132,7 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
     <section aria-labelledby="outreach-team-heading">
       <Card>
         <CardHeader as="h2" icon={UserPlus} iconTone="brand" title="Your team" titleId="outreach-team-heading"
-          description="Invite helpers by email. They register people at your campaigns, and can’t see any hospital’s records." />
+          description="Invite helpers by email. They register people at your campaigns, and can’t see any hospital’s records. They will see everyone registered in your group’s open campaigns, including test results." />
         <div className="flex flex-col gap-4 p-5">
           <form className="grid gap-3 @xl:grid-cols-[1fr_1fr_auto] @xl:items-end" noValidate aria-label="Invite a helper" onSubmit={event => void invite(event)}>
             <OutreachField id="outreach-team-name" label="Their name" required error={errors.name}>
@@ -134,45 +150,13 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
           {team.error ? <ErrorBox message={team.error} /> : null}
           {team.value && team.value.members.length === 0 && team.value.invitations.length === 0
             ? <p className="m-0 text-caption text-ink-3">No one invited yet.</p> : null}
-          {team.value && team.value.members.length > 0 ? (
-            <ul aria-label="Team members" className="m-0 list-none divide-y divide-line p-0">
-              {team.value.members.map(member => (
-                <li key={member.membershipId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                  <span className="flex min-w-0 flex-col">
-                    <span className="font-semibold break-words">{member.name || member.email || 'Team member'}</span>
-                    <span className="text-[13px] text-ink-3 break-all">{ROLE_WORDS[member.roleCode] ?? 'Team member'}{member.email && member.name ? ` · ${member.email}` : ''}</span>
-                  </span>
-                  <span className="flex items-center gap-2 text-[13px] text-ink-3">
-                    {member.joinedAt ? <span>Joined {dateText(member.joinedAt)}</span> : null}
-                    {member.status === 'active' ? <Badge size="sm" tone="success">Joined</Badge> : <Badge size="sm" tone="neutral">Not active</Badge>}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {/* Joining the group adds no one to a campaign: until a campaign admin adds them, a helper has none to register into. */}
+          {team.value ? <TeamMembers facilityId={facilityId} groupName={groupName} members={team.value.members} ownMembershipId={ownMembershipId}
+            onRefresh={team.refresh} onRemoved={onRemoved} /> : null}
+          {/* Health ID adds a helper to the group's open campaigns as they join, and to each new one (hid-system 0178). */}
           {team.value?.members.some(member => member.status === 'active' && member.roleCode === 'outreach_volunteer') ? (
-            <p className="m-0 text-caption text-ink-3">Helpers who have joined must be added to a campaign before they can register people: open the campaign and press Add everyone who has joined.</p>
+            <p className="m-0 text-caption text-ink-3">Helpers who have joined can register people in all open campaigns of the group.</p>
           ) : null}
-          {team.value && team.value.invitations.length > 0 ? (
-            <ul aria-label="Team invitations" className="m-0 list-none divide-y divide-line p-0">
-              {team.value.invitations.map(invitation => {
-                const status = INVITATION_STATUS[invitation.status] ?? { label: 'Status not known', tone: 'neutral' as const }
-                return (
-                  <li key={invitation.invitationId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                    <span className="flex min-w-0 flex-col">
-                      <span className="font-semibold break-words">{invitation.name}</span>
-                      <span className="text-[13px] text-ink-3 break-all">{invitation.email}</span>
-                    </span>
-                    <span className="flex items-center gap-2 text-[13px] text-ink-3">
-                      {invitation.status === 'pending' && invitation.expiresAt ? <span>Expires {dateText(invitation.expiresAt)}</span> : null}
-                      <Badge size="sm" tone={status.tone}>{status.label}</Badge>
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
-          ) : null}
+          {team.value ? <TeamInvitations facilityId={facilityId} invitations={team.value.invitations} sent={sentCount} onRefresh={team.refresh} onAsked={() => setNotice('')} /> : null}
         </div>
       </Card>
     </section>
@@ -183,22 +167,22 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
  * What the page says as a registration is kept on this device: no connection, Health ID unavailable just now, or the
  * session ended before it could be sent.
  */
-export function queuedText(fullName: string, reason: WaitReason | 'session'): string {
+export function queuedText(fullName: string, reason: WaitReason | SessionWait): string {
+  // Their access to the group has ended: nothing more is recorded here for it.
+  if (reason === 'membership') return `${fullName}’s registration is saved on this device. ${OUTREACH_ACCESS_ENDED}`
   return `${queuedWhy(fullName, reason)} ${CHECKS_AFTER_SENT}`
 }
 
 /** A registration kept on this device: its health checks can be recorded now, and go straight after it. */
 export const CHECKS_AFTER_SENT = 'You can add their health checks now. They are sent after the registration.'
 
-function queuedWhy(fullName: string, reason: WaitReason | 'session'): string {
+function queuedWhy(fullName: string, reason: WaitReason | SessionWait): string {
   if (reason === 'session') return `${fullName}’s registration is saved on this device. It is sent once you are signed in again.`
   return reason === 'unavailable'
     ? `Health ID isn’t available right now. ${fullName}’s registration is saved on this device and will be sent automatically.`
     : `No connection: ${fullName}’s registration is saved on this device. It is sent when you are back online.`
 }
 
-const registrations = (count: number) => `${count} registration${count === 1 ? '' : 's'}`
-const people = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`
 
 /** What "Send now" did, in plain words: how many were sent, how many still wait and why, and how many Health ID refused. */
 export function queueSyncText({ sent, waiting, refused, reason, checksSent = 0, checksWaiting = 0, checksNotSent = 0, sensitiveSent = 0, sensitiveWaiting = 0, sensitiveNotSent = 0, sensitivePassed = 0 }:
@@ -207,42 +191,31 @@ Pick<QueueSyncResult, 'sent' | 'waiting' | 'refused' | 'reason'>
   const said: string[] = []
   const why = reason === 'unavailable' ? ' because Health ID isn’t available right now'
     : reason === 'connection' ? ' because there is no connection' : reason === 'paused' ? ' because Outreach is paused right now' : ''
+  // Their access to the group has ended: the clinical lead's words alone, said once for all that waits.
+  const ended = reason === 'membership'
   if (sent > 0) said.push(`Sent ${registrations(sent)} to Health ID.`)
   if (waiting > 0 && reason === 'session') {
     said.push(`${registrations(waiting)} couldn’t be sent yet. Sign in again to send ${waiting === 1 ? 'it: it stays' : 'them: they stay'} on this device until then.`)
-  } else if (waiting > 0) {
+  } else if (waiting > 0 && !ended) {
     said.push(`${registrations(waiting)} couldn’t be sent yet${why}. ${waiting === 1 ? 'It stays' : 'They stay'} on this device and will be tried again.`)
   }
   if (refused > 0) said.push(`${registrations(refused)} ${refused === 1 ? 'wasn’t' : 'weren’t'} accepted by Health ID: see below.`)
   if (checksSent > 0) said.push(`Sent health checks for ${people(checksSent)}.`)
   if (checksWaiting > 0 && reason === 'session') {
     said.push(`Health checks for ${people(checksWaiting)} couldn’t be sent yet. Sign in again to send them: they stay on this device until then.`)
-  } else if (checksWaiting > 0) {
+  } else if (checksWaiting > 0 && !ended) {
     said.push(`Health checks for ${people(checksWaiting)} couldn’t be sent yet${why}. They stay on this device and will be tried again.`)
   }
   if (checksNotSent > 0) said.push(`Health checks for ${people(checksNotSent)} couldn’t be sent: see below.`)
   if (sensitiveSent > 0) said.push(`Sent sensitive results for ${people(sensitiveSent)}.`)
-  if (sensitiveWaiting > 0) {
+  if (sensitiveWaiting > 0 && !ended) {
     said.push(`Sensitive results for ${people(sensitiveWaiting)} couldn’t be sent yet${reason === 'session' ? '. Sign in again to send them: they stay on this device until then.'
       : `${why}. They stay on this device and will be tried again.`}`)
   }
   if (sensitiveNotSent > 0) said.push(`Sensitive results for ${people(sensitiveNotSent)} couldn’t be sent: see below.`)
   if (sensitivePassed > 0) said.push(`What you added to ${people(sensitivePassed)}’s sensitive results wasn’t saved: someone else has recorded another result since.`)
+  if (ended && waiting + checksWaiting + sensitiveWaiting > 0) said.push(OUTREACH_ACCESS_ENDED)
   return said.length > 0 ? said.join(' ') : 'Nothing was waiting to be sent.'
-}
-
-/** What was cleared from this device past its 14 days: counts only, never whose. */
-export function clearedText({ registrations: many, checks, sensitive }: ClearedCounts): string {
-  const what = [many > 0 ? registrations(many) : '', checks > 0 ? `health checks for ${people(checks)}` : '', sensitive > 0 ? `sensitive results for ${people(sensitive)}` : ''].filter(Boolean)
-  return `Health ID never took these in the 14 days they can stay on this device: ${what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}` : what[0]}. If you have them on paper, record them again.`
-}
-
-/** The same, on the page until it is read. */
-export function OutreachClearedNote({ cleared, onRead }: { readonly cleared: ClearedCounts | null; readonly onRead: () => void }) {
-  return cleared ? <div className="flex flex-col items-start gap-2">
-    <Alert intent="warning" title="Removed from this device">{clearedText(cleared)}</Alert>
-    <Button size="sm" onClick={onRead}>OK, I’ve read this</Button>
-  </div> : null
 }
 
 /** Under a registration Health ID did not accept: its other results kept here can't go with it. */

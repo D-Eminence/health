@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
+import type * as PrintPaper from '../../../../print/printPaper'
+import type { PrintJob } from '../../../../print/printPaper'
 import { renderDept } from '../harness'
 import { OutreachCaseView } from '../../../../ehr-blue/departments/outreach/OutreachCaseView'
 import { forgetUnservedHealthIdWays, MADE_BEFORE } from '../../../../ehr-blue/departments/outreach/CreateHealthId'
 import {
-  CHECKS_RECORDED, eventDateText, FORGOT_PASSWORD, GET_HEALTH_ID_LATER, GET_HEALTH_ID_LATER_MINOR, KEEP_SLIP, OutreachSlip,
+  CHECKS_RECORDED, eventDateText, FORGOT_PASSWORD, GET_HEALTH_ID_LATER, GET_HEALTH_ID_LATER_MINOR, KEEP_SLIP, KEEP_SLIP_MINOR, NONE_HERE_MINOR, OutreachSlip,
 } from '../../../../ehr-blue/departments/outreach/OutreachSlip'
 
 /*
@@ -23,6 +25,13 @@ vi.mock('../../../../staff/App', async () => {
 const api = vi.hoisted(() => ({ createUnverifiedOutreachHealthId: vi.fn(), outreachScreening: vi.fn(), startOutreachHealthId: vi.fn() }))
 vi.mock('../../../../staff/api', () => ({ staffApi: api }))
 
+/** A print whose end the test decides; else it is the page's own. */
+const started = vi.hoisted((): { print: null | (() => Pick<PrintJob, 'run'>) } => ({ print: null }))
+vi.mock('../../../../print/printPaper', async importOriginal => {
+  const real = await importOriginal<typeof PrintPaper>()
+  return { ...real, startPrint: (...given: Parameters<typeof real.startPrint>) => started.print ? started.print() : real.startPrint(...given) }
+})
+
 const CAMPAIGN = { id: 'campaign-1', name: 'Demo screening day', status: 'active', services: ['registration'],
   startsAt: '2026-11-14T07:00:00.000Z', endsAt: '2026-11-14T15:00:00.000Z', rowVersion: 1 }
 const ITEM = { id: 'case-1', campaignId: 'campaign-1', status: 'identity_resolution_pending', fullName: 'Kemi Balogun', ageYears: 30, sex: 'female',
@@ -36,6 +45,7 @@ let print: ReturnType<typeof vi.fn>
 beforeEach(() => {
   vi.clearAllMocks()
   print = vi.fn()
+  started.print = null
   vi.stubGlobal('print', print)
   api.outreachScreening.mockResolvedValue(SCREENING)
   sessionStorage.clear()
@@ -85,12 +95,33 @@ describe('the outreach slip', () => {
     expect(text).not.toContain('Claim code')
   })
 
-  it('says a parent or guardian can get a Health ID later for anyone under 18 (17), and the person themselves at 18', () => {
-    expect(GET_HEALTH_ID_LATER_MINOR).toBe('A parent or guardian can get them a Health ID later at any Health ID facility or on the Health ID app.')
+  it.each([0, 17])('at %i, says it is the child’s Health ID and where to show it, never a claim code', ageYears => {
+    expect(KEEP_SLIP_MINOR).toBe('Keep this slip. This is the child’s Health ID. Show it at any hospital that uses Health ID.')
+    // An adult's code, their age corrected since: it is not printed while they are under 18.
+    const { container } = render(<OutreachSlip groupName="Demo Outreach Group" campaign={CAMPAIGN} item={{ ...ITEM, ageYears } as never} healthId="HID-UNVER1" claimCode="K7Q-4MZ" claimExpiresAt="2027-05-14T12:00:00.000Z" />)
+    expect(container.textContent).toContain('HID-UNVER1')
+    expect(container.textContent).toContain(KEEP_SLIP_MINOR)
+    expect(container.textContent).not.toMatch(/K7Q-4MZ|code/i)
+    // No web address on the paper (owner, 23 Nov 2026).
+    expect(container.textContent).not.toMatch(/https?:|www\.|\.com\b/i)
+  })
+
+  it('at 18 with a Health ID and no code, says nothing of a child or a code', () => {
+    const { container } = render(<OutreachSlip groupName="Demo Outreach Group" campaign={CAMPAIGN} item={{ ...ITEM, ageYears: 18 } as never} healthId="HID-UNVER1" />)
+    expect(container.textContent).toContain('HID-UNVER1')
+    expect(container.textContent).not.toMatch(/child|code/i)
+  })
+
+  it('without one, says a parent or guardian can ask for it at this outreach for anyone under 18 (17), and the person themselves later at 18', () => {
+    expect(GET_HEALTH_ID_LATER_MINOR).toBe('A parent or guardian can ask for a Health ID for them at this outreach.')
     const minor = render(<OutreachSlip groupName="Demo Outreach Group" campaign={CAMPAIGN} item={{ ...ITEM, ageYears: 17 } as never} healthId={null} />)
     expect(minor.container.textContent).toContain(GET_HEALTH_ID_LATER_MINOR)
     expect(minor.container.textContent).not.toContain(GET_HEALTH_ID_LATER)
     minor.unmount()
+    const none = render(<OutreachSlip groupName="Demo Hospital" campaign={CAMPAIGN} item={{ ...ITEM, ageYears: 17 } as never} healthId={null} noneForMinor />)
+    expect(none.container.textContent).toContain(NONE_HERE_MINOR)
+    expect(none.container.textContent).not.toContain(GET_HEALTH_ID_LATER_MINOR)
+    none.unmount()
     const adult = render(<OutreachSlip groupName="Demo Outreach Group" campaign={CAMPAIGN} item={{ ...ITEM, ageYears: 18 } as never} healthId={null} />)
     expect(adult.container.textContent).toContain(GET_HEALTH_ID_LATER)
     expect(adult.container.textContent).not.toContain(GET_HEALTH_ID_LATER_MINOR)
@@ -254,10 +285,10 @@ describe('leaving the case view while a Health ID is made', () => {
     const { onBack, onNew } = renderWithWaysOut()
     const region = await createWithNoEmail()
     expect(backButton().getAttribute('aria-disabled')).toBe('true')
-    // "Register another person" says it is held too, as Back does.
-    expect(screen.getByRole('button', { name: 'Register another person' }).getAttribute('aria-disabled')).toBe('true')
+    // "Next person" says it is held too, as Back does.
+    expect(screen.getByRole('button', { name: 'Next person' }).getAttribute('aria-disabled')).toBe('true')
     await press(backButton())
-    await press(screen.getByRole('button', { name: 'Register another person' }))
+    await press(screen.getByRole('button', { name: 'Next person' }))
     expect(onBack).not.toHaveBeenCalled()
     expect(onNew).not.toHaveBeenCalled()
     // Closing or reloading the page asks first while the answer is awaited.
@@ -268,15 +299,59 @@ describe('leaving the case view while a Health ID is made', () => {
     await act(async () => { answer(MADE) })
     expect(await within(region).findByText('K7Q-4MZ')).toBeTruthy()
     await press(backButton())
-    await press(screen.getByRole('button', { name: 'Register another person' }))
+    await press(screen.getByRole('button', { name: 'Next person' }))
     expect(onBack).not.toHaveBeenCalled()
     expect(onNew).not.toHaveBeenCalled()
 
     await press(within(region).getByRole('button', { name: 'I’ve written it down' }))
     expect(backButton().getAttribute('aria-disabled')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Register another person' }).getAttribute('aria-disabled')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Next person' }).getAttribute('aria-disabled')).toBeNull()
     await press(backButton())
     expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('says under the button pressed that the slip wasn’t printed, and holds Back for the claim code until it is', async () => {
+    api.createUnverifiedOutreachHealthId.mockResolvedValue(MADE)
+    const { onBack } = renderWithWaysOut()
+    const region = await createWithNoEmail()
+    await within(region).findByText('K7Q-4MZ')
+    const said = () => screen.queryAllByText('Not printed. Print it again.')
+    print.mockImplementation(() => { throw new Error('refused') })
+    await press(within(region).getByRole('button', { name: 'Print slip' }))
+    expect(said().map(line => region.contains(line))).toEqual([true])
+    await press(backButton())
+    expect(onBack).not.toHaveBeenCalled()
+    expect(within(region).getByRole('button', { name: 'I’ve written it down' })).toBeTruthy()
+    // The same from the button at the top of the page, which says it there.
+    await press(screen.getAllByRole('button', { name: 'Print slip' })[0]!)
+    expect(said().map(line => region.contains(line))).toEqual([false])
+    await press(backButton())
+    expect(onBack).not.toHaveBeenCalled()
+    print.mockImplementation(() => undefined)
+    await press(within(region).getByRole('button', { name: 'Print slip' }))
+    expect(said()).toEqual([])
+    await act(async () => { window.dispatchEvent(new Event('afterprint')) })
+    await press(backButton())
+    expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  // Two quick presses, each a PDF still being made (an iPhone): only the later one's answer counts.
+  it.each([['the same button', 0], ['the one at the top of the page', 1]] as const)('holds Back again for the claim code when two slips, one after the other, weren’t printed: %s', async (_which, above) => {
+    api.createUnverifiedOutreachHealthId.mockResolvedValue(MADE)
+    const { onBack } = renderWithWaysOut()
+    const region = await createWithNoEmail()
+    await within(region).findByText('K7Q-4MZ')
+    const lost: Array<() => void> = []
+    started.print = () => ({ run: (_root, _done, tell) => { lost.push(() => tell?.('refused')); return () => undefined } })
+    const under = within(region).getByRole('button', { name: 'Print slip' })
+    await press(under)
+    await press(above ? screen.getAllByRole('button', { name: 'Print slip' })[0]! : under)
+    expect(lost).toHaveLength(2)
+    await act(async () => { for (const lose of lost) lose() })
+    expect(screen.getAllByText('Not printed. Print it again.')).toHaveLength(1)
+    expect(within(region).getByRole('button', { name: 'I’ve written it down' })).toBeTruthy()
+    await press(backButton())
+    expect(onBack).not.toHaveBeenCalled()
   })
 
   it('lets Back go once the slip is printed, and the slip says until when the claim code works', async () => {

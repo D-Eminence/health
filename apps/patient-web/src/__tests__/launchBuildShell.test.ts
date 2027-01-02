@@ -157,8 +157,13 @@ describe('the launch build check refuses a build staging refuses', () => {
       /names a service worker/],
     ['a manifest icon from outside the build', { 'health-id.webmanifest': JSON.stringify({ ...JSON.parse(manifest), icons: [{ src: 'https://cdn.example.test/i.png' }] }) },
       /names an icon/],
+    ['a size rule older Safari leaves out', { [STYLE]: 'body{margin:0}@media (pointer:coarse) and (width<=768px){body{margin:1px}}\n' },
+      /index-GhIjKl34\.css has a size rule older Safari leaves out/],
     ['a service worker', { 'service-worker.js': 'self.skipWaiting()' }, /service-worker\.js is a service worker/],
     ['a Workbox worker', { 'workbox-1a2b3c4d.js': 'self.skipWaiting()' }, /workbox-1a2b3c4d\.js is a service worker/],
+    ['a regular expression with a lookbehind', { [ENTRY]: 'const y=/(?<!x)y/g;document.title=document.title.replace(y,"")\n' },
+      /index-AbCdEf12\.js has a lookbehind/],
+    ['the same in a string', { 'assets/pdf-AbCdEf12.js': 'export const y=new RegExp(`(?<=${"x"})y`)\n' }, /pdf-AbCdEf12\.js has a lookbehind/],
     ['a manifest that names a file other than its icons', { 'health-id.webmanifest': JSON.stringify({ ...JSON.parse(manifest),
       icons: [{ src: '/sw.js', sizes: '512x512', type: 'image/png' }] }) }, /names an icon \(\/sw\.js\)/],
   ])('%s', (_name, files, reason) => {

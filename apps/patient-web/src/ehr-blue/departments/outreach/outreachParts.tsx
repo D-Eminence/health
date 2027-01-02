@@ -22,6 +22,8 @@ export const COMPLETE_FIELD = 'Complete this field.'
 /** At least this many characters, as Outreach takes notes for the team (CreateRegistrationCaseDto). */
 export const AT_LEAST_THREE = 'Enter at least 3 characters, or leave this blank.'
 export const AGE_RANGE = 'Enter an age in whole years, from 0 to 130.'
+/** A parent or guardian's name, as Outreach and the database take it: 2 to 120 characters. */
+export const GUARDIAN_NAME_LIMIT = 120
 /** The phone field's hint, and its refusal in the same words: what Outreach takes (normalizeOutreachPhone below). */
 export const PHONE_HINT = 'A mobile number: 11 digits starting with 0, or starting with +234.'
 export const PHONE_FORMAT = 'Enter a mobile number with 11 digits starting with 0, or starting with +234.'
@@ -315,7 +317,7 @@ export interface MembersRead {
 
 /** The design's ErrorBox: a refusal after an action, or a read that failed. */
 export function ErrorBox({ message, id }: { readonly message: string; readonly id?: string }) {
-  return message ? <div id={id} role="alert" className="hid-ehr-dept-outreach-error">{message}</div> : null
+  return message ? <div id={id} role="alert" className="hid-ehr-dept-outreach-error break-words">{message}</div> : null
 }
 
 /**
@@ -403,6 +405,8 @@ export function caseTone(status: string): Tone {
 export const HAS_HEALTH_ID = 'Has a Health ID'
 /** A registration's Health ID made at outreach, as its card and case view say it. */
 export const healthIdMadeText = (healthId: string) => `Health ID made: ${healthId}`
+/** Under 18, by the age as saved now. */
+export const isMinor = ({ ageYears }: Pick<OutreachCase, 'ageYears'>): boolean => typeof ageYears === 'number' && ageYears < 18
 /** Where Outreach makes Health IDs (its reads carry `healthId`) and this registration has none yet. */
 export const NO_HEALTH_ID_YET = 'No Health ID yet'
 
@@ -417,6 +421,7 @@ export function caseBadgeTone(item: OutreachCase): Tone {
 
 /** What happens next on a case, said on its card: the one next step, or that it is done. */
 export function nextStepText(item: OutreachCase, canLink: boolean, group = false): string {
+  if (item.status !== PENDING && caseTone(item.status) === 'success') return 'Done: linked to their Health ID'
   if (item.status !== PENDING) return Object.hasOwn(STATUS_LABEL, item.status) ? 'Done: nothing more to do' : 'Nothing else to do here.'
   // A Health ID made at outreach (0119): the registration stays pending identity, but there is nothing to link.
   if (item.healthId) return healthIdMadeText(item.healthId)

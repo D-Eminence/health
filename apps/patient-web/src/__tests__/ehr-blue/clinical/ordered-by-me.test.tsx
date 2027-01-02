@@ -399,12 +399,23 @@ describe('Ordered by me', () => {
     for (const name of ['Malaria smear', 'Urine test', 'Urea']) expect(within(screen.getByRole('listitem', { name })).queryByText(/Not received/)).toBeNull()
   })
 
+  it('shows a request whose sample was rejected in the caution tone, as it waits for the prescriber', async () => {
+    orders.list.mockResolvedValueOnce(page([order({ orderRoute: null,
+      ownProgress: { status: 'received', receivedAt: null, collectedAt: null, lastResultAt: null, sampleRejected: true, sampleRejectedAt: null } })]))
+    open()
+    expect(within(await screen.findByRole('listitem', { name: 'Full blood count' })).getByText('Sample rejected').className).toBe('hid-ehr-mine-caution')
+  })
+
   it.each([
     ['lab_request', { status: 'not_received', receivedAt: null }, null],
     ['lab_request', { status: 'unknown' }, 'Progress not available right now'],
     ['lab_request', { status: 'sample_collected', collectedAt: '2026-11-20T08:30:00.000Z' }, /^Sample taken/],
+    ['lab_request', { status: 'received', receivedAt: '2026-11-20T08:30:00.000Z', sampleRejected: true, sampleRejectedAt: '2026-11-20T09:05:00.000Z' }, /^Sample rejected/],
     ['lab_request', { status: 'some_results_ready', lastResultAt: '2026-11-20T10:05:00.000Z' }, /^Some results ready/],
     ['lab_request', { status: 'results_ready', lastResultAt: '2026-11-20T10:05:00.000Z' }, /^Results ready/],
+    ['lab_request', { status: 'result_withdrawn', lastResultAt: null }, 'The lab withdrew this result. Open the request to see what to do.'],
+    ['lab_request', { status: 'some_results_ready', lastResultAt: '2026-11-20T10:05:00.000Z', withdrawn: true }, /^Some results ready .*11:05\. A result was withdrawn\.$/],
+    ['lab_request', { status: 'results_ready', lastResultAt: '2026-11-20T10:05:00.000Z', withdrawn: true }, /^Results ready .*11:05\. A result was withdrawn\.$/],
     ['prescription', { status: 'accepted', acceptedAt: '2026-11-20T09:52:00.000Z', receivedAt: '2026-11-20T09:40:00.000Z' }, /^Accepted/],
     ['prescription', { status: 'accepted', acceptedAt: null, receivedAt: '2026-11-20T09:40:00.000Z' }, /^Received/],
     ['prescription', { status: 'dispensing_reversed', reversedAt: '2026-11-20T12:00:00.000Z' }, /^Dispensing reversed/],

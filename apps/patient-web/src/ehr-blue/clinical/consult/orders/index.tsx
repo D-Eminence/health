@@ -15,8 +15,9 @@ import { formatWhen } from '../../parts/format'
 import {
   KINDS, orderDetail, orderStatusLabel, orderTitle, ownDepartment, patientWord, routeOf, text, type OrderKind,
 } from './orders'
-import { labHasNoCopy, ownProgressText } from './progress'
+import { labNeedsAttention, ownProgressText } from './progress'
 import { RouteNotices, routeStatus, routeStatusClass } from './Routing'
+import { routeToSay } from '../../../../staff/orderRoutes'
 import { isDemoFacility } from '../../../blueFacilities'
 import { useSampleCan } from '../../../frame/sampleAccess'
 
@@ -97,7 +98,7 @@ function OrderRow({ kind, record, to, patient, laboratory }: {
   const progressId = useId()
   // As today's list and the order page (rights.novu): only a novu backend's route, well formed (routeOf), is said.
   const route = usesNovuBackend() ? routeOf(record) : null
-  const status = route ? routeStatus(route, patient) : null
+  const status = route ? routeStatus(routeToSay(route, record.status), patient) : null
   const detail = orderDetail(kind, record)
   const recorded = formatWhen(text(record.createdAt))
   // Where it is in this facility's own pharmacy or laboratory (ORD-3), on a line of its own; nothing when not sent here.
@@ -112,7 +113,7 @@ function OrderRow({ kind, record, to, patient, laboratory }: {
         {recorded ? <span className="hid-ehr-clinical-cell-sub">Recorded: {recorded}</span> : null}
       </span>
       <StatusBadge status={own} label={orderStatusLabel(kind, own)} />
-      {progress ? <p id={progressId} className={`hid-ehr-clinical-orders-muted hid-ehr-clinical-orders-row-progress${kind === 'laboratory' && labHasNoCopy(record) ? ' hid-ehr-clinical-caution-line' : ''}`}>{progress}</p> : null}
+      {progress ? <p id={progressId} className={`hid-ehr-clinical-orders-muted hid-ehr-clinical-orders-row-progress${kind === 'laboratory' && labNeedsAttention(record) ? ' hid-ehr-clinical-caution-line' : ''}`}>{progress}</p> : null}
       {route && status ? (
         <div id={routeId} className="hid-ehr-clinical-orders-row-route">
           <p className="hid-ehr-clinical-orders-muted">{kind === 'laboratory' ? 'Sent to another laboratory' : 'Sent to a pharmacy'}</p>

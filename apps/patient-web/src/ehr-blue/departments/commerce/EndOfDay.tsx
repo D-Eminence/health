@@ -1,5 +1,5 @@
 import { formatDateTime, lagosDay } from '@hid/ui/display'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Banknote, BadgeCheck, CreditCard, Globe, Landmark, Store } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader, SectionHeader, StatCard, StatGroup, Textarea, cx, type Icon } from '../../../kasuwa/ui'
 import { ConfirmSheet, FormActions, LoadingRows } from '../../../kasuwa/parts'
@@ -8,7 +8,7 @@ import { useDeptAccess } from '../parts/access'
 import { commerce, isLostAnswer, METHOD_LABEL, type CommerceResult, type DayCloseBy, type ListPage, type PaymentSettings, type RecordedMethod, type Shift, type Till } from './api'
 import { useAttemptKey } from './attemptKey'
 import { namesField, NOT_ACCEPTED } from './limits'
-import { naira, parseNaira } from './money'
+import { amountWords, naira, parseNaira } from './money'
 import { NotSaved } from './NotSaved'
 import { BILLING_OFF, NOT_SWITCHED_ON, NotSwitchedOn } from './NotSwitchedOn'
 import { reasonOf, useStillUnsure } from './stillUnsure'
@@ -67,7 +67,10 @@ const dayName = (of: DayOf) => of.kind === 'till' ? `${of.till.name}’s day` : 
  * count is confirmed and after any refusal. When what is expected in the drawer changed, the page says so with the new
  * amount and keeps what was typed.
  */
-export function EndOfDay() {
+export function EndOfDay({ before }: {
+  /** What a department must still do before its day is closed. */
+  readonly before?: ReactNode
+} = {}) {
   const { facilityId, permissions } = useDeptAccess()
   const settings = useCommerceRead<PaymentSettings>(facilityId ? `settings:${facilityId}` : null, signal => commerce.paymentSettings(facilityId!, signal))
   // A setup saved before this was asked has no `dayCloseBy`: one day for the whole facility, as before.
@@ -82,6 +85,7 @@ export function EndOfDay() {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader title="End of day" description={settings.status === 'loading' ? undefined : description} />
+      {before}
       {settings.status === 'off' ? <NotSwitchedOn message={BILLING_OFF} />
         : settings.status === 'loading' && settings.data === null ? <LoadingRows rows={3} label="Loading today" />
         : settings.status === 'error' && settings.data === null
@@ -315,7 +319,7 @@ function OpenTheDay({ of, again, onOpened }: { readonly of: DayOf; readonly agai
   const stillUnsure = useStillUnsure()
   const toast = useToast()
   const opening = text.trim() === '' ? 0 : parseNaira(text)
-  const error = opening === null ? 'Type an amount like 20,000 or 0.' : opening > CASH_MAX_KOBO ? CASH_TOO_MUCH : null
+  const error = opening === null ? amountWords(text, 'Type an amount like 20,000 or 0.') : opening > CASH_MAX_KOBO ? CASH_TOO_MUCH : null
   const errorShown = (tried ? error : null) ?? (refused ? NOT_ACCEPTED : null)
   const title = of.kind === 'till' ? `Open ${of.till.name}` : of.kind === 'cashier' ? 'Open your day' : 'Open the day'
 
@@ -382,7 +386,7 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
   useEffect(() => { if (movedFrom !== null) setAsking(false) }, [movedFrom])
   const counted = countedText.trim() === '' ? null : parseNaira(countedText)
   const difference = counted === null ? null : counted - shift.expectedCashKobo
-  const error = countedText.trim() === '' ? 'Count the cash in the drawer and type the amount.' : counted === null ? 'Type an amount like 45,500.'
+  const error = countedText.trim() === '' ? 'Count the cash in the drawer and type the amount.' : counted === null ? amountWords(countedText, 'Type an amount like 45,500.')
     : counted > CASH_MAX_KOBO ? CASH_TOO_MUCH : null
   // A count that differs from what was expected is closed with a note saying why (BILL-1 §6).
   const noteError = difference !== null && difference !== 0 && note.trim() === '' ? 'Say why the cash is over or short.'

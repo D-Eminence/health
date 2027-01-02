@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { useLocation, useParams } from 'react-router-dom'
 import { staffApi, type ClinicalRecord, type DocumentRecord, type Encounter, type NoteRevision } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
-import type { PrintJob } from '../../../print/printPaper'
+import { unanswered } from '../../../staff/orderRoutes'
 import { isDemoFacility } from '../../blueFacilities'
 import { ChartGate, EMERGENCY_NO_NOTES, useChart, type Chart } from '../parts/chart'
 import {
@@ -18,8 +18,9 @@ import { COMPLETE_FIELD, RecordForm, type FieldDef, type FieldErrors, type FormV
 import { useClinical, useWorkspaceHref } from '../parts/Workspace'
 import {
   DischargeSummaryPaper, PrescriptionPaper, clinicianName, heldDrugs, isListedTest, isPrintable, paperPatient, prescriberName, printableDrugs, shown,
-  usePaperPrint, type DischargeSummary, type Section,
+  type DischargeSummary, type Section,
 } from '../parts/clinicalPrint'
+import { NOT_PRINTED_OVER, NOT_PRINTED_VISIT_UNREAD, NOT_PRINTED_VISIT_UNSURE, medicineMayHaveChanged, onMedicineChanged, usePapers, type PaperNow } from '../parts/usePapers'
 import { NOTE_TRANSITIONS, isObservation, noteStatus as observationStatus } from '../nursing/observations'
 import { NO_RECORD_ACCESS, recordKey } from '../triage/records'
 import { vitalStatus } from '../triage/vitals'
@@ -38,7 +39,7 @@ import { useShareConsultations } from './chartConsultations'
 import { NotesCard } from './Notes'
 import { EncounterOrders, orderPath } from './orders'
 import { KINDS, learnFrom, orderStatusLabel, ownDepartment } from './orders/orders'
-import { labHasNoCopy, progressDetail } from './orders/progress'
+import { labNeedsAttention, progressDetail } from './orders/progress'
 import { useDocumentList, useRecordList, useRevisions, type RecordList } from './records'
 import { VitalsCard } from './Vitals'
 
@@ -276,6 +277,11 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   // A failed re-read joins the reads not yet made again, so "Try again" reads every list still unread, each once.
   const addFailed = (failed: PageError) =>
     showPageError(current => ({ text: failed.text, again: { ...current.again, ...failed.again }, said: (current.said ?? 0) + 1 }))
+  // For the papers: the visit is being changed; it may have changed, and wasn't read since; and the lists a change left
+  // unread, which another change's start doesn't forget as it does the sentence.
+  const [changing, setChanging] = useState(0)
+  const [visitUnread, setVisitUnread] = useState(false)
+  const [unread, setUnread] = useState<ReadonlySet<string>>(new Set())
   const [selected, setSelected] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const [asking, setAsking] = useState<Asking | null>(null)
@@ -327,10 +333,8 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   const [ordersRef, ordersSeen] = useSeen()
   const [documentsRef, documentsSeen] = useSeen()
   const [historyRef, historySeen] = useSeen()
-  // "Print discharge summary" was pressed (the wait line shows from then on while a part is not ready), and a press is
-  // waiting for the summary to be ready to print it.
+  // "Print discharge summary" was pressed: the wait line shows from then on while a part is not ready.
   const [printPressed, setPrintPressed] = useState(false)
-  const [printQueued, setPrintQueued] = useState(false)
   const labsWanted = ordersSeen || historySeen || printPressed
   const notes = useRecordList(chart, encounterId, 'clinical-notes', reads.notes)
   // Opened at the Notes card (the chart's link to a paper-record note waiting for signature, PaperNotesWaiting): after
@@ -366,11 +370,6 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   const seen = !!note && !revisions.loading && !revisions.error && (revisions.items?.length ?? 0) > 0
   const lists: PageLists = { notes, diagnoses, vitals, prescriptions, labs, documents, revisions }
   const latestLists = useLatest(lists)
-  const { print, start: startPaper, area: printArea } = usePaperPrint()
-  // The print a press started while the summary was still loading (Safari's PDF tab opens only in the click): run once
-  // the summary is ready, cancelled if it cannot be or the page goes first.
-  const dischargeJob = useRef<PrintJob | null>(null)
-  useEffect(() => () => { dischargeJob.current?.cancel(); dischargeJob.current = null }, [])
   const { state: staffState } = useClinical()
   const actor = staffState.status === 'ready' ? staffState.session.actor : null
 
@@ -392,8 +391,13 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
     setSuccess(message)
     setFocusRequest(count => count + 1)
   }
+  const readAgain = async (reads: Again, from: PageLists) => {
+    const failed = await reread(reads, from)
+    setUnread(current => new Set([...[...current].filter(name => !(name in reads)), ...Object.keys(failed?.again ?? {})]))
+    return failed
+  }
   const reloaded = async (reads: Again) => {
-    const failed = await reread(reads, lists)
+    const failed = await readAgain(reads, lists)
     if (failed) addFailed(failed)
   }
   /**
@@ -404,10 +408,19 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
    */
   const tryAgain = async () => {
     const shown = pageError
-    const failed = await reread(shown.again, latestLists.current)
+    const failed = await readAgain(shown.again, latestLists.current)
     showPageError(current => current !== shown ? current : failed ? { ...failed, said: (shown.said ?? 0) + 1 } : NO_ERROR)
     if (!failed) setFocusRequest(count => count + 1)
   }
+  // One of its prescriptions was changed on that one's own page, or may have been, and this page may hold it as it was
+  // before: read again, so that the next paper doesn't name it so.
+  const onOwnPage = useRef<(ids: readonly string[]) => void>(() => {})
+  useEffect(() => {
+    onOwnPage.current = ids => {
+      if ((prescriptions.first ?? []).some(item => ids.includes(item.id))) void reloaded({ prescriptions: on => on.prescriptions.reload(true) })
+    }
+  })
+  useEffect(() => onMedicineChanged((ids, on, answered) => { if (answered && on === '') onOwnPage.current(ids) }), [])
   const begin = () => { setSuccess(''); setPageError('') }
   const ask = (label: string, word?: string, description?: string) => new Promise<boolean>(answer => setAsking({ label, word, description, answer }))
   /**
@@ -518,19 +531,37 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
     return null
   }
 
+  /** The visit's own change, while which nothing of it is printed. */
   const encounterStatus = (status: string) => async (values: FormValues): Promise<SubmitOutcome> => {
+    setChanging(count => count + 1)
+    try { return await changeStatus(status, values) } finally { setChanging(count => count - 1) }
+  }
+  async function changeStatus(status: string, values: FormValues): Promise<SubmitOutcome> {
     const expectedRowVersion = rowVersion(encounter.rowVersion)
     if (expectedRowVersion === null) return { formError: 'Reload the consultation before changing it.' }
     // EHR-C8a: a completed consultation's only change.
     const completedError = encounter.status === 'completed' && status === 'entered_in_error'
     begin()
+    // A cancel or entered in error changes the visit's prescriptions too: no paper left waiting names one as it was.
+    const medicinesChange = () => {
+      if (CLOSING_STATUSES.has(status)) medicineMayHaveChanged([...(prescriptions.first ?? []), ...(prescriptions.items ?? [])].map(item => item.id), { on: encounterId })
+    }
     let updated: Encounter
+    let sent = false
     try {
       await chart.verify()
+      medicinesChange()
+      sent = true
       updated = await staffApi.updateEncounter(facilityId, patientId, encounterId, {
         expectedRowVersion, changeReason: text(values.reason), status, ...(status === 'completed' ? { endedAt: isoNow() } : {}),
       })
+      medicinesChange()
     } catch (caught) {
+      // With no answer it may have been saved all the same.
+      if (sent && unanswered(caught)) {
+        medicinesChange()
+        setVisitUnread(true)
+      }
       if (isHidApiError(caught) && caught.status === 403 && caught.code === 'ENCOUNTER_RETRACTION_NOT_PERMITTED') {
         return { formError: retractionNotPermitted(status) }
       }
@@ -547,8 +578,15 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
         const read = ++encounterReads.current
         let fresh: Encounter
         try { fresh = await staffApi.encounter(facilityId, patientId, encounterId) }
-        catch { return { formError: refusalText(caught, 'Status could not be changed.') } }
-        if (read === encounterReads.current) setEncounter(fresh)
+        catch {
+          setVisitUnread(true)
+          return { formError: refusalText(caught, 'Status could not be changed.') }
+        }
+        if (read === encounterReads.current) {
+          setEncounter(fresh)
+          // Cancelled meanwhile, its prescriptions went with it, and they aren't read again here.
+          setVisitUnread(CLOSING_STATUSES.has(fresh.status))
+        }
         setSelected(null)
         setPageError(ENCOUNTER_CHANGED)
         setFocusRequest(count => count + 1)
@@ -570,7 +608,10 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
     } catch (caught) {
       if (read === encounterReads.current) setPageError(refusalText(caught, ENCOUNTERS_FAILED))
     }
-    if (shown && read === encounterReads.current) setEncounter(shown)
+    if (read === encounterReads.current) {
+      if (shown) setEncounter(shown)
+      setVisitUnread(!shown)
+    }
     // A cancel or entered in error changes the visit's records too: today's page says the change only once they are read
     // again (Clinical.tsx:1576-1584), so no card still shows a record as it was when the page says it is done.
     if (CLOSING_STATUSES.has(status)) await reloaded(Object.fromEntries(CLOSED_LISTS.map(name => [name, (on: PageLists) => on[name].reload()])))
@@ -687,14 +728,22 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   }
 
   // Paper from what this page has read: the visit's active prescriptions (first page), and a discharge summary of the
-  // visit. Nothing is read again to print. Each part of the summary the page could not read (no right to it, its read
-  // failed, still loading) says so on the paper rather than "none".
+  // visit. Only the patient's allergies are read to print (usePapers). Each part of the summary the page could not
+  // read (no right to it, its read failed, still loading) says so on the paper rather than "none".
   const toPrint = (prescriptions.first ?? []).filter(isPrintable)
   const printedAt = () => formatWhen(new Date().toISOString())
-  const printPrescriptions = () => print('prescription', (
-    <PrescriptionPaper facility={chart.facilityName} patient={paperPatient(chart.facts)} drugs={printableDrugs(toPrint)}
-      prescriber={prescriberName(toPrint, actor, chart.facilityId)} printedAt={printedAt()} more={prescriptions.more} />
-  ))
+  // What is on the paper is as the page holds it once the allergies are read; none left to print by then, nothing prints.
+  // Nor does anything while the visit is changed, nor once that change's own reads failed: the page then shows it as it was.
+  const visitOutdated = visitUnread || unread.has('prescriptions')
+  const prescriptionPaper = ((): PaperNow => {
+    if (changing > 0 || prescriptions.loading) return { state: 'reading' }
+    if (visitOutdated) return { state: 'not', why: NOT_PRINTED_VISIT_UNREAD }
+    if (toPrint.length === 0) return { state: 'not', why: NOT_PRINTED_OVER }
+    return { state: 'ready', unsure: prescriptions.error !== '', medicines: toPrint.map(item => item.id), paper: allergies => (
+      <PrescriptionPaper facility={chart.facilityName} patient={paperPatient(chart.facts)} allergies={allergies} drugs={printableDrugs(toPrint)}
+        prescriber={prescriberName(toPrint, actor, chart.facilityId)} printedAt={printedAt()} more={prescriptions.more} />
+    ) }
+  })()
   const section = <T,>(allowed: boolean, list: { readonly first: unknown; readonly loading: boolean; readonly error: string; readonly more: boolean }, value: () => T): Section<T> => {
     if (!allowed) return { state: 'no-right' }
     if (list.error) return { state: 'failed' }
@@ -713,7 +762,7 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
     const status = recordStatus(note, 'unknown')
     return shown(latest?.content ? { content: latest.content, signed: status === 'signed' || status === 'amended' } : null)
   })()
-  const summary: Omit<DischargeSummary, 'printedAt'> = {
+  const summary: Omit<DischargeSummary, 'printedAt' | 'allergies'> = {
     facility: chart.facilityName,
     patient: paperPatient(chart.facts),
     visitType: encounterTypeLabel(encounter.encounterType),
@@ -732,34 +781,16 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   const summaryParts = [summary.diagnoses, summary.note, summary.tests, summary.drugs]
   const summaryReady = summaryParts.every(part => part.state === 'shown' || part.state === 'no-right' || part.state === 'later-page')
   const summaryFailed = summaryParts.some(part => part.state === 'failed')
-  const printSummary = useLatest(() => {
-    const job = dischargeJob.current ?? undefined
-    dischargeJob.current = null
-    print('discharge', <DischargeSummaryPaper summary={{ ...summary, printedAt: printedAt() }} />, job)
+  // A press before every part was read (the lab requests are read only now) prints once they are; DISCHARGE_WAIT says so. A
+  // part that could not be read drops it (the wait line says to try again), so no print starts later on its own.
+  const { press: printPaper, waits: paperWaits, status: paperStatus, area: printArea } = usePapers(chart, encounterId, {
+    prescription: prescriptionPaper,
+    // Changed, and the read after it failed ("Try again" beside it): signed meanwhile, it would still say that it is a draft.
+    discharge: changing > 0 ? { state: 'reading' } : visitOutdated ? { state: 'not', why: NOT_PRINTED_VISIT_UNREAD }
+      : summaryReady ? { state: 'ready', unsure: unread.size > 0 || Object.keys(pageError.again).length > 0, unsureWhy: NOT_PRINTED_VISIT_UNSURE,
+      medicines: reads.prescriptions ? (prescriptions.first ?? []).map(item => item.id) : [], paper: allergies => <DischargeSummaryPaper summary={{ ...summary, allergies, printedAt: printedAt() }} /> }
+      : { state: summaryFailed ? 'not' : 'reading' },
   })
-  const printDischarge = () => {
-    setPrintPressed(true)
-    // A press before every part was read (the lab requests are read only now) prints once they are; DISCHARGE_WAIT says so.
-    // Its print starts here, in the click, all the same: Safari opens the PDF's tab only in a click, and printing the
-    // page later instead would put Safari's own header and footer, with the web address, on the paper.
-    if (!summaryReady) {
-      if (summaryFailed) { dischargeJob.current?.cancel(); dischargeJob.current = null; setPrintQueued(false); return }
-      dischargeJob.current ??= startPaper('discharge')
-      setPrintQueued(true)
-      return
-    }
-    setPrintQueued(false)
-    printSummary.current()
-  }
-  // The press waiting for the summary prints it once it is ready; a part that could not be read drops it (the wait line
-  // says to try again), so no print starts later on its own.
-  useEffect(() => {
-    if (!printQueued) return
-    if (summaryFailed) { dischargeJob.current?.cancel(); dischargeJob.current = null; setPrintQueued(false); return }
-    if (!summaryReady) return
-    setPrintQueued(false)
-    printSummary.current()
-  }, [printQueued, printSummary, summaryFailed, summaryReady])
   const printWaiting = printPressed && !summaryReady
 
   // The page's one primary is "Sign note"; other note actions are secondary, and changes to the consultation itself sit
@@ -827,11 +858,12 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
             {!readsNone ? (
               <>
                 <ActionList>
-                  {reads.prescriptions && toPrint.length > 0 ? <EhrButton variant="secondary" onClick={printPrescriptions}>Print prescription</EhrButton> : null}
-                  <EhrButton variant="secondary" onClick={printDischarge} aria-disabled={printWaiting || undefined}
+                  {reads.prescriptions && toPrint.length > 0 ? <EhrButton variant="secondary" onClick={() => { printPaper('prescription') }} aria-disabled={paperWaits('prescription') || undefined}>Print prescription</EhrButton> : null}
+                  <EhrButton variant="secondary" onClick={() => { setPrintPressed(true); printPaper('discharge') }} aria-disabled={printWaiting || paperWaits('discharge') || undefined}
                     aria-describedby={printWaiting ? `${actionsId}-print-wait` : undefined}>Print discharge summary</EhrButton>
                 </ActionList>
                 {printWaiting ? <p id={`${actionsId}-print-wait`} className="hid-ehr-clinical-note">{DISCHARGE_WAIT}</p> : null}
+                <div role="status">{paperStatus ? <p className="hid-ehr-clinical-note">{paperStatus}</p> : null}</div>
               </>
             ) : null}
             <MoreActions id={moreId} items={more.map(({ id, label }) => ({ id, label }))} selected={selected} onSelect={choose} />
@@ -980,7 +1012,7 @@ function historyItems(href: ReturnType<typeof useWorkspaceHref>, encounterId: st
     ...rows(lists.prescriptions.items ?? [], 'Pharmacy', record => field(record, 'medicationDisplay') || 'Prescription', record => recordStatus(record), record => href(orderPath(encounterId, 'pharmacy', record.id)),
       record => progressDetail('pharmacy', record), status => orderStatusLabel('pharmacy', status)),
     ...rows(lists.labs.items ?? [], 'Laboratory', record => field(record, 'testDisplay') || 'Lab request', record => recordStatus(record), record => href(orderPath(encounterId, 'laboratory', record.id)),
-      record => progressDetail('laboratory', record, laboratory), status => orderStatusLabel('laboratory', status), labHasNoCopy),
+      record => progressDetail('laboratory', record, laboratory), status => orderStatusLabel('laboratory', status), labNeedsAttention),
   ]
 }
 

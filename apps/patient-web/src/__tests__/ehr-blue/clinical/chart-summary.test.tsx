@@ -5,6 +5,7 @@ import { PatientsWorkspace } from '../../../ehr-blue/clinical/patients/PatientsW
 import {
   LAB_PROGRESS_UNAVAILABLE, LEFT_OUT_PERMISSION, LEFT_OUT_UNAVAILABLE, PHARMACY_PROGRESS_UNAVAILABLE, PROGRESS_UNKNOWN, parseChartSummary,
 } from '../../../ehr-blue/clinical/patients/chartSummary'
+import { MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
 import { progressTime } from '../../../ehr-blue/clinical/consult/orders/progress'
 import { consultationLabel } from '../../../plainLabels'
 import { ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_ID, activePatient, allowedLookup, renderPage } from './harness'
@@ -228,6 +229,22 @@ describe('The chart summary on the patient page', () => {
     expect(lab.textContent).not.toContain('Received')
   })
 
+  it('says that an open lab request’s sample was rejected, in the caution tone, only when the answer says so', async () => {
+    const progress = { status: 'received', receivedAt: '2026-10-30T09:40:00.000Z', collectedAt: null, lastResultAt: null }
+    const answer = fullAnswer()
+    Object.assign(answer.sections.openLabRequests.items[0]!, { ownProgress: { ...progress, sampleRejected: true, sampleRejectedAt: '2026-10-30T10:05:00.000Z' } })
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    expect(within(section('Open lab requests')).getByText('Sample rejected 30 Oct 2026, 11:05').className).toContain('text-warn-ink')
+    cleanup()
+
+    Object.assign(answer.sections.openLabRequests.items[0]!, { ownProgress: { ...progress, sampleRejected: 'no' } })
+    openPatient()
+    await summaryShown()
+    expect(section('Open lab requests').textContent).not.toMatch(/reject/i)
+  })
+
   it('says an open lab request is not received by the laboratory only when the answer says it went nowhere else', async () => {
     const notReceived = { status: 'not_received', receivedAt: null, collectedAt: null, lastResultAt: null }
     // The summary sends no route today, so a request sent to another laboratory reads the same as one that reached no one.
@@ -267,6 +284,27 @@ describe('The chart summary on the patient page', () => {
     expect(within(lab).getByText('Ordered')).toBeTruthy()
     expect(within(lab).getByText(PROGRESS_UNKNOWN)).toBeTruthy()
     expect(lab.textContent).not.toContain('Sent to')
+  })
+
+  it('says beside the progress of an open lab request that one of its results was withdrawn', async () => {
+    const answer = fullAnswer()
+    answer.sections.openLabRequests.items[0]!.ownProgress = { status: 'some_results_ready', receivedAt: null, collectedAt: null, lastResultAt: null, withdrawn: true } as never
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    const lab = within(section('Open lab requests')).getByRole('link', { name: /^Malaria parasite smear/ })
+    expect(within(lab).getByText('Some results ready. A result was withdrawn.')).toBeTruthy()
+  })
+
+  it('says an open lab request whose result the laboratory withdrew has to be opened, and never that the test is optional', async () => {
+    const answer = fullAnswer()
+    answer.sections.openLabRequests.items[0]!.ownProgress = { status: 'result_withdrawn', receivedAt: null, collectedAt: null, lastResultAt: null }
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    const lab = within(section('Open lab requests')).getByRole('link', { name: /^Malaria parasite smear/ })
+    expect(within(lab).getByText('The lab withdrew this result. Open the request to see what to do.')).toBeTruthy()
+    expect(lab.textContent).not.toContain('not available')
   })
 
   it('says an open lab request put on hold is On hold, never Ordered, with where it was sent', async () => {
@@ -339,7 +377,7 @@ describe('The chart summary on the patient page', () => {
     'marks a value and works out the BMI by adults’ ranges, so not for %s', async (_who, dateOfBirth, child) => {
       const answer = fullAnswer()
       const reading = { recordedAt: '2026-11-18T08:05:00.000Z', vitalId: VITAL_ID, encounterId: ENCOUNTER_ID, corrected: false }
-      answer.sections.latestVitals.measures = { ...answer.sections.latestVitals.measures, pulseBpm: { ...reading, value: 120 },
+      answer.sections.latestVitals.measures = { ...answer.sections.latestVitals.measures, pulseBpm: { ...reading, value: 120 }, temperatureC: { ...reading, value: 39.5 },
         weightKg: { ...reading, value: 20 }, heightCm: { ...reading, value: 110 } } as typeof answer.sections.latestVitals.measures
       api.chartSummary.mockResolvedValue(answer)
       const patient = activePatient()
@@ -349,9 +387,32 @@ describe('The chart summary on the patient page', () => {
       await summaryShown()
       const vitals = section('Latest vitals').textContent
       expect(vitals).toContain(child ? 'Pulse: 120 bpm18 Nov' : 'Pulse: 120 bpm High')
+      // A fever is marked at every age.
+      expect(vitals).toContain('Temperature: 39.5 °C High')
       expect(vitals?.includes('BMI: ')).toBe(!child)
-      expect(vitals?.includes('High and Low aren’t marked for a child, and the BMI isn’t worked out: the ranges here are for adults.')).toBe(child)
+      expect(vitals?.includes('Only temperature and SpO₂ are marked for a child. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.')).toBe(child)
+      // Without a date of birth the marks stay, and the summary says so.
+      expect(vitals?.includes('This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child the temperature and SpO₂ marks still apply; others may be wrong or missing.')).toBe(!dateOfBirth)
     })
+
+  it('marks each latest value by the age when it was taken: for someone now 18, not the ones from before, but for a fever', async () => {
+    const answer = fullAnswer()
+    const old = { recordedAt: '2023-11-18T08:05:00.000Z', vitalId: 'c0000000-0000-4000-8000-000000000002', encounterId: ENCOUNTER_ID, corrected: false }
+    answer.sections.latestVitals.measures = { ...answer.sections.latestVitals.measures,
+      pulseBpm: { ...answer.sections.latestVitals.measures.pulseBpm, value: 120 }, temperatureC: { ...old, value: 39.5 }, respiratoryRate: { ...old, value: 30 },
+      weightKg: { ...old, value: 50 }, heightCm: { ...old, value: 160 } } as typeof answer.sections.latestVitals.measures
+    api.chartSummary.mockResolvedValue(answer)
+    const patient = activePatient()
+    staff.activePatient = { ...patient, lookup: { ...patient.lookup, patient: { ...patient.lookup.patient, dateOfBirth: '2006-04-12' } } }
+    openPatient()
+    await summaryShown()
+    const vitals = within(section('Latest vitals'))
+    expect(vitals.getByText('Pulse: 120 bpm').textContent).toBe('Pulse: 120 bpm High')
+    expect(vitals.getByText('Respiratory rate: 30 breaths/min').textContent).toBe('Respiratory rate: 30 breaths/min')
+    expect(vitals.getByText('Temperature: 39.5 °C').textContent).toBe('Temperature: 39.5 °C High')
+    expect(vitals.queryByText(/^BMI/)).toBeNull()
+    expect([NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE].map(text => vitals.queryAllByText(text).length)).toEqual([0, 1, 0])
+  })
 
   it('says Corrected on the BMI when the weight or height it comes from was corrected, as their rows say', async () => {
     const answer = fullAnswer()

@@ -7,6 +7,7 @@ import {
 } from '../../../staff/api'
 import { ninStatusLabel, type PatientSearchCard } from '../../../staff/patientSearch'
 import { useFocusById } from '../../../staff/focus'
+import { birthDateProblem } from '../../../typedDate'
 import { noCardText, searchRefusal } from '../../clinical/patients/searchWords'
 import { useDeptAccess } from '../parts/access'
 import { DeptNotice, type DeptNoticeTone } from '../parts/DeptNotice'
@@ -405,6 +406,8 @@ export function CheckInSearch({ facilityId, onCheckedIn }: {
     if (busy) return
     const keys = searchKeys(values)
     setError(''); setSaid(null)
+    const birthProblem = birthDateProblem('waiting-search-date-of-birth', values.dateOfBirth)
+    if (birthProblem) { setError(birthProblem); focus('waiting-search-date-of-birth'); return }
     if (!keys) { setError(SEARCH_EMPTY); focus('waiting-search-first-name'); return }
     setBusy(true)
     try {

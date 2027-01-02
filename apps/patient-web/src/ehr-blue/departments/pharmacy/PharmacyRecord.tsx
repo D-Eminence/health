@@ -5,6 +5,7 @@ import { Badge, Button, Card, CardHeader, cx } from '../../../kasuwa/ui'
 import { useConfirm } from '../../clinical/parts/confirm'
 import { MoreDetails } from '../../clinical/parts/MoreDetails'
 import { routeLabel } from '../../../plainLabels'
+import { amountProblem, typedNumber } from '../../../typedNumber'
 import { isHidApiError, PlainError } from '@hid/http'
 import { EhrButton, EhrInput, EhrTextarea } from '@hid/ui/ehr'
 import { staffApi, type PharmacistAcceptance, type PharmacyWorkItem } from '../../../staff/api'
@@ -29,7 +30,7 @@ import { drugOf, FORM_WORD } from './drugForm'
 import { Breakable } from './PharmacyQueue'
 import {
   ACCEPT_PERMISSION, acceptable, acceptedText, changedAfterOf, CONTACT_PATIENT, DOSE_MISSING, doseMissing, doseText, durationText, labelText,
-  notDispensableText, pharmacyRefusalText, prescribedQuantity, queueTone, statusOf, statusWord, stepText,
+  notDispensableText, pharmacyRefusalText, prescribedQuantity, QUANTITY_AND_UNIT, quantityProblem, queueTone, statusOf, statusWord, stepText,
   withdrawnReasonFrom, withdrawnReasonOf, withdrawnText,
 } from './pharmacyText'
 import { useAcceptorName, type StaffNameLookup } from './staffNames'
@@ -267,11 +268,14 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
     const data = new FormData(event.currentTarget)
     const reason = String(data.get('reason') ?? '').trim()
     if (reason.length < 8) return problems.refuse(reverse ? `pharmacy-reversal-${item.id}` : `pharmacy-reason-${item.id}`, 'Enter a reason of at least 8 characters.')
-    const quantity = Number(data.get('quantity'))
+    const typed = String(data.get('quantity') ?? '')
+    const wrong = reverse ? null : amountProblem(typed)
+    if (wrong) return problems.refuse(`pharmacy-quantity-${item.id}`, wrong)
+    const quantity = typedNumber(typed) ?? 0
     const unit = String(data.get('unit') ?? '').trim()
-    if (!reverse && (!Number.isFinite(quantity) || quantity <= 0 || !unit)) {
-      return problems.refuse(!Number.isFinite(quantity) || quantity <= 0 ? `pharmacy-quantity-${item.id}` : `pharmacy-unit-${item.id}`, 'Enter a positive quantity and unit.')
-    }
+    const wrongQuantity = reverse ? '' : quantityProblem(quantity)
+    if (wrongQuantity) return problems.refuse(`pharmacy-quantity-${item.id}`, wrongQuantity)
+    if (!reverse && !unit) return problems.refuse(`pharmacy-unit-${item.id}`, QUANTITY_AND_UNIT)
     asking.current = true
     let confirmed = false
     try {
@@ -508,7 +512,7 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
         <ActionField id={`pharmacy-quantity-${item.id}`} label="Quantity to hand over" error={problems.error(`pharmacy-quantity-${item.id}`)}
           hint={prescribed ? 'Filled in from the prescription. Check it before you hand it over. The whole amount: part of a dispensing can’t be recorded.'
             : 'The whole amount. Part of a dispensing can’t be recorded.'}>
-          <EhrInput name="quantity" type="number" inputMode="decimal" min="0.0001" step="any" required
+          <EhrInput name="quantity" type="text" inputMode="decimal" autoComplete="off" required
             defaultValue={prescribed ? String(prescribed.quantity) : undefined} {...control(`pharmacy-quantity-${item.id}`, true)} />
         </ActionField>
         <ActionField id={`pharmacy-unit-${item.id}`} label="Unit" error={problems.error(`pharmacy-unit-${item.id}`)}

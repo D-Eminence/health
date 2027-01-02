@@ -25,7 +25,7 @@ const LABORATORY_PAGE = '<!DOCTYPE html><html lang="en"><head><meta charSet="utf
   + '<link rel="preload" href="/brand/logo.png" as="image"/>'
   + '<link rel="stylesheet" href="/_next/static/css/site.css" data-precedence="next"/>'
   + '<script src="/_next/static/chunks/main-app.js" async=""></script>'
-  + '<title>Health ID Laboratory | Health ID</title>'
+  + '<title>Health ID Lab | Health ID</title>'
   + '<link rel="icon" href="/icon.png?e84ead3bb5a2b28a" type="image/png" sizes="48x48"/></head>'
   + '<body><a href="#main">Skip to content</a>'
   + '<nav><a href="/"><img src="/brand/logo.png" alt="Health ID"/></a><a href="/pricing">Pricing</a>'
@@ -163,7 +163,7 @@ test('the lab site\'s front page is the Laboratory page, its links rewritten for
   assert.ok(head.includes('<script>(function(rewrite,site)'))
   // Its files keep their addresses: the lab site serves them (below). Everything else is the page as built.
   for (const unchanged of ['href="/_next/static/css/site.css"', 'src="/_next/static/chunks/main-app.js"',
-    'href="/icon.png?e84ead3bb5a2b28a"', 'src="/brand/logo.png"', 'self.__next_f.push(', '<title>Health ID Laboratory | Health ID</title>']) {
+    'href="/icon.png?e84ead3bb5a2b28a"', 'src="/brand/logo.png"', 'self.__next_f.push(', '<title>Health ID Lab | Health ID</title>']) {
     assert.ok(page.includes(unchanged), unchanged)
   }
   // The public site was asked for its page with none of the visitor's cookie, credentials or address.

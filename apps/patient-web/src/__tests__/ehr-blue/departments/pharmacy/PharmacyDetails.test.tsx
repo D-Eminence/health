@@ -82,7 +82,7 @@ describe('with today\'s backend (none of the new fields)', () => {
     await screen.findByRole('heading', { name: 'Pick and hand over' })
     expect(Object.keys(facts())).toEqual(['Medicine', 'Dose', 'How often', 'Route', 'Instructions', 'Dispensed', 'Accepted'])
     const form = screen.getByRole('form', { name: 'Dispense' })
-    expect((within(form).getByRole('spinbutton', { name: 'Quantity to hand over' }) as HTMLInputElement).value).toBe('')
+    expect((within(form).getByRole('textbox', { name: 'Quantity to hand over' }) as HTMLInputElement).value).toBe('')
     expect((within(form).getByRole('textbox', { name: 'Unit' }) as HTMLInputElement).value).toBe('capsule')
     // The patient is not named on this facility's own work, so there is no one to check against.
     expect(form.textContent).not.toMatch(/Check that the person/)
@@ -173,7 +173,7 @@ describe('how long, and how much to hand over', () => {
   it('starts the dispensing form with the prescribed quantity, which the pharmacist confirms and may change', async () => {
     await openRecord([amoxicillin], AMOXICILLIN)
     const form = screen.getByRole('form', { name: 'Dispense' })
-    const quantity = within(form).getByRole('spinbutton', { name: 'Quantity to hand over' }) as HTMLInputElement
+    const quantity = within(form).getByRole('textbox', { name: 'Quantity to hand over' }) as HTMLInputElement
     expect(quantity.value).toBe('21')
     expect((within(form).getByRole('textbox', { name: 'Unit' }) as HTMLInputElement).value).toBe('capsules')
     expect(document.getElementById(`pharmacy-quantity-${amoxicillin.id}-hint`)?.textContent)

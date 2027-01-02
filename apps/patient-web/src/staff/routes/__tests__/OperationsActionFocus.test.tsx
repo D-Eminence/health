@@ -226,7 +226,7 @@ describe('Pharmacy', () => {
     const title = await screen.findByText('Amoxicillin 500 mg capsule')
     const status = region('pharmacy-status-work-item-9')
     expect(status.textContent).toBe('')
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Quantity dispensed' }), { target: { value: '21' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Quantity dispensed' }), { target: { value: '21' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), { target: { value: 'Full course dispensed at the counter' } })
     const recording = deferred<unknown>()
     api.dispense.mockReturnValueOnce(recording.promise)

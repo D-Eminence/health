@@ -303,7 +303,8 @@ Google sign-up (`patient-login`) as two paths: "Continue with Google" replaces
 the NIN form and its check with Google's, so the two are never on screen
 together. Cloudflare's script loads once for the whole portal through
 `loadTurnstileScript` (`src/Turnstile.tsx`), shared by the patient, provider and
-administration pages; a failed load is removed so the next page tries again. The
+administration pages; a failed load is removed so the next page tries again. On the
+patient pages and the staff sign-in, "Try again" under the check does so in place. The
 public site's demo dialog renders its check only while it is open. Every
 password field (nine, on eight screens) is a `@hid/ui` `PasswordInput`: a Show
 toggle beside the field with `aria-pressed`, named "Show password" (where a
@@ -949,8 +950,19 @@ nothing is cleared for want of signal; another account's past its 14 days is cle
 A date the device's clock got wrong is not taken as an age (`waitedLimit`): what
 is dated from a time the clock was behind what it had read before (`noteClock`),
 from before anything could be kept, or ahead of now has 14 days from when it was
-first looked at with the clock right.
-Nothing is sent or cleared on the sign-in page. What was cleared is said to its
+first looked at with the clock right. Nothing is cleared by a device's clock that is
+more than a day from the time at Health ID as last heard (`noteHeard`, from the
+`Date` of every staff answer). While an answer shows it to be so far off
+(`clockKnownWrong`), the 14 days are counted by Health ID's time instead, from the
+first look that finds an answer heard since the entry was there (`waitedAtHealthId`): never
+sooner than 14 days after it was saved, and later on a device seldom opened. A
+device opened again after longer without signal clears nothing until it hears from
+Health ID again. What someone kept for an outreach group they no longer work at can't be sent, and is cleared past its 14 days once two answers at
+least an hour apart did not show the group, or 14 days have passed since one that
+did not and none since has shown it (`accessSurelyEnded`; both by the time at Health
+ID). While the device's clock is more than a day wrong it goes 14 days after that first
+answer (`accessEndedLongAgo`).
+On the sign-in page nothing is sent, and only that is cleared. What was cleared is said to its
 owner on the Outreach page until they have read it (a count of registrations and
 people by account id in localStorage, `noteCleared` in `tabMemory.ts`). A paused
 outreach group, or Outreach switched off for a time (423), is never a refusal:
@@ -1067,6 +1079,19 @@ value is not named); only after two more clashes, or with no signal to
 read theirs, does "Show their checks" stay for the volunteer. No label on the
 Outreach screens says "optional": a field with no mark is one.
 
+A Health ID at outreach (`CreateHealthId.tsx`; outreach-api 0119 and 0120) is made
+by a code sent to the person's email, or with no email, when the answer carries a
+claim code, once, for the slip. Under 18 (owner, 30 December 2026) it is always
+made with no email and has no claim code: the parent or guardian agreed at the
+registration, so nothing more is asked, and the sign-up QR code is not offered.
+Whether someone is under 18 is judged by the age as saved now, which can be
+corrected; whether a claim code was ever given, by the registration's
+`healthIdStatus` ("made" for none, "unclaimed" for one). At a hospital, where
+Outreach makes no Health IDs, and while an Outreach answers 422
+`OUTREACH_HEALTH_ID_UNDER_18`, the card says that none can be made here yet for
+them, the QR code is there for the parent or guardian, and the slip says where they
+can get one later.
+
 Sensitive tests (outreach-api 0171: the HIV, hepatitis B, C and A and syphilis
 rapid tests, a urine pregnancy test, and genotype, the owner's "give genotype
 its own protected field") have their own section (`SensitiveTests.tsx`), their
@@ -1143,7 +1168,7 @@ stays as an answer, and a result is sent as agreed to (`consented`, with the
 notice's version) when it is answered. The registration notice now says, in one
 plain sentence, that today's checks can include tests such as HIV, hepatitis,
 syphilis, pregnancy and genotype, and their results are written down too
-(version `outreach-notice-2026-12-17`; Outreach takes any version of its shape,
+(version `outreach-notice-2026-12-30`; Outreach takes any version of its shape,
 so no backend change). Only a value Outreach can't take (a name over 100
 characters) is marked. A save that meets someone else's (412, 409
 `OUTREACH_SENSITIVE_TESTS_EXIST`, 428, or the key used) reads theirs and sends
@@ -1259,8 +1284,10 @@ just made with no email or phone, for 15 minutes, so the slip can still print it
 after an accidental reload (the screen does not show it again), the outreach group
 this tab last chose, and the tab's own random id. Its only localStorage values are
 the send lock above and, until its owner has read it, how many registrations and
-people's results were cleared past their 14 days (counts by account id, nothing of a person), and what this device's
-clock read (`noteClock`: times and random ids). This is a reviewed exception for field work with patchy
+people's results were cleared past their 14 days (counts by account id, nothing of a person), what this device's
+clock read (`noteClock`: times and random ids), the time at Health ID as last heard (`noteHeard`),
+and, while something unsent of theirs is kept, whose access to which outreach group has ended and since when
+(`noteAccessEnded`: account and facility ids). This is a reviewed exception for field work with patchy
 networks; it needs the owner's sign-off before release.
 Outreach with no signal (owner, 13 November 2026): on Health ID
 Outreach's own site, for an outreach group's members, and (owner, 14 December
@@ -1288,6 +1315,28 @@ that hospital (`offlineStartFacilityIds`, on any full read of the session).
 queues above, and are sent once the session is read again for that same
 account. This is a reviewed exception for field work with patchy
 networks; it needs the owner's sign-off before release.
+
+"Follow-up needed" (hid-system#447, `OutreachFollowUps.tsx`; the contract's 48.8.1): nothing left empty stops a
+save, so this list is what keeps a reactive or positive result from being forgotten. It shows the people whose
+result is saved with its follow-up not recorded yet (the result given in person, post-test counselling, where they
+were referred), longest first, to a membership holding `outreach.sensitive-test.read`. It never says which test,
+the result or how many, and it says whom it can show (the campaigns this membership is in, and people in no
+campaign). It is read only when a person opens it or presses Refresh, stays in the page's memory while it is on
+screen, and is let go when it is left. While the phone holds sensitive results that were not sent, or its storage
+can't be read (`keepsSensitiveHere`), it never says that no one is waiting. Its button goes for ten minutes once Outreach has answered 404 (`outreachServed.ts`).
+
+A person opened from it has a page of their own (`FollowUpTests.tsx`), online only: it reads
+`/outreach/registration-cases/{id}/sensitive-tests`, shows the result and takes the follow-up, and saves straight to
+Health ID. Nothing of it is written to the phone, and none of it goes through the queue above; a save that fails or
+gets no answer leaves what was typed on the page, says so, and is asked about before the page is left. A save
+replaces a whole result, so `followUpSave.ts` lays only what this person typed over what Health ID holds by then:
+what a colleague cleared or corrected since stays as they left it, a change to the very thing typed here is shown and
+asked about once, a result changed or withdrawn meanwhile is never put back, and after a save with no answer what
+Health ID holds is read before anything is said or sent again. Where that is what such a save sent, a colleague may
+have recorded the same, and nothing Health ID answers tells which: the page asks then too, without saying whose it is.
+Nor does it say so where this person may have saved from elsewhere: before the site was opened, in another tab, or from
+the phone's own queue (`followUpOwn.ts`). While a save with no answer may still get there and change what is recorded
+now, the page says that, and asks before it is left.
 
 On the hospital EHR's site, where workstations are often shared, the facts (an
 account id and display name, the hospital's and its campaigns' names) stay in
@@ -1410,6 +1459,27 @@ browser unsubscribes), and the server pushes only to a live sign-in. While
 Identity's push is not configured, or on a backend before 0097, its routes
 answer 404 and the Notifications page shows no device section. The browser vendors' push services learn
 only that an empty message was sent to a browser, and when.
+
+Papers from the pharmacy's counter: after a sale, Sell shows the receipt and a Medicine list (each medicine with its
+strength, how many, the directions typed for it, the sale's date, the pharmacy and, for what needed a prescription, the
+prescriber; no price, no customer's name and no Health ID), to print or to share (`pharmacy/printOrShare.tsx`). Both are
+slips, printed through `print/printPaper.ts` as every paper is, one at a time. Share (`print/sharePaper.ts`) makes a PDF of the same paper on the
+device (`print/paperPdf.ts`) and hands it to the device's own share list; where a browser can't share a file, the PDF is
+saved on the device. The PDF is never uploaded, its file name holds the bill's or the receipt's number and nothing of a
+person, and Health ID doesn't learn to whom, or whether, it was sent. The directions are in the page's memory only, never
+in browser storage: the page says that the Medicine list is their only copy, and asks before the next sale and before it is
+left while the list was neither printed, shared nor saved (Sign out doesn't ask).
+A walk-in's laboratory result is given out through the server (`laboratory/GiveResult.tsx`), on paper or as a file shared the same
+way, after two checks of the person. The server writes down who takes it, and the paper (`laboratory/handOverPaper.tsx`) is drawn from
+its answer alone. A file is made only where both the server's `giveOut` and this page's own list (`onPaperOnly`, `laboratory/asFile.ts`) allow it.
+
+Every button that prints a paper says so when it wasn't printed, on the page, in the same words (`print/notPrinted.tsx`:
+`useNotPrinted`; prescriptions and letters take the words from there, and the counter keeps its own, as it also shares). The
+line is a live region that is always there, and the next press takes it away. A paper left behind, its page closed while the
+PDF was being made, never prints the page that is open now.
+
+The Health ID card has no Print of its own: the browser prints the page it is on. It prints in its own colours in either
+theme (`print.css`), and the person's allergies stand whole under it, as paper opens no list.
 
 ## Production requirements
 

@@ -1,6 +1,6 @@
 import type {
-  OutreachCholesterolUnit, OutreachGlucoseTiming, OutreachGlucoseUnit, OutreachHearing, OutreachMalariaRdt, OutreachMeterLimit, OutreachScreening,
-  OutreachScreeningInput, OutreachScreeningNewField, OutreachUrineDipstick,
+  OutreachCholesterolUnit, OutreachGlucoseTiming, OutreachGlucoseUnit, OutreachHearing, OutreachMalariaRdt, OutreachMedicineGiven, OutreachMeterLimit,
+  OutreachScreening, OutreachScreeningInput, OutreachScreeningNewField, OutreachUrineDipstick,
 } from '../../../staff/api'
 import { checkFindings, type CheckFinding } from './clinicalLines'
 
@@ -188,6 +188,9 @@ export const FIELD_LABELS: Readonly<Record<Exclude<keyof OutreachScreeningInput,
   glucoseMeterLimit: 'Blood sugar meter LO or HI',
 }
 
+/** The longest "Outcome or advice" Outreach takes, the blood group at its start with it. */
+export const OUTCOME_MAX = 500
+
 let rowSeq = 0
 /** A new, empty medicine row. */
 export function medicineRow(name = '', dose = ''): MedicineRow {
@@ -198,6 +201,18 @@ export function medicineRow(name = '', dose = ''): MedicineRow {
 /** A medicine as written, for comparing: its name and dose, ignoring case and spacing. The row's key is never compared. */
 const medicineId = (row: Pick<MedicineRow, 'name' | 'dose'>) =>
   `${row.name.trim().replace(/\s+/g, ' ').toLowerCase()}\u0000${row.dose.trim().replace(/\s+/g, ' ').toLowerCase()}`
+
+/**
+ * `form` with the row keys `now` has for the same medicines: shown in place of it, each stays the row it was on the page.
+ * With a key of its own, a dose box in use would be drawn anew as the save ends, and what is typed next would go nowhere.
+ */
+export function withRowKeys(form: ScreeningForm, now: ScreeningForm): ScreeningForm {
+  const left = [...now.medicines]
+  return { ...form, medicines: form.medicines.map(row => {
+    const at = left.findIndex(shown => medicineId(shown) === medicineId(row))
+    return at < 0 ? row : { ...row, key: left.splice(at, 1)[0]!.key }
+  }) }
+}
 
 /**
  * Whether one field holds the same in two forms. Medicines are compared by name and dose, in order: each read of a
@@ -233,6 +248,29 @@ export function mergeMedicines(theirs: readonly MedicineRow[], mine: readonly Me
     if (!beforeIds.has(id) && !present.has(id)) { merged.push(row); present.add(id) }
   }
   return merged
+}
+
+/**
+ * `form` with each medicine that is a saved one (`saved`: the same name and dose, else the same name saved with no dose) as
+ * that very row, by its key: the page knows a saved medicine by it, to keep it read only once the campaign has ended.
+ */
+function withSavedRows(form: ScreeningForm, saved: ScreeningForm): ScreeningForm {
+  const left = [...saved.medicines]
+  const take = (name: string, dose: string) => {
+    const at = left.findIndex(row => medicineId(row) === medicineId({ name, dose }))
+    return at < 0 ? undefined : left.splice(at, 1)[0]!.key
+  }
+  const exact = form.medicines.map(({ name, dose }) => take(name, dose))
+  return { ...form, medicines: form.medicines.map((row, index) => ({ ...row, key: exact[index] ?? take(row.name, '') ?? row.key })) }
+}
+
+/** `saved` with the row keys its medicines have on the form (`shown`): by them the page knows a saved row, to keep it read only. */
+export function savedAsShown(saved: ScreeningForm, shown: ScreeningForm): ScreeningForm {
+  const paired = withSavedRows(shown, saved).medicines
+  return { ...saved, medicines: saved.medicines.map(row => {
+    const at = paired.findIndex(({ key }) => key === row.key)
+    return at < 0 ? row : { ...row, key: shown.medicines[at]!.key }
+  }) }
 }
 
 /** Text as Outreach keeps it: trimmed, each run of spaces and line breaks one space. */
@@ -426,7 +464,7 @@ export function checkScreening(form: ScreeningForm, offers: ScreeningOffers = []
   // Blood group goes first in "Outcome or advice" (see readBloodTests), within its 500 characters. A genotype is never
   // written here (it is a sensitive test, SensitiveTests.tsx).
   const advice = squeeze(form.outcome)
-  const room = 500 - (form.bloodGroup ? `Blood group: ${form.bloodGroup}.`.length + 1 : 0)
+  const room = OUTCOME_MAX - (form.bloodGroup ? `Blood group: ${form.bloodGroup}.`.length + 1 : 0)
   if (advice.length > room) errors.outcome = `Keep this to ${room} characters.`
   const outcome = outcomeWithBloodGroup(form.bloodGroup, advice) || null
   const referred = form.referred === '' ? null : form.referred === 'yes'
@@ -648,12 +686,29 @@ export function bothChanged(theirs: ScreeningForm, mine: ScreeningForm, before: 
 function groupOf(key: keyof OutreachScreeningInput): readonly (keyof OutreachScreeningInput)[] {
   return SCREENING_GROUPS.find(group => (group as readonly string[]).includes(key)) ?? [key]
 }
-const medicineKey = (row: { readonly name: string; readonly dose?: string | null }) => medicineId({ name: row.name, dose: row.dose ?? '' })
+type MedicineSaid = { readonly name: string; readonly dose?: string | null }
+const medicineKey = (row: MedicineSaid) => medicineId({ name: row.name, dose: row.dose ?? '' })
+/**
+ * Whether `mine` corrected or took off a medicine of `base` that someone else changed too (`held`), and lists one they don't
+ * have: put together, theirs and the correction would read as two medicines given. A list has no more than names and doses, so
+ * which of the added ones is the correction can't be told.
+ */
+export function medicinesBothChanged(held: readonly MedicineSaid[], mine: readonly MedicineSaid[], base: readonly MedicineSaid[]): boolean {
+  const count = (rows: readonly MedicineSaid[]) => {
+    const counts = new Map<string, number>()
+    for (const row of rows) if (squeeze(row.name) || squeeze(row.dose ?? '')) counts.set(medicineKey(row), (counts.get(medicineKey(row)) ?? 0) + 1)
+    return (key: string) => counts.get(key) ?? 0
+  }
+  const [theirs, own, before] = [count(held), count(mine), count(base)]
+  return base.some(row => own(medicineKey(row)) < before(medicineKey(row)) && theirs(medicineKey(row)) < before(medicineKey(row)))
+    && mine.some(row => own(medicineKey(row)) > Math.max(before(medicineKey(row)), theirs(medicineKey(row))))
+}
 
 /**
  * Health checks kept on this device put on top of what Health ID holds now (offlineQueue.ts): each group of fields saved
  * together is merged as on the page (mergeGroup) against what it was typed on (`base`; null when nothing was read: typed
- * on an empty form), and medicines merged (held's, without those this device removed, with those it added). `conflicts`
+ * on an empty form), and medicines merged (held's, without those this device removed, with those it added). "Outcome or
+ * advice" holds two such fields in one text, the blood group and the advice (joinOutcome). `conflicts`
  * names the groups someone else changed too, to something else: only those need checking.
  */
 export function rebaseInput(held: OutreachScreeningInput | null, mine: OutreachScreeningInput, base: OutreachScreeningInput | null):
@@ -669,6 +724,8 @@ export function rebaseInput(held: OutreachScreeningInput | null, mine: OutreachS
     if (key === 'medicinesGiven' || done.has(key)) continue
     const group = groupOf(key).filter(member => member in mine)
     for (const member of group) done.add(member)
+    const joined = key === 'outcome' ? joinOutcome(held?.outcome, mine.outcome, base?.outcome) : null
+    if (joined !== null) { result[key] = joined || null; continue }
     const side = (input: OutreachScreeningInput | null) => group.map(member => value(input, member))
     const { fromMine, conflict } = mergeGroup(side(base), side(held), side(mine))
     if (conflict) for (const member of group) conflicts.add(member)
@@ -686,6 +743,327 @@ export function rebaseInput(held: OutreachScreeningInput | null, mine: OutreachS
   return { input: result as unknown as OutreachScreeningInput, conflicts: [...conflicts] }
 }
 
+/** The checks with a "not done" answer: the lack of a result, which a late result may still replace. */
+const NOT_DONE_CHECKS: ReadonlySet<string> = new Set(['malariaRdt', 'hearingLeft', 'hearingRight', 'urineProtein', 'urineGlucose'])
+/** Follow-up: may still be recorded, "no" may become "yes", and a text may be corrected. */
+const FOLLOW_UP_ANSWERS: ReadonlySet<string> = new Set(['seenByClinician', 'referred'])
+const FOLLOW_UP_TEXTS: ReadonlySet<string> = new Set(['clinicianName', 'referredTo'])
+
+/** A form field with nothing in it, as `meant` says it. */
+const SAYS_NOTHING = JSON.stringify('')
+
+/** Whether a saved value may still become `after` once the campaign has ended, without outreach.campaign.write (48.9). */
+function mayBecome(key: string, before: unknown, after: unknown): boolean {
+  const plain = (value: unknown) => (typeof value === 'string' ? squeeze(value) || null : value ?? null)
+  const saved = plain(before)
+  const next = plain(after)
+  if (saved === null || saved === next) return true
+  if (NOT_DONE_CHECKS.has(key)) return saved === 'not_done' && next !== null
+  if (FOLLOW_UP_ANSWERS.has(key)) return next === true
+  return FOLLOW_UP_TEXTS.has(key) && next !== null
+}
+
+/** A blood group in a saved text, also one typed by hand: "Blood group O+", "Blood type", "Group O+" (as outreach-api reads it). */
+const SAYS_BLOOD_GROUP = /\bblood\s*(?:group|type)|\bgroup\s*:?\s*(?:ab|a|b|o)\s*(?:[+\u2212-]|positive|negative)/i
+/** The text in its parts, as outreach-api reads them: a genotype written first before 0171, the blood group, and the words after. */
+const OUTCOME_PARTS = new RegExp(`^(${LEGACY_GENOTYPE}(?= |$) ?)?(?:Blood group: (${BLOOD_GROUPS.map(escape).join('|')})\\.(?= |$) ?)?(.*)$`)
+/** The saved words still there in full, alone or with a space and more after them; a full stop, comma or semicolon may come directly after them. */
+const wordsKept = (saved: string, next: string) => saved === '' || next === saved || (next.startsWith(saved) && /^[.,;]? \S/.test(next.slice(saved.length)))
+/**
+ * The one rule for "Outcome or advice" once the campaign has ended (contract 48.9; outreach-api's ended-campaign.ts): whether
+ * `next` may be saved over `saved`, both the whole text as Health ID keeps it. The desk saves the blood group and a late phone
+ * the advice, or the other way round, and neither changes the other's. Allowed: any text where none is saved; the same one;
+ * the saved one with more after it (wordsKept); and a blood group from the list in its place, over none or over "Not known",
+ * with the same genotype and the saved words kept, where none is typed by hand. Everything the page locks, offers and sends for
+ * these two fields asks this function (its table: screening.test.ts).
+ */
+export function outcomeMayBecome(saved: string | null | undefined, next: string | null | undefined): boolean {
+  const [before, after] = [squeeze(saved ?? ''), squeeze(next ?? '')]
+  if (!before) return true
+  if (!after) return false
+  if (wordsKept(before, after)) return true
+  const parts = (text: string) => { const [, genotype = '', group = '', words = ''] = OUTCOME_PARTS.exec(text) ?? []; return { genotype: genotype.trim(), group, words } }
+  const [was, now] = [parts(before), parts(after)]
+  return (was.group === '' || was.group === 'Not known') && now.group !== '' && now.group !== was.group && was.genotype === now.genotype
+    && !SAYS_BLOOD_GROUP.test(was.words) && !SAYS_BLOOD_GROUP.test(now.words) && wordsKept(was.words, now.words)
+}
+/** "Outcome or advice" in the form's two parts, as Health ID keeps it (one text), and back. */
+const outcomeParts = (text: string | null | undefined): OutcomeParts => { const { bloodGroup, rest } = readBloodTests(squeeze(text ?? '')); return { bloodGroup, outcome: rest } }
+const outcomeText = ({ bloodGroup, outcome }: OutcomeParts) => outcomeWithBloodGroup(bloodGroup, squeeze(outcome))
+/**
+ * Two people's "Outcome or advice", each part taken as the opened page does (mergeOnto): the blood group one saved and the
+ * advice another typed are both kept. Null where that is in any doubt: both changed the same part to something else, a blood
+ * group written by hand in the advice of one beside the other's, or both together are too long.
+ */
+function joinOutcome(held: string | null | undefined, mine: string | null | undefined, base: string | null | undefined): string | null {
+  const [before, theirs, own] = [outcomeParts(base), outcomeParts(held), outcomeParts(mine)]
+  const group = mergeGroup([before.bloodGroup], [theirs.bloodGroup], [own.bloodGroup])
+  const advice = mergeGroup([squeeze(before.outcome)], [squeeze(theirs.outcome)], [squeeze(own.outcome)])
+  if (group.conflict || advice.conflict) return null
+  const joined = { bloodGroup: (group.fromMine ? own : theirs).bloodGroup, outcome: (advice.fromMine ? own : theirs).outcome }
+  const text = outcomeText(joined)
+  // One side's whole: as it is written there, letter for letter.
+  if (text === outcomeText(theirs)) return held ?? ''
+  if (text === outcomeText(own)) return mine ?? ''
+  return text.length > OUTCOME_MAX || (joined.bloodGroup && SAYS_BLOOD_GROUP.test(joined.outcome)) ? null : text
+}
+type OutcomeParts = Pick<ScreeningForm, 'bloodGroup' | 'outcome'>
+/**
+ * The blood group and the advice, one text to Health ID, as they can be saved over `saved` once the campaign has ended: both
+ * as typed, else with only one of them as typed (the advice first), else as they are saved.
+ */
+function outcomeOnceEnded(saved: OutcomeParts, typed: OutcomeParts): OutcomeParts {
+  const may = (next: OutcomeParts) => outcomeMayBecome(outcomeText(saved), outcomeText(next))
+    // Not typed so by one person: a blood group written by hand never goes beside another one from the list.
+    && (next === typed || !next.bloodGroup || !SAYS_BLOOD_GROUP.test(next.outcome))
+  return [typed, { bloodGroup: saved.bloodGroup, outcome: typed.outcome }, { bloodGroup: typed.bloodGroup, outcome: saved.outcome }].find(may) ?? saved
+}
+/**
+ * What was added to a saved "Outcome or advice" (`saved`) in `now`, the text of the form, for the box under it; null where the
+ * form says something else. And the text of the form with `added` after the saved one, which never changes.
+ */
+export const addedToOutcome = (saved: string, now: string): string | null =>
+  (now === saved ? '' : now.startsWith(`${saved} `) ? now.slice(saved.length + 1) : null)
+export const withAddedOutcome = (saved: string, added: string): string => (added.trim() ? `${saved} ${added.trimStart()}` : saved)
+
+/** The medicines saved once the campaign has ended: every saved one with its dose, and those added; null when one is gone or changed. */
+function medicinesOnceEnded(held: readonly OutreachMedicineGiven[], mine: readonly OutreachMedicineGiven[]): OutreachMedicineGiven[] | null {
+  const same = (a: string | null | undefined, b: string | null | undefined) => squeeze(a ?? '') === squeeze(b ?? '')
+  const rows = held.map(row => ({ row, listed: false }))
+  const find = (wanted: OutreachMedicineGiven, dose: string | null | undefined) => rows.find(({ row, listed }) => !listed && same(row.name, wanted.name) && same(row.dose, dose))
+  // The same name and dose first, so a dose is never filled into one that is listed as it was.
+  const others = mine.filter(wanted => {
+    const found = find(wanted, wanted.dose)
+    if (found) found.listed = true
+    return !found
+  })
+  const added: OutreachMedicineGiven[] = []
+  for (const wanted of others) {
+    const withoutDose = find(wanted, null)
+    if (withoutDose) { withoutDose.row = { ...withoutDose.row, dose: wanted.dose }; withoutDose.listed = true }
+    else added.push(wanted)
+  }
+  return rows.every(({ listed }) => listed) ? [...rows.map(({ row }) => row), ...added] : null
+}
+
+/**
+ * What of these health checks may still be saved over what Health ID holds once the campaign has ended (contract 48.9), for
+ * someone without outreach.campaign.write: each group of fields saved together that changes a saved value goes back to what
+ * is held, whole, and so do the medicines when a saved one is gone or changed (a corrected medicine is never sent as one
+ * more). The rest (first values, a result over "not done", follow-up) stays as typed. `refused`: fields Health ID has
+ * refused already, back too. `back`: every field put back, so not saved.
+ */
+export function allowedOnceEnded(held: OutreachScreeningInput | null, mine: OutreachScreeningInput, refused: Iterable<string> = []):
+  { input: OutreachScreeningInput; back: (keyof OutreachScreeningInput)[] } {
+  const no = new Set<string>(refused)
+  const result: Record<string, unknown> = { ...mine }
+  const back = new Set<keyof OutreachScreeningInput>()
+  const done = new Set<string>()
+  for (const key of SCREENING_KEYS) {
+    if (done.has(key) || (ADDED_SINCE_0118.has(key) && mine[key] === undefined)) continue
+    const group = groupOf(key)
+    for (const member of group) done.add(member)
+    if (key === 'medicinesGiven') {
+      const kept = held?.medicinesGiven ?? []
+      const medicines = no.has(key) ? null : medicinesOnceEnded(kept, mine.medicinesGiven ?? [])
+      if (!medicines) back.add(key)
+      const now = medicines ?? kept
+      result[key] = now.length ? now.map(({ name, dose }) => ({ name, dose: dose ?? null })) : null
+      continue
+    }
+    if (key === 'outcome' && !no.has(key)) {
+      const saved = outcomeText(outcomeParts(held?.outcome))
+      const text = outcomeText(outcomeOnceEnded(outcomeParts(held?.outcome), outcomeParts(mine.outcome)))
+      // Nothing added: as it is written there, letter for letter.
+      const asTyped = !squeeze(held?.outcome ?? '') || (text === outcomeText(outcomeParts(mine.outcome)) && outcomeMayBecome(held?.outcome, mine.outcome))
+      result[key] = asTyped ? mine.outcome ?? null : text !== saved && outcomeMayBecome(held?.outcome, text) ? text : held?.outcome ?? null
+      if (outcomeText(outcomeParts(result[key] as string | null)) !== outcomeText(outcomeParts(mine.outcome))) back.add(key)
+      continue
+    }
+    if (group.every(member => !no.has(member) && (mine[member] === undefined && ADDED_SINCE_0118.has(member) || mayBecome(member, held?.[member], mine[member])))) continue
+    for (const member of group) {
+      if (ADDED_SINCE_0118.has(member) && mine[member] === undefined) continue
+      result[member] = held?.[member] ?? null
+      back.add(member)
+    }
+  }
+  return { input: result as unknown as OutreachScreeningInput, back: [...back] }
+}
+
+/** The groups whose changes by two people are left to the one Health ID holds once the campaign has ended: follow-up, which could be overwritten. */
+export function followUpAmong(fields: readonly string[]): string[] {
+  return fields.filter(field => FOLLOW_UP_ANSWERS.has(field) || FOLLOW_UP_TEXTS.has(field))
+}
+
+/**
+ * The fields of the form that are read only over these saved checks once the campaign has ended. What is not here can be
+ * filled in; a "not done", a "no" and a follow-up text can still change, but not be emptied (formOnceEnded). The blood group
+ * and "Outcome or advice" are one text: each is open while anything more is allowed in it beside the other as it is in `now`.
+ */
+export function lockedOnceEnded(saved: ScreeningForm, now: ScreeningForm = saved): ReadonlySet<string> {
+  const locked = new Set<string>()
+  const has = (key: Exclude<keyof ScreeningForm, 'medicines'>) => meant(saved, key) !== SAYS_NOTHING
+  for (const group of FORM_GROUPS) {
+    for (const key of group) {
+      if (!has(key) || FOLLOW_UP_TEXTS.has(key) || (NOT_DONE_CHECKS.has(key) && saved[key] === 'not_done')
+        || (FOLLOW_UP_ANSWERS.has(key) && saved[key] === 'no')) continue
+      locked.add(key)
+    }
+  }
+  // A meter's LO or HI over a saved reading, or a reading over a saved LO or HI, changes what is saved.
+  for (const [reading, limit] of [['glucoseValue', 'glucoseMeterLimit'], ['cholesterolValue', 'cholesterolMeterLimit'], ['haemoglobinGDl', 'haemoglobinMeterLimit']] as const) {
+    if (has(reading)) locked.add(limit)
+    if (has(limit)) locked.add(reading)
+  }
+  const may = (next: OutcomeParts) => outcomeMayBecome(outcomeText(saved), outcomeText(next))
+  for (const [key, open] of [['outcome', may({ bloodGroup: now.bloodGroup, outcome: `${saved.outcome} x` })],
+    ['bloodGroup', BLOOD_GROUPS.some(bloodGroup => bloodGroup !== saved.bloodGroup && may({ bloodGroup, outcome: now.outcome }))]] as const) {
+    if (open) locked.delete(key)
+    else locked.add(key)
+  }
+  return locked
+}
+
+/**
+ * The form once the campaign has ended: what was typed where nothing is saved (and in follow-up), and the saved checks as
+ * they are everywhere else, group by group (allowedOnceEnded's rule, on the form as typed, unfinished parts too).
+ */
+export function formOnceEnded(saved: ScreeningForm, typed: ScreeningForm): ScreeningForm {
+  const locked = lockedOnceEnded(saved)
+  const next: Record<string, unknown> = { ...typed }
+  Object.assign(next, outcomeOnceEnded(saved, typed))
+  for (const group of FORM_GROUPS) {
+    if (group.includes('bloodGroup') || group.includes('outcome')) continue
+    const kept = group.every(key => meant(saved, key) === meant(typed, key)
+      || (!locked.has(key) && (meant(saved, key) === SAYS_NOTHING || meant(typed, key) !== SAYS_NOTHING)))
+    if (!kept) for (const key of group) next[key] = saved[key]
+  }
+  const medicines = medicinesOnceEnded(saved.medicines, typed.medicines.filter(row => squeeze(row.name) || squeeze(row.dose)))
+  if (!medicines) next.medicines = saved.medicines
+  else {
+    // The saved rows first, with their own keys (a dose filled in shows in them), then the rows added, half typed ones too.
+    const rows = medicines.slice(0, saved.medicines.length).map((row, index) => ({ ...saved.medicines[index]!, dose: row.dose ?? '' }))
+    const added = medicines.slice(saved.medicines.length)
+    next.medicines = [...rows, ...typed.medicines.filter(row => added.includes(row) || (!squeeze(row.name) && !squeeze(row.dose)))]
+  }
+  return next as unknown as ScreeningForm
+}
+
+/** The readings typed that are not what is saved, each with its label: what the campaign's end kept from being saved. */
+export function readingsNotSaved(typed: ScreeningForm | KeptScreeningForm, saved: ScreeningForm): Array<{ readonly label: string; readonly value: string }> {
+  // "64.0" and "64" are one reading, and a medicine is the same whatever its number in the list.
+  const said = (row: { readonly label: string; readonly value: string }) => `${row.label.replace(/ \d+$/, '')}: ${squeeze(row.value)
+    .replace(/\d+[.,]\d+/g, number => String(Number(number.replace(',', '.'))))}`
+  const held = new Set(readingsOf(keptForm(saved)).map(said))
+  return readingsOf({ ...typed, medicines: typed.medicines.map(({ name, dose }) => ({ name, dose })) }).filter(row => !held.has(said(row)))
+}
+
+/**
+ * The form once the campaign has ended, with checks typed on `before` put on what is saved now: only what may still be saved.
+ * Follow-up someone else recorded otherwise since stays theirs: it could go over what they put right. So do the medicines,
+ * where a corrected one would stand beside theirs (medicinesBothChanged).
+ */
+export function allowedOnForm(saved: ScreeningForm, typed: ScreeningForm, before: ScreeningForm): ScreeningForm {
+  const both = new Set<string>(bothChanged(saved, typed, before))
+  const theirs = ([['seenByClinician', 'clinicianName'], ['referred', 'referredTo']] as const).filter(group => group.some(key => both.has(key))).flat()
+  return formOnceEnded(saved, { ...mergeOnto(saved, typed, before).form, ...Object.fromEntries(theirs.map(key => [key, saved[key]])),
+    ...(medicinesBothChanged(saved.medicines, typed.medicines, before.medicines) ? { medicines: saved.medicines } : {}) })
+}
+
+/** Health checks as kept on this device: what was typed on `base`, unfinished parts too (`form`), and what was sent of it. */
+export interface TypedChecks { readonly input: OutreachScreeningInput; readonly base: OutreachScreeningInput | null; readonly form: KeptScreeningForm }
+/** What was typed on `base` and not taken, as the campaign has ended: only to be told, never sent. */
+export type NotTaken = Pick<TypedChecks, 'base' | 'form'>
+/**
+ * What this page tells as not taken (`here`), and what the phone tells of the same person (`kept`, of another page open on
+ * them as well): both. Where both have the same field, the phone's.
+ */
+export function toldTogether(here: NotTaken | null | undefined, kept: NotTaken | null | undefined): NotTaken | undefined {
+  if (!here || !kept) return here ?? kept ?? undefined
+  return { base: here.base, form: keptForm(mergeOnto(formFromKept(here.form), formFromKept(kept.form), formOfInput(kept.base)).form) }
+}
+/**
+ * What is left of health checks once the campaign's end refused some of them and the rest was saved: only what Health ID
+ * doesn't hold (the refused values, and any unfinished part), on what it holds now (`held`). So what was saved is never
+ * kept, and never comes back over what someone puts right later. `earlier`: what was refused before these were typed, told with it.
+ */
+export function notHeldOf(held: OutreachScreening | null, typed: TypedChecks | null, earlier?: NotTaken): TypedChecks {
+  const now = held ? screeningInputOf(held) : null
+  const saved = formOfInput(now)
+  const before = earlier ? mergeOnto(saved, formFromKept(earlier.form), formOfInput(earlier.base)).form : saved
+  let all = before
+  if (typed) {
+    const { input, base, form } = typed
+    // By what was sent, on what it was sent on: a field it left out stays as it was.
+    const sent = mergeOnto(saved, formOfInput({ ...base, ...input }), formOfInput(base)).form
+    all = mergeOnto(before, { ...sent, ...unfinishedOf(formFromKept(form), sent, formOfInput(base)) }, saved).form
+  }
+  const offers = OUTREACH_SCREENING_NEW_FIELDS.filter(field => (typed && field in typed.input) || (now !== null && field in now))
+  return { base: now, input: checkScreening(all, offers).input, form: keptForm(all) }
+}
+/** The unfinished parts of a form typed on `before` (a reading without its unit, one blood pressure number), as typed, to put on `now`. */
+export function unfinishedOf(typed: ScreeningForm, now: ScreeningForm, before: ScreeningForm): Partial<ScreeningForm> {
+  const parts: Record<string, unknown> = {}
+  for (const field of Object.keys(checkScreening(typed, OUTREACH_SCREENING_NEW_FIELDS).errors).flatMap(skippedFields)) {
+    if (field === 'medicinesGiven') parts.medicines = mergeMedicines(now.medicines, typed.medicines, before.medicines)
+    else parts[field] = typed[field]
+  }
+  return parts
+}
+
+/**
+ * A kept form with all its save held. An earlier version of the site put someone else's checks into `input` alone when the
+ * answer never came, so theirs would look emptied by this volunteer. What they empty is never in `input`, and what they
+ * leave unfinished isn't empty in the form. The medicines are those of the save, unless a row was left unfinished.
+ */
+export function wholeForm(kept: KeptScreeningForm, input: OutreachScreeningInput): KeptScreeningForm {
+  const form = formFromKept(kept), sent = formOfInput(input), none = screeningForm(null)
+  // As their own save would read back: a blood group typed at the start of "Outcome or advice" is in the form already.
+  const own = formOfInput(checkScreening(form, OUTREACH_SCREENING_NEW_FIELDS).input)
+  const whole = { ...form } as Record<keyof ScreeningForm, unknown>
+  for (const group of FORM_GROUPS) {
+    if ([form, own].every(one => group.every(key => meant(one, key) === meant(none, key)))) for (const key of group) whole[key] = sent[key] || form[key]
+  }
+  if (!unfinishedIn(kept).has('medicinesGiven')) whole.medicines = sent.medicines
+  return keptForm(whole as unknown as ScreeningForm)
+}
+
+/** What one save of health checks held, and what it was typed on. */
+export interface SentChecks { readonly input: OutreachScreeningInput; readonly base: OutreachScreeningInput | null }
+
+/** The fields of a kept form left unfinished: its save left them as they were (withUnfinishedLeftOut), neither changed nor emptied. */
+function unfinishedIn(form: KeptScreeningForm): ReadonlySet<keyof OutreachScreeningInput> {
+  const { input, errors } = checkScreening(formFromKept(form), OUTREACH_SCREENING_NEW_FIELDS)
+  return new Set(withUnfinishedLeftOut(input, errors, null).left)
+}
+
+/**
+ * What this volunteer knew was recorded, for putting their save on top of what Health ID holds (rebaseInput): what it was
+ * typed on, but where Health ID holds a value they saved themselves earlier (`sent`: saves whose answer never came), that
+ * one. So a reading of their own that arrived after all can still be corrected or emptied, never taken for someone else's.
+ * One left unfinished stays as Health ID holds it.
+ */
+export function knownBefore(held: OutreachScreeningInput, { base, form }: Pick<TypedChecks, 'base' | 'form'>, sent: readonly SentChecks[]): OutreachScreeningInput {
+  const unfinished = unfinishedIn(form)
+  const side = (input: OutreachScreeningInput | null, group: readonly (keyof OutreachScreeningInput)[]) => JSON.stringify(group.map(member => input?.[member] ?? null))
+  const known = Object.fromEntries(SCREENING_KEYS.map(key => [key, base?.[key] ?? null])) as Record<string, unknown>
+  for (const key of SCREENING_KEYS) {
+    const group = groupOf(key)
+    if (key === 'medicinesGiven' || group[0] !== key || group.some(member => unfinished.has(member))) continue
+    const now = side(held, group)
+    if (sent.some(save => group.some(member => member in save.input) && side(save.input, group) === now && side(save.base, group) !== now)) {
+      for (const member of group) known[member] = held[member] ?? null
+    }
+  }
+  if (unfinished.has('medicinesGiven')) return known as unknown as OutreachScreeningInput
+  // Medicines one by one: one they added that is there now they know of; one they removed that is gone they know is gone.
+  const has = (input: OutreachScreeningInput | null, id: string) => (input?.medicinesGiven ?? []).some(row => medicineKey(row) === id)
+  const kept = (base?.medicinesGiven ?? []).filter(row => has(held, medicineKey(row)) || !sent.some(save => has(save.base, medicineKey(row)) && !has(save.input, medicineKey(row))))
+  const added = (held.medicinesGiven ?? []).filter(row => !has(base, medicineKey(row)) && sent.some(save => has(save.input, medicineKey(row)) && !has(save.base, medicineKey(row))))
+  known.medicinesGiven = kept.length + added.length ? [...kept, ...added] : null
+  return known as unknown as OutreachScreeningInput
+}
+
 /*
  * What a refusal of health checks says, on the page and on checks kept on this device that Health ID refused once sent
  * (offlineQueue.ts): fixed page text only, never a value sent back.
@@ -698,6 +1076,22 @@ export const SCREENING_OUT_OF_RANGE = 'A value is outside what Health ID accepts
 /** A sensitive test switched off while the page was open (OUTREACH_SENSITIVE_TEST_OFF, 0171). */
 export const SENSITIVE_TEST_OFF = 'One of these tests has been switched off, so the results weren’t saved. Record them on paper and ask your clinical lead.'
 export const SCREENING_NOT_ALLOWED = 'Health ID didn’t let you save health checks for this person. Ask your organiser.'
+/*
+ * Once an outreach campaign has ended (closed, or past its end), saved results stay as they are for everyone without
+ * outreach.campaign.write (contract 48.9; the clinical lead's words, 30 December 2026). Fixed words for this answer, in the
+ * health checks and in the sensitive tests: never "Check the values and try again", since sending again can't help.
+ */
+export const CAMPAIGN_ENDED_CODE = 'OUTREACH_CAMPAIGN_ENDED'
+export const CAMPAIGN_ENDED_REFUSED = 'This campaign has ended, so the saved result was not changed. What you typed is still on this phone. Tell your organiser today.'
+/** The same, where what was typed is on the page only, not kept on the phone. */
+export const CAMPAIGN_ENDED_REFUSED_PAGE = 'This campaign has ended, so the saved result was not changed. Tell your organiser today.'
+/** Over what was typed and refused so, read only: to be told to the organiser. */
+export const TYPED_NOT_SAVED = 'What you typed, not saved'
+export const REMOVE_TYPED_ASK = 'Tell your organiser first, or write it down. Once removed, it can’t be shown again.'
+/** Under a saved "Outcome or advice", in the box that adds to it once the campaign has ended. */
+export const OUTCOME_ADD_HINT = 'What is saved stays as it is. What you type here is added after it.'
+/** Above saved results that can't be changed any more. */
+export const CAMPAIGN_ENDED_READ_ONLY = 'This campaign has ended. Saved results can’t be changed here. You can still record counselling and referral. If a result is wrong, tell your organiser today.'
 /** A refusal naming one field. */
 export function outOfRangeText(field: Exclude<keyof OutreachScreeningInput, 'medicinesGiven'>): string {
   return `${FIELD_LABELS[field]} is outside what Health ID accepts. Check it and try again.`
@@ -748,6 +1142,71 @@ export function readingsOf(kept: KeptScreeningForm | null | undefined): Array<{ 
   add(FIELD_LABELS.referred, form.referred === 'yes' ? (form.referredTo.trim() ? `Yes, to ${form.referredTo.trim()}` : 'Yes')
     : form.referred === 'no' ? 'No' : '')
   return rows
+}
+
+/** One medicine as it is said: "Paracetamol, 500 mg twice a day". */
+export function medicineText(row: { readonly name: string; readonly dose?: string | null }): string {
+  return [row.name.trim(), (row.dose ?? '').trim()].filter(Boolean).join(', ')
+}
+
+/** The groups of the Health checks form, as they are drawn (HealthChecks.tsx). */
+export type ChecksGroup = 'vitals' | 'glucose' | 'cholesterol' | 'blood-count' | 'urine' | 'malaria' | 'blood-tests' | 'hearing' | 'consultation' | 'medicines' | 'referral'
+
+const GROUP_FIELDS: Readonly<Record<Exclude<ChecksGroup, 'medicines'>, readonly Exclude<keyof ScreeningForm, 'medicines'>[]>> = {
+  vitals: ['bpSystolic', 'bpDiastolic', 'pulseBpm', 'respiratoryRate', 'spo2Percent', 'temperatureC', 'weightKg', 'heightCm'],
+  glucose: ['glucoseValue', 'glucoseUnit', 'glucoseTiming', 'glucoseMeterLimit'],
+  cholesterol: ['cholesterolValue', 'cholesterolUnit', 'cholesterolMeterLimit'],
+  'blood-count': ['haemoglobinGDl', 'haemoglobinMeterLimit', 'pcvPercent'],
+  urine: ['urineProtein', 'urineGlucose'],
+  malaria: ['malariaRdt'],
+  'blood-tests': ['bloodGroup'],
+  hearing: ['hearingLeft', 'hearingRight'],
+  consultation: ['mainComplaint', 'seenByClinician', 'clinicianName', 'outcome'],
+  referral: ['referred', 'referredTo'],
+}
+/** The group a field of the form (or a medicine's row) is in. */
+export function groupOfField(field: string): ChecksGroup {
+  if (field.startsWith('medicine')) return 'medicines'
+  return (Object.keys(GROUP_FIELDS) as Exclude<ChecksGroup, 'medicines'>[]).find(group => (GROUP_FIELDS[group] as readonly string[]).includes(field)) ?? 'vitals'
+}
+
+/** The groups someone else changed: what `now` says in them that `before` didn't. */
+export function changedGroups(before: ScreeningForm, now: ScreeningForm): ChecksGroup[] {
+  const changed = (Object.keys(GROUP_FIELDS) as Exclude<ChecksGroup, 'medicines'>[]).filter(group => GROUP_FIELDS[group].some(key => meant(before, key) !== meant(now, key)))
+  return sameField('medicines', before.medicines, now.medicines) ? changed : [...changed, 'medicines']
+}
+
+/** What a closed group's row says is filled in, each reading with its unit ("BP 124/78 mmHg · Pulse 72 a minute"); '' when nothing is. */
+export function groupSummary(group: ChecksGroup, form: ScreeningForm): string {
+  const word = (choices: ReadonlyArray<{ readonly value: string; readonly label: string }>, value: string) => choices.find(choice => choice.value === value)?.label ?? value
+  const said = (value: string, before: string, after = '') => (value.trim() ? `${before}${value.trim()}${after}` : '')
+  const meter = (limit: '' | OutreachMeterLimit) => (limit === 'below' ? 'LO on the meter' : limit === 'above' ? 'HI on the meter' : '')
+  const reading = (value: string, unit: string, limit: '' | OutreachMeterLimit) => (value.trim() ? `${value.trim()} ${unit || '(no unit chosen)'}` : meter(limit))
+  const parts: Readonly<Record<ChecksGroup, readonly string[]>> = {
+    vitals: [
+      form.bpSystolic.trim() || form.bpDiastolic.trim() ? `BP ${form.bpSystolic.trim() || '?'}/${form.bpDiastolic.trim() || '?'} mmHg` : '',
+      said(form.pulseBpm, 'Pulse ', ' a minute'), said(form.respiratoryRate, 'Breathing ', ' a minute'), said(form.spo2Percent, 'Oxygen ', ' %'), said(form.temperatureC, '', ' °C'),
+      said(form.weightKg, '', ' kg'), said(form.heightCm, '', ' cm'),
+    ],
+    // Fasting or random says nothing without a reading, and is not saved without one: the row is still not done.
+    glucose: [reading(form.glucoseValue, form.glucoseUnit, form.glucoseMeterLimit),
+      form.glucoseTiming && (form.glucoseValue.trim() || form.glucoseMeterLimit) ? word(GLUCOSE_TIMINGS, form.glucoseTiming) : ''],
+    cholesterol: [reading(form.cholesterolValue, form.cholesterolUnit, form.cholesterolMeterLimit)],
+    'blood-count': [said(reading(form.haemoglobinGDl, 'g/dL', form.haemoglobinMeterLimit), 'Haemoglobin '), said(form.pcvPercent, 'PCV ', ' %')],
+    urine: [form.urineProtein ? `Protein ${word(URINE_DIPSTICK, form.urineProtein)}` : '', form.urineGlucose ? `Glucose ${word(URINE_DIPSTICK, form.urineGlucose)}` : ''],
+    malaria: [form.malariaRdt ? word(MALARIA, form.malariaRdt) : ''],
+    'blood-tests': [form.bloodGroup],
+    hearing: [form.hearingLeft ? `Left ear: ${word(HEARING, form.hearingLeft)}` : '', form.hearingRight ? `Right ear: ${word(HEARING, form.hearingRight)}` : ''],
+    consultation: [
+      form.mainComplaint.trim(),
+      form.seenByClinician === 'yes' ? (form.clinicianName.trim() ? `Seen by ${form.clinicianName.trim()}` : 'Seen by a clinician')
+        : form.seenByClinician === 'no' ? 'Not seen by a clinician' : '',
+      form.outcome.trim(),
+    ],
+    medicines: form.medicines.map(medicineText),
+    referral: [form.referred === 'yes' ? (form.referredTo.trim() ? `Referred to ${form.referredTo.trim()}` : 'Referred') : form.referred === 'no' ? 'Not referred' : ''],
+  }
+  return parts[group].filter(Boolean).join(' · ')
 }
 
 /** Health checks kept on this device for a registration that is no longer on it (deleted, or past its 14 days). */

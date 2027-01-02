@@ -8,7 +8,7 @@ export const DEMO_INBOX = 'hello@healthidentitydirectory.com'
 export const DEMO_PRODUCTS = [
   { code: 'ehr', label: 'Health ID EHR' },
   { code: 'migrate', label: 'Health ID Migrate' },
-  { code: 'laboratory', label: 'Health ID Laboratory' },
+  { code: 'laboratory', label: 'Health ID Lab' },
   { code: 'pharmacy', label: 'Health ID Pharmacy' },
   { code: 'outreach', label: 'Health ID Outreach' },
   { code: 'api', label: 'Health ID API' },
@@ -64,7 +64,7 @@ export function validateDemoRequest(request: DemoRequest): DemoRequestErrors {
   if (!isContactEmail(request.email)) {
     errors.email = 'Enter a valid email address.'
   }
-  if (request.phone.trim() && !/^\+?[0-9 ()-]{7,32}$/.test(request.phone.trim())) {
+  if (request.phone.trim() && !/^(?=.{7,32}$)\+?[0-9 ()-]{7,32}$/.test(request.phone.trim())) {
     errors.phone = 'Enter a valid phone number.'
   }
   if (request.notes.trim() && (request.notes.trim().length < 8 || request.notes.trim().length > 2000)) {

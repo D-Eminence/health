@@ -5,7 +5,7 @@ import { ROUTES } from './site'
 export const ABOUT_PRODUCTS = [
   { slug: 'identity', name: 'Health Identity', summary: 'A persistent digital identity that connects a patient to their healthcare journey.' },
   { slug: 'ehr', name: 'Health ID EHR', summary: 'Encounter-based clinical records, notes, vitals, diagnoses and documents.' },
-  { slug: 'laboratory', name: 'Health ID Laboratory', summary: 'Laboratory workflow management from test request to verified result.' },
+  { slug: 'laboratory', name: 'Health ID Lab', summary: 'Laboratory workflow management from test request to verified result.' },
   { slug: 'pharmacy', name: 'Health ID Pharmacy', summary: 'Prescription work items, dispensing records and reversals.' },
   { slug: 'migrate', name: 'Health ID Migrate', summary: 'Document-level OCR extraction, validation and controlled publication.' },
   { slug: 'outreach', name: 'Health ID Outreach', summary: 'Campaign members and field registration cases linked to existing identities.' },

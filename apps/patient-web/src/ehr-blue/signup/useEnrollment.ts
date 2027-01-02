@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { isHidApiError } from '@hid/http'
+import { newPasswordRefusal, passwordLength } from '../../authSteps'
 import { providerEnrollmentApi, type ProviderEnrollmentStart } from '../../staff/api'
 import { announceStaffSessionChange } from '../../staff/session'
 import {
@@ -80,6 +81,8 @@ export function useEnrollment() {
   const [challengeId, setChallengeId] = useState('')
   const [code, setCodeValue] = useState('')
   const [password, setPassword] = useState('')
+  // Identity refused the password as a very common one: said at the field until it is changed.
+  const [passwordRefused, setPasswordRefused] = useState<string | undefined>()
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   const [resetKey, setResetKey] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -124,6 +127,8 @@ export function useEnrollment() {
   const [regStep, setRegStep] = useState(0)
   const [submitted, setSubmitted] = useState(false)
   const [headingFocus, setHeadingFocus] = useState(0)
+  /** The account is made, but this browser isn't signed in with it. */
+  const [signInFirst, setSignInFirst] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -474,10 +479,17 @@ export function useEnrollment() {
     setBusy(false)
   }
 
+  /** What is typed as the password; a refusal of the last one goes. */
+  function changePassword(value: string) {
+    setPassword(value)
+    setPasswordRefused(undefined)
+  }
+
   async function activate() {
-    if (busy || password.length < 12) return
+    if (busy || passwordLength(password) < 8) return
     setBusy(true)
     setError(null)
+    setPasswordRefused(undefined)
     try {
       const activated = await providerEnrollmentApi.activate(password)
       setPassword('')
@@ -491,12 +503,15 @@ export function useEnrollment() {
         setBusy(false)
         return
       }
-      // Novu answers with the session, which the browser now holds: the other tabs are told.
-      announceStaffSessionChange()
+      // Novu answers with the session, which the browser now holds: the other tabs are told. Or says that there is none.
+      if (activated.signedIn === false) setSignInFirst(true)
+      else announceStaffSessionChange()
       // On Novu the administrator is told first where to sign in next time (ProviderEnrollment.tsx:850-854).
       setStage('done'); setBusy(false)
     } catch (reason) {
-      await refuse(reason, 'activate')
+      const refusal = newPasswordRefusal(reason, password)
+      if (refusal) setPasswordRefused(refusal)
+      else await refuse(reason, 'activate')
       setBusy(false)
     }
   }
@@ -627,11 +642,11 @@ export function useEnrollment() {
   const cacNumber = registering?.registrationNumber ?? cac
 
   return {
-    stage, availability, closed, ordersOn, help, organizationType, productCode, cac, name, email, code, password, busy, error,
+    stage, availability, closed, ordersOn, help, organizationType, productCode, cac, name, email, code, password, passwordRefused, busy, error,
     administratorRole, administratorPhone, profile, setAdministratorRole, setAdministratorPhone, setProfileField,
     resent, unsent, codesReported, codeInForce, turnstileToken, resetKey, registering, registeringFailed, regStep, submitted,
-    headingFocus, carried, retryIn, resendIn, codeLimitIn, kept, productNote, typeChoices, productChoices, administratorEmail, accountEmail, cacNumber, now,
-    setType, setProductCode, setCac, setName, setEmail, setCode, setPassword, setTurnstileToken, setError, setSubmitted,
+    headingFocus, signInFirst, carried, retryIn, resendIn, codeLimitIn, kept, productNote, typeChoices, productChoices, administratorEmail, accountEmail, cacNumber, now,
+    setType, setProductCode, setCac, setName, setEmail, setCode, changePassword, setTurnstileToken, setError, setSubmitted,
     toStep, checkAvailabilityAgain, start, resend, verify, readRegisteringAgain, activate, openWorkspace, startAgain, notMine,
     enterCodeInForce, anotherEmail, firstEmail,
   }

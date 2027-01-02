@@ -5,7 +5,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Link, MemoryRouter } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
-import { DEMO_HOSPITAL_ID, renderDept } from '../harness'
+import { aSecondLater, clockBack, DEMO_HOSPITAL_ID, renderDept } from '../harness'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { CaseCard } from '../../../../ehr-blue/departments/outreach/OutreachCaseList'
 import type { PendingSensitiveTests } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
@@ -30,7 +30,7 @@ vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext, DEMO_HOSPITAL_ID: hospital } = await import('../harness')
   return {
     useStaff: () => staffContext(session.facility === 'none' ? undefined : fakeFacility(session.permissions, {
-      id: session.facility === 'other' ? 'facility-other' : hospital, name: 'Demo Hospital', roles: ['outreach_officer'],
+      id: session.facility === 'other' ? 'facility-other' : hospital, name: 'Demo Hospital', roles: ['org_admin'],
       ...(session.selfService ? { selfService: session.selfService } : {}),
     })),
   }
@@ -88,6 +88,7 @@ const LOOKED_UP = { authorization: { decision: 'allow', scope: 'read_records' },
 
 let setItem: ReturnType<typeof vi.spyOn>
 
+afterEach(() => { clockBack() })
 beforeEach(() => {
   // What Outreach serves is remembered for the session (outreachServed.ts): each test starts knowing nothing.
   forgetOutreachServed()
@@ -275,7 +276,7 @@ describe('the list', () => {
     await showTab('Linked')
     const two = card(await casesList(), 'Patient Two')
     expect(within(two).getByText('Linked')).toBeTruthy()
-    expect(within(two).getByText('Done: nothing more to do')).toBeTruthy()
+    expect(within(two).getByText('Done: linked to their Health ID')).toBeTruthy()
     // Export (owner, 13 Nov 2026): made on this device from the list as read, after a privacy note (OutreachExport.test.tsx).
     expect(screen.getByRole('button', { name: 'Export' }).getAttribute('aria-disabled')).toBeNull()
   })
@@ -742,8 +743,9 @@ describe('creating a registration case', () => {
     api.createOutreachCase.mockResolvedValueOnce(createdCase)
     await press(fill(form, { age: '43' }))
     await waitFor(() => expect(heading().textContent).toBe('Patient One'))
-    // The next case, though its details match the last: from the case made, "Register another person".
-    await press(screen.getByRole('button', { name: 'Register another person' }))
+    // The next case, though its details match the last: from the case made, "Next person".
+    aSecondLater()
+    await press(screen.getByRole('button', { name: 'Next person' }))
     form = screen.getByRole('button', { name: 'Save registration' }).closest('form') as HTMLFormElement
     api.createOutreachCase.mockResolvedValueOnce(createdCase)
     await press(fill(form, { fullName: 'Patient One', sex: 'female', age: '43' }))
@@ -1001,7 +1003,7 @@ describe('a registration case', () => {
     await waitFor(() => expect(screen.queryByRole('form', { name: 'Link existing patient' })).toBeNull())
     expect(screen.getByRole('alert').textContent).toBe(SAID_CHANGED)
     expect(document.body.textContent).not.toContain('This registration case has already been resolved.')
-    expect(screen.getByRole('heading', { name: 'Nothing more to do' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Already linked' })).toBeTruthy()
     expect(screen.queryByText('Patient linked')).toBeNull()
   })
 
@@ -1035,14 +1037,26 @@ describe('a registration case', () => {
   })
 
   it('offers no link for a case already resolved', async () => {
+    api.outreachScreening.mockResolvedValue({ screening: null, offers: { fields: [] } })
     renderPage()
     await casesList()
     await showTab('Linked')
     await openCase('Patient Two')
     expect(screen.queryByRole('button', { name: 'Link existing patient' })).toBeNull()
     expect(screen.queryByText('Waiting to link')).toBeNull()
-    expect(screen.getByRole('heading', { name: 'Nothing more to do' })).toBeTruthy()
-    expect(screen.getByText('This registration is linked. No further step is needed here.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Already linked' })).toBeTruthy()
+    expect(await screen.findByRole('region', { name: 'Health checks' })).toBeTruthy()
+    expect(screen.getByText('This registration is linked. Check their health checks below.')).toBeTruthy()
+  })
+
+  it('a case already resolved, where health checks aren’t served: only that it is linked, as there are none below', async () => {
+    renderPage()
+    await casesList()
+    await showTab('Linked')
+    await openCase('Patient Two')
+    expect(await screen.findByText('This registration is linked.')).toBeTruthy()
+    expect(screen.queryByText(/health checks below/)).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Health checks' })).toBeNull()
   })
 
   it('says a record the list no longer holds is not found', async () => {

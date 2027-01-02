@@ -1,3 +1,5 @@
+import { hasVisible } from './profileParity'
+
 /**
  * Imported legacy medical history as hid-system `main` serves it (#94, migration
  * 0099, ADR-067; docs/INTERFACE_CONTRACT.md, "Imported legacy medical history").
@@ -113,16 +115,33 @@ export interface ImportedHealthProfile {
   updatedAt: string | null
 }
 
-/** A list or object with nothing in it says nothing; any other form (none is expected) is shown as it is written, as EHR gives it to clinicians. */
+/** A list or object with nothing in it says nothing; any other form (none is expected) is shown as it is written. */
 const asWritten = (value: unknown): string => typeof value === 'string' ? value.trim()
   : value == null || (typeof value === 'object' && Object.keys(value).length === 0) ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+
+/**
+ * One old allergy: where it was kept as an object, by its name if that is all the object holds, otherwise whole, as it is
+ * written. So nothing in it is lost, and no word of it stands alone and says "none". Nothing where the object holds nothing.
+ */
+function oldAllergy(value: unknown): string {
+  if (!object(value)) return asWritten(value)
+  if (Object.keys(value).some(key => key !== 'name')) return JSON.stringify(value)
+  const { name = null } = value
+  if (typeof name === 'string') return hasVisible(name) ? name.trim() : ''
+  return name === null ? '' : JSON.stringify(value)
+}
+/** Joined; where there are only objects with nothing in them they are shown too, as clinicians see them: not to be read as "none". */
+function oldAllergies(value: unknown): string {
+  const kept: unknown[] = Array.isArray(value) ? value : [value]
+  return kept.map(oldAllergy).filter(Boolean).join(', ') || kept.filter(object).map(item => JSON.stringify(item)).join(', ')
+}
 
 /**
  * A field's text; a list's items are joined. Null where it holds nothing. hid-1.0 gave every patient a blood group of 'Unknown' until they chose one
  * (20260407130000_secure_backend_foundation.sql), which says nothing about them and is not shown.
  */
 function healthText(field: ImportedHealthField, value: unknown): string | null {
-  const text = Array.isArray(value) ? value.map(asWritten).filter(Boolean).join(', ') : asWritten(value)
+  const text = field === 'allergies' ? oldAllergies(value) : Array.isArray(value) ? value.map(asWritten).filter(Boolean).join(', ') : asWritten(value)
   if (!text || (field === 'blood_group' && /^unknown$/i.test(text))) return null
   return text
 }

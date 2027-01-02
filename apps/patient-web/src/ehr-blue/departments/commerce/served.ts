@@ -16,7 +16,7 @@ import { isDemoFacility } from '../../blueFacilities'
  * reached, or not switched on here, to a session that holds the page's code, and "not open to your role" to any other.
  *
  * The frame asks once per facility (useBillingProbe: GET commercial/bills/summary, numbers only, no patient), and every
- * billing answer a page gets teaches the same (api.ts). Lab walk-ins and results sent to outside doctors are not part of
+ * billing answer a page gets teaches the same (api.ts). Lab walk-ins and giving their results are not part of
  * BILL-1 (they come with the lab stream): they stay at the demo facilities only (labCounterOpen).
  */
 
@@ -97,7 +97,7 @@ export function usePointOfCareOpen(facilityId: string | null | undefined): boole
 export const pointOfCareShown = (session: StaffSession): boolean => pointOfCareOpen(session.actor.facility?.id)
 
 /**
- * The lab's walk-in requests and results sent to outside doctors (POINT_OF_CARE_SPEC §4 and §6): not in BILL-1, served by
+ * The lab's walk-in requests and giving their results (POINT_OF_CARE_SPEC §4 and §6): not in BILL-1, served by
  * no Health ID release yet, so at the four demo facilities only, as before.
  */
 export function labCounterOpen(facilityId: string | null | undefined): boolean {

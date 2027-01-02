@@ -1,3 +1,5 @@
+import { isHidApiError, sessionMark } from '@hid/http'
+
 /**
  * The staff and patient portals share one origin and its session cookies.
  * hid-system rotates the refresh token on every refresh and, when the same
@@ -7,15 +9,46 @@
  * A refresh that had to wait first asks whether the session is accepted again:
  * the window before it has usually just refreshed it, and a second rotation is
  * not needed. Without Web Locks the refresh is sent as before.
+ *
+ * `askFirst` asks before that, and without a turn: the caller knows that the
+ * session was renewed after its request was sent, so the refusal it holds was
+ * the earlier session's (packages/http SessionRefusal). The question changes
+ * nothing, and a window that sleeps with its turn must not hold this one up.
  */
 const LOCK = 'hid-session-refresh'
 
-export async function refreshInTurn<T>(current: () => Promise<T | null>, refresh: () => Promise<T>): Promise<T> {
+/** How long that question may take. Other windows' refreshes, sign-ins and sign-outs wait for it. */
+export const SESSION_QUESTION_TIMEOUT_MS = 15_000
+
+/** The question's own failure: a refused session is to be renewed (null); no answer proves nothing, and is passed on. */
+export function unlessRefused(error: unknown): null {
+  if (isHidApiError(error) && (error.status === 401 || error.status === 403)) return null
+  throw error
+}
+
+/**
+ * The session's answer, believed only when the browser still holds the sign-in it was asked about. Another person's may
+ * land while the answer is on its way: it names the one before, and what was refused must not be repeated as the next.
+ * A changed sign-in is asked about again. When it keeps changing, null: the renewal's answer brings the cookies it speaks of.
+ */
+async function stillHeld<T>(current: () => Promise<T | null>): Promise<T | null> {
+  for (let asked = 0; asked < 3; asked += 1) {
+    const mark = sessionMark()
+    const session = await current()
+    if (session === null || sessionMark() === mark) return session
+  }
+  return null
+}
+
+export async function refreshInTurn<T>(current: () => Promise<T | null>, refresh: () => Promise<T>,
+  { askFirst = false }: { readonly askFirst?: boolean } = {}): Promise<T> {
+  const asked = askFirst ? await stillHeld(current) : null
+  if (asked !== null) return asked
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
   if (!locks) return refresh()
   return locks.request(LOCK, { ifAvailable: true }, async free => {
     if (free) return refresh()
-    return locks.request(LOCK, async () => (await current()) ?? refresh())
+    return locks.request(LOCK, async () => (await stillHeld(current)) ?? refresh())
   })
 }
 

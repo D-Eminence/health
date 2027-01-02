@@ -7,12 +7,14 @@ import { Alert, Button, Card } from '../../../kasuwa/ui'
 import { useConfirm } from '../../clinical/parts/confirm'
 import { staffApi, type OutreachCampaign, type OutreachCampaignRole, type OutreachCase } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
+import { BEFORE_CLOSING_CAMPAIGN } from '../../../outreachTerms'
 import { DeptPage, DeptSection } from '../parts/DeptPage'
 import { DeptActions, DeptContextLine, DeptFacts, DeptRecordLayout } from '../parts/DeptRecord'
 import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { CaseCard, ShowMore, useOutreachCases } from './OutreachCaseList'
 import { healthIdUnavailable, noConnection } from './offlineQueue'
+import { leftTheGroup, NO_LONGER_IN_GROUP } from './outreachGroup'
 import { OutreachNumbers, useOutreachTotals } from './outreachNumbers'
 import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import {
@@ -62,13 +64,14 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
   /** Outreach serves campaign management and this membership may write campaigns. */
   readonly manage: boolean
   /**
-   * The working facility is an outreach group, whose helpers join it and are in no campaign until added. Only there is
-   * everyone not in the campaign yet offered at once: at a hospital that would be every member of its staff.
+   * The working facility is an outreach group, whose helpers are put in its campaigns by Health ID (hid-system 0178).
+   * Only there is everyone not in the campaign yet offered at once (before 0178, or someone it could not add): at a
+   * hospital that would be every member of its staff.
    */
   readonly group?: boolean
   /** Opened from "New campaign", which made it. */
   readonly created?: boolean
-  /** "Export" for this campaign's registrations (OutreachExport.tsx), for those who can read them. */
+  /** "Export" for this campaign's registrations (OutreachExport.tsx), for the group's organiser or the hospital's administrator. */
   readonly exportAction?: ReactNode
   /** For those who can read registrations: this campaign's, newest first, with "Show more" and a way to open each. */
   readonly registrations?: {
@@ -118,6 +121,8 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
   const shown = action === 'open' ? (canOpen ? action : null) : action === 'close' ? (canClose ? action : null)
     : action === 'add' ? (canAdd ? action : null) : null
   const candidates = (staff.value?.people ?? []).filter(person => person.campaignRole === null)
+  // Those whose access to the group has ended, where the organiser's own team list has said so.
+  const left = leftTheGroup(facilityId)
   const names = new Map((staff.value?.people ?? []).map(person => [person.membershipId, person.name]))
 
   const choose = (next: Action | null) => {
@@ -155,7 +160,7 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
       try {
         confirmed = await ask({ title: 'Close this campaign?', subject: <Card className="px-4 py-3"><p className="m-0 text-title-3 text-ink">{campaign.name}</p>
           <p className="m-0 text-caption text-ink-2">{campaignStatusLabel(campaign.status)} · starts {dateText(campaign.startsAt)}</p></Card>,
-        effect: <>Closing finishes it for good: it can’t be opened again, and no one can register people into it any more. What was registered stays.</>,
+        effect: <>{BEFORE_CLOSING_CAMPAIGN} Closing finishes it for good: it can’t be opened again. What was registered stays.</>,
         confirmLabel: 'Close campaign' })
       } finally { asking.current = false }
       if (!confirmed) return
@@ -307,6 +312,7 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
           <p className="hid-ehr-dept-muted m-0">{opening
             ? 'Once it is open, its members can register people into it.'
             : 'Closing finishes it for good. It can’t be opened again.'}</p>
+          {opening ? null : <Alert intent="warning" live={false}>{BEFORE_CLOSING_CAMPAIGN}</Alert>}
           {reasonField(opening ? 'Why it is opening' : 'Why it is closing',
             opening ? 'For example: the team is on site. At least 8 characters.' : 'For example: the work is done. At least 8 characters.')}
           {formFoot(opening ? 'Open campaign' : 'Close campaign')}
@@ -360,7 +366,9 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
       {/* Mounted throughout, so what was done is announced. */}
       <div role="status" className="hid-ehr-sr-only">{done}</div>
       {created && !done ? (
-        <Alert intent="success" title="Campaign created">You are its admin. Add the people who will work on it, then open it once it has started.</Alert>
+        <Alert intent="success" title="Campaign created">{group
+          ? 'You are its admin. Open it once it has started: the helpers who have joined your group can then work on it.'
+          : 'You are its admin. Add the people who will work on it, then open it once it has started.'}</Alert>
       ) : null}
       {done ? <div id={ids.done} tabIndex={-1} className="outline-none"><Alert intent="success" title="Saved" live={false}>{done}</Alert></div> : null}
       {/* A refusal whose form is gone (the campaign, read again, no longer offers it) is said here instead. */}
@@ -380,7 +388,8 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
             {(items ?? []).map(member => (
               <li key={member.id}>
                 <div className="hid-ehr-dept-row-main">
-                  <span className="hid-ehr-dept-row-title">{names.get(member.membershipId) ?? 'Team member'}</span>
+                  <span className="hid-ehr-dept-row-title">{names.get(member.membershipId) ?? (left.get(member.membershipId) || 'Team member')}</span>
+                  {left.has(member.membershipId) ? <span className="hid-ehr-dept-muted">{NO_LONGER_IN_GROUP}</span> : null}
                   <span className="hid-ehr-dept-muted">Added {dateText(member.createdAt)}</span>
                 </div>
                 <EhrBadge>{memberRoleLabel(member.role)}</EhrBadge>

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { inRefreshTurn, refreshInTurn, signOutInTurn } from './sessionRefreshTurn'
+import { HidApiError } from '@hid/http'
+import { inRefreshTurn, refreshInTurn, signOutInTurn, unlessRefused } from './sessionRefreshTurn'
 
 /** Web Locks as browsers implement them for one exclusive lock: granted in turn, or refused with ifAvailable. */
 function fakeLocks() {
@@ -20,7 +21,10 @@ function fakeLocks() {
   return request
 }
 
-afterEach(() => { Reflect.deleteProperty(navigator, 'locks') })
+/** The browser's sign-in, as the page can tell it apart. */
+const cookie = (value: string) => { document.cookie = `hid_access_csrf=${value}; path=/` }
+
+afterEach(() => { Reflect.deleteProperty(navigator, 'locks'); document.cookie = 'hid_access_csrf=; path=/; max-age=0' })
 
 describe('a session refresh across windows', () => {
   it('is sent as before where the browser has no Web Locks', async () => {
@@ -36,6 +40,68 @@ describe('a session refresh across windows', () => {
     const current = vi.fn(async () => 'current')
     await expect(refreshInTurn(current, refresh)).resolves.toBe('refreshed')
     expect(current).not.toHaveBeenCalled()
+  })
+
+  it.each(['with', 'without'])('asks first, %s Web Locks, when the session was renewed since the request was sent', async locks => {
+    if (locks === 'with') fakeLocks()
+    const refresh = vi.fn(async () => 'refreshed')
+    await expect(refreshInTurn(async () => 'current', refresh, { askFirst: true })).resolves.toBe('current')
+    expect(refresh).not.toHaveBeenCalled()
+    await expect(refreshInTurn(async () => null, refresh, { askFirst: true })).resolves.toBe('refreshed')
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks without a turn: a window that sleeps with its own does not hold it up, and a renewal still waits for it', async () => {
+    fakeLocks()
+    let wake: (value: string) => void = () => {}
+    const sleeping = refreshInTurn(async () => null, () => new Promise<string>(done => { wake = done }))
+    await Promise.resolve()
+    const refresh = vi.fn(async () => 'refreshed')
+    await expect(refreshInTurn(async () => 'current', refresh, { askFirst: true })).resolves.toBe('current')
+
+    const answers = [null, 'restored by the other window']
+    const waiting = refreshInTurn(async () => answers.shift() ?? null, refresh, { askFirst: true })
+    await new Promise(resolve => setTimeout(resolve, 5))
+    expect(answers).toHaveLength(1)
+    wake('renewed'); await sleeping
+    await expect(waiting).resolves.toBe('restored by the other window')
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it.each(['before its turn', 'in its turn'])('asks again, %s, when another sign-in came in while the answer was on its way', async when => {
+    fakeLocks()
+    cookie('first')
+    let finish: (value: string) => void = () => {}
+    const other = when === 'in its turn' ? refreshInTurn(async () => null, () => new Promise<string>(done => { finish = done })) : null
+    await Promise.resolve()
+    const answers = ['the first person', 'the next person']
+    const current = vi.fn(async () => { const answer = answers.shift() ?? null; if (answers.length) { await Promise.resolve(); cookie('next') } return answer })
+    const refresh = vi.fn(async () => 'refreshed')
+    const asked = refreshInTurn(current, refresh, { askFirst: other === null })
+    finish('refreshed elsewhere'); await other
+    await expect(asked).resolves.toBe('the next person')
+    expect(current).toHaveBeenCalledTimes(2)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('renews when the sign-in changes at every question, and at once when it is refused', async () => {
+    let changes = 0
+    const change = () => cookie(`change ${changes += 1}`)
+    const refresh = vi.fn(async () => 'refreshed')
+    const current = vi.fn(async (): Promise<string | null> => { change(); return 'somebody' })
+    await expect(refreshInTurn(current, refresh, { askFirst: true })).resolves.toBe('refreshed')
+    expect(current).toHaveBeenCalledTimes(3)
+    const refused = vi.fn(async () => { change(); return null })
+    await expect(refreshInTurn(refused, refresh, { askFirst: true })).resolves.toBe('refreshed')
+    expect(refused).toHaveBeenCalledTimes(1)
+  })
+
+  it('renews a session the server refuses, not one it could not be asked about', async () => {
+    const refresh = vi.fn(async () => 'refreshed')
+    const answers = (status: number) => () => Promise.reject(new HidApiError(status, 'No')).catch(unlessRefused)
+    for (const status of [408, 429, 503, 0]) await expect(refreshInTurn(answers(status), refresh, { askFirst: true })).rejects.toMatchObject({ status })
+    expect(refresh).not.toHaveBeenCalled()
+    for (const status of [401, 403]) await expect(refreshInTurn(answers(status), refresh, { askFirst: true })).resolves.toBe('refreshed')
   })
 
   it('waits for a window already refreshing, then uses the session it restored instead of refreshing again', async () => {

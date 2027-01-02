@@ -1,10 +1,11 @@
 import { staffApi, type OutreachSensitiveTestCode, type OutreachSensitiveTestInput, type OutreachSensitiveTests } from '../../../staff/api'
 import { isHidApiError, isStoppedRequest } from '@hid/http'
-import { claimSensitive, givesNoReason, healthIdUnavailable, noConnection, waitsForSignIn, type WaitReason } from './offlineQueue'
+import { claimSensitive, givesNoReason, healthIdUnavailable, noConnection, waitsForSignIn, sessionWait, type SessionWait, type WaitReason } from './offlineQueue'
 import {
-  changeSensitive, deliverSensitive, heldRow, heldRows, ownRecorded, refusedTest, sameTestResult, sensitiveChanged, SENSITIVE_INVALID, sensitiveKeptIn, sensitiveRefusal, stopOf, takeRefused, toSend,
+  changeSensitive, deliverSensitive, heldRow, heldRows, ownRecorded, refusedTest, sameTestResult, sensitiveChanged, sensitiveKeptIn, sensitiveRefusal, sensitiveRefusalKept, stopOf, takeRefused, toSend,
   type PendingSensitiveTests, type SensitiveChange, type SensitiveStore,
 } from './sensitiveQueue'
+import { CAMPAIGN_ENDED_REFUSED, CAMPAIGN_ENDED_REFUSED_PAGE } from './screening'
 
 /*
  * One save of sensitive results from a page (SensitiveTests.tsx). The page and the phone's own sending never send, or take
@@ -18,12 +19,15 @@ import {
  *    here goes over someone else's different result, and the page says so (the owner's decision of 17 Dec 2026). Who tested,
  *    counselled or agreed, entered alone for a result sent before, never puts that result back over another recorded since.
  * 4. A result typed here that Health ID refused comes back out, and is still on the page; the others go without it. One
- *    that corrected a result kept on this phone stays there, stopped: the one it corrected is never sent again.
+ *    that corrected a result kept on this phone stays there, stopped: the one it corrected is never sent again. So does one
+ *    refused because the campaign has ended.
  */
 
-export interface SensitiveSave extends Omit<SensitiveChange, 'entryId' | 'sending' | 'only'> {
+export interface SensitiveSave extends Omit<SensitiveChange, 'entryId' | 'sending' | 'only' | 'wanted'> {
   /** Whether to send it now: not with no signal when the page was opened, nor for a registration still on this device. */
   readonly send: boolean
+  /** Whether it was given up since: not written yet, it never is; written, it isn't sent, and its page takes it off again (`onWrite`). */
+  readonly givenUp?: () => boolean
   /**
    * Those of `tests` that are a follow-up of the result on screen (a tick, a referral), no result typed: never sent over
    * someone else's different one.
@@ -62,7 +66,7 @@ export interface SensitiveSaved {
      * people's saves came first each time ('crowded'), it wasn't to be sent now ('later'), or the phone or another page is
      * sending it just now ('sending').
      */
-    | { readonly kind: 'waiting'; readonly why: WaitReason | 'session' | 'paused' | 'crowded' | 'later' | 'sending' }
+    | { readonly kind: 'waiting'; readonly why: WaitReason | SessionWait | 'paused' | 'crowded' | 'later' | 'sending' }
     /** All of it refused, with Health ID's answer. */
     | { readonly kind: 'refused'; readonly caught: unknown }
   /** Each result typed here that Health ID refused: why, in fixed words (null: an answer none of them covers), and its answer. */
@@ -92,7 +96,7 @@ const CLAIM_TRIES = 24
 const CLAIM_WAIT_MS = 125
 
 /** Saves, sends and answers what it came to. Throws only when it can't be written at all: nothing was then changed or sent. */
-export async function saveSensitive(store: SensitiveStore, { send, known, ours = [], here = false, followUp: added, earlier, adds, ...change }: SensitiveSave): Promise<SensitiveSaved> {
+export async function saveSensitive(store: SensitiveStore, { send, givenUp, known, ours = [], here = false, followUp: added, earlier, adds, ...change }: SensitiveSave): Promise<SensitiveSaved> {
   // What is kept now; as last known (`last`) where it can't be read just now, never said to be gone.
   const kept = async (last: PendingSensitiveTests | null) => {
     const now = await sensitiveKeptIn(store, change.accountId, change.facilityId, change.target)
@@ -106,7 +110,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
   let release = await claim(entryId)
   // On their way already: whatever comes of it, they may be at Health ID.
   const sending = release ? [] : toSend(was!)
-  for (let tries = 0; !release && tries < CLAIM_TRIES; tries += 1) {
+  for (let tries = 0; !release && tries < CLAIM_TRIES && !givenUp?.(); tries += 1) {
     await new Promise(resolve => { setTimeout(resolve, CLAIM_WAIT_MS) })
     release = await claim(entryId)
   }
@@ -114,7 +118,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
     const only = followUp && [...followUp].filter(code => here || adds?.has(code))
     const nameOnly = only?.length ? new Set([...(change.nameOnly ?? []), ...only]) : change.nameOnly
     const { entry, before, taken, recalled, own, newer } = await changeSensitive(store, {
-      ...change, ...(nameOnly ? { nameOnly } : {}), entryId, sending: release === null, only: here, own: [...(change.own ?? []), ...sending],
+      ...change, ...(nameOnly ? { nameOnly } : {}), ...(givenUp ? { wanted: () => !givenUp() } : {}), entryId, sending: release === null, only: here, own: [...(change.own ?? []), ...sending],
     })
     // Kept from another page since it was looked for: that one is claimed, not this.
     if (entry && entry.entryId !== entryId) { release?.(); release = await claim(entry.entryId) }
@@ -132,13 +136,13 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
     let outcome: SensitiveSaved['outcome'] = { kind: 'none' }
     let refused: SensitiveSaved['refused'] = []
     let over: readonly OutreachSensitiveTestCode[] = []
-    if (entry && (!send || !('caseId' in entry.target))) outcome = { kind: 'waiting', why: 'later' }
+    if (entry && (!send || givenUp?.() || !('caseId' in entry.target))) outcome = { kind: 'waiting', why: 'later' }
     else if (entry && !release) outcome = { kind: 'waiting', why: 'sending' }
     else if (entry) {
       // Health ID's answers: to one test it named, or to all of them.
       const answers = new Map<string | null, unknown>()
       try {
-        const sent = await deliverSensitive(store, entry, { insist: typed, look: true, onRead, onRefused: caught => { answers.set(refusedTest(caught), caught) },
+        const sent = await deliverSensitive(store, entry, { insist: typed, ...(givenUp ? { givenUp } : {}), look: true, onRead, onRefused: caught => { answers.set(refusedTest(caught), caught) },
           onPassed: tests => { for (const test of tests) passed.add(test) } })
         if (sent.kind === 'sent') { held = sent.saved; over = sent.over ?? [] }
         outcome = sent.kind === 'sent' ? { kind: 'sent', left: sent.left ?? [] } : sent.kind === 'waiting' ? { kind: 'waiting', why: sent.crowded ? 'crowded' : sent.paused ? 'paused' : 'sending' }
@@ -147,7 +151,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
         if (noConnection(caught)) outcome = { kind: 'waiting', why: 'connection' }
         else if (healthIdUnavailable(caught) || givesNoReason(caught)) outcome = { kind: 'waiting', why: 'unavailable' }
         // The session ended before these were looked at: they were never judged, and go once someone signs in again.
-        else if (waitsForSignIn(caught) || isStoppedRequest(caught)) outcome = { kind: 'waiting', why: 'session' }
+        else if (waitsForSignIn(caught) || isStoppedRequest(caught)) outcome = { kind: 'waiting', why: sessionWait(caught, change.facilityId) }
         // This phone's store failed on the way, not Health ID: they are still kept there, and go later.
         else if (!here && !isHidApiError(caught)) outcome = { kind: 'waiting', why: 'sending' }
         else outcome = { kind: 'refused', caught }
@@ -160,11 +164,15 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
         const why = stopOf(now, test)
         if (outcome.kind !== 'refused' && (why === undefined || why === 'clash')) return []
         const caught = answers.get(test) ?? (outcome.kind === 'refused' ? outcome.caught : answers.get(null))
-        return [{ test, refusal: why && why !== 'clash' ? why.refusal : sensitiveRefusal(caught), caught }]
+        const refusal = why && why !== 'clash' ? why.refusal : sensitiveRefusal(caught)
+        // Held by this page alone: never said to be on the phone.
+        return [{ test, refusal: here && refusal === CAMPAIGN_ENDED_REFUSED ? CAMPAIGN_ENDED_REFUSED_PAGE : refusal, caught }]
       })
       if (refused.length) {
-        const corrected = new Set<string>(here ? [] : before?.tests.map(({ test }) => test))
-        await takeRefused(store, entry.entryId, new Set(refused.map(({ test }) => test)), corrected, sensitiveRefusal(refused.at(-1)!.caught) ?? SENSITIVE_INVALID)
+        // Refused as the campaign has ended: it stays on the phone as typed, stopped, to be read until the organiser is told.
+        const ended = refused.filter(({ refusal }) => refusal === CAMPAIGN_ENDED_REFUSED).map(({ test }) => test)
+        const corrected = new Set<string>(here ? [] : [...(before?.tests ?? []).map(({ test }) => test), ...ended])
+        await takeRefused(store, entry.entryId, new Set(refused.map(({ test }) => test)), corrected, sensitiveRefusalKept(refused.at(-1)!.caught))
       }
     }
     // Taken back after it may have been sent: only Health ID can say whether it holds it.
