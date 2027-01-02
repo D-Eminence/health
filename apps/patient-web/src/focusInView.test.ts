@@ -6,7 +6,7 @@ import { keepFocusInView } from './focusInView'
 
 describe('the focus comes into view', () => {
   const order: string[] = []
-  const focused = vi.fn(function (this: HTMLElement, options?: FocusOptions) { order.push(`focus ${this.id}${options ? ` ${JSON.stringify(options)}` : ''}`) })
+  const focused = vi.fn(function (this: HTMLElement, options?: FocusOptions) { order.push(`focus ${this.id}${options ? ` ${JSON.stringify(options)}` : ''}`); own.call(this) })
   const own = HTMLElement.prototype.focus
   let stop: () => void
   beforeEach(() => {
@@ -37,6 +37,42 @@ describe('the focus comes into view', () => {
   it('leaves a call alone that asks for no scrolling', () => {
     title().focus({ preventScroll: true })
     expect(order).toEqual(['focus title {"preventScroll":true}'])
+  })
+
+  describe('once it has moved', () => {
+    const intoView = vi.fn()
+    const at = (top: number, height: number) => { title().getBoundingClientRect = () => new DOMRect(0, top, 300, height) }
+    beforeEach(() => { intoView.mockClear(); title().scrollIntoView = intoView })
+
+    it.each([['above', -514, 30], ['just above', -30, 30], ['below', 900, 30], ['just below', window.innerHeight, 30]])('brings what is still %s the screen to its middle', (_where, top, height) => {
+      intoView.mockImplementation(() => order.push('into view'))
+      at(top, height); title().focus()
+      expect(order).toEqual(['layout', 'focus title', 'into view'])
+      expect(intoView).toHaveBeenCalledWith({ block: 'center' })
+    })
+
+    it.each([['in view', 300, 30], ['partly in view at the top', -29, 30], ['partly in view at the bottom', window.innerHeight - 1, 30], ['not shown', -514, 0]])('leaves the screen where it is for what is %s', (_what, top, height) => {
+      at(top, height); title().focus()
+      expect(intoView).not.toHaveBeenCalled()
+    })
+
+    it('leaves the screen where it is for what has the focus already: the person may have scrolled on since', () => {
+      at(300, 30); title().focus()
+      at(-514, 30); title().focus()
+      expect(intoView).not.toHaveBeenCalled()
+      title().blur(); title().focus()
+      expect(intoView).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves the screen where it is for what doesn’t take the focus', () => {
+      title().removeAttribute('tabindex'); at(-514, 30); title().focus()
+      expect([intoView.mock.calls.length, document.activeElement]).toEqual([0, document.body])
+    })
+
+    it('leaves the screen where it is where the call asks for that', () => {
+      at(-514, 30); title().focus({ preventScroll: true })
+      expect(intoView).not.toHaveBeenCalled()
+    })
   })
 
   it('stops when asked', () => {
