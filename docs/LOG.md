@@ -5248,3 +5248,11 @@ in their own browser, not page zoom. `main` already wraps a button's words where
   phone; and most text is still written in pixels, so it doesn't grow with the browser's setting at all.
 - **Code:** `routes/HealthIdCard.tsx`, `routes/ShareInvitations.tsx`. **Tests:** `OverviewDashboard`, `AccessSharingLaunch`.
 - **Order:** any. Nothing is sent or kept.
+
+## 2027-01-02: the staff record chat says the allergies come with every answer
+
+- hid-system#515 is live: the server now writes the allergies saved in the chart under every answer of the staff record chat, and says so itself where the list is
+  empty. Under "Which records can I ask about?" the longer sentence of 1 January becomes Ola's words: "Under an answer from the record Health ID
+  writes the allergies saved in the chart. Ask the patient as well."
+- **Code:** `routes/StagingChat.tsx`. **Tests:** `StagingChat`.
+- **Order:** after hid-system#515, which is live. Before it the sentence would say more than the answers held. Nothing else changes.
