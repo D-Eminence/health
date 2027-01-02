@@ -1,6 +1,6 @@
 import { isHidApiError } from '@hid/http'
 import { AlertTriangle } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Badge, Button, Card, CardHeader, Field, Input, Select, type Tone } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
 import {
@@ -195,11 +195,17 @@ export function AllergiesCard({ chart }: { chart: Chart }) {
   const { state: allergies, reload } = useAllergies(chart)
   // Said when an allergy was marked as entered in error, or that was refused because it changed since it was shown: above
   // the list, since the row it is about may be gone once the list is read again, and only for the patient and facility it
-  // was said for. It takes focus (the form it came from has closed), each time it is said.
+  // was said for. It takes focus, each time it is said, where that went with the form it came from; whoever is in another
+  // box by then stays there, and hears it from a line that is always there.
   const scope = JSON.stringify([chart.facilityId, chart.patientId])
   const [changed, setChanged] = useState<{ text: string; done: boolean; scope: string; seq: number } | null>(null)
   const changedRef = useRef<HTMLParagraphElement>(null)
-  useLayoutEffect(() => { if (changed) changedRef.current?.focus() }, [changed])
+  const [heard, setHeard] = useState<typeof changed>(null)
+  useLayoutEffect(() => {
+    if (!changed) return
+    if (focusLost()) changedRef.current?.focus()
+    else setHeard(changed)
+  }, [changed])
   /** After a change: the list read again; `said`, what became of the allergy (`done`, it was marked), else nothing to say. */
   const onChanged = (said?: string, done = false) => {
     setChanged(current => said ? { text: said, done, scope, seq: (current?.seq ?? 0) + 1 } : null)
@@ -212,6 +218,7 @@ export function AllergiesCard({ chart }: { chart: Chart }) {
       {changed && changed.scope === scope ? (
         <p key={changed.seq} ref={changedRef} tabIndex={-1} className={`m-0 px-5 pb-3 text-sm font-medium ${changed.done ? 'text-ink' : 'text-danger-ink'}`}>{changed.text}</p>
       ) : null}
+      <p role="status" className="sr-only">{changed && changed === heard && changed.scope === scope ? changed.text : ''}</p>
       {allergies.status !== 'shown' ? (
         <p className="m-0 px-5 py-4 text-sm text-ink">
           {allergies.status === 'loading' ? ALLERGIES_LOADING : CARD_NOT_SHOWN}
@@ -340,7 +347,7 @@ function RecordedRow({ chart, item, canMark, onChanged }: {
   const [marking, setMarking] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<ReactNode>('')
   const reasonId = useId()
   const reasonErrorId = `${reasonId}-error`
   const markId = `${reasonId}-mark`
@@ -372,7 +379,8 @@ function RecordedRow({ chart, item, canMark, onChanged }: {
         onChanged(allergyChangedText(item.substance, allergyAlreadyEnteredInError(caught)))
         return
       }
-      setError(refusalText(caught, 'The allergy could not be marked as entered in error. Please try again.'))
+      // Said as it comes: the focus is on the button. A missing reason is read out at its box instead.
+      setError(<span role="alert">{refusalText(caught, 'The allergy could not be marked as entered in error. Please try again.')}</span>)
     } finally {
       setBusy(false)
     }
