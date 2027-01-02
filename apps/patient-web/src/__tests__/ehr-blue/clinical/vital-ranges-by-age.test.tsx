@@ -17,9 +17,8 @@ import type { VitalMeasurement } from '../../../staff/api'
 import { ENCOUNTER_ID, FACILITY_ID, PATIENT_ID, activePatient, allowedLookup, labelled, renderPage } from './harness'
 
 /**
- * The limits for children by age (triage/childRanges.ts), which are suggested and not signed: what every page does once
- * they are. The signature is given here alone, made up like everything else; without it only low oxygen is marked (the last
- * test of each part, and vital-ranges.test.ts with the file as it is).
+ * The limits for children by age (triage/childRanges.ts): what every page does with them. The signature here is made up like
+ * everything else, so that the last test of each part can take it away: then only temperature and low oxygen are marked.
  */
 
 const child = vi.hoisted(() => ({
@@ -111,9 +110,14 @@ describe('with a table made up for the test, once it is signed', () => {
     expect(vitalFlag('pulseBpm', 29, vitalsAge(facts, '2011-06-01T12:00:00.000Z', TODAY))).toBeNull()
   })
 
-  it('marks nothing where the age in months can’t be told: a time before the date of birth', () => {
-    const age = vitalsAge({ dateOfBirth: '2026-12-20' }, '2026-12-19T12:00:00.000Z', TODAY)
-    expect([age.group, vitalFlag('pulseBpm', 200, age)]).toEqual(['child', null])
+  it('goes by today’s age for a reading timed before the date of birth, as from a computer whose clock is behind', () => {
+    const reading = (dateOfBirth: string, takenAt: string) => {
+      const age = vitalsAge({ dateOfBirth }, takenAt, TODAY)
+      return [age.group, age.months, vitalFlag('pulseBpm', 25, age), marksNote([age])]
+    }
+    expect(reading('2027-01-01', '2026-12-31T12:00:00.000Z')).toEqual(['child', 0, 'high', MARKS_BY_A_CHILDS_AGE])
+    expect(reading('2024-12-20', '2024-12-19T12:00:00.000Z')).toEqual(['child', 24, 'low', MARKS_BY_A_CHILDS_AGE])
+    expect(reading('1990-06-01', '1990-05-31T12:00:00.000Z')).toEqual(['adult', null, 'low', null])
   })
 
   it('marks nothing under 2 years where the age is an estimate, and goes by the table from then on', () => {
@@ -144,7 +148,7 @@ describe('with a table made up for the test, once it is signed', () => {
 })
 
 /**
- * The suggested table once more, in its own words and by completed months, as it goes to the clinical lead: a number that
+ * The table once more, in its own words and by completed months, as the clinical lead agreed to it: a number that
  * changes in childRanges.ts alone fails here. Every month from birth to 18 is in one line of each list; "-" is no limit.
  */
 const AS_WRITTEN: Readonly<Partial<Record<VitalMeasurement, readonly string[]>>> = {
@@ -171,7 +175,7 @@ const AS_WRITTEN: Readonly<Partial<Record<VitalMeasurement, readonly string[]>>>
   oxygenSaturationPercent: ['0-215: critical below 90, low below 94, high -'],
 }
 
-describe('the suggested table', () => {
+describe('the table', () => {
   it.each(Object.entries(AS_WRITTEN) as [VitalMeasurement, readonly string[]][])('has each limit as written, both sides of it, in every month: %s', (name, lines) => {
     const step = name === 'temperatureC' || name === 'oxygenSaturationPercent' ? 0.1 : 1
     const near = (value: number, steps: number) => Math.round((value + steps * step) * 10) / 10
@@ -232,6 +236,16 @@ describe('the suggested table', () => {
     expect(different).toEqual([0, 1])
     expect([unmarked('respiratoryRate', 1, 0, 150), outreach(1)]).toEqual([[25, 59], [25, 49]])
   })
+
+  it('is read by nothing once it is switched off again: then a child has a fever, a low temperature and low oxygen marked at every age, and nothing else', () => {
+    child.signed = null
+    const others = (['systolicMmhg', 'diastolicMmhg', 'pulseBpm', 'respiratoryRate'] as const)
+    for (const months of everyMonth) {
+      for (const name of others) for (const value of [0, 1000]) expect([months, name, value, vitalFlag(name, value, aged(months))]).toEqual([months, name, value, null])
+      expect([months, ...[35.4, 35.5, 37.9, 38, 40].map(value => vitalFlag('temperatureC', value, aged(months)))]).toEqual([months, 'low', null, null, 'high', 'high'])
+      expect([months, ...[89.9, 90, 93.9, 94].map(value => vitalFlag('oxygenSaturationPercent', value, aged(months)))]).toEqual([months, 'critical', 'low', 'low', null])
+    }
+  })
 })
 
 describe('what a page says once it is signed', () => {
@@ -245,7 +259,7 @@ describe('what a page says once it is signed', () => {
       'High, Low and Critical go by limits for a child’s age, not an adult’s. Low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.',
       'Readings taken before the age of 18 are marked High, Low or Critical by limits for a child’s age, not an adult’s. In them low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.',
       'Only temperature and SpO₂ are marked for a child under 2 whose age is an estimate, and the BMI isn’t worked out. A value without a mark may still be too high or too low.',
-      'This patient’s age is an estimate, so in readings from before the age of 2 only temperature and SpO₂ are marked.',
+      'This patient’s age is an estimate, so in readings from before the age of 2 only temperature and SpO₂ are marked, by an adult’s limits.',
     ])
     const unlimited = everyMonth.flatMap(months => (['systolicMmhg', 'diastolicMmhg', 'pulseBpm', 'temperatureC', 'respiratoryRate'] as const).flatMap(name =>
       [vitalFlag(name, 0, aged(months)) ? '' : `low ${name}`, vitalFlag(name, 1000, aged(months)) ? '' : `high ${name}${months < 12 ? ' under 1 year' : ''}`]))
