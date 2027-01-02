@@ -6,6 +6,8 @@ import { PatientRecordChat, type PatientRecordChatApi } from '../routes/PatientR
 import { SelectedPatientChat } from '../routes/SelectedPatientChat'
 import { SessionContext, createTestSessionValue } from '../session'
 import { createPatientApi } from '../api'
+import { Modal } from '../kasuwa/interactive'
+import { pressWith } from './portalHarness'
 
 /**
  * The patient's record chat on a Novu build (hid-system #167): the answer as given, its cited sources with where each
@@ -255,6 +257,30 @@ describe('the source panel', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'View source 1: Full blood count' }))
   })
+  it('leaves Escape and Tab to a dialog open over it, and does nothing while it is out of reach', async () => {
+    await ask(apiWith(async () => ready, async () => view))
+    fireEvent.click(await screen.findByRole('button', { name: 'View source 1: Full blood count' }))
+    await screen.findByText('Haemoglobin')
+    const closed = vi.fn()
+    const over = render(<Modal open title="Sign out?" onClose={closed}><button type="button">Stay</button></Modal>)
+    const stay = screen.getByRole('button', { name: 'Stay' })
+    stay.focus()
+    // To the dialog, not past it to the panel under it.
+    fireEvent.keyDown(stay, { key: 'Tab' })
+    expect(screen.getByRole('dialog', { name: 'Sign out?' }).contains(document.activeElement)).toBe(true)
+    fireEvent.keyDown(stay, { key: 'Escape' })
+    expect(closed).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('dialog', { name: 'Full blood count' })).toBeTruthy()
+    over.unmount()
+    // Nor while it is out of reach itself, under the lock screen.
+    const layer = screen.getByRole('dialog', { name: 'Full blood count' }).parentElement!
+    layer.setAttribute('inert', '')
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(layer.isConnected).toBe(true)
+    layer.removeAttribute('inert')
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(layer.isConnected).toBe(false)
+  })
   it('opens a source from a service before #167, which sends the raw record, through the patient API', async () => {
     const request = vi.fn(async (spec: RequestSpec) => {
       if (spec.method === 'POST') return ready
@@ -296,13 +322,6 @@ describe('the source panel', () => {
   })
 })
 
-/** Presses a button as the keyboard does, or a finger: what the browser says of its focus (`:focus-visible`) differs. */
-async function pressWith(how: 'keys' | 'finger', button: HTMLElement) {
-  button.matches = (selector: string) => selector === ':focus-visible' ? how === 'keys' : Element.prototype.matches.call(button, selector)
-  button.focus()
-  await act(async () => { fireEvent.click(button) })
-}
-
 describe('where the keyboard goes on after a button that is switched off or gone', () => {
   const preparing: NovuPatientChatReply = { status: 'preparing', answer: '', sources: [] } as unknown as NovuPatientChatReply
   it('Send and Ask again hand it on to the question box', async () => {
@@ -333,5 +352,18 @@ describe('where the keyboard goes on after a button that is switched off or gone
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try loading it again' })))
     await pressWith('keys', screen.getByRole('button', { name: 'Try loading it again' }))
     await waitFor(() => expect(document.activeElement).toBe(box()))
+  })
+  it('Try loading it again leaves alone who went on to something else before it answered', async () => {
+    let answer!: (saved: typeof empty) => void
+    const api = apiWith(async () => ready)
+    api.chatHistory.mockReset().mockRejectedValueOnce(new HidApiError(503, 'Down')).mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    render(<PatientRecordChat api={api} />)
+    await pressWith('keys', await screen.findByRole('button', { name: 'Try loading it again' }))
+    const records = screen.getByText('Which records can I ask about?')
+    records.focus()
+    expect(document.activeElement).toBe(records)
+    await act(async () => { answer(empty) })
+    expect(screen.queryByText(/Loading your saved conversation/)).toBeNull()
+    expect(document.activeElement).toBe(records)
   })
 })

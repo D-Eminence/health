@@ -16,6 +16,7 @@ import { ChatSourceDrawer, chatSourceDate } from '../ChatSourceDrawer'
 import { CHECKING_ANSWER, novuAskFailure } from '../chatErrors'
 import { useGoneSource, type ChatExchange } from '../goneSource'
 import { focusLost } from '../pageFocus'
+import { withKeys } from './actionFocus'
 
 export interface PatientRecordChatApi {
   chat(question: string, signal?: AbortSignal): Promise<NovuPatientChatReply>
@@ -33,8 +34,6 @@ const suggestions = [
 type Exchange = ChatExchange<NovuPatientChatReply>
 /** `ifLost`: only when nothing else has the focus by then. */
 type FocusRequest = ({ to: 'composer' } | { to: 'reload' } | { to: 'opener'; key: string }) & { ifLost?: true }
-/** Whether the button just pressed was pressed with the keyboard. After a tap the question box takes no focus: the phone's own keyboard would cover the answer. */
-const withKeys = () => document.activeElement?.matches(':focus-visible') === true
 
 function NoteIcon() {
   return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>
@@ -197,7 +196,7 @@ export function PatientRecordChat({ api }: { api: PatientRecordChatApi }) {
     const controller = new AbortController(); flight.current = controller
     const id = nextId.current++
     followLatest.current = true
-    // Send and Ask again are off while the answer is read: the keyboard goes on to the question box.
+    // Send and Ask again are off while the answer is read: the keyboard goes on to the question box. Not after a tap: the phone's own keyboard would cover the answer.
     if (withKeys()) setFocusRequest({ to: 'composer' })
     setExchanges(current => [...current, { id, question }].slice(-10))
     setDraft(current => again === undefined || current.trim() === question ? '' : current)

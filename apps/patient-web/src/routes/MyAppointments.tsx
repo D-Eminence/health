@@ -8,7 +8,8 @@ import type { MyAppointment } from '../api'
 import { useSession } from '../session'
 import { learnMyAppointmentsServed, useMyAppointmentsServed } from '../appointmentsServed'
 import { useDocumentTitle } from '../authSteps'
-import { useActionFocus, useRetryFocus } from './actionFocus'
+import { waitingHere } from '../pageFocus'
+import { useActionFocus, useRetryFocus, withKeys } from './actionFocus'
 import { LoadProblem } from './profileParts'
 import { reportProbeFailure } from '../probeFailure'
 
@@ -93,7 +94,7 @@ export function MyAppointments() {
   const [unavailable, setUnavailable] = useState(false)
   const [loading, setLoading] = useState(true)
   const [more, setMore] = useState(false)
-  /** How many 'Show more' brought, said once: the focus goes to the first of them. */
+  /** How many 'Show more' brought, said once: pressed by keyboard, the focus goes to the first of them. */
   const [added, setAdded] = useState(0)
   const list = useRef<HTMLUListElement>(null)
   const { button: retryButton, retry } = useRetryFocus(list)
@@ -136,9 +137,9 @@ export function MyAppointments() {
 
   const items = state?.when === when ? state.items : []
   const showMore = async () => {
-    const before = items.length
+    const before = items.length, byKeys = withKeys(), here = waitingHere()
     await load(when, state?.nextCursor)
-    focusAfter(() => list.current?.querySelector<HTMLElement>(`:scope > li:nth-child(${before + 1})`) ?? null)
+    if (byKeys) focusAfter(() => list.current?.querySelector<HTMLElement>(`:scope > li:nth-child(${before + 1})`) ?? null, here)
   }
 
   return <div className="flex flex-col gap-5">
