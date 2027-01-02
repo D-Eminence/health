@@ -14,6 +14,14 @@ import { valueAt } from '../../cssRules'
 const here = dirname(fileURLToPath(import.meta.url))
 const css = readFileSync(resolve(here, '../../../ehr-blue/departments/departments.css'), 'utf8')
 const at = (selector: string, property: string, width = 1280) => valueAt(css, selector, property, width)
+/**
+ * A size as it is drawn at the browser's usual text setting, where 1rem is 16px. Text sizes are written in rem so that they
+ * grow with that setting; the design's reference is in pixels, which is what these read.
+ */
+const drawn = (value: string | undefined) => {
+  const rem = value === undefined ? null : /^(-?\d*\.?\d+)rem$/.exec(value.trim())
+  return rem ? `${Math.round(Number(rem[1]) * 16 * 1000) / 1000}px` : value
+}
 
 describe('the department pages\' audit minors', () => {
   it('12. draws fact values, the patient line, history summaries, staff names and audit titles in the text colour', () => {
@@ -28,7 +36,7 @@ describe('the department pages\' audit minors', () => {
 
   it('13. keeps list rows tight, with Quick view and Open from the left', () => {
     expect(at('.hid-ehr .hid-ehr-table .hid-ehr-dept-reference', 'margin-top')).toBe('0')
-    expect(at('.hid-ehr .hid-ehr-table .hid-ehr-dept-reference', 'font-size')).toBe('10px')
+    expect(drawn(at('.hid-ehr .hid-ehr-table .hid-ehr-dept-reference', 'font-size'))).toBe('10px')
     expect(at('.hid-ehr .hid-ehr-table .hid-ehr-dept-link', 'font-size')).toBe('inherit')
     expect(at('.hid-ehr .hid-ehr-dept-table-actions', 'justify-content')).toBe('flex-start')
     expect(at('.hid-ehr .hid-ehr-dept-table-actions', 'gap')).toBe('0')
@@ -55,7 +63,7 @@ describe('the department pages\' audit minors', () => {
 
   it('17. says "No further actions…" in the 14px body text', () => {
     expect(at('.hid-ehr .hid-ehr-dept-actions-empty', 'color')).toBe('var(--ehr-text)')
-    expect(at('.hid-ehr .hid-ehr-dept-actions-empty', 'font-size')).toBe('14px')
+    expect(drawn(at('.hid-ehr .hid-ehr-dept-actions-empty', 'font-size'))).toBe('14px')
     render(<DeptActions empty="No further actions for your permission and this record state." />)
     expect(screen.getByText('No further actions for your permission and this record state.').className).toBe('hid-ehr-dept-actions-empty')
   })
