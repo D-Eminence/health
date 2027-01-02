@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { valueAt } from '../cssRules'
-import { ehrCss, readEhrFile } from './ehrCss'
+import { drawnAt16, ehrCss, readEhrFile } from './ehrCss'
 
 /**
  * The design audit's UI-kit findings (audit/2026-10-30/rahman.md items 14-19), as the design's own values
@@ -30,7 +30,7 @@ describe('15. titles are the design\'s grey', () => {
 
 describe('16. form controls', () => {
   it('use 13px medium text with a 1.5 line, and the design\'s placeholder grey, with no height forced', () => {
-    expect(at('.hid-ehr .hid-ehr-control', 'font-size')).toBe('13px')
+    expect(drawnAt16(at('.hid-ehr .hid-ehr-control', 'font-size'))).toBe('13px')
     expect(at('.hid-ehr .hid-ehr-control', 'font-weight')).toBe('500')
     expect(at('.hid-ehr .hid-ehr-control', 'line-height')).toBe('1.5')
     expect(at('.hid-ehr .hid-ehr-control::placeholder', 'color')).toBe('#757575')
@@ -48,7 +48,7 @@ describe('17. status badges', () => {
 
 describe('18. the drawer', () => {
   it('titles itself at 20px bold, and its Close is the design\'s text-only secondary button', () => {
-    expect(at('.hid-ehr .hid-ehr-drawer .hid-ehr-overlay-title', 'font-size')).toBe('20px')
+    expect(drawnAt16(at('.hid-ehr .hid-ehr-drawer .hid-ehr-overlay-title', 'font-size'))).toBe('20px')
     expect(at('.hid-ehr .hid-ehr-drawer .hid-ehr-overlay-title', 'font-weight')).toBe('700')
     const drawer = readEhrFile('EhrDrawer.tsx')
     expect(drawer).toMatch(/<EhrButton ref=\{closeRef\} variant="secondary" onClick=\{requestClose\}>Close<\/EhrButton>/)

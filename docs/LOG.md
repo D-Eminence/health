@@ -5248,3 +5248,23 @@ in their own browser, not page zoom. `main` already wraps a button's words where
   phone; and most text is still written in pixels, so it doesn't grow with the browser's setting at all.
 - **Code:** `routes/HealthIdCard.tsx`, `routes/ShareInvitations.tsx`. **Tests:** `OverviewDashboard`, `AccessSharingLaunch`.
 - **Order:** any. Nothing is sent or kept.
+
+## 2027-01-02: the shared text sizes grow with the browser's setting
+
+Area 1 of the large finding from the walk: most of the website's text was written in pixels, so a person who sets a larger
+text size in their browser saw no change at all. Pixels don't answer that setting; rem does.
+
+- **The shared parts now size their text in rem:** the design's own text classes (`tokens.css`: display, titles, overline,
+  body, caption and the rest), the staff foundation's stylesheet (`ehr.css`), and the shared widgets in `kasuwa/ui.tsx`.
+  Each value is the same size it was at the usual setting: 13px is 0.8125rem, 15px is 0.9375rem, and so on.
+- **Nothing looks different at the usual text size.** Every box on seven pages was measured before and after at 390 px: 600
+  of them identical, one list 1 px wider from rounding.
+- **What it gains:** at the browser's doubled text size the share of a page's words that actually grow goes from 0 to 31 %
+  up to 56 to 86 %, measured over six patient pages and five staff pages at 390 px.
+- **Nothing new runs off the screen:** buttons whose words spill, buttons lying over each other and pages wider than the
+  screen were counted in Chromium and in Safari's engine at 150 % and 200 %, at 320 and 390 px: no new one.
+- **Left for later:** the rest of the pages' own text (about 800 places) and the staff pages' own stylesheets. They follow
+  area by area.
+- **Code:** `packages/ui/src/tokens.css`, `packages/ui/src/ehr/ehr.css`, `kasuwa/ui.tsx`. **Tests:** the EHR foundation's
+  checks read the design's sizes back in pixels (`ehrCss.ts`: `drawnAt16`).
+- **Order:** any. Nothing is sent or kept.
