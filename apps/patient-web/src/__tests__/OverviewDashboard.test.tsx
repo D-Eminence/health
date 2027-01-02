@@ -93,6 +93,19 @@ describe('the overview with patient parity served', () => {
     expect(screen.getByRole('link', { name: 'View profile' }).getAttribute('href')).toBe('/profile')
   })
 
+  it('lets the card’s two links wrap, each at least 8rem wide', async () => {
+    renderPortal(<Overview />, gateway(), {}, parity)
+    const share = await screen.findByRole('link', { name: 'Share records' })
+    const profile = screen.getByRole('link', { name: 'View profile' })
+    // At a large text size the two ran past the right edge: 129px at 320px and twice the usual text. A width to wrap
+    // at, not an equal share of none (flex-1), so the row (flex-wrap) puts one under the other when two don't fit.
+    for (const link of [share, profile]) {
+      expect(link.className.split(/\s+/)).toContain('flex-[1_1_8rem]')
+      expect(link.className.split(/\s+/)).not.toContain('flex-1')
+    }
+    expect(share.parentElement!.className).toContain('flex-wrap')
+  })
+
   it('shows the Health ID on the profile\'s card as plain text, with no Copy HID button', async () => {
     renderPortal(<ProfilePage />, gateway(), {}, parity)
     const card = await region(CARD)
