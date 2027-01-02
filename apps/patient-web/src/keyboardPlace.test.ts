@@ -126,6 +126,15 @@ describe('a control that went away', () => {
     }
   })
 
+  it('the space bar reads on too, where it presses nothing', async () => {
+    const row = (id: string, tag: string) => `<h2 id="h2" tabindex="-1">Waiting</h2><ul><li id="r1">One <${tag} id="${id}" href="/one">Open</${tag}></li></ul>`
+    for (const [tag, scrolls] of [['a', false], ['button', true]] as const) {
+      page(row('x1', tag)); at('x1').focus(); key(' ')
+      const focus = vi.spyOn(at('h2'), 'focus'); at('r1').remove(); await settled()
+      expect(focus.mock.calls, tag).toEqual([[{ preventScroll: !scrolls }]])
+    }
+  })
+
   it('leaves the screen there also where the same one is drawn anew, at once or later', async () => {
     const focus = vi.spyOn(HTMLElement.prototype, 'focus'), last = () => focus.mock.calls.at(-1)
     const list = '<h1 id="h1">Orders</h1><a href="/orders/1">Paracetamol</a>', link = () => document.querySelector('a')!
@@ -275,11 +284,21 @@ describe('an Enter that was meant for what was there before', () => {
     expect([up(), up()]).toEqual([false, true])
   })
 
-  it('but other keys go on as they are, and a box takes what is typed', async () => {
+  it('but other keys go on as they are, and a box takes what is typed: in a large one Enter too', async () => {
     await dismissed(); expect(key('Tab')).toBe(true)
-    const name = at('name') as HTMLInputElement
-    name.focus(); name.blur(); name.disabled = true; await settled(); name.disabled = false; await settled()
+    const again = async (name: HTMLInputElement | HTMLTextAreaElement) => { name.focus(); name.blur(); name.disabled = true; await settled(); name.disabled = false; await settled() }
+    await again(at('name') as HTMLInputElement)
     expect([has(), key(' '), key('a')]).toEqual(['name', true, true])
+    at('page').insertAdjacentHTML('beforeend', '<textarea id="note"></textarea>'); await again(at('note') as HTMLTextAreaElement)
+    expect([has(), key('Enter')]).toEqual(['note', true])
+  })
+
+  // Safari leaves it on a button that is off.
+  it('nor is a press lost on a button that the browser never took the keyboard from', async () => {
+    const pay = at('pay') as HTMLButtonElement
+    pay.focus(); enter(); pay.disabled = true; await settled(); pay.disabled = false; await settled()
+    expect([has(), isLent(pay)]).toEqual(['pay', false])
+    pressed.mockClear(); enter(); expect(pressed).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -292,6 +311,12 @@ describe('a slow answer', () => {
     press('go'); (at('cancel') as HTMLButtonElement).disabled = true; works('go', 'Signing in…')
     await vi.advanceTimersByTimeAsync(1400); expect(said()).toBe('')
     await vi.advanceTimersByTimeAsync(200); expect(said()).toBe('Signing in…')
+  })
+
+  // Its own words again would sound like the answer: "Cancel arrival".
+  it('is “Please wait” where the button goes on saying what it said', async () => {
+    press('go'); works('go', 'Sign in')
+    await vi.advanceTimersByTimeAsync(1600); expect(said()).toBe('Please wait')
   })
 
   it('is said where Enter was pressed in a box', async () => {
