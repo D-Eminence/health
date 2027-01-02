@@ -416,7 +416,11 @@ describe('receiving stock', () => {
     commerceApi.receiveStock = receive
     renderDept(<ReceiveStock />)
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'para' } })
+    // The side drawer asks before it closes with a chosen item, which stands in no box (frame/typedIn.tsx).
+    const holds = () => document.querySelector<HTMLInputElement>('[data-holds]')!.value
+    const before = holds()
     fireEvent.click(await screen.findByRole('button', { name: /Paracetamol/ }))
+    expect([before, holds()]).toEqual(['', PARACETAMOL.id])
     fireEvent.click(screen.getByRole('button', { name: 'Save stock received' }))
     expect(await screen.findByText(/Stock is not counted for this item yet/)).toBeTruthy()
     expect(receive).not.toHaveBeenCalled()

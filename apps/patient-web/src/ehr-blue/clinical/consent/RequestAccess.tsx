@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 import { FormActions, FormPage } from '../../../kasuwa/parts'
 import { Alert, Button, Card, Field, Input, Textarea, cx } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
+import { formKept } from '../../frame/typedIn'
 import type { FieldErrors, FormValues } from '../parts/RecordForm'
 import { useClinical, useWorkspaceHref } from '../parts/Workspace'
 import {
@@ -87,6 +88,7 @@ export function RequestAccess() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const form = event.currentTarget
     if (sending.current || !facility || unavailable) return
     // Each press starts afresh, as today's clearFeedback does (Patients.tsx:129,168).
     setFormError(null)
@@ -109,6 +111,7 @@ export function RequestAccess() {
       // Focus stays on Send access request, as today's does (Patients.tsx:262): the status region, mounted throughout,
       // announces the sentence (Patients.tsx:272-273).
       setMessage(REQUEST_SENT)
+      formKept(form)
     } catch (caught) {
       // Today's words for a request that failed (Patients.tsx:183-190, 226): plainErrorText for the facility, with no
       // words of the chart's own, so an unknown Health ID reads as today's 404 sentence (parity 22a).

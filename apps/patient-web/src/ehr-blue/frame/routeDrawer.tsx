@@ -3,7 +3,7 @@ import { UNSAFE_LocationContext, useLocation, useNavigate, useNavigationType, ty
 import { Drawer } from '../../kasuwa/interactive'
 import { ConfirmSheet } from '../../kasuwa/parts'
 import { useAskBeforeLeaving } from '../departments/parts/askBeforeLeaving'
-import { useTypedIn } from './typedIn'
+import { useSavingIn, useTypedIn } from './typedIn'
 
 /**
  * Short forms and single records open in a side drawer over the page they were opened from (owner, 18 Nov 2026: "instead
@@ -129,19 +129,25 @@ export function RouteDrawerPanel({ drawer, fallbackTitle, children }: { drawer: 
     return () => watcher.disconnect()
   }, [fallbackTitle, drawer.drawn.key])
   const at = drawer.drawn.key
-  const typed = useTypedIn(body, !LOOKS_UP.test(drawer.drawn.pathname))
+  const [typed, typedNow] = useTypedIn(body, !LOOKS_UP.test(drawer.drawn.pathname))
   /** The way out that waits for the answer, and the one taken; each for the address it was asked at. */
   const [asked, setAsked] = useState<{ readonly at: string; readonly go: () => void } | null>(null)
   const [leaving, setLeaving] = useState<{ readonly at: string; readonly go: () => void } | null>(null)
   const ask = (go: () => void) => setAsked({ at, go })
   useAskBeforeLeaving(typed && leaving?.at !== at, ask)
+  const saving = useSavingIn(body, asked !== null)
+  // An answer is for that time alone: who comes back to the same address and writes again is asked again. Nor does a question wait
+  // for the next thing typed, where what it was about was saved or has gone meanwhile.
+  useEffect(() => { setAsked(null); setLeaving(null) }, [at])
+  useEffect(() => { if (!typed) setAsked(null) }, [typed])
   // Once nothing holds the page any more.
   useEffect(() => { leaving?.go() }, [leaving])
   return (<>
-    <Drawer open size="lg" onClose={() => { if (typed) ask(drawer.close); else drawer.close() }} title={title}>
+    <Drawer open size="lg" onClose={() => { if (typedNow()) ask(drawer.close); else drawer.close() }} title={title}>
       <div ref={body} className="hid-route-drawer">{children}</div>
     </Drawer>
-    <ConfirmSheet open={asked?.at === at} onClose={() => setAsked(null)} title="Close without saving?" effect="What you typed here isn’t saved. It will be lost."
-      closeLabel="Keep writing" confirmLabel="Close without saving" destructive onConfirm={() => { setLeaving(asked); setAsked(null) }} />
+    <ConfirmSheet open={asked?.at === at} onClose={() => setAsked(null)} onConfirm={() => { setLeaving(asked); setAsked(null) }}
+      {...saving ? { title: 'Close before it’s finished?', effect: 'This is being saved or sent now, and may still go through if you close. Check before you do it again.', closeLabel: 'Wait', confirmLabel: 'Close' }
+        : { title: 'Close without saving?', effect: 'What you typed here isn’t saved. It will be lost.', closeLabel: 'Keep writing', confirmLabel: 'Close without saving', destructive: true }} />
   </>)
 }

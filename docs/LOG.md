@@ -4869,9 +4869,13 @@ coordinator's points on health#460.
 ## 2027-01-02: a side drawer with something typed in it asks before it closes
 
 - **One press of Escape closed the drawer and took a whole consultation note away.** Now the drawer asks "Close without saving?", with "Keep writing" and
-  "Close without saving": on Escape, Close, a press beside it, the browser's Back, a link in it and the top bar.
-- **It closes at once as before** with nothing typed, after a save, when what was typed was taken out again, and where the drawer only finds a patient. A word
-  added by a button and a tick count as typed; a search box doesn't.
-- **Not in it:** the same forms opened as a page of their own (by their address or after a refresh) don't ask yet when they are left.
-- **Code:** `ehr-blue/frame/typedIn.ts` (new), `routeDrawer.tsx`. **Test:** `frame/DrawerAsksFirst.test.tsx` (new).
+  "Close without saving": on Escape, Close, a press beside it, the browser's Back and a link in it. Each answer is for that time alone.
+- **It closes at once as before** with nothing typed, after a save or once an access request is sent, when what was typed was taken out again, and where the
+  drawer only finds a patient. A word added by a button, a tick, a date typed in part and an item chosen for stock or a paper prescription count as typed; a
+  search box doesn't.
+- **While it is being saved or sent** the question says so: it may still go through, so check before doing it again. Once it is saved, the question goes by itself.
+- **Not in it:** the same forms opened as a page of their own (by their address or after a refresh) don't ask yet when they are left, and a refresh or a closed
+  tab doesn't ask either. Nor do the buttons inside a record that put one form in the place of another.
+- **Code:** `ehr-blue/frame/typedIn.tsx` (new), `routeDrawer.tsx`, `departments/parts/askBeforeLeaving.ts`, `RequestAccess.tsx`, `ReceiveStock.tsx`,
+  `PaperPrescription.tsx`. **Tests:** `frame/DrawerAsksFirst.test.tsx` (new), `consent.test.tsx`, `PharmacyCounterBilling.test.tsx`.
 - **Order:** any. Nothing is sent or kept that wasn't before.
