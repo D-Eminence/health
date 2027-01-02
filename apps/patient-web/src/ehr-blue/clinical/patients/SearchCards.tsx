@@ -24,7 +24,7 @@ export function SearchCardFacts({ card, nameId, withAge = false }: { card: Patie
         <p id={nameId} className="m-0 text-title-3 text-ink">{card.fullName}</p>
         <Badge size="sm" tone={verified ? 'success' : 'neutral'} icon={verified ? BadgeCheck : CircleAlert}>{ninStatusLabel(card.ninStatus)}</Badge>
       </div>
-      <p className="m-0 text-[13px] text-ink-3">{cardFacts(card, withAge)}</p>
+      <p className="m-0 text-[0.8125rem] text-ink-3">{cardFacts(card, withAge)}</p>
     </div>
   )
 }

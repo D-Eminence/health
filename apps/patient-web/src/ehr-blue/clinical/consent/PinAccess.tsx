@@ -113,8 +113,8 @@ export function PinAccess({ backLabel = 'Back to access requests' }: { backLabel
       back={{ to: href(), label: backLabel }}>
       <Card>
         <form noValidate className="flex flex-col gap-5 p-5" onSubmit={event => void submit(event)}>
-          <p className="m-0 text-[13px] text-ink-2">{PIN_GIVES}</p>
-          {isDemoFacility(facility?.id) ? <p className="m-0 text-[13px] text-ink-3">{DEMO_PIN_NOTE}</p> : null}
+          <p className="m-0 text-[0.8125rem] text-ink-2">{PIN_GIVES}</p>
+          {isDemoFacility(facility?.id) ? <p className="m-0 text-[0.8125rem] text-ink-3">{DEMO_PIN_NOTE}</p> : null}
           <Field label="Health ID" htmlFor={hidId} hint={HID_FORMAT} hintId={`${hidId}-hint`} error={shown('hid')} errorId={`${hidId}-error`}>
             <Input id={hidId} autoComplete="off" spellCheck={false} required value={hid} placeholder="HID-ADA2345"
               className="font-medium tracking-[.06em] uppercase"
@@ -132,8 +132,8 @@ export function PinAccess({ backLabel = 'Back to access requests' }: { backLabel
               access that can add records. Never under emergency access, which can't. */}
           {activePatient?.purpose === 'direct-care' && activePatient.hid === normalizeHealthIdInput(hid) && scanAccess(permissions).startsReadings
             && activePatient.lookup.authorization.scope === 'write_records' && isAdult(activePatient.lookup.patient.dateOfBirth)
-            ? <p className="m-0 text-[13px] text-ink-3">{STAFF_ACCESS_COVERS_PAPER}</p> : null}
-          {unavailable ? <p id="pin-access-unavailable" className="m-0 text-[13px] text-ink-3">{unavailable}</p> : null}
+            ? <p className="m-0 text-[0.8125rem] text-ink-3">{STAFF_ACCESS_COVERS_PAPER}</p> : null}
+          {unavailable ? <p id="pin-access-unavailable" className="m-0 text-[0.8125rem] text-ink-3">{unavailable}</p> : null}
           {/* Today's error has no title of its own (Patients.tsx:271): the sentence says what happened. */}
           {error ? <Alert intent="error">{error}</Alert> : null}
           <FormActions sticky={false}>

@@ -40,6 +40,6 @@ export function TransferCheckNote({ transfers }: { /** Whether transfers are swi
     </Alert>
   }
   if (!transfers) return null
-  return <p className="m-0 text-[13px] text-ink-2">{rule}{staff.kind === 'loading' || (confirmers && confirmers.length > 1) ? null
+  return <p className="m-0 text-[0.8125rem] text-ink-2">{rule}{staff.kind === 'loading' || (confirmers && confirmers.length > 1) ? null
     : ' If only one person here can confirm, transfers they record themselves can’t be confirmed, and payments they take can’t be refunded: let someone else record them, or switch Transfer off if you work alone.'}</p>
 }

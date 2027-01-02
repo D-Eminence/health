@@ -45,14 +45,14 @@
 .hid-ehr .hid-ehr-mine-identity {
   margin: 0;
   color: var(--ehr-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-mine-name,
 .hid-ehr .hid-ehr-mine-patient-name {
   margin: 0;
   color: var(--ehr-ink);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -74,7 +74,7 @@
   flex-wrap: wrap;
   gap: 4px 20px;
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-mine-facts > div {
@@ -109,7 +109,7 @@
 .hid-ehr .hid-ehr-mine-hidden {
   margin: 12px 0;
   color: var(--ehr-ink);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-mine-since {
@@ -120,7 +120,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 /* The link inside a row's sentence ("open Patient One’s record from Patients") is underlined, so it reads as a link. */

@@ -20,13 +20,13 @@
 
 .hid-ehr .hid-ehr-dept-emergency-counts dt {
   color: var(--ehr-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-dept-emergency-counts dd {
   margin: 0;
   color: var(--ehr-ink);
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -64,7 +64,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-dept-emergency-history > li {
@@ -97,7 +97,7 @@
 .hid-ehr .hid-ehr-dept-emergency-outcomes > legend {
   margin-bottom: 4px;
   color: var(--ehr-ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -106,7 +106,7 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .hid-ehr .hid-ehr-dept-emergency-outcome > span {
@@ -122,6 +122,6 @@
 
 .hid-ehr .hid-ehr-dept-emergency-wristband-line {
   margin: 0;
-  font-size: 16px;
+  font-size: 1rem;
   overflow-wrap: anywhere;
 }

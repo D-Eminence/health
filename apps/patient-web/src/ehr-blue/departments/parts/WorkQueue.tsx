@@ -54,7 +54,7 @@ export function urgentFirst<T>(items: readonly T[], priorityOf: (item: T) => str
 /** A priority in words, with a tone that matches its urgency (never colour alone). */
 export function PriorityBadge({ priority }: { readonly priority: string | null | undefined }) {
   const label = priorityLabel(priority ?? null)
-  if (!label) return <span className="text-[13px] text-ink-3">Not set</span>
+  if (!label) return <span className="text-[0.8125rem] text-ink-3">Not set</span>
   const key = (priority ?? '').toLowerCase()
   const tone: Tone = key === 'stat' ? 'danger' : key === 'asap' || key === 'urgent' ? 'warn' : 'neutral'
   return <Badge size="sm" tone={tone}>{label === 'As soon as possible' ? 'ASAP' : label}</Badge>
@@ -77,7 +77,7 @@ export function QueuePatient({ patient, fallback }: {
   const born = birthDateText(patient.dateOfBirth)
   return <span className="flex min-w-0 flex-col">
     <span className="truncate font-medium text-ink">{patient.fullName}</span>
-    {born ? <span className="text-[13px] text-ink-3">Born {born}</span> : null}
+    {born ? <span className="text-[0.8125rem] text-ink-3">Born {born}</span> : null}
   </span>
 }
 
@@ -94,7 +94,7 @@ export function WorkQueue({ label, titleHeader, rows, priority = true }: {
 }) {
   return (
     <Card>
-      <div aria-hidden="true" className={cx('hidden border-b border-line bg-subtle px-5 py-2.5 text-[12px] font-medium text-ink-3', GRID)}>
+      <div aria-hidden="true" className={cx('hidden border-b border-line bg-subtle px-5 py-2.5 text-[0.75rem] font-medium text-ink-3', GRID)}>
         <span>{titleHeader}</span><span>Patient</span><span>{priority ? 'Priority' : ''}</span><span>Status</span><span>Accepted</span><span />
       </div>
       <ul aria-label={label} className="m-0 list-none divide-y divide-line p-0">
@@ -104,7 +104,7 @@ export function WorkQueue({ label, titleHeader, rows, priority = true }: {
               className={cx('flex w-full cursor-pointer flex-col gap-1.5 border-0 bg-transparent px-5 py-3.5 text-left text-sm text-ink transition-colors hover:bg-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]', GRID)}>
               <span className="flex min-w-0 flex-col">
                 <span className="font-semibold text-ink break-words">{row.title}</span>
-                {row.detail ? <span className="text-[13px] text-ink-3">{row.detail}</span> : null}
+                {row.detail ? <span className="text-[0.8125rem] text-ink-3">{row.detail}</span> : null}
               </span>
               <QueueCell label="Patient">{row.patient}</QueueCell>
               <QueueCell label="Priority">{priority ? <PriorityBadge priority={row.priority} /> : null}</QueueCell>
@@ -112,7 +112,7 @@ export function WorkQueue({ label, titleHeader, rows, priority = true }: {
                 <Badge size="sm" tone={row.statusTone ?? statusTone(row.status)}>{statusTitle(row.status)}</Badge>
                 {row.flag}
               </span>
-              <span className="text-[13px] text-ink-2 tabular">{row.when}</span>
+              <span className="text-[0.8125rem] text-ink-2 tabular">{row.when}</span>
               <ChevronRight className="hidden size-4 text-ink-3 @3xl:block" aria-hidden />
             </button>
             {row.below ? <div className="flex flex-col gap-2 px-5 pb-3.5">{row.below}</div> : null}
@@ -126,5 +126,5 @@ export function WorkQueue({ label, titleHeader, rows, priority = true }: {
 /** A cell that names itself on a phone, where there is no header row above it. */
 function QueueCell({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   if (children === null || children === undefined) return <span className="hidden @3xl:block" />
-  return <span className="flex min-w-0 items-baseline gap-2"><span className="text-[12px] text-ink-3 @3xl:hidden">{label}</span>{children}</span>
+  return <span className="flex min-w-0 items-baseline gap-2"><span className="text-[0.75rem] text-ink-3 @3xl:hidden">{label}</span>{children}</span>
 }

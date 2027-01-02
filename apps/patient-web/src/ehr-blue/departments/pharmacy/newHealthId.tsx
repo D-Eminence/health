@@ -235,10 +235,10 @@ export function useAskBeforeNext(next = LEAVE, onlyHere = '') {
     // The next one starts with nothing of this one; a page that is left takes this with it.
     onConfirm={() => { setGoing(null); if (going?.to !== LEAVE) setUnfinished(FINISHED); going?.go() }}>
     {/* Health ID can answer while this is open: what is left then is said here. */}
-    <p role="status" className="m-0 text-[14px] text-ink-2">{!registrations.length ? null : registrations.length > 1 ? 'These registrations aren’t finished. Copy their Registration IDs or write them down, to open them again.'
+    <p role="status" className="m-0 text-[0.875rem] text-ink-2">{!registrations.length ? null : registrations.length > 1 ? 'These registrations aren’t finished. Copy their Registration IDs or write them down, to open them again.'
       : 'This registration isn’t finished. Copy its Registration ID or write it down, to open it again.'}</p>
     {question && onlyHere ? <p className="m-0 text-body text-ink">{onlyHere}</p> : null}
-    {registrations.map(one => <div key={one.caseId} className="text-[14px] text-ink-2">
+    {registrations.map(one => <div key={one.caseId} className="text-[0.875rem] text-ink-2">
       <span className="block [overflow-wrap:anywhere]">{one.whose}</span>
       <RegistrationId caseId={one.caseId} of={one.whose} />
     </div>)}
@@ -305,7 +305,7 @@ const noAnswer = (caught: unknown) => { const status = statusOf(caught); return 
 /** Under an email box: the whole address as it will be used, as a long one doesn't fit in the box. */
 function emailHint(typed: string) {
   const email = typed.trim().toLowerCase()
-  return <>Their own email. Their Health ID is sent there.{EMAIL.test(email) ? <span className="mt-1 block text-[14px] text-ink-2">It will be sent to:
+  return <>Their own email. Their Health ID is sent there.{EMAIL.test(email) ? <span className="mt-1 block text-[0.875rem] text-ink-2">It will be sent to:
     <span className="block font-medium text-ink [overflow-wrap:anywhere]">{email}</span></span> : null}</>
 }
 
@@ -455,11 +455,11 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
   // A question that went with this form can't be answered any more; a registration that isn't finished still isn't.
   useLayoutEffect(() => () => hear.current?.({ question: '' }), [])
 
-  if (!canWrite || !canApprove) return <p className="m-0 rounded-lg bg-subtle px-4 py-3 text-[14px] text-ink-2 ring-1 ring-inset ring-line">
+  if (!canWrite || !canApprove) return <p className="m-0 rounded-lg bg-subtle px-4 py-3 text-[0.875rem] text-ink-2 ring-1 ring-inset ring-line">
     You can’t make Health IDs here. Ask someone with registration access{otcFallback ? ', or pick No details for over-the-counter items' : ''}.</p>
   if (capsError) return <Alert intent="error" title="Can’t make Health IDs right now"
     action={<Button id={`${idBase}-new-caps`} size="sm" onClick={() => setCapsRound(round => round + 1)}>Try again</Button>}>{capsError}</Alert>
-  if (!caps) return <p role="status" className="m-0 text-[14px] text-ink-3">Getting ready…</p>
+  if (!caps) return <p role="status" className="m-0 text-[0.875rem] text-ink-3">Getting ready…</p>
   // The served check is `nin/resolve`: a NIN is always sent, as on the Registration page, so it runs only while NIN checks are on.
   const ninAsked = true
   const ninNeeded = true
@@ -884,7 +884,7 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
     return !owner || found?.hidden ? registered : owner === who ? `For ${whose(who.name, who.born)}` : `For ${whose(owner.name, owner.born)}. ${registered}`
   }
   /** Under whose it is, after every way back: two people can share a name and a date of birth, and this is what tells the two registrations apart. */
-  const startedLine = ({ back, at }: Case) => (back && at ? <p className="m-0 text-[14px] text-ink-3">Started {startedOn(at, true)}</p> : null)
+  const startedLine = ({ back, at }: Case) => (back && at ? <p className="m-0 text-[0.875rem] text-ink-3">Started {startedOn(at, true)}</p> : null)
 
   if (phase.kind === 'find') return <div className="flex flex-col gap-5"><form className="flex flex-col gap-4" noValidate onSubmit={event => void openCase(event)}>
     <h4 className="m-0 text-title-3 text-ink">Open a registration</h4>
@@ -906,15 +906,15 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
     const listed = phase.registration.candidates ?? []
     return <div className="flex flex-col gap-4">
       <h4 id={`${idBase}-new-${phase.kind}`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">This registration can’t be finished</h4>
-      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{whose(phase.who.name, phase.who.born)}</p>
+      <p className="m-0 text-[0.9375rem] text-ink-2 [overflow-wrap:anywhere]">{whose(phase.who.name, phase.who.born)}</p>
       {startedLine(phase)}
       <Refusal title="Not done">{ninTakenText(phase.registration)}</Refusal>
       {/* Identity doesn't say who has it. Their name and date of birth are what finds them, and nobody can be picked any more. */}
       {listed.length ? <>
-        <p className="m-0 text-[15px] text-ink-2">The patient who has this NIN may be one of these possible matches.</p>
+        <p className="m-0 text-[0.9375rem] text-ink-2">The patient who has this NIN may be one of these possible matches.</p>
         <ul className="m-0 flex list-none flex-col gap-2 p-0">{listed.map(candidate => <li key={candidate.patientId} className="rounded-xl px-4 py-3 ring-1 ring-inset ring-line">
-          <span className="block text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{candidate.fullName}</span>
-          <span className="block text-[13px] text-ink-3">Born {birthDateText(candidate.dateOfBirth) || 'date not known'}{canBeLinked(candidate) ? '' : ` · ${NO_LONGER_ACTIVE}`}</span></li>)}</ul>
+          <span className="block text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">{candidate.fullName}</span>
+          <span className="block text-[0.8125rem] text-ink-3">Born {birthDateText(candidate.dateOfBirth) || 'date not known'}{canBeLinked(candidate) ? '' : ` · ${NO_LONGER_ACTIVE}`}</span></li>)}</ul>
       </> : null}
       {problem ? <Refusal title={closing || 'Not done'}>{problem}</Refusal> : null}
       <FormActions sticky={false}>
@@ -935,10 +935,10 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
     const canBeNew = mine === undefined ? registration.identityEvidence === 'none' : !mine && candidates.length > 0
     return <div className="flex flex-col gap-4">
       <h4 id={`${idBase}-new-match`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">They may already have a Health ID</h4>
-      {them ? <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{them}</p> : null}
+      {them ? <p className="m-0 text-[0.9375rem] text-ink-2 [overflow-wrap:anywhere]">{them}</p> : null}
       {startedLine(phase)}
-      {linkable.length ? <p className="m-0 text-[15px] text-ink-2">Ask them their date of birth and where they registered. Pick them if they’re here.</p>
-        : candidates.length ? <p className="m-0 text-[15px] text-ink-2">{NOBODY_TO_LINK}</p> : null}
+      {linkable.length ? <p className="m-0 text-[0.9375rem] text-ink-2">Ask them their date of birth and where they registered. Pick them if they’re here.</p>
+        : candidates.length ? <p className="m-0 text-[0.9375rem] text-ink-2">{NOBODY_TO_LINK}</p> : null}
       {linkable.length || canBeNew ? <Field label={LINK_REASON_LABEL} htmlFor={`${idBase}-new-why`} error={errorAt('why')} errorId={`${idBase}-new-why-error`}
         hint="What you asked or checked before you decided. 8 to 500 characters." hintId={`${idBase}-new-why-hint`}>
         <Textarea id={`${idBase}-new-why`} value={whyFor(phase)} rows={2} maxLength={500} readOnly={busy} aria-invalid={errorAt('why') ? true : undefined}
@@ -948,13 +948,13 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
         {candidates.map((candidate, index) => <li key={candidate.patientId}
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 ring-1 ring-inset ring-line">
           <span className="min-w-0">
-            <span className="block text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{candidate.fullName}</span>
-            <span id={`${idBase}-new-match-born-${index}`} className="block text-[13px] text-ink-3">Born {birthDateText(candidate.dateOfBirth) || 'date not known'}</span>
+            <span className="block text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">{candidate.fullName}</span>
+            <span id={`${idBase}-new-match-born-${index}`} className="block text-[0.8125rem] text-ink-3">Born {birthDateText(candidate.dateOfBirth) || 'date not known'}</span>
           </span>
-          {!canBeLinked(candidate) ? <span className="text-[13px] font-medium text-ink-2">{NO_LONGER_ACTIVE}</span> : <Button aria-disabled={busy || undefined} aria-label={`This is them: ${candidate.fullName}`} aria-describedby={`${idBase}-new-match-born-${index}`}
+          {!canBeLinked(candidate) ? <span className="text-[0.8125rem] font-medium text-ink-2">{NO_LONGER_ACTIVE}</span> : <Button aria-disabled={busy || undefined} aria-label={`This is them: ${candidate.fullName}`} aria-describedby={`${idBase}-new-match-born-${index}`}
             onClick={() => void decideMatch(phase, candidate.patientId, 'We couldn’t link them. Try again: nothing is made twice.')}>This is them</Button>}
         </li>)}
-      </ul> : matchesHidden(registration) ? (mine ? null : <p className="m-0 text-[15px] text-ink-2">{waitingText(registration)}</p>) // Below, to who started it.
+      </ul> : matchesHidden(registration) ? (mine ? null : <p className="m-0 text-[0.9375rem] text-ink-2">{waitingText(registration)}</p>) // Below, to who started it.
         : <Alert intent="warning" title="Can’t show the matches">{mine ? 'Another approver here can check them.' : 'Ask the registration desk to check them.'}</Alert>}
       {mine || (mine === undefined && !canBeNew) ? <Alert intent="info" title="Someone else? Another approver must decide">
         {mine ? <>You started this registration, so another approver here must create their Health ID. {WHERE} At a hospital they
@@ -962,7 +962,7 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
           : 'A new Health ID can’t be made for them here yet. Later, an approver who didn’t start this registration can make it.'}
         <span className="mt-1 block">Copy the Registration ID, or write it down: they need it to open this registration.{who.person || phase.mine || mine ? ' Once it is decided, you need it too. Until then you can also look under “Open a registration”.' : ''}</span>
         <RegistrationId caseId={registration.caseId} of={them} />
-      </Alert> : who.person ? <div className="text-[14px] text-ink-2">If you leave this page, you need its Registration ID to open this registration again. Copy it, or write it down.
+      </Alert> : who.person ? <div className="text-[0.875rem] text-ink-2">If you leave this page, you need its Registration ID to open this registration again. Copy it, or write it down.
         <RegistrationId caseId={registration.caseId} of={them} /></div> : null}
       {mine === false && candidates.length ? <Alert intent="info" title="None of these is them?">
         Check each possible match first. A new Health ID can’t be undone.</Alert> : null}
@@ -990,19 +990,19 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
     const owner = ownerOf(phase)
     if (!owner) return <div className="flex flex-col gap-4">
       <h4 id={`${idBase}-new-finish`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none [overflow-wrap:anywhere]">Their Health ID is {hid}</h4>
-      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{forWhom(phase)}</p>
+      <p className="m-0 text-[0.9375rem] text-ink-2 [overflow-wrap:anywhere]">{forWhom(phase)}</p>
       {startedLine(phase)}
-      {found ? <p className="m-0 text-[15px] text-ink-2">{found.said}</p> : null}
-      <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{found?.differs} We couldn’t see whose it is, so it can’t be sent or used here. Ask the approver who decided it.</p>
+      {found ? <p className="m-0 text-[0.9375rem] text-ink-2">{found.said}</p> : null}
+      <p className="m-0 text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">{found?.differs} We couldn’t see whose it is, so it can’t be sent or used here. Ask the approver who decided it.</p>
       <FormActions sticky={false}><Button onClick={toForm}>Back</Button></FormActions>
     </div>
     return <form className="flex flex-col gap-4" noValidate onSubmit={event => { event.preventDefault(); if (!askFirst) void finish(phase, sends) }}>
       <h4 id={`${idBase}-new-finish`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none [overflow-wrap:anywhere]">{hid ? `Their Health ID is ${hid}` : 'They can have a new Health ID'}</h4>
-      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{forWhom(phase)}</p>
+      <p className="m-0 text-[0.9375rem] text-ink-2 [overflow-wrap:anywhere]">{forWhom(phase)}</p>
       {startedLine(phase)}
-      {found ? <p className="m-0 text-[15px] text-ink-2">{found.said}</p> : null}
-      {found?.differs ? <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{found.differs} {askFirstOf(found)}, before you send it or use it.</p> : null}
-      <p className="m-0 text-[15px] text-ink-2">{!sends ? ENROLL_WITHOUT_NIN : !hid ? 'Type their email. Sending also creates their Health ID.'
+      {found ? <p className="m-0 text-[0.9375rem] text-ink-2">{found.said}</p> : null}
+      {found?.differs ? <p className="m-0 text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">{found.differs} {askFirstOf(found)}, before you send it or use it.</p> : null}
+      <p className="m-0 text-[0.9375rem] text-ink-2">{!sends ? ENROLL_WITHOUT_NIN : !hid ? 'Type their email. Sending also creates their Health ID.'
         : askFirst ? `If they confirm it, ${who.email ? 'check the' : 'type their'} email, then send it.`
         : `${who.email ? 'Check their email, then send it to them.' : 'Type their email to send it to them.'}${!who.person && phase.back === BACK.opened ? ' If someone else started this registration, they can send it instead.' : ''}`}</p>
       {sends ? <Field label="Email" htmlFor={`${idBase}-new-finish-email`} error={errorAt('email')} errorId={`${idBase}-new-finish-email-error`}
@@ -1023,7 +1023,7 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
 
   if (phase.kind === 'send') {
     // The form it was sent from gives way to this, with the focus: nobody is left on an empty form, or told nothing.
-    if (!problem) return <p id={`${idBase}-new-sending`} tabIndex={-1} role="status" className="m-0 text-[15px] text-ink-2 outline-none">Sending their Health ID…</p>
+    if (!problem) return <p id={`${idBase}-new-sending`} tabIndex={-1} role="status" className="m-0 text-[0.9375rem] text-ink-2 outline-none">Sending their Health ID…</p>
     const { registration, again, taken, maybe } = phase
     const hid = registration.patient?.hid
     // An email that wasn't accepted needs another: that is the way on, and giving up on sending is not.
@@ -1033,7 +1033,7 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
       onClick={() => give({ hid, email: null, sent: maybe ? 'maybe-sent' : taken && registration.status !== 'approved_new_identity' ? 'has-account' : undefined }, phase)}>Use {hid} without sending</Button> : null
     return <div className="flex flex-col gap-4">
       <Refusal intent={maybe && !again ? 'info' : 'error'} title={!maybe ? 'Health ID not sent' : again ? 'Their Health ID may not have been sent' : 'Their Health ID is made'}>{problem}</Refusal>
-      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{forWhom(phase)}</p>
+      <p className="m-0 text-[0.9375rem] text-ink-2 [overflow-wrap:anywhere]">{forWhom(phase)}</p>
       {startedLine(phase)}
       <FormActions sticky={false}>
         {next === 'back' ? useIt : null}
@@ -1050,9 +1050,9 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
       {/* Before the Health ID: on a small screen the question would be out of sight under it. */}
       <h4 id={`${idBase}-new-whose`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none [overflow-wrap:anywhere]">{made.registered
         ? `Is ${made.hid} this customer’s Health ID?` : `Is this sale for ${whose(made.name, born)}?`}</h4>
-      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">This sale: <span className="font-medium text-ink">{subject}</span></p>
-      {phase.started ? <p className="m-0 text-[15px] text-ink-2">Their registration was started {phase.started}.</p> : null}
-      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{asked} Putting this sale under their name can’t be undone.</p>
+      <p className="m-0 text-[0.9375rem] text-ink-2 [overflow-wrap:anywhere]">This sale: <span className="font-medium text-ink">{subject}</span></p>
+      {phase.started ? <p className="m-0 text-[0.9375rem] text-ink-2">Their registration was started {phase.started}.</p> : null}
+      <p className="m-0 text-[0.9375rem] text-ink-2 [overflow-wrap:anywhere]">{asked} Putting this sale under their name can’t be undone.</p>
       {/* Neither is the lesser choice: most often the approver's own customer is someone else. */}
       <FormActions sticky={false}>
         <Button onClick={() => { if (stillOnForm(phase.who)) emptyForm(); toForm() }}>No, leave this sale as it is</Button>
@@ -1127,13 +1127,13 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
         onChange={event => set({ nin: event.target.value })} />
     </Field> : null}
     {/* Mounted throughout, so it is announced as the boxes under it are emptied. */}
-    <p role="status" className="m-0 text-[14px] font-medium text-ink empty:hidden">{someoneElse ? 'The details above changed, so the rest was emptied. Fill it in for this person, and ask if they agree.' : ''}</p>
+    <p role="status" className="m-0 text-[0.875rem] font-medium text-ink empty:hidden">{someoneElse ? 'The details above changed, so the rest was emptied. Fill it in for this person, and ask if they agree.' : ''}</p>
     <Field label="Email" htmlFor={id('email')} error={errors.email} errorId={`${id('email')}-error`}
       hint={emailHint(draft.email)} hintId={`${id('email')}-hint`}>
       <Input {...control('email', true)} type="email" inputMode="email" maxLength={254} autoComplete="off" value={draft.email} className="h-11" readOnly={busy}
         onChange={event => set({ email: event.target.value })} />
     </Field>
-    {otcFallback ? <p className="m-0 text-[14px] text-ink-2">No email? For over-the-counter items, pick No details.</p> : null}
+    {otcFallback ? <p className="m-0 text-[0.875rem] text-ink-2">No email? For over-the-counter items, pick No details.</p> : null}
     <div className="grid gap-4 @md:grid-cols-2">
       {DESK_FIELDS.filter(field => deskFieldShown(field, draft)).map(field => {
         const hint = DESK_HINTS[field]
@@ -1157,7 +1157,7 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
     </div>
     <div className="flex flex-col gap-1.5">
       {/* Pressed straight from a box, that one is left once this is ticked: what leaving it empties would move this away, or be ticked again. */}
-      <label htmlFor={id('consent')} className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px] text-ink" onMouseDown={event => event.preventDefault()}
+      <label htmlFor={id('consent')} className="flex min-h-11 cursor-pointer items-center gap-3 text-[0.9375rem] text-ink" onMouseDown={event => event.preventDefault()}
         onClick={event => { if (event.target === event.currentTarget) { event.preventDefault(); event.currentTarget.control?.click() } }}>
         <input id={id('consent')} type="checkbox" checked={draft.consent} className="size-5 shrink-0 accent-[var(--color-brand)]"
           aria-invalid={errors.consent ? true : undefined} aria-describedby={errors.consent ? `${id('consent')}-error` : undefined}
@@ -1193,10 +1193,10 @@ export function MadeHealthIdPanel({ idBase, made }: { readonly idBase: string; r
   const madeFor = made.registered ? 'Registered as' : 'Health ID for'
   return <div className="flex flex-col gap-4">
     <div className="flex flex-col items-start gap-2 rounded-xl bg-success-soft/60 px-5 py-4 ring-1 ring-inset ring-line">
-      <p id={`${idBase}-made`} tabIndex={-1} className="m-0 inline-flex max-w-full items-center gap-2 text-[15px] font-medium text-ink outline-none">
+      <p id={`${idBase}-made`} tabIndex={-1} className="m-0 inline-flex max-w-full items-center gap-2 text-[0.9375rem] font-medium text-ink outline-none">
         <CircleCheck className="size-5 shrink-0 text-success-ink" aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{madeFor} {made.name}</span></p>
-      <p className="m-0 text-[32px] leading-tight font-semibold tracking-[.06em] text-ink tabular [overflow-wrap:anywhere]">{made.hid}</p>
-      <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{made.email
+      <p className="m-0 text-[2rem] leading-tight font-semibold tracking-[.06em] text-ink tabular [overflow-wrap:anywhere]">{made.hid}</p>
+      <p className="m-0 text-[0.9375rem] text-ink-2 [overflow-wrap:anywhere]">{made.email
         ? <>Sent to {made.email}. They can sign in and see their records.</>
         : unsent.shown}</p>
       <Button icon={Printer} onClick={event => printReceipt(event.currentTarget, 'health-id', tell())}>Print slip</Button>
@@ -1205,12 +1205,12 @@ export function MadeHealthIdPanel({ idBase, made }: { readonly idBase: string; r
     <section data-receipt-print="health-id" aria-hidden="true" className="hidden print:block">
       <div className="flex flex-col gap-2 p-4 text-black">
         <PrintHeader facility={facility?.name} stacked />
-        <p className="m-0 text-[14px]">{madeFor}</p>
-        <p className="m-0 text-[18px] font-semibold">{made.name}</p>
-        <p className="m-0 text-[26px] font-semibold tracking-[.06em]">{made.hid}</p>
-        {made.email || unsent.slip ? <p className="m-0 text-[13px]">{made.email
+        <p className="m-0 text-[0.875rem]">{madeFor}</p>
+        <p className="m-0 text-[1.125rem] font-semibold">{made.name}</p>
+        <p className="m-0 text-[1.625rem] font-semibold tracking-[.06em]">{made.hid}</p>
+        {made.email || unsent.slip ? <p className="m-0 text-[0.8125rem]">{made.email
           ? `To sign in: open the email sent to ${made.email}, set a password, then sign in to Health ID with that email.` : unsent.slip}</p> : null}
-        <p className="m-0 text-[13px]">Show this Health ID at any facility so they can see your records.</p>
+        <p className="m-0 text-[0.8125rem]">Show this Health ID at any facility so they can see your records.</p>
       </div>
     </section>
   </div>

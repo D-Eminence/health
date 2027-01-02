@@ -25,7 +25,7 @@ function BlueMfaButton({ primary, className, type = 'button', ...rest }: { prima
 /** Today's authenticator steps (StaffMfaSteps), drawn as the rest of the redesign's provider sign-in is. */
 const BLUE_MFA_LOOK: StaffMfaLook = {
   headingAs: 'h1',
-  classNames: { step: 'staff-form staff-mfa', note: HINT, error: 'm-0 text-[13px] font-medium text-danger-ink', status: 'm-0 text-[13px] text-success-ink' },
+  classNames: { step: 'staff-form staff-mfa', note: HINT, error: 'm-0 text-[0.8125rem] font-medium text-danger-ink', status: 'm-0 text-[0.8125rem] text-success-ink' },
   Button: BlueMfaButton,
 }
 
@@ -137,7 +137,7 @@ export function BlueSignIn() {
           </div>
           <TurnstileChallenge onToken={setToken} resetKey={turnstileResetKey} />
           {/* The refusal below the human check, as on the classic page, with the way to check a clinician application when that is why. */}
-          {error ? <p className="m-0 text-[13px] font-medium text-danger-ink" role="alert">{error}</p> : null}
+          {error ? <p className="m-0 text-[0.8125rem] font-medium text-danger-ink" role="alert">{error}</p> : null}
           {error && noFacility && servesClinicianApplications() ? <p className={HINT}>Applied as a doctor or nurse? You can sign in
             once your application is approved. <PageLink path={CLINICIAN_STATUS_PATH}>Check your application</PageLink>.</p> : null}
           <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || (!!siteKey && !token)}>

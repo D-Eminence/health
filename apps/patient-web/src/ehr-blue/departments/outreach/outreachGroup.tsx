@@ -339,12 +339,12 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
                       <span className="font-semibold break-words">{entry.input.fullName}</span>
                       <Badge size="sm" tone={entry.state === 'refused' ? 'danger' : 'warn'}>{entry.state === 'refused' ? 'Not accepted' : 'Waiting to send'}</Badge>
                     </span>
-                    <span className="text-[13px] text-ink-3">Saved {dateText(entry.savedAt)}</span>
-                    {itsChecks ? <span className="text-[13px] text-ink-2">{entry.state === 'refused' ? CHECKS_NOT_SENT_REFUSED
+                    <span className="text-[0.8125rem] text-ink-3">Saved {dateText(entry.savedAt)}</span>
+                    {itsChecks ? <span className="text-[0.8125rem] text-ink-2">{entry.state === 'refused' ? CHECKS_NOT_SENT_REFUSED
                       : `Health checks: ${CHECKS_BADGE[itsChecks.state].label.toLowerCase()}`}</span> : null}
-                    {itsResults ? <span className="text-[13px] text-ink-2">{entry.state === 'refused' ? MORE_RESULTS_NOT_SENT_REFUSED : moreResultsText(itsResults)}</span> : null}
+                    {itsResults ? <span className="text-[0.8125rem] text-ink-2">{entry.state === 'refused' ? MORE_RESULTS_NOT_SENT_REFUSED : moreResultsText(itsResults)}</span> : null}
                     {entry.state === 'refused' ? <>
-                      <p role="alert" className="m-0 text-[13px] text-ink-2">{entry.refusal}</p>
+                      <p role="alert" className="m-0 text-[0.8125rem] text-ink-2">{entry.refusal}</p>
                       <span className="flex flex-wrap gap-2">
                         {itsChecks && onShowChecks ? <Button size="sm" onClick={() => onShowChecks(itsChecks)}>Show health checks</Button> : null}
                         {itsResults && showResults ? <Button size="sm" aria-expanded={isShown} onClick={() => setShown(isShown ? '' : entry.localCommandId)}>
@@ -377,17 +377,17 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
                     <span className="font-semibold break-words">{`${item.personName || 'Someone registered'}: health checks`}</span>
                     <Badge size="sm" tone={CHECKS_BADGE[item.state].tone}>{CHECKS_BADGE[item.state].label}</Badge>
                   </span>
-                  <span className="text-[13px] text-ink-3">Saved {dateText(item.savedAt)}</span>
+                  <span className="text-[0.8125rem] text-ink-3">Saved {dateText(item.savedAt)}</span>
                   {item.state === 'clash' ? <>
-                    <p className="m-0 text-[13px] text-ink-2">{checksClashText(item.personName)}</p>
+                    <p className="m-0 text-[0.8125rem] text-ink-2">{checksClashText(item.personName)}</p>
                     {offline || !onOpenChecks
-                      ? <p className="m-0 text-[13px] text-ink-2">Needs signal to check. Your typing stays on this device.</p>
-                      : canOpenChecks && !canOpenChecks(item) ? <p className="m-0 text-[13px] text-ink-2">{openFromListText(item.personName)}</p>
+                      ? <p className="m-0 text-[0.8125rem] text-ink-2">Needs signal to check. Your typing stays on this device.</p>
+                      : canOpenChecks && !canOpenChecks(item) ? <p className="m-0 text-[0.8125rem] text-ink-2">{openFromListText(item.personName)}</p>
                         : <Button size="sm" className="self-start" onClick={() => onOpenChecks(item)}>Open them</Button>}
                     {onShowChecks ? <Button size="sm" className="self-start" onClick={() => onShowChecks(item)}>Show health checks</Button> : null}
                   </> : null}
                   {item.state === 'refused' ? <>
-                    <p role="alert" className="m-0 text-[13px] text-ink-2">{item.refusal}</p>
+                    <p role="alert" className="m-0 text-[0.8125rem] text-ink-2">{item.refusal}</p>
                     <span className="flex flex-wrap gap-2">
                       {onShowChecks ? <Button size="sm" onClick={() => onShowChecks(item)}>Show health checks</Button> : null}
                       {onDiscardChecks ? <Button size="sm" onClick={() => onDiscardChecks(item.entryId)}>Remove from this device</Button> : null}
@@ -402,7 +402,7 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
               {sensitiveOwn.map(item => (
                 <li key={item.entryId} className="flex flex-col gap-1 py-2.5">
                   <span className="font-semibold break-words">{sensitiveWaitingText(item)}</span>
-                  <span className="text-[13px] text-ink-3">Saved {dateText(oldestTypedAt(item))}</span>
+                  <span className="text-[0.8125rem] text-ink-3">Saved {dateText(oldestTypedAt(item))}</span>
                 </li>
               ))}
             </ul>

@@ -244,20 +244,20 @@ function WorkItemDocumentsCard({ kind, facilityId, workItemId, patientId, canRea
     <div className="flex flex-col gap-4 p-5">
       {canRead && <>
         {listed.error && <DeptNotice tone="critical" role="alert">{listed.error}</DeptNotice>}
-        {listed.loading && listed.items === null && <p role="status" className="m-0 text-[14px] text-ink-3">Loading documents…</p>}
-        {listed.items !== null && items.length === 0 && <p className="m-0 text-[15px] text-ink-2">{said.empty}</p>}
+        {listed.loading && listed.items === null && <p role="status" className="m-0 text-[0.875rem] text-ink-3">Loading documents…</p>}
+        {listed.items !== null && items.length === 0 && <p className="m-0 text-[0.9375rem] text-ink-2">{said.empty}</p>}
         {items.length > 0 && <ul className="m-0 flex list-none flex-col divide-y divide-line p-0" aria-labelledby={titleId}>
           {items.map(document => {
             const type = documentTypeOf(document)
             const name = `${base}-${document.id}-name`
             return <li key={document.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
               <div className="flex min-w-0 flex-[1_1_14rem] flex-col items-start gap-0.5">
-                {type && <span className="text-[12px] font-semibold tracking-[.06em] text-ink-3 uppercase">{documentTypeLabel(type)}</span>}
-                <span id={name} className="text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{document.fileName}</span>
-                <span className="text-[13px] text-ink-3 tabular">{documentLine(document)}</span>
-                {document.status === 'initiated' && <span className="text-[13px] text-ink-3">Upload not completed. Only the person who
+                {type && <span className="text-[0.75rem] font-semibold tracking-[.06em] text-ink-3 uppercase">{documentTypeLabel(type)}</span>}
+                <span id={name} className="text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">{document.fileName}</span>
+                <span className="text-[0.8125rem] text-ink-3 tabular">{documentLine(document)}</span>
+                {document.status === 'initiated' && <span className="text-[0.8125rem] text-ink-3">Upload not completed. Only the person who
                   started it can finish it: attach the file again.</span>}
-                {sourceDeleted(document) && <span className="text-[13px] text-ink-3">{SOURCE_DELETED_WORDS}</span>}
+                {sourceDeleted(document) && <span className="text-[0.8125rem] text-ink-3">{SOURCE_DELETED_WORDS}</span>}
               </div>
               {/* Busy while its link is asked for, but never disabled: a disabled button would lose the focus it has. */}
               {document.scanStatus === 'clean' && document.status !== 'initiated' && !sourceDeleted(document) && <Button size="sm" icon={ExternalLink}
@@ -275,14 +275,14 @@ function WorkItemDocumentsCard({ kind, facilityId, workItemId, patientId, canRea
           <input id={fileId} name="document" type="file" accept=".pdf,.jpg,.jpeg,.png" required
             aria-invalid={error ? true : undefined} aria-describedby={error ? `${fileId}-error` : `${fileId}-hint`}
             onChange={() => setProblem(null)}
-            className="block w-full min-w-0 text-[14px] text-ink-2 file:mr-3 file:h-10 file:cursor-pointer file:rounded-md file:border-0 file:bg-surface file:px-4 file:text-sm file:font-medium file:text-ink file:ring-1 file:ring-line-strong file:ring-inset hover:file:bg-subtle" />
+            className="block w-full min-w-0 text-[0.875rem] text-ink-2 file:mr-3 file:h-10 file:cursor-pointer file:rounded-md file:border-0 file:bg-surface file:px-4 file:text-sm file:font-medium file:text-ink file:ring-1 file:ring-line-strong file:ring-inset hover:file:bg-subtle" />
         </Field>
         {attachError && <DeptNotice tone="critical" role="alert">{attachError}</DeptNotice>}
         {/* Busy while the file goes up, but never disabled: a disabled button would lose the focus it has. */}
         <Button id={submitId} type="submit" icon={busy ? undefined : Paperclip} aria-busy={busy || undefined} aria-disabled={busy || undefined}
           className="self-start">{busy ? 'Attaching…' : said.submit}</Button>
         {/* Mounted throughout, so what an attach says is announced. */}
-        <div role="status">{notice && <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink">
+        <div role="status">{notice && <p className="m-0 inline-flex items-center gap-2 text-[0.9375rem] font-medium text-success-ink">
           <Check className="size-4 shrink-0" aria-hidden />{notice}</p>}</div>
       </form>}
     </div>

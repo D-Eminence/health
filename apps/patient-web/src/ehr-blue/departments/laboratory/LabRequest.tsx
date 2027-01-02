@@ -90,7 +90,7 @@ function StageTrack({ stage }: { readonly stage: LabStage }) {
     {STAGES.map((step, index) => <li key={step} aria-current={index === at ? 'step' : undefined}
       className="flex min-w-[4.5rem] flex-1 basis-0 flex-col gap-1.5">
       <span aria-hidden="true" className={cx('h-1 rounded-full', index < at || stage === 'done' ? 'bg-success' : index === at ? 'bg-brand-fill' : 'bg-line-strong')} />
-      <span className={cx('break-words text-[12px] leading-tight font-medium', index === at ? 'text-ink' : 'text-ink-3')}>
+      <span className={cx('break-words text-[0.75rem] leading-tight font-medium', index === at ? 'text-ink' : 'text-ink-3')}>
         {index < at || stage === 'done' ? <Check className="mr-0.5 inline size-3" aria-hidden /> : null}{STAGE_LABEL[step]}
         <span className="sr-only">{index < at || stage === 'done' ? ', done' : index === at ? ', now' : ''}</span>
       </span>
@@ -385,7 +385,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   const canWithdraw = !route && !closed && permissions.includes(WITHDRAW_PERMISSION)
   // Without the name nobody can tell whose result it is, so a true one could be withdrawn.
   const withdrawButton = (execution: LabExecution) => !canWithdraw ? null : !subject.named
-    ? <p className="m-0 text-[14px] text-ink-2">The patient’s name isn’t shown, so this can’t be withdrawn here. Phone the {asked.doctor ? 'clinician' : 'clinical lead'} now.</p>
+    ? <p className="m-0 text-[0.875rem] text-ink-2">The patient’s name isn’t shown, so this can’t be withdrawn here. Phone the {asked.doctor ? 'clinician' : 'clinical lead'} now.</p>
     : <Button variant="ghost" icon={Ban} onClick={() => setWithdrawing(execution)}>Withdraw result<span className="sr-only">: {execution.test.name}</span></Button>
   /** The sample's number, with the tube where the request has several. */
   const sampleOf = (execution: LabExecution) => {
@@ -426,7 +426,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {walkInSays(row).filter(({ tone }) => tone !== 'neutral').map(({ text, tone }, at) => <Alert key={text} intent={tone === 'danger' ? 'error' : 'warning'} live={false}
       action={text === MAY_BE_SWAPPED ? <WhoseSampleLink requestId={walkIn!.requestId} from="Back to the test" />
         : at === 0 && call ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: call.about })}>{callWord(row!)}</Button> : undefined}>{text}</Alert>)}
-    <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink">
+    <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[0.9375rem] font-medium text-success-ink">
       <Check className="size-4" aria-hidden />{notice}</p> : null}</div>
     {refused ? <Alert intent="error">{refused}</Alert> : null}
     {/* No answer came and the record can't be read since, so the button it stood beside is gone: still said. */}
@@ -464,12 +464,12 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       <div className="flex flex-col gap-4 p-5">
         {labels.length > 0 ? notPrinted : null}
         {recordSaid}
-        {record.loading && !accession && accessionId ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
+        {record.loading && !accession && accessionId ? <p role="status" className="m-0 text-[0.875rem] text-ink-3">Loading…</p> : null}
         {/* On an ended order the alert above says why nothing can be recorded: the step would blame the role instead. */}
         {stage === 'collect' && !closed && !waitsForPayment && !(accessionId && !accession) ? <CollectStep {...step} item={item} accession={accession}
           defaultType={sampleGuess} onRegistered={value => setMade(value)} onListChanged={onListChanged} /> : null}
-        {stage === 'collect' && waitsForPayment ? <p className="m-0 text-[15px] text-ink-2">Take payment above, then collect the sample.</p> : null}
-        {closed && stage !== 'done' ? <p className="m-0 text-[15px] text-ink-2">Nothing more can be done on this order.</p> : null}
+        {stage === 'collect' && waitsForPayment ? <p className="m-0 text-[0.9375rem] text-ink-2">Take payment above, then collect the sample.</p> : null}
+        {closed && stage !== 'done' ? <p className="m-0 text-[0.9375rem] text-ink-2">Nothing more can be done on this order.</p> : null}
         {/* Results hidden (their read was refused or could not be checked): no step is offered on what can't be seen. A sample
             still waiting beside one taken keeps its step, since each sample is collected on its own. On an ended order no
             step is offered at any stage, as at Waiting for sample: Lab refuses every write on it (ORDER_ROUTE_CLOSED). */}
@@ -478,7 +478,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
             accessionId={accession.id} test={test} executions={bySpecimen(specimen.id)} executionsRead={record.executionsRead} />) : null}
         {stage === 'enter' && !record.hidden && !closed ? (permissions.includes('lab.result.enter')
           ? toEnter.map(execution => <ResultForm key={execution.id} {...formOf(execution)} execution={execution} result={null} facilityOnePerson={facilityOnePerson} />)
-          : <p className="m-0 text-[15px] text-ink-2">Waiting for someone who can enter results.</p>) : null}
+          : <p className="m-0 text-[0.9375rem] text-ink-2">Waiting for someone who can enter results.</p>) : null}
         {/* A result waiting to be checked can be corrected first (a new version, checked in its turn), as on today's page
             (Operations.tsx ExecutionCard): whoever spots a mistake before release fixes it instead of checking it. A
             correction of a released result says, above its check, that the clinician still sees the earlier one. On an ended
@@ -574,12 +574,12 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
 
     {others.length > 0 ? <Card>
       <CardHeader as="h2" title={others === siblings ? 'Also on this request' : 'Sent to the lab the same day'} />
-      {mixedUp ? <p className="m-0 px-5 pb-1 pt-4 text-[15px] font-medium text-ink">These may be wrong too. Check each one.</p> : null}
+      {mixedUp ? <p className="m-0 px-5 pb-1 pt-4 text-[0.9375rem] font-medium text-ink">These may be wrong too. Check each one.</p> : null}
       <ul className="m-0 list-none divide-y divide-line p-0">
         {others.map(other => <li key={other.id}>
           <Link to={`/provider/laboratory/work/${encodeURIComponent(other.id)}`} className="flex min-h-11 items-center justify-between gap-3 px-5 py-3 text-ink no-underline hover:bg-subtle">
-            <span className="text-[15px] font-medium">{other.testName ?? 'Lab test'}</span>
-            <span className="text-[13px] text-ink-3">{stageText(other)}</span>
+            <span className="text-[0.9375rem] font-medium">{other.testName ?? 'Lab test'}</span>
+            <span className="text-[0.8125rem] text-ink-3">{stageText(other)}</span>
           </Link>
         </li>)}
       </ul>

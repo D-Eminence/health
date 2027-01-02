@@ -156,7 +156,7 @@ function WithPaperNotes({ chart, facilityId, permissions }: {
   // "None imported from paper." is never said while still reading, nor when a read failed or stopped at a first page,
   // since a note may then be waiting unseen.
   const line = checking ? <></> : count > 0 ? (
-    <p className="m-0 text-[14px] text-ink-2">
+    <p className="m-0 text-[0.875rem] text-ink-2">
       {paperNotesWaitingText(count)}:{' '}
       {visits.map(({ encounter }, index) => (
         <span key={encounter.id}>
@@ -167,8 +167,8 @@ function WithPaperNotes({ chart, facilityId, permissions }: {
       ))}
       {after ? `. ${after}` : null}
     </p>
-  ) : failed ? <p className="m-0 text-[14px] text-ink-2">{PAPER_NOTES_UNCHECKED}</p>
-    : partial ? <p className="m-0 text-[14px] text-ink-2">{NONE_FOUND} {SOME_NOT_CHECKED}</p>
+  ) : failed ? <p className="m-0 text-[0.875rem] text-ink-2">{PAPER_NOTES_UNCHECKED}</p>
+    : partial ? <p className="m-0 text-[0.875rem] text-ink-2">{NONE_FOUND} {SOME_NOT_CHECKED}</p>
       : null
   return <PaperCards patientId={chart.patientId} facilityId={facilityId} permissions={permissions} waiting={line} />
 }

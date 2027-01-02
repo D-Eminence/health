@@ -152,7 +152,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
   if (!request.swap) return page(<>
     {requestBanner(details)}
     <Card><div className="flex flex-col gap-4 p-5">
-      <p id="lab-whose-settled" tabIndex={-1} className="m-0 text-[15px] text-ink outline-none">{request === opened ? 'There is nothing to settle here.'
+      <p id="lab-whose-settled" tabIndex={-1} className="m-0 text-[0.9375rem] text-ink outline-none">{request === opened ? 'There is nothing to settle here.'
         : `This was answered already, by a colleague or in an earlier try. ${NOT_NOW} The request shows how its tests stand.`}</p>
       {request !== opened && answer === 'yes' && others.length > 0 ? <OtherRequests id="lab-whose-not-held" title="Not held by what you chose" others={others} href={requestHref} link="Open the request">
         If the sample of {others.length === 1 ? 'this one' : 'one of these'} could be someone else’s, open the request and mark the sample as no good there.</OtherRequests> : null}
@@ -160,7 +160,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
     </div></Card>
   </>)
   const wrong = (at: Lacks) => problem?.at === at ? `lab-whose-${at}-wrong` : undefined
-  const lacking = (at: Lacks) => problem?.at === at ? <p id={wrong(at)} className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null
+  const lacking = (at: Lacks) => problem?.at === at ? <p id={wrong(at)} className="m-0 text-[0.875rem] font-medium text-danger-ink">{problem.text}</p> : null
   // How they know that it is theirs says nothing of what happened.
   const choose = (value: Answer, label: string) => <Choose id={`lab-whose-${value}`} name="lab-whose" on={answer === value} describedBy={wrong('answer')} onChoose={() => change(() => { setAnswer(value); setReason('') })}>{label}</Choose>
   const used = inUse(request), left = tests.filter(test => !test.ended)
@@ -177,7 +177,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
     <Card>
       <CardHeader as="h2" titleId="lab-whose-question" title={named ? 'Could a sample of this request be someone else’s?' : 'Could the sample in doubt be someone else’s?'} />
       <div className="flex flex-col gap-5 p-5">
-        {named ? null : <p id="lab-whose-about" className="m-0 text-[15px] text-ink-2">The one that was marked as no good, or whose result was withdrawn. Not one that was taken since.</p>}
+        {named ? null : <p id="lab-whose-about" className="m-0 text-[0.9375rem] text-ink-2">The one that was marked as no good, or whose result was withdrawn. Not one that was taken since.</p>}
         <fieldset aria-labelledby="lab-whose-question" aria-describedby={named ? undefined : 'lab-whose-about'} disabled={locked} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
           {lacking('answer')}
           {choose('no', 'No, it is theirs')}
@@ -186,12 +186,12 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
         {todo ? <>
           {why}
           <section aria-label="What to do" className="flex flex-col gap-3">
-            <p className="m-0 text-[15px] text-ink">{!named ? `${namesOf(sameTube)}: from the same tube. Mark that as no good first, or withdraw its result. Then answer here. The other request isn’t held until then: find it now, and mark its sample as no good too.`
+            <p className="m-0 text-[0.9375rem] text-ink">{!named ? `${namesOf(sameTube)}: from the same tube. Mark that as no good first, or withdraw its result. Then answer here. The other request isn’t held until then: find it now, and mark its sample as no good too.`
               : left.length === 0 ? 'Every test of this request has ended, so there is no new sample to take.'
                 : used.length === 0 ? 'Then a new sample is needed here. Take it, and nothing of the last one is used.'
                   : 'Then a new sample is needed here. Open each test, and mark its sample as no good: choose “Something else”, and write what happened. Where it has a result, withdraw that. A sample that was taken since can stay.'}</p>
-            {used.length > 0 && !MARKS_AND_WITHDRAWS.every(permission => permissions.includes(permission)) ? <p className="m-0 text-[14px] text-ink-2">What you can’t do yourself, a colleague in the laboratory can.</p> : null}
-            {named && left.length > 0 ? <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><p className="m-0 min-w-0 flex-[1_1_14rem] text-[15px] text-ink">Was the whole request made for somebody else? Then end it instead.</p><WrongPersonLink requestId={id} /></div> : null}
+            {used.length > 0 && !MARKS_AND_WITHDRAWS.every(permission => permissions.includes(permission)) ? <p className="m-0 text-[0.875rem] text-ink-2">What you can’t do yourself, a colleague in the laboratory can.</p> : null}
+            {named && left.length > 0 ? <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><p className="m-0 min-w-0 flex-[1_1_14rem] text-[0.9375rem] text-ink">Was the whole request made for somebody else? Then end it instead.</p><WrongPersonLink requestId={id} /></div> : null}
             {todo.length > 0 ? <div className="flex flex-wrap gap-2">{todo.map(test => <Button key={test.workItemId} iconRight={ArrowRight} to={workHref(test.workItemId)}>{test.testName}{named && test.sample && !test.takeAgain ? `, drawn ${formatDateTime(test.sample.collectedAt)}` : ''}</Button>)}
               {named ? null : <Button icon={Search} to={REQUESTS_HREF}>Find a request</Button>}</div> : null}
           </section>
@@ -199,7 +199,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
           {answer === 'yes' ? <fieldset disabled={locked} className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
             {lacking('others')}
             <PickRequests facilityId={facilityId} own={id} picked={others} onPick={picked => change(() => setOthers(picked))} problem={problem?.at === 'others' ? { id: wrong('others')!, text: problem.text } : null} />
-            <p className="m-0 text-[14px] text-ink-2">Nothing of a request you tick is given out either, until it is settled there too. Can’t find it? Leave this open.</p>
+            <p className="m-0 text-[0.875rem] text-ink-2">Nothing of a request you tick is given out either, until it is settled there too. Can’t find it? Leave this open.</p>
           </fieldset> : null}
           <form noValidate className="flex flex-col gap-5" onSubmit={event => void save(event)}>
             {answer ? <Field label={answer === 'no' ? 'How do you know?' : 'What happened?'} htmlFor="lab-whose-reason" error={problem?.at === 'reason' ? problem.text : undefined} errorId="lab-whose-reason-wrong">
@@ -228,9 +228,9 @@ function Samples({ request }: { readonly request: WalkInRequest }) {
       description={request.swap === 'asked' && drawn.every(({ bad }) => bad.length === 0) ? 'Where a new sample was taken since, only the new one is shown.' : undefined} />
     <ul aria-labelledby="lab-whose-samples" className="m-0 list-none divide-y divide-line p-0">
       {drawn.map(({ key, tube, tests: these, bad }) => { const { collectedAt, drawnBy } = these[0]!.sample!; return <li key={key} className="px-5 py-3">
-        <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{namesOf(these)}</p>
-        <p className="m-0 text-[14px] text-ink-2 [overflow-wrap:anywhere]">{[tube, `drawn ${formatDateTime(collectedAt)}${drawnBy ? ` by ${drawnBy}` : ''}`].filter(Boolean).join(' · ')}</p>
-        {bad.length > 0 ? <p className="m-0 text-[14px] text-ink-2 [overflow-wrap:anywhere]">Marked as no good{bad.length < these.length ? ` for ${namesOf(bad)}` : ''}.</p> : null}
+        <p className="m-0 text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">{namesOf(these)}</p>
+        <p className="m-0 text-[0.875rem] text-ink-2 [overflow-wrap:anywhere]">{[tube, `drawn ${formatDateTime(collectedAt)}${drawnBy ? ` by ${drawnBy}` : ''}`].filter(Boolean).join(' · ')}</p>
+        {bad.length > 0 ? <p className="m-0 text-[0.875rem] text-ink-2 [overflow-wrap:anywhere]">Marked as no good{bad.length < these.length ? ` for ${namesOf(bad)}` : ''}.</p> : null}
       </li> })}
     </ul>
   </Card>
@@ -241,10 +241,10 @@ function OtherRequests({ id, title, others, href, link, children }: {
   readonly id: string; readonly title: string; readonly others: readonly FoundRequest[]; readonly href: (requestId: string) => string; readonly link: string; readonly children: ReactNode
 }) {
   return <section aria-labelledby={id} className="flex flex-col gap-2">
-    <h3 id={id} className="m-0 text-[15px] font-semibold text-ink">{title}</h3>
-    <p className="m-0 text-[15px] text-ink-2">{children}</p>
+    <h3 id={id} className="m-0 text-[0.9375rem] font-semibold text-ink">{title}</h3>
+    <p className="m-0 text-[0.9375rem] text-ink-2">{children}</p>
     <ul className="m-0 flex list-none flex-col gap-2 p-0">{others.map(other => <li key={other.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg px-4 py-3 ring-1 ring-inset ring-line">
-      <span className="min-w-0 flex-[1_1_12rem] text-[15px] text-ink [overflow-wrap:anywhere]">{other.name} <span className="text-ink-2 tabular">· {other.number}</span></span>
+      <span className="min-w-0 flex-[1_1_12rem] text-[0.9375rem] text-ink [overflow-wrap:anywhere]">{other.name} <span className="text-ink-2 tabular">· {other.number}</span></span>
       <Button size="sm" iconRight={ArrowRight} to={href(other.id)}>{link}<span className="sr-only">: {other.name}, {other.number}</span></Button>
     </li>)}</ul>
   </section>

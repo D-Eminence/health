@@ -138,9 +138,9 @@ function useReportedHealth(chart: Chart): ReportedHealth | null {
 function ReportedByPatient({ reported }: { reported: ReportedHealth }) {
   if (reported.status === 'failed') {
     return <div className="border-t border-line px-4 py-2.5 text-sm text-ink">
-      <p className="m-0 text-[13px] font-semibold text-ink">Reported by the patient</p>
+      <p className="m-0 text-[0.8125rem] font-semibold text-ink">Reported by the patient</p>
       <p className="m-0">What the patient entered about their health could not be loaded.{' '}
-        <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-brand-ink underline underline-offset-2" onClick={reported.retry}>
+        <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[0.8125rem] font-medium text-brand-ink underline underline-offset-2" onClick={reported.retry}>
           Retry patient-reported health information
         </button>
       </p>
@@ -149,12 +149,12 @@ function ReportedByPatient({ reported }: { reported: ReportedHealth }) {
   const when = formatWhen(reported.updatedAt)
   return <section aria-labelledby="patient-reported-health-title" className="border-t border-line px-4 py-2.5">
     <div className="flex flex-wrap items-center gap-2">
-      <p id="patient-reported-health-title" className="m-0 text-[13px] font-semibold text-ink">Reported by the patient</p>
+      <p id="patient-reported-health-title" className="m-0 text-[0.8125rem] font-semibold text-ink">Reported by the patient</p>
       <Badge size="sm" tone="warn">Patient-reported</Badge>
     </div>
-    <p className="m-0 mt-1 text-[12px] text-ink-3">Entered by the patient in their Health ID portal, not clinically verified. It does not change this record.{when ? ` Last updated ${when}.` : ''}</p>
+    <p className="m-0 mt-1 text-[0.75rem] text-ink-3">Entered by the patient in their Health ID portal, not clinically verified. It does not change this record.{when ? ` Last updated ${when}.` : ''}</p>
     <dl className="m-0 mt-2 flex flex-col gap-1.5">{reported.rows.map(row => <div key={row.label}>
-      <dt className="text-[12px] text-ink-3">{row.label}</dt>
+      <dt className="text-[0.75rem] text-ink-3">{row.label}</dt>
       <dd className="m-0 text-sm break-words whitespace-pre-line text-ink">{row.value}</dd>
     </div>)}</dl>
   </section>
@@ -277,20 +277,20 @@ function PatientRecord({ chart, onClosed }: { chart: Chart; onClosed: () => void
             <IconChip icon={emergency ? Siren : ShieldCheck} tone={emergency ? 'danger' : 'success'} size="sm" />
             <div className="min-w-0 flex-1">
               <p className="m-0 text-sm font-semibold text-ink">{emergency ? 'Emergency access' : 'You have access'}</p>
-              {expires ? <p className="m-0 text-[12px] text-ink-3">Until {formatWhen(expires)}</p> : null}
+              {expires ? <p className="m-0 text-[0.75rem] text-ink-3">Until {formatWhen(expires)}</p> : null}
               {/* Direct care from the patient's own OK (an approved request, their Access PIN, or a share they made to this staff
                   member here; owner, 5 Nov 2026) also covers bringing in paper records while it lasts. Whichever it is, the open
                   record's grant is what Identity answers for, so the line asks nothing about how access came: adults only, to a
                   role that brings them in (one that starts readings: the front desk, nurses and clinicians since hid-system
                   0136, and doctors again since 0150), once the grant is known to allow adding to the record (canWrite: never emergency, never
                   while the check is still answering). */}
-              {chart.canWrite && scanAccess(permissions).startsReadings && isAdult(facts.dateOfBirth) ? <p className="m-0 mt-1 text-[12px] text-ink-3">{STAFF_ACCESS_COVERS_PAPER}</p> : null}
+              {chart.canWrite && scanAccess(permissions).startsReadings && isAdult(facts.dateOfBirth) ? <p className="m-0 mt-1 text-[0.75rem] text-ink-3">{STAFF_ACCESS_COVERS_PAPER}</p> : null}
             </div>
           </div>
           {/* What the patient entered in their Health ID portal: labelled as theirs, not a clinical finding. */}
           {reported ? <ReportedByPatient reported={reported} /> : null}
           {grantId ? <div className="border-t border-line px-4 py-2.5">
-            {closeUnavailable ? <p id="close-grant-unavailable" className="m-0 mb-1.5 text-[12px] text-ink-3">{closeUnavailable}</p> : null}
+            {closeUnavailable ? <p id="close-grant-unavailable" className="m-0 mb-1.5 text-[0.75rem] text-ink-3">{closeUnavailable}</p> : null}
             {/* Today's Close my grant (Patients.tsx:252). Busy (aria-busy), it stays focusable (aria-disabled, not disabled),
                 as today's: a refused close leaves focus on it, and a second press sends nothing. */}
             <Button variant="danger" size="sm" icon={LogOut} disabled={closeUnavailable !== null} aria-describedby={closeUnavailable ? 'close-grant-unavailable' : undefined}
@@ -315,7 +315,7 @@ function PatientRecord({ chart, onClosed }: { chart: Chart; onClosed: () => void
 
         {!emergency ? <Card>
           <CardHeader as="h2" title="Next steps" icon={ListChecks} iconTone="brand" />
-          {product !== 'ehr' && noSteps ? <p className="m-0 px-5 py-4 text-[13px] text-ink-3">{ON_HOSPITAL_EHR}</p> : null}
+          {product !== 'ehr' && noSteps ? <p className="m-0 px-5 py-4 text-[0.8125rem] text-ink-3">{ON_HOSPITAL_EHR}</p> : null}
           <ul className="m-0 list-none divide-y divide-line p-0">
             {showStart ? <li><ListRow onClick={() => navigate(href.to('consult', 'new'), { state: fromPatient(href('open')) })} leading={<IconChip size="sm" icon={Stethoscope} />} title="Start a consultation" subtitle="Notes, diagnoses and orders in one place" trailing={<ChevronRight className="size-4 text-ink-3" aria-hidden />} /></li> : null}
             {showVitals ? <li><ListRow onClick={() => navigate(href.to('triage', 'new'), { state: fromPatient(href('open')) })} leading={<IconChip size="sm" icon={Activity} />} title="Record vitals" subtitle="Blood pressure, temperature, pulse, oxygen" trailing={<ChevronRight className="size-4 text-ink-3" aria-hidden />} /></li> : null}
@@ -336,18 +336,18 @@ function PatientRecord({ chart, onClosed }: { chart: Chart; onClosed: () => void
             <IconChip size="sm" icon={KeyRound} />
             <div className="min-w-0">
               <p className="m-0 text-sm font-medium text-ink">{ASK_FOR_HEALTH_ID}</p>
-              {chart.patient.healthIdLast4 ? <p className="m-0 mt-0.5 text-[13px] text-ink-3">{`Their Health ID ends in ${maskedHealthId(chart.patient.healthIdLast4)}.`}</p> : null}
+              {chart.patient.healthIdLast4 ? <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-3">{`Their Health ID ends in ${maskedHealthId(chart.patient.healthIdLast4)}.`}</p> : null}
             </div>
           </div> : <ul className="m-0 list-none divide-y divide-line p-0">
             <li>
               <ListRow onClick={() => accessStep('pin')} disabled={pinUnavailable !== null} describedBy={pinUnavailable ? 'pin-step-unavailable' : undefined}
                 leading={<IconChip size="sm" icon={KeyRound} />} title="Use their Access PIN" subtitle="If they’re with you and have set one." trailing={<ChevronRight className="size-4 text-ink-3" aria-hidden />} />
-              {pinUnavailable ? <p id="pin-step-unavailable" className="m-0 px-5 pb-3 text-[12px] text-ink-3">{pinUnavailable}</p> : null}
+              {pinUnavailable ? <p id="pin-step-unavailable" className="m-0 px-5 pb-3 text-[0.75rem] text-ink-3">{pinUnavailable}</p> : null}
             </li>
             <li>
               <ListRow onClick={() => accessStep('request')} disabled={requestUnavailable !== null} describedBy={requestUnavailable ? 'request-step-unavailable' : undefined}
                 leading={<IconChip size="sm" icon={Send} />} title="Ask the patient" subtitle="They approve on their phone. You’re told the moment they do." trailing={<ChevronRight className="size-4 text-ink-3" aria-hidden />} />
-              {requestUnavailable ? <p id="request-step-unavailable" className="m-0 px-5 pb-3 text-[12px] text-ink-3">{requestUnavailable}</p> : null}
+              {requestUnavailable ? <p id="request-step-unavailable" className="m-0 px-5 pb-3 text-[0.75rem] text-ink-3">{requestUnavailable}</p> : null}
             </li>
           </ul>}
         </Card>}
@@ -484,7 +484,7 @@ function EncounterHistory({ chart, canStart }: { chart: Chart; canStart: boolean
         aria-busy={busy === 'refresh' || undefined} onClick={() => void refresh()}>{busy === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button> : undefined} />
     {state === null ? <LoadingRows rows={2} label="Loading visits" />
       : 'error' in state ? <div className="p-5"><Alert intent="error" title="Couldn’t load visits">{state.error}</Alert></div>
-      : state.items.length === 0 ? <p className="m-0 px-5 py-5 text-[13px] text-ink-3">No visits at this facility yet.{canStart ? ' Start a consultation to begin one.' : ''}</p>
+      : state.items.length === 0 ? <p className="m-0 px-5 py-5 text-[0.8125rem] text-ink-3">No visits at this facility yet.{canStart ? ' Start a consultation to begin one.' : ''}</p>
       : <>
         <ul ref={list} className="m-0 list-none divide-y divide-line p-0">{state.items.map(item => <li key={item.id}>
           <ListRow onClick={() => navigate(href.to('consult', item.id), { state: fromPatient(href('open')) })} leading={<IconChip size="sm" icon={Stethoscope} />} title={consultationLabel(item)}

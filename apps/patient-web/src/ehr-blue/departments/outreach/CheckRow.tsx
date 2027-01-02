@@ -65,8 +65,8 @@ export function CheckRow({ id, title, summary, done, open, onToggle, needsChecki
           className="-mx-2 flex min-h-12 w-[calc(100%+1rem)] cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2 py-1.5 text-left hover:bg-subtle focus-visible:outline-2 focus-visible:outline-[var(--focus-ring-color)]">
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span id={id} className="text-title-3 text-ink">{title}</span>
-            <span className={cx(long && 'line-clamp-2', 'text-[13px] leading-snug font-normal break-words', done ? 'text-ink-2' : 'text-ink-3')}>{summary}</span>
-            {tag ? <span className="text-[13px] font-medium text-brand-ink">{tag}</span> : null}
+            <span className={cx(long && 'line-clamp-2', 'text-[0.8125rem] leading-snug font-normal break-words', done ? 'text-ink-2' : 'text-ink-3')}>{summary}</span>
+            {tag ? <span className="text-[0.8125rem] font-medium text-brand-ink">{tag}</span> : null}
           </span>
           {needsChecking && !open ? <Badge size="sm" tone="danger">{ROW_NEEDS_CHECKING}</Badge> : null}
           <ChevronDown className={cx('size-5 shrink-0 text-ink-3 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />

@@ -282,7 +282,7 @@ export function BreakGlassCard() {
           {ackError ? <p id={ackErrorId} className="m-0 text-xs font-medium text-danger-ink">{ackError}</p> : null}
         </div>
         {error ? <Alert intent="error" title="Couldn’t open emergency access">{error}</Alert> : null}
-        {unavailable ? <p id={unavailableId} className="m-0 text-[13px] text-ink-3">{unavailable}</p> : null}
+        {unavailable ? <p id={unavailableId} className="m-0 text-[0.8125rem] text-ink-3">{unavailable}</p> : null}
         {offersOpen ? <FormActions sticky={false}>
           {/* Busy, it stays focusable (aria-disabled, not disabled): focus is not lost while the request runs, and a second
               press sends nothing (submit returns while one is on its way). Found by name, it is off until the one card is

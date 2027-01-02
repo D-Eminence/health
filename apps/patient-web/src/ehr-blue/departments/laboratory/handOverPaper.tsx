@@ -39,14 +39,14 @@ export function HandOverPaper({ content }: { readonly content: HandOverContent }
   const born = person.dateOfBirth ? `Born ${formatDate(person.dateOfBirth)}${baby ? ` (${baby})` : ''}` : person.age ? ageText(person.age) : null
   // Said once where all of them are of one sample, else with each.
   const samples = results.map(({ sample }) => sampleText(sample, content)), one = samples.every(text => text === samples[0]) ? samples[0] : ''
-  return <div className="flex flex-col gap-3 p-4 text-[13px] text-black [overflow-wrap:anywhere]">
-    {(content.top ?? []).map(line => <p key={line} className="m-0 text-[20px] leading-tight font-bold">{line}</p>)}
+  return <div className="flex flex-col gap-3 p-4 text-[0.8125rem] text-black [overflow-wrap:anywhere]">
+    {(content.top ?? []).map(line => <p key={line} className="m-0 text-[1.25rem] leading-tight font-bold">{line}</p>)}
     <div>
       <PrintHeader facility={laboratory.name} />
       <p className="m-0">Laboratory result{laboratory.phone ? ` · Phone ${formatPhone(laboratory.phone)}` : ''}</p>
     </div>
     <div>
-      <p className="m-0 text-[15px] font-semibold">{person.name}</p>
+      <p className="m-0 text-[0.9375rem] font-semibold">{person.name}</p>
       <p className="m-0">{[born, sexWord(person.sex)].filter(Boolean).join(' · ')}</p>
       <p className="m-0">Request {request.number} · Asked for {formatDateTime(request.takenAt)}</p>
       {request.doctor ? <p className="m-0">Doctor: {request.doctor}</p> : null}

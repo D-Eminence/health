@@ -24,11 +24,11 @@ export function HandOvers({ facilityId, request, onReread }: { readonly facility
   if (all.length === 0) return null
   return <Card aria-labelledby="lab-handed-over">
     <CardHeader as="h2" titleId="lab-handed-over" title="Handed over" />
-    <div id="lab-handed-said" tabIndex={-1} role="status" className="outline-none">{written ? <p className="m-0 px-5 pt-4 text-[15px] font-medium text-ink">{written}</p> : null}</div>
+    <div id="lab-handed-said" tabIndex={-1} role="status" className="outline-none">{written ? <p className="m-0 px-5 pt-4 text-[0.9375rem] font-medium text-ink">{written}</p> : null}</div>
     <ul aria-labelledby="lab-handed-over" className="m-0 list-none divide-y divide-line p-0">
       {all.map(of => <li key={of.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
-        <div className="min-w-0 flex-[1_1_14rem] text-[14px] text-ink-2">
-          <p className="m-0 text-[15px] font-medium text-ink">{handedText(of)}</p>
+        <div className="min-w-0 flex-[1_1_14rem] text-[0.875rem] text-ink-2">
+          <p className="m-0 text-[0.9375rem] font-medium text-ink">{handedText(of)}</p>
           {many ? <p className="m-0 [overflow-wrap:anywhere]">{of.testNames.join(', ')}</p> : null}
           <p className="m-0 [overflow-wrap:anywhere]">{formatDateTime(of.at)}{of.by ? `, by ${of.by}` : ''}{of.typedLater ? `. Written down ${formatDateTime(of.recordedAt)}` : ''}</p>
           {of.wrongAddress ? <p className="m-0 font-medium text-danger-ink">{wrongText(of)}. Written down {formatDateTime(of.wrongAddress.at)}.</p> : null}

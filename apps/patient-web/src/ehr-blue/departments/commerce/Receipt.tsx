@@ -78,14 +78,14 @@ export function Receipt({ bill, receipt, facilityName, hmos = [], footer, onDone
           {facility ? <p className="m-0 text-title-3 text-ink print:hidden">{facility}</p> : null}
           {receipt?.facility.address ? <p className="m-0 text-caption text-ink-3">{receipt.facility.address}</p> : null}
           {receipt?.facility.phone ? <p className="m-0 text-caption text-ink-3">{formatPhone(receipt.facility.phone)}</p> : null}
-          <p className="m-0 mt-2 text-[13px] font-semibold tracking-[.06em] text-ink-2 uppercase">{number ? 'Receipt' : 'Bill'}</p>
+          <p className="m-0 mt-2 text-[0.8125rem] font-semibold tracking-[.06em] text-ink-2 uppercase">{number ? 'Receipt' : 'Bill'}</p>
           <p className="m-0 text-title-2 text-ink tabular">{number ?? shown.number}</p>
           <p className="m-0 text-caption text-ink-3">{when(issuedAt)}{number ? ` · Bill ${shown.number}` : ''} · {SOURCE_LABEL[shown.source] ?? 'Bill'}</p>
           {paperNumber ? <p className="m-0 text-caption text-ink-2">Paper receipt {paperNumber}</p> : null}
-          {cancelled ? <p className="m-0 mt-1 rounded-md px-2 py-0.5 text-[13px] font-semibold tracking-[.06em] text-danger-ink uppercase ring-1 ring-inset ring-danger/40">Cancelled</p> : null}
+          {cancelled ? <p className="m-0 mt-1 rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold tracking-[.06em] text-danger-ink uppercase ring-1 ring-inset ring-danger/40">Cancelled</p> : null}
         </header>
 
-        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t border-line pt-3 text-[13px]">
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t border-line pt-3 text-[0.8125rem]">
           <dt className="text-ink-3">Patient</dt>
           <dd className="m-0 min-w-0 text-right text-ink [overflow-wrap:anywhere]">{billName(shown)}</dd>
           {/* The last four characters only: a receipt never prints a whole Health ID. */}
@@ -117,10 +117,10 @@ export function Receipt({ bill, receipt, facilityName, hmos = [], footer, onDone
           <Badge size="sm" tone={settled ? 'success' : refunded ? 'neutral' : shown.status === 'deferred' || onlyWaiting(shown) ? 'info' : 'warn'} icon={settled ? CircleCheck : onlyWaiting(shown) ? Hourglass : undefined}>
             {word}
           </Badge>
-          {over && moneyGivenBack(shown) ? <p className="m-0 text-[13px] text-ink-2">The money was given back.</p> : null}
+          {over && moneyGivenBack(shown) ? <p className="m-0 text-[0.8125rem] text-ink-2">The money was given back.</p> : null}
           {takenBy ? <p className="m-0 text-caption text-ink-3">{unconfirmed ? 'Recorded' : 'Received'} by {takenBy}</p> : null}
           {closing ? <p className="m-0 text-caption text-ink-3">{closing}</p> : null}
-          <p className="m-0 text-[11px] text-ink-3">Made with Health ID</p>
+          <p className="m-0 text-[0.6875rem] text-ink-3">Made with Health ID</p>
         </div>
       </section>
 

@@ -331,9 +331,9 @@ function Wristband({ made }: { readonly made: UnknownPatientMade }) {
       <section data-receipt-print="health-id" aria-hidden="true" className="hidden print:block">
         <div className="flex flex-col gap-2 p-4 text-black">
           <PrintHeader facility={facility?.name} stacked />
-          <p className="m-0 text-[18px] font-semibold">Unknown patient {made.label}</p>
-          <p className="m-0 text-[14px]">Health ID</p>
-          <p className="m-0 text-[26px] font-semibold tracking-[.06em]">{made.hid}</p>
+          <p className="m-0 text-[1.125rem] font-semibold">Unknown patient {made.label}</p>
+          <p className="m-0 text-[0.875rem]">Health ID</p>
+          <p className="m-0 text-[1.625rem] font-semibold tracking-[.06em]">{made.hid}</p>
         </div>
       </section>
     </DeptSection>

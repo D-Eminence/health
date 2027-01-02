@@ -200,11 +200,11 @@ function TestPicker({ query, onQuery, read, searching: typing, notAName, form: {
     </div>
     {missing.tests ? <p id={`${SEARCH_ID}-error`} className="m-0 text-xs font-medium text-danger-ink">{missing.tests}</p> : null}
     <div role="status" className="sr-only">{notAName ? ITEM_SEARCH_REFUSED : searching ? 'Searching' : `${list.length} found`}</div>
-    {notAName ? <p className="m-0 text-[14px] text-ink-2">{ITEM_SEARCH_REFUSED}</p> : null}
+    {notAName ? <p className="m-0 text-[0.875rem] text-ink-2">{ITEM_SEARCH_REFUSED}</p> : null}
     {read.status === 'error' && !notAName ? <Alert intent="error" title="Couldn’t load the tests" action={<Button size="sm" onClick={read.reload}>Try again</Button>}>{read.error}</Alert> : null}
-    {searching && list.length === 0 ? <p className="m-0 text-[14px] text-ink-3">Loading the tests…</p> : null}
+    {searching && list.length === 0 ? <p className="m-0 text-[0.875rem] text-ink-3">Loading the tests…</p> : null}
     {read.status === 'ready' && !searching && list.length === 0
-      ? <p className="m-0 text-[14px] text-ink-2">{query.trim() ? `No tests match “${query.trim()}”. Check the spelling.` : 'No tests on the price list yet. Add them under Tests & prices.'}</p> : null}
+      ? <p className="m-0 text-[0.875rem] text-ink-2">{query.trim() ? `No tests match “${query.trim()}”. Check the spelling.` : 'No tests on the price list yet. Add them under Tests & prices.'}</p> : null}
     {list.length > 0 ? <ul aria-label="Lab tests" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3 p-0">
       {list.map(test => {
         const added = draft.tests.some(chosen => chosen.catalogueItemId === test.catalogueItemId)
@@ -216,16 +216,16 @@ function TestPicker({ query, onQuery, read, searching: typing, notAName, form: {
             className={cx('flex min-h-16 w-full flex-wrap items-start gap-3 rounded-2xl border-0 bg-surface p-3 text-left ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
               added ? 'cursor-pointer ring-2 ring-brand' : test.counterAllowed ? 'cursor-pointer ring-line hover:bg-subtle' : 'cursor-not-allowed bg-subtle ring-line')}>
             <span className="flex min-w-0 flex-[1_1_8rem] flex-col gap-0.5">
-              <span className={cx('text-[16px] font-semibold leading-snug break-words', test.counterAllowed ? 'text-ink' : 'text-ink-2')}>{test.name}</span>
-              <span className="text-[15px] text-ink-2 tabular">{naira(test.cashKobo)}</span>
-              {note ? <span className="text-[13px] text-ink-2">{note}</span> : null}
+              <span className={cx('text-[1rem] font-semibold leading-snug break-words', test.counterAllowed ? 'text-ink' : 'text-ink-2')}>{test.name}</span>
+              <span className="text-[0.9375rem] text-ink-2 tabular">{naira(test.cashKobo)}</span>
+              {note ? <span className="text-[0.8125rem] text-ink-2">{note}</span> : null}
             </span>
             {added ? <Badge size="sm" tone="brand" icon={Check}>Added</Badge> : test.counterAllowed ? <Plus className="mt-1 size-5 shrink-0 text-ink-3" aria-hidden /> : null}
           </button>
         </li>
       })}
     </ul> : null}
-    {read.data?.nextPage && !notAName ? <p className="m-0 text-[14px] text-ink-2">There are more tests. Type part of the name to find them.</p> : null}
+    {read.data?.nextPage && !notAName ? <p className="m-0 text-[0.875rem] text-ink-2">There are more tests. Type part of the name to find them.</p> : null}
   </div>
 }
 
@@ -233,21 +233,21 @@ function ChosenTests({ form: { draft, missing, set }, total, onRemoved }: { read
   return <>
     {draft.tests.length > 0 ? <ul aria-label="Tests asked for" className="m-0 flex list-none flex-col divide-y divide-line p-0">
       {draft.tests.map(test => <li key={test.catalogueItemId} className="flex items-center justify-between gap-3 py-2">
-        <span className="min-w-0"><span className="text-[15px] font-medium text-ink">{test.name}</span>
-          {test.fastingMatters ? <span className="block text-[13px] text-ink-2">Ask if they have eaten.</span> : null}</span>
+        <span className="min-w-0"><span className="text-[0.9375rem] font-medium text-ink">{test.name}</span>
+          {test.fastingMatters ? <span className="block text-[0.8125rem] text-ink-2">Ask if they have eaten.</span> : null}</span>
         <span className="flex items-center gap-1">
-          <span className="text-[15px] text-ink tabular">{naira(test.cashKobo)}</span>
+          <span className="text-[0.9375rem] text-ink tabular">{naira(test.cashKobo)}</span>
           <Button variant="danger" icon={Trash2} aria-label={`Remove ${test.name}`} className="!px-0 w-11"
             onClick={() => { set({ tests: draft.tests.filter(chosen => chosen.catalogueItemId !== test.catalogueItemId) }); onRemoved() }} />
         </span>
       </li>)}
     </ul> : null}
     <div className="flex items-baseline justify-between gap-3 border-t border-line pt-3">
-      <span className="text-[15px] text-ink-2">Total</span>
-      <span className="text-[24px] font-semibold text-ink tabular" aria-live="polite">{naira(total)}</span>
+      <span className="text-[0.9375rem] text-ink-2">Total</span>
+      <span className="text-[1.5rem] font-semibold text-ink tabular" aria-live="polite">{naira(total)}</span>
     </div>
     {draft.tests.length > 0 ? <div>
-      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px] text-ink">
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[0.9375rem] text-ink">
         <input id={idOf('testedHere')} type="checkbox" checked={draft.testedHere} className="size-5 shrink-0 accent-[var(--color-brand)]"
           aria-invalid={missing.testedHere ? true : undefined} aria-describedby={missing.testedHere ? `${idOf('testedHere')}-error` : undefined}
           onChange={event => set({ testedHere: event.target.checked })} />
@@ -256,7 +256,7 @@ function ChosenTests({ form: { draft, missing, set }, total, onRemoved }: { read
       {missing.testedHere ? <p id={`${idOf('testedHere')}-error`} className="m-0 text-xs font-medium text-danger-ink">{missing.testedHere}</p> : null}
     </div> : null}
     <div className="flex flex-col gap-1.5">
-      <span className="text-[13px] font-medium text-ink-2">Priority</span>
+      <span className="text-[0.8125rem] font-medium text-ink-2">Priority</span>
       <Segmented ariaLabel="Priority" value={draft.priority} onChange={priority => set({ priority })} className="self-start"
         options={[{ value: 'routine', label: 'Routine' }, { value: 'urgent', label: 'Urgent' }]} />
     </div>
@@ -315,22 +315,22 @@ function Made({ facilityId, facilityName, permissions, made: { answer, request: 
         <Button variant={paying ? 'soft' : 'primary'} icon={Printer} className="self-start"
           onClick={() => print('request', <RequestSlip facility={facilityName} made={answer} request={sent} />)}>Print the slip</Button>
         {notPrinted}
-        <p className="m-0 text-[14px] text-ink-2">They sign the laboratory’s part, which stays here, and take the other part home. No printer? Write <span className="whitespace-nowrap">{request.number}</span> on a paper slip and let them sign that.</p>
-        {sent.patient.phone ? <p className="m-0 text-[14px] text-ink-2">The laboratory calls {formatPhone(sent.patient.phone)} about the result.</p> : null}
+        <p className="m-0 text-[0.875rem] text-ink-2">They sign the laboratory’s part, which stays here, and take the other part home. No printer? Write <span className="whitespace-nowrap">{request.number}</span> on a paper slip and let them sign that.</p>
+        {sent.patient.phone ? <p className="m-0 text-[0.875rem] text-ink-2">The laboratory calls {formatPhone(sent.patient.phone)} about the result.</p> : null}
       </div>
     </Card>
     {!paying ? null : settings.data ? <PaymentStep facilityId={facilityId} summary={bill} settings={settings.data} permissions={permissions} subject={banner} verb="take the sample"
       headingId="lab-new-pay" onBill={next => setBill(summaryOf(next))} onCleared={summary => { setCleared(summary); focus('lab-new-next') }} onLater={later} />
       : settings.status === 'error' ? <Alert intent="error" title="Couldn’t load the payment setup" action={<div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={settings.reload}>Try again</Button><Button size="sm" onClick={later}>Pay later</Button></div>}>{settings.error}</Alert>
-        : <p role="status" className="m-0 text-[14px] text-ink-3">Loading the payment…</p>}
+        : <p role="status" className="m-0 text-[0.875rem] text-ink-3">Loading the payment…</p>}
     {cleared ? <PaidLine summary={cleared} /> : null}
     {!paying ? <Card>
       <div className="flex flex-col items-center gap-3 px-5 py-8 text-center">
         <span className="inline-flex size-14 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>
         <h2 id="lab-new-next" tabIndex={-1} className="m-0 text-title-1 text-ink outline-none">Next: take the sample</h2>
         <p className="m-0 text-body text-ink-2"><span className="whitespace-nowrap">{request.number}</span> is in the work list, waiting for the sample.{cleared ? '' : ` ${owed(bill)} This doesn’t hold the sample or the result.`}</p>
-        {!cleared && lookedFor ? <p className="m-0 text-[14px] font-medium text-warn-ink">We don’t know yet if the last payment was saved. Don’t take the money again before the bill is checked.</p> : null}
+        {!cleared && lookedFor ? <p className="m-0 text-[0.875rem] font-medium text-warn-ink">We don’t know yet if the last payment was saved. Don’t take the money again before the bill is checked.</p> : null}
         <div className="mt-2 flex w-full max-w-sm flex-col gap-2">
           <Button block icon={Plus} onClick={onAgain}>New request</Button>
           <Button variant={first ? 'secondary' : 'primary'} size={first ? 'md' : 'lg'} block iconRight={first ? undefined : ArrowRight} to={`${WORK}?stage=collect`}>Open work list</Button>

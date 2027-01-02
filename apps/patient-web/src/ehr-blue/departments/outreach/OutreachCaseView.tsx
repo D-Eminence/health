@@ -342,7 +342,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
     <PersonPage name={caseName(item)} about={personAbout(item)} actions={<Button icon={Printer} onClick={() => printSlip(slipAbove)}>Print slip</Button>} onBack={back} backLabel={backLabel}
       held={held} onNext={next && (() => nextRef.current?.())}>
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
+        <div className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-ink-2">
           <Badge tone={linked || (pending && healthIdMade) ? 'success' : caseTone(item.status)}>
             {linked ? 'Linked' : pending && healthIdMade ? HAS_HEALTH_ID : statusLabel(item.status)}</Badge>
           {next ? null : <span>{ageText(item)} · {sexText(item)}</span>}

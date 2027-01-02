@@ -17,7 +17,7 @@ export function NotSwitchedOn({ message = NOT_SWITCHED_ON, compact = false, clas
 }) {
   return (
     <p role="status" className={cx('m-0 flex items-start gap-2.5 rounded-lg bg-subtle text-ink-2 ring-1 ring-inset ring-line',
-      compact ? 'px-3 py-2 text-[13px]' : 'px-4 py-3.5 text-sm', className)}>
+      compact ? 'px-3 py-2 text-[0.8125rem]' : 'px-4 py-3.5 text-sm', className)}>
       <Info className={cx('shrink-0 text-ink-3', compact ? 'mt-px size-4' : 'mt-0.5 size-[18px]')} aria-hidden />
       <span>{message}</span>
     </p>

@@ -110,12 +110,12 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
         : <>Nothing more can be entered on this sample{tests.length === 1 ? <> for <strong>{tests[0]!.testName}</strong></> : null}. A new one is needed. It costs nothing extra.</>}
       confirmLabel="Mark as no good" onConfirm={() => void save()}>
       {also ? null : <fieldset aria-describedby={problem?.at === 'reason' ? `${id}-wrong` : undefined} className="m-0 flex min-w-0 flex-col border-0 p-0">
-        <legend className="mb-2 p-0 text-[15px] font-semibold text-ink">Why can’t it be used?</legend>
-        {problem?.at === 'reason' ? <p id={`${id}-wrong`} className="m-0 mb-2 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null}
+        <legend className="mb-2 p-0 text-[0.9375rem] font-semibold text-ink">Why can’t it be used?</legend>
+        {problem?.at === 'reason' ? <p id={`${id}-wrong`} className="m-0 mb-2 text-[0.875rem] font-medium text-danger-ink">{problem.text}</p> : null}
         {REASONS.map(({ value, label }) => <label key={value} htmlFor={`${id}-${value}`} className={cx('flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3', reason === value && 'bg-subtle')}>
           <input id={`${id}-${value}`} type="radio" name={`${id}-why`} checked={reason === value} aria-describedby={problem?.at === 'reason' ? `${id}-wrong` : undefined}
             onChange={() => { setReason(value); setProblem(null) }} className="m-0 size-5 shrink-0 cursor-pointer accent-[var(--color-brand)]" />
-          <span className="text-[15px] text-ink">{label}</span>
+          <span className="text-[0.9375rem] text-ink">{label}</span>
         </label>)}
       </fieldset>}
       {!also && reason === 'other' ? <Field label="What is wrong with it?" htmlFor={`${id}-note`} error={problem?.at === 'note' ? problem.text : undefined} errorId={`${id}-note-wrong`}>
@@ -123,8 +123,8 @@ export function SampleNoGood({ facilityId, requestId, tests, known, subject, onS
           aria-describedby={problem?.at === 'note' ? `${id}-note-wrong` : undefined} onChange={event => { setNote(event.target.value); setProblem(null) }} />
       </Field> : null}
       {offered.length > 1 || also ? <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-        <legend className="mb-2 p-0 text-[15px] font-semibold text-ink">{also ? 'In the same tube' : 'For which tests?'}</legend>
-        {problem?.at === 'tests' ? <p id={`${id}-none`} className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null}
+        <legend className="mb-2 p-0 text-[0.9375rem] font-semibold text-ink">{also ? 'In the same tube' : 'For which tests?'}</legend>
+        {problem?.at === 'tests' ? <p id={`${id}-none`} className="m-0 text-[0.875rem] font-medium text-danger-ink">{problem.text}</p> : null}
         {offered.map(test => <Tick key={test.workItemId} id={`${id}-${test.workItemId}`} on={chosen.has(test.workItemId)} describedBy={problem?.at === 'tests' ? `${id}-none` : also ? `${id}-also` : undefined}
           onTick={on => pick(test.workItemId, on)}>{test.testName}</Tick>)}
       </fieldset> : null}

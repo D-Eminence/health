@@ -41,7 +41,7 @@ export function ItemCover({ imageUrl, form, size = 'md' }: { readonly imageUrl?:
 export function StockLine({ stock, low = 5, className }: { readonly stock: WorkItemStock; readonly low?: number; readonly className?: string }) {
   const out = stock.onHand <= 0
   const few = !out && stock.onHand <= low
-  return <span className={cx('inline-flex items-center gap-1.5 text-[13px] font-medium tabular', out ? 'text-danger-ink' : few ? 'text-warn-ink' : 'text-ink-2', className)}>
+  return <span className={cx('inline-flex items-center gap-1.5 text-[0.8125rem] font-medium tabular', out ? 'text-danger-ink' : few ? 'text-warn-ink' : 'text-ink-2', className)}>
     {out ? <PackageX className="size-4 shrink-0" aria-hidden /> : null}
     {out ? 'Out of stock' : few ? `Only ${stock.onHand} ${stock.unit} left` : `In stock: ${stock.onHand} ${stock.unit}`}
   </span>
@@ -189,11 +189,11 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
       description={onLater ? noWait : `The transfer must be confirmed first, then ${verb}.`} />
     <div className="flex flex-col gap-4 p-5">
       <div>
-        <p className="m-0 text-[13px] font-medium text-ink-3">Transfer not confirmed yet</p>
-        <p className="m-0 text-[28px] font-semibold leading-tight text-ink tabular">{naira(waiting)}</p>
+        <p className="m-0 text-[0.8125rem] font-medium text-ink-3">Transfer not confirmed yet</p>
+        <p className="m-0 text-[1.75rem] font-semibold leading-tight text-ink tabular">{naira(waiting)}</p>
       </div>
-      <p className="m-0 text-[14px] text-ink-2">{counterSale ? <strong className="font-semibold text-ink">{KEEP_THE_ITEMS} </strong> : null}{WHO_CONFIRMS}</p>
-      <div role="status" aria-live="polite">{said ? <p className="m-0 text-[14px] font-medium text-warn-ink">{said}</p> : null}</div>
+      <p className="m-0 text-[0.875rem] text-ink-2">{counterSale ? <strong className="font-semibold text-ink">{KEEP_THE_ITEMS} </strong> : null}{WHO_CONFIRMS}</p>
+      <div role="status" aria-live="polite">{said ? <p className="m-0 text-[0.875rem] font-medium text-warn-ink">{said}</p> : null}</div>
       <FormActions sticky={false}>{onLater ? follows : null}<Button variant="primary" size="lg" icon={RotateCcw} aria-busy={checking || undefined} aria-disabled={checking || undefined}
         onClick={() => void checkAgain()}>{checking ? 'Checking…' : 'Check again'}</Button></FormActions>
     </div>
@@ -205,22 +205,22 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
     <div className="flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="m-0 text-[13px] font-medium text-ink-3">Amount due</p>
-          <p className="m-0 text-[28px] font-semibold leading-tight text-ink tabular">{naira(due)}</p>
+          <p className="m-0 text-[0.8125rem] font-medium text-ink-3">Amount due</p>
+          <p className="m-0 text-[1.75rem] font-semibold leading-tight text-ink tabular">{naira(due)}</p>
         </div>
-        {number && !cashier ? <p className="m-0 text-[15px] font-medium text-ink-2 tabular">Bill {number}</p> : null}
+        {number && !cashier ? <p className="m-0 text-[0.9375rem] font-medium text-ink-2 tabular">Bill {number}</p> : null}
       </div>
       {read.status === 'error' && !bill ? <Alert intent="error" title="Couldn’t load the bill" size="sm"
         action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>{read.error}</Alert> : null}
       {cashier ? <div className="rounded-lg bg-subtle px-4 py-3 ring-1 ring-inset ring-line">
-        <p className="m-0 text-[12px] font-semibold tracking-[.06em] text-ink-3 uppercase">{take ? 'Or send to cashier' : 'Send to cashier'}</p>
-        <p className="m-0 mt-1 text-[19px] font-semibold text-ink tabular">Bill {number ?? '…'} · {naira(due)}</p>
-        <p className="m-0 mt-1 text-[14px] text-ink-2">Ask the patient to pay at the cashier with this bill number. Then check again.</p>
+        <p className="m-0 text-[0.75rem] font-semibold tracking-[.06em] text-ink-3 uppercase">{take ? 'Or send to cashier' : 'Send to cashier'}</p>
+        <p className="m-0 mt-1 text-[1.1875rem] font-semibold text-ink tabular">Bill {number ?? '…'} · {naira(due)}</p>
+        <p className="m-0 mt-1 text-[0.875rem] text-ink-2">Ask the patient to pay at the cashier with this bill number. Then check again.</p>
       </div> : null}
       {!canTake ? null : notKnown ? <NotKnownNote newSale={counterSale} /> : lookedFor ? <NotThereNote /> : null}
-      {!counter || canTake ? null : <p className="m-0 text-[14px] text-ink-2">Your role can’t take payments. Ask a colleague who can, then check again.</p>}
+      {!counter || canTake ? null : <p className="m-0 text-[0.875rem] text-ink-2">Your role can’t take payments. Ask a colleague who can, then check again.</p>}
       {deferOff ? <NotSwitchedOn compact /> : null}
-      <div role="status" aria-live="polite">{said ? <p className="m-0 text-[14px] font-medium text-warn-ink">{said}</p> : null}</div>
+      <div role="status" aria-live="polite">{said ? <p className="m-0 text-[0.875rem] font-medium text-warn-ink">{said}</p> : null}</div>
       <FormActions sticky={false}>{follows}{take ? check : null}{take ?? check}</FormActions>
     </div>
     {/* The drawer shows the receipt after saving: the work goes on once it is closed (Done), not under it. */}
@@ -231,14 +231,14 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
       undo="The bill stays on the patient’s account and shows under Bill follows until it is paid."
       confirmLabel="Serve now" busy={deferBusy} onConfirm={() => void defer()}>
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0" aria-describedby={deferError ? 'poc-defer-error' : undefined}>
-        <legend className="mb-1 p-0 text-[13px] font-medium text-ink-2">Why now?</legend>
+        <legend className="mb-1 p-0 text-[0.8125rem] font-medium text-ink-2">Why now?</legend>
         {allowedReasons.map(option => <label key={option} className={cx('flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 ring-1 ring-inset',
           reason === option ? 'bg-brand-soft ring-brand-line' : 'ring-line-strong hover:bg-subtle')}>
           <input type="radio" name="poc-defer-reason" value={option} checked={reason === option} onChange={() => { setReason(option); setDeferError('') }}
             className="m-0 size-5 shrink-0 accent-[var(--color-brand)]" />
-          <span className="text-[15px] text-ink">{REASON_WORD[option]}</span>
+          <span className="text-[0.9375rem] text-ink">{REASON_WORD[option]}</span>
         </label>)}
-        {deferError ? <p id="poc-defer-error" role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{deferError}</p> : null}
+        {deferError ? <p id="poc-defer-error" role="alert" className="m-0 text-[0.8125rem] font-medium text-danger-ink">{deferError}</p> : null}
       </fieldset>
     </ConfirmSheet>
   </Card>
@@ -246,7 +246,7 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
 
 /** After the payment step: said once, where the step stood. */
 export function PaidLine({ summary }: { readonly summary: NonNullable<WorkItemBill> }) {
-  return <p className="m-0 inline-flex items-center gap-2 text-[14px] font-medium text-success-ink">
+  return <p className="m-0 inline-flex items-center gap-2 text-[0.875rem] font-medium text-success-ink">
     <CircleCheck className="size-4" aria-hidden />
     {summary.status === 'deferred' ? 'Bill follows. You can go on.' : `Paid${summary.receiptNumber ? `, receipt ${summary.receiptNumber}` : ''}. You can go on.`}
   </p>

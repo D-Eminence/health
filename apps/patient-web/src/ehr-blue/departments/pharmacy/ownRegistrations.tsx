@@ -54,8 +54,8 @@ export function OwnRegistrations({ facilityId, titleId, busy, onOpen }: {
     return () => stop.abort()
   }, [facilityId, round, answerOf])
   return <section aria-labelledby={titleId} className="flex flex-col gap-3 border-t border-line pt-4">
-    <h5 id={titleId} ref={title} tabIndex={-1} className="m-0 text-[15px] font-semibold text-ink outline-none">Started by you, waiting for a decision</h5>
-    <p role="status" className="m-0 text-[14px] text-ink-2 empty:hidden">{own === 'reading' ? 'Looking for the ones you started…'
+    <h5 id={titleId} ref={title} tabIndex={-1} className="m-0 text-[0.9375rem] font-semibold text-ink outline-none">Started by you, waiting for a decision</h5>
+    <p role="status" className="m-0 text-[0.875rem] text-ink-2 empty:hidden">{own === 'reading' ? 'Looking for the ones you started…'
       : own === 'failed' ? 'We couldn’t show the ones you started. You can still open one by its Registration ID.'
         : own.more ? 'Some older ones, and ones already decided, aren’t shown. Open them by their Registration ID.'
           : `${own.cases.length ? '' : 'None of the ones you started here is waiting for a decision. '}Ones already decided aren’t shown. Open them by their Registration ID.`}</p>
@@ -63,8 +63,8 @@ export function OwnRegistrations({ facilityId, titleId, busy, onOpen }: {
     {typeof own === 'object' && own.cases.length ? <ul aria-labelledby={titleId} className="m-0 flex list-none flex-col gap-2 p-0">
       {own.cases.map(one => <li key={one.caseId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 ring-1 ring-inset ring-line">
         <span className="min-w-0">
-          <span className="block text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{one.fullName}</span>
-          <span className="block text-[13px] text-ink-3">{one.dateOfBirth ? `Born ${birthDateText(one.dateOfBirth)} · ` : ''}Started {startedOn(one.createdAt, true)}</span>
+          <span className="block text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">{one.fullName}</span>
+          <span className="block text-[0.8125rem] text-ink-3">{one.dateOfBirth ? `Born ${birthDateText(one.dateOfBirth)} · ` : ''}Started {startedOn(one.createdAt, true)}</span>
         </span>
         <Button aria-disabled={busy || undefined} aria-label={`Open the registration of ${one.fullName}${one.dateOfBirth ? `, born ${birthDateText(one.dateOfBirth)}` : ''}, started ${startedOn(one.createdAt, true)}`} onClick={() => onOpen(one)}>Open</Button>
       </li>)}

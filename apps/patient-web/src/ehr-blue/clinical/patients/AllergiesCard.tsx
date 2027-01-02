@@ -223,7 +223,7 @@ export function AllergiesCard({ chart }: { chart: Chart }) {
         <p className="m-0 px-5 py-4 text-sm text-ink">
           {allergies.status === 'loading' ? ALLERGIES_LOADING : CARD_NOT_SHOWN}
           {allergies.status === 'failed' ? <>{' '}
-            <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-brand-ink underline underline-offset-2" onClick={allergies.retry}>
+            <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[0.8125rem] font-medium text-brand-ink underline underline-offset-2" onClick={allergies.retry}>
               Try again
             </button>
           </> : null}
@@ -255,7 +255,7 @@ function AllergyLists({ chart, allergies, onChanged }: {
       ) : null}
       <section aria-labelledby="allergies-reported-title">
         <ReportedHeading id="allergies-reported-title" fromOldHealthId={old} />
-        <p className="m-0 mt-1 text-[12px] text-ink-3">{old ? `${OLD_HEALTH_ID_SOURCE}${oldRecordUpdated(allergies.reportedAt)}`
+        <p className="m-0 mt-1 text-[0.75rem] text-ink-3">{old ? `${OLD_HEALTH_ID_SOURCE}${oldRecordUpdated(allergies.reportedAt)}`
           : `Entered by the patient in their Health ID portal, not clinically verified.${profileUpdated(allergies.reportedAt)}`}</p>
         <p className="m-0 mt-1 text-sm whitespace-pre-line text-ink [overflow-wrap:anywhere]">{allergies.patientReported ?? NOTHING_REPORTED_ASK}</p>
       </section>
@@ -281,7 +281,7 @@ function useFormFocus() {
 export function RecordedHeading({ id }: { id: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <h3 id={id} className="m-0 text-[13px] font-semibold text-ink">Recorded by clinicians</h3>
+      <h3 id={id} className="m-0 text-[0.8125rem] font-semibold text-ink">Recorded by clinicians</h3>
       <Badge size="sm" tone="info">Clinician-recorded</Badge>
     </div>
   )
@@ -294,7 +294,7 @@ export function RecordedHeading({ id }: { id: string }) {
 export function ReportedHeading({ id, fromOldHealthId = false }: { id: string; fromOldHealthId?: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <h3 id={id} className="m-0 text-[13px] font-semibold text-ink">{fromOldHealthId ? 'From the patient’s old Health ID' : 'Reported by the patient'}</h3>
+      <h3 id={id} className="m-0 text-[0.8125rem] font-semibold text-ink">{fromOldHealthId ? 'From the patient’s old Health ID' : 'Reported by the patient'}</h3>
       <Badge size="sm" tone="warn">{fromOldHealthId ? 'Old Health ID' : 'Patient-reported'}</Badge>
     </div>
   )
@@ -334,7 +334,7 @@ export function RecordedAllergyFacts({ item }: {
         <Badge size="sm" tone={SEVERITY_TONES[item.severity]}>{SEVERITY_LABELS[item.severity]}</Badge>
       </div>
       {item.reaction ? <p className="m-0 mt-0.5 text-sm text-ink [overflow-wrap:anywhere]">Reaction: {item.reaction}</p> : null}
-      <p className="m-0 mt-0.5 text-[12px] text-ink-3">
+      <p className="m-0 mt-0.5 text-[0.75rem] text-ink-3">
         {item.recordedHere ? 'Recorded at this facility' : 'Recorded at another facility'}{when ? ` on ${when}` : ''}.
       </p>
     </>

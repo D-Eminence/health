@@ -126,8 +126,8 @@ export function TurnstileChallenge({ onToken, resetKey }: { readonly onToken: (t
   return <div ref={check} role="group" aria-label="Security check" tabIndex={-1} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand">
     <div ref={host} />
     {problem && <>
-      <p role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{problem.words}</p>
-      {problem.code && <p className="m-0 mt-1 text-[12px] text-ink-3">Code {problem.code}</p>}
+      <p role="alert" className="m-0 text-[0.8125rem] font-medium text-danger-ink">{problem.words}</p>
+      {problem.code && <p className="m-0 mt-1 text-[0.75rem] text-ink-3">Code {problem.code}</p>}
       <button ref={retryButton} type="button" className={buttonClass({ size: 'sm', className: 'mt-2' })} onClick={retry}>Try again</button>
     </>}
   </div>

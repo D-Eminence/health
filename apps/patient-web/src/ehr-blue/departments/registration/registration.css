@@ -113,7 +113,7 @@
 .hid-ehr .hid-ehr-dept-registration-reason {
   margin: 0;
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 /* A capability check that failed (or its check again, reading), with Check again under it. */
@@ -135,7 +135,7 @@
 .hid-ehr .hid-ehr-dept-registration-next h3 {
   margin: 10px 0 12px;
   color: var(--ehr-ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 

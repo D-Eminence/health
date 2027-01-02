@@ -137,7 +137,7 @@ export function NameSearchCard({ facilityId, registers, busy, onOpen, checksIn =
               onChange={event => { setHealthId(normalizeHealthIdInput(event.target.value)); changed() }} />
           </Field>
         </div>
-        {problem?.field === 'form' ? <p id={formProblemId} role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{problem.message}</p> : null}
+        {problem?.field === 'form' ? <p id={formProblemId} role="alert" className="m-0 text-[0.8125rem] font-medium text-danger-ink">{problem.message}</p> : null}
         <div>
           {/* Busy, it stays focusable (aria-disabled, not disabled); a second press sends nothing. */}
           <Button type="submit" variant="primary" icon={Search} disabled={!facilityId} aria-busy={searching || undefined}
@@ -146,12 +146,12 @@ export function NameSearchCard({ facilityId, registers, busy, onOpen, checksIn =
       </form>
 
       <div role="status" className="empty:hidden">
-        {error ? <p className="m-0 border-t border-line px-5 py-3 text-[13px] font-medium text-danger-ink">{error}</p> : null}
+        {error ? <p className="m-0 border-t border-line px-5 py-3 text-[0.8125rem] font-medium text-danger-ink">{error}</p> : null}
         {empty ? <div className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-4">
-          <p className="m-0 min-w-0 flex-[1_1_16rem] text-[13px] text-ink-2">{noCardText(answer, searchedEverywhere && !nameAndBirthOnly)}</p>
+          <p className="m-0 min-w-0 flex-[1_1_16rem] text-[0.8125rem] text-ink-2">{noCardText(answer, searchedEverywhere && !nameAndBirthOnly)}</p>
           {offerRegister ? <Button variant="primary" icon={UserPlus} to="/provider/registration">Register a new patient</Button> : null}
         </div> : null}
-        {answer && answer.patients.length > 0 ? <p className="m-0 border-t border-line px-5 pt-3 text-[13px] text-ink-3">
+        {answer && answer.patients.length > 0 ? <p className="m-0 border-t border-line px-5 pt-3 text-[0.8125rem] text-ink-3">
           {answer.patients.length === 1 ? '1 patient matches.' : `${answer.patients.length} patients match.`}</p> : null}
       </div>
       {answer && answer.patients.length > 0 ? <ul aria-label="Patients found" className="m-0 flex list-none flex-col gap-2 p-5 pt-3">

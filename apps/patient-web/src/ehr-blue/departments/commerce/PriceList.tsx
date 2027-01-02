@@ -72,7 +72,7 @@ export function ItemTile({ item, size = 'md' }: { readonly item: Pick<CatalogueI
   return (
     <span aria-hidden="true" className={cx('flex shrink-0 flex-col items-center justify-center gap-1 rounded-xl bg-subtle text-ink-3 ring-1 ring-inset ring-line', box)}>
       <I className={size === 'lg' ? 'size-10' : 'size-7'} strokeWidth={1.6} />
-      <span className="text-[11px] font-medium leading-none">{item.kind === 'lab_test' ? 'Test' : 'Service'}</span>
+      <span className="text-[0.6875rem] font-medium leading-none">{item.kind === 'lab_test' ? 'Test' : 'Service'}</span>
     </span>
   )
 }
@@ -162,7 +162,7 @@ export function PriceList({ kinds = ALL_KINDS, title = 'Price list', description
           onChange={event => setQuery(event.target.value)} className="@3xl:w-72"
           aria-invalid={refused || undefined} aria-describedby={refused ? 'price-search-refused' : undefined} />
       </div>
-      {refused ? <p id="price-search-refused" role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{ITEM_SEARCH_REFUSED}</p> : null}
+      {refused ? <p id="price-search-refused" role="alert" className="m-0 text-[0.8125rem] font-medium text-danger-ink">{ITEM_SEARCH_REFUSED}</p> : null}
       {notice ? <Alert intent="warning" title="Not saved">{notice}</Alert> : null}
       {canManage ? <Unpriced facilityId={facilityId} kinds={kinds} open={showUnpriced} onToggle={() => setShowUnpriced(value => !value)}
         onPrice={code => open(code)} /> : null}
@@ -249,7 +249,7 @@ function ItemCard({ item, hmos, onEdit }: { readonly item: CatalogueItem; readon
           {item.kind === 'drug' && item.stockKept ? <Badge size="sm" tone="neutral">Stock counted</Badge> : null}
           {!item.active ? <Badge size="sm" tone="warn">Not offered now</Badge> : null}
         </div>
-        <dl className="m-0 mt-auto grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 text-[13px]">
+        <dl className="m-0 mt-auto grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 text-[0.8125rem]">
           <dt className="text-ink-2">Cash</dt><dd className="m-0 text-right text-title-3 text-ink tabular">{naira(item.prices.cashKobo)}</dd>
           {hmoPrices.map(price => <HmoPrice key={price.hmoId} name={price.name} kobo={price.amountKobo} />)}
         </dl>
@@ -414,7 +414,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
           {changedMeanwhile ? <Alert intent="warning" title="Not saved">{ITEM_READ_AGAIN}</Alert> : null}
           {!item && kindChoices.length > 1 ? (
             <div className="flex flex-col gap-1.5">
-              <span className="text-[13px] font-medium text-ink-2" id={`${ids}-kind`}>What is it?</span>
+              <span className="text-[0.8125rem] font-medium text-ink-2" id={`${ids}-kind`}>What is it?</span>
               <Segmented<CatalogueKind> ariaLabel="What is it?" value={kind} onChange={setKind} className="self-start"
                 options={kindChoices.map(value => ({ value, label: KIND_LABEL[value] }))} />
             </div>
@@ -454,7 +454,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
           {systems.length > 0 ? (
             <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
               {/* A facility item is not on a national list: where one can be linked, the group says "Linked to". */}
-              <legend className="mb-1 text-[13px] font-medium text-ink-2">{facilityLink ? 'Linked to' : 'National code'} <span className="font-normal text-ink-3">(optional; lets a {kind === 'drug' ? 'prescription' : 'lab request'} find this price)</span></legend>
+              <legend className="mb-1 text-[0.8125rem] font-medium text-ink-2">{facilityLink ? 'Linked to' : 'National code'} <span className="font-normal text-ink-3">(optional; lets a {kind === 'drug' ? 'prescription' : 'lab request'} find this price)</span></legend>
               <div className="grid gap-3 @md:grid-cols-[10rem_minmax(0,1fr)]">
                 <Select aria-label={facilityLink ? 'Linked to' : 'National list'} value={chosenSystem} onChange={event => setSystem(event.target.value as NationalCodeSystem | '')}>
                   <option value="">None</option>
@@ -478,7 +478,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
 
           {hmos.length > 0 ? (
             <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
-              <legend className="mb-1 text-[13px] font-medium text-ink-2">HMO prices <span className="font-normal text-ink-3">(optional; a guide for the cashier, bills are at the cash price)</span></legend>
+              <legend className="mb-1 text-[0.8125rem] font-medium text-ink-2">HMO prices <span className="font-normal text-ink-3">(optional; a guide for the cashier, bills are at the cash price)</span></legend>
               {hmos.map(hmo => (
                 <div key={hmo.id} className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-3">
                   <label htmlFor={`${ids}-hmo-${hmo.id}`} className="min-w-0 break-words text-sm text-ink">{hmo.name}</label>

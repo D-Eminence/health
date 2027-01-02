@@ -533,7 +533,7 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
               {/* A page the sidebar doesn't list (a sample opened from a record's history, a page reached by its address)
                   says where it is, since no menu line lights up for it (UX review, 17 Nov 2026). */}
               {match && !listed.some(page => page.path === match.page.path || (match.page.tabOf !== undefined && basePath(page.path) === match.page.tabOf)) && match.page.group !== ''
-                ? <nav aria-label="Where you are" className="mb-3 flex flex-wrap items-center gap-1.5 text-[13px] text-ink-3">
+                ? <nav aria-label="Where you are" className="mb-3 flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-ink-3">
                     <span>{sidebarGroupOf(match.page, product)}</span><span aria-hidden="true">›</span>
                     <span aria-current="page" className="font-medium text-ink">{match.page.label}</span>
                   </nav> : null}

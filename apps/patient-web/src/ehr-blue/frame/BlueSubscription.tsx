@@ -19,7 +19,7 @@ const TONE: Record<(typeof STATUS)[keyof typeof STATUS]['tone'], Tone> = {
 }
 
 const TITLE = 'Facility subscription'
-const EYEBROW = <p className="m-0 text-[13px] font-medium text-ink-3">Separate from patient billing</p>
+const EYEBROW = <p className="m-0 text-[0.8125rem] font-medium text-ink-3">Separate from patient billing</p>
 
 /**
  * /provider/billing in the blue EHR: today's page (LivePage) until the clinic switch is on, and the design's Facility
@@ -135,7 +135,7 @@ export function BlueSubscription() {
         <Card aria-labelledby="blue-plan-title" data-urgent={urgent || undefined}
           className={cx('flex flex-col gap-4 p-5 @2xl:flex-row @2xl:items-center @2xl:justify-between', urgent && 'ring-2 ring-danger/40')}>
           <div className="flex min-w-0 flex-col gap-1.5">
-            <p className="m-0 text-[13px] font-medium text-ink-3">{PRODUCT_LABELS[plan.productCode] ?? plan.productCode}</p>
+            <p className="m-0 text-[0.8125rem] font-medium text-ink-3">{PRODUCT_LABELS[plan.productCode] ?? plan.productCode}</p>
             <h2 id="blue-plan-title" className="m-0 text-title-2 text-ink">{STATUS[plan.status].label}</h2>
             <p className="m-0 text-sm text-ink-2">{statusDetail(plan)}</p>
           </div>
@@ -154,10 +154,10 @@ export function BlueSubscription() {
           ]} />
           <div className="flex flex-col gap-3 border-t border-line px-5 py-4 empty:hidden">
             {canManage && !plan.selfServePayment && plan.status !== 'active' &&
-              <p className="m-0 text-[13px] text-ink-3">This plan is priced by Health ID sales. Contact Health ID sales to pay for it.</p>}
-            {!canManage && plan.status !== 'active' && <p className="m-0 text-[13px] text-ink-3">Only your facility administrator can start a trial or pay.</p>}
+              <p className="m-0 text-[0.8125rem] text-ink-3">This plan is priced by Health ID sales. Contact Health ID sales to pay for it.</p>}
+            {!canManage && plan.status !== 'active' && <p className="m-0 text-[0.8125rem] text-ink-3">Only your facility administrator can start a trial or pay.</p>}
             {actionError && <Alert intent="error" size="sm">{actionError}</Alert>}
-            {payable && <p className="m-0 text-[13px] text-ink-3">Payment opens Paystack’s secure checkout. Card details never pass through Health ID.</p>}
+            {payable && <p className="m-0 text-[0.8125rem] text-ink-3">Payment opens Paystack’s secure checkout. Card details never pass through Health ID.</p>}
           </div>
         </Card>
 
@@ -166,7 +166,7 @@ export function BlueSubscription() {
           <CardHeader as="h2" title="Renewal reminders" />
           <div className="flex flex-col gap-1 px-5 py-4">
             <p className="m-0 text-sm text-ink">No renewal reminders yet.</p>
-            <p className="m-0 text-[13px] text-ink-3">Health ID does not send renewal reminders by email or text message yet.</p>
+            <p className="m-0 text-[0.8125rem] text-ink-3">Health ID does not send renewal reminders by email or text message yet.</p>
           </div>
         </Card>
       </>}
@@ -175,11 +175,11 @@ export function BlueSubscription() {
     {/* The facility's invoices, as today's billing page lists them. */}
     <Card data-subscription-card="">
       <CardHeader as="h2" title="Subscription history" />
-      {invoices.kind === 'loading' && <p role="status" className="m-0 px-5 py-4 text-[13px] text-ink-3">Loading invoices…</p>}
+      {invoices.kind === 'loading' && <p role="status" className="m-0 px-5 py-4 text-[0.8125rem] text-ink-3">Loading invoices…</p>}
       {invoices.kind === 'error' && <div className="px-5 py-4"><Alert intent="error" size="sm">{invoices.message}</Alert></div>}
-      {invoices.kind === 'unavailable' && <p className="m-0 px-5 py-4 text-[13px] text-ink-3">No invoices.</p>}
+      {invoices.kind === 'unavailable' && <p className="m-0 px-5 py-4 text-[0.8125rem] text-ink-3">No invoices.</p>}
       {invoices.kind === 'ready' && (invoices.value.length === 0
-        ? <p className="m-0 px-5 py-4 text-[13px] text-ink-3">No invoices yet. Your first invoice appears here after you pay.</p>
+        ? <p className="m-0 px-5 py-4 text-[0.8125rem] text-ink-3">No invoices yet. Your first invoice appears here after you pay.</p>
         : <InvoiceTable invoices={invoices.value} />)}
     </Card>
   </div>
@@ -192,7 +192,7 @@ function InvoiceTable({ invoices }: { readonly invoices: readonly Invoice[] }) {
   return <div className="@container">
     <table className="w-full border-collapse text-left text-sm @max-lg:block">
       <caption className="sr-only">Invoices</caption>
-      <thead className="@max-lg:sr-only"><tr className="border-b border-line text-[13px] text-ink-3">
+      <thead className="@max-lg:sr-only"><tr className="border-b border-line text-[0.8125rem] text-ink-3">
         <th scope="col" className="px-5 py-2.5 font-medium">Invoice</th><th scope="col" className="px-5 py-2.5 font-medium">Date</th>
         <th scope="col" className="px-5 py-2.5 font-medium">Amount</th><th scope="col" className="px-5 py-2.5 font-medium">Status</th>
       </tr></thead>

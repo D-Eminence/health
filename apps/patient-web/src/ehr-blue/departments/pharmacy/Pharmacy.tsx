@@ -311,7 +311,7 @@ function PrescriptionQueue() {
               return <PharmacyCard key={item.id} item={item} buttonId={`pharmacy-${item.id}-name`} status={status} tone={queueTone(status)}
                 badges={workable && (bill !== undefined || (stock && stock.onHand <= 0)) ? <>
                   {bill !== undefined ? <BillBadge bill={bill} /> : null}
-                  {stock && stock.onHand <= 0 ? <StockLine stock={stock} className="rounded-md bg-danger-soft px-2 py-0.5 text-[12px]" /> : null}
+                  {stock && stock.onHand <= 0 ? <StockLine stock={stock} className="rounded-md bg-danger-soft px-2 py-0.5 text-[0.75rem]" /> : null}
                 </> : undefined}
                 missing={workable && doseMissing(item)} patientFallback={patientLabel(item)} when={dateText(item.acceptedAt)}
                 onOpen={() => open(item)}

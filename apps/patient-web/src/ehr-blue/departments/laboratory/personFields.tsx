@@ -35,7 +35,7 @@ export function Choice<T extends string>({ form: { missing }, box, label, value,
 }) {
   const id = idOf(box), error = missing[box]
   return <div className="flex flex-col gap-1.5">
-    <span className="text-[14px] font-medium text-ink">{label}</span>
+    <span className="text-[0.875rem] font-medium text-ink">{label}</span>
     <Segmented<T> id={id} errorId={error ? `${id}-error` : undefined} ariaLabel={label} value={value} onChange={onChange} options={options} className="self-start" />
     {error ? <p id={`${id}-error`} className="m-0 text-xs font-medium text-danger-ink">{error}</p> : null}
   </div>
@@ -63,7 +63,7 @@ export function PatientFields({ form, child, ageHint }: { readonly form: Form; r
         </div>}
     </div>
     {child ? <div className="flex flex-col gap-4 rounded-lg p-4 ring-1 ring-inset ring-line">
-      <p className="m-0 text-[15px] font-medium text-ink">Under 18: who is the adult?</p>
+      <p className="m-0 text-[0.9375rem] font-medium text-ink">Under 18: who is the adult?</p>
       {isAlone(draft)
         ? <TextField form={form} box="noAdultReason" label="Why is there no adult?" hint="They come with a doctor’s paper, and alone." />
         : <div className="grid gap-4 @md:grid-cols-2">
@@ -71,12 +71,12 @@ export function PatientFields({ form, child, ageHint }: { readonly form: Form; r
           <TextField form={form} box="adultIs" label="Who they are to the child" placeholder="Mother" maxLength={60} />
         </div>}
       {draft.paper === 'yes' ? <Button variant="link" className="self-start" onClick={() => set({ noAdult: !draft.noAdult })}>{draft.noAdult ? 'An adult is here' : 'No adult is here'}</Button>
-        : <p className="m-0 text-[13px] text-ink-2">Without an adult, a doctor’s paper is needed.</p>}
+        : <p className="m-0 text-[0.8125rem] text-ink-2">Without an adult, a doctor’s paper is needed.</p>}
     </div> : null}
     <div className="flex flex-col gap-3">
       {draft.noPhone ? <>
         <TextField form={form} box="noPhoneReason" label="Why is there no phone?" />
-        <p className="m-0 text-[14px] text-ink-2">Who can the laboratory call instead? They are told only to ask the patient to come.</p>
+        <p className="m-0 text-[0.875rem] text-ink-2">Who can the laboratory call instead? They are told only to ask the patient to come.</p>
       </> : <TextField form={form} box="phone" label={child ? 'Phone of the adult or the child' : 'Phone'} hint="The laboratory calls this number about the result." {...phone} />}
       <div className="grid gap-4 @md:grid-cols-2">
         <TextField form={form} box="second" label={draft.noPhone ? 'Name' : 'Somebody else to call'} optional={!draft.noPhone} />
@@ -103,7 +103,7 @@ export function Questions({ form, child, corrected = false }: { readonly form: F
   const { draft, set } = form
   const who = child && !isAlone(draft) ? 'the adult' : 'the patient'
   return <section aria-labelledby="lab-new-ask" className="flex flex-col gap-4 rounded-lg bg-subtle p-4 ring-1 ring-inset ring-line">
-    <h4 id="lab-new-ask" className="m-0 text-[15px] font-semibold text-ink">{corrected ? `What ${who} agreed to` : `Ask ${who}`}</h4>
+    <h4 id="lab-new-ask" className="m-0 text-[0.9375rem] font-semibold text-ink">{corrected ? `What ${who} agreed to` : `Ask ${who}`}</h4>
     {corrected || !child ? null : <NotToThem draft={draft} />}
     {corrected ? null : <Choice<YesNo> form={form} box="agreed" label="Do you agree to these tests?" value={draft.agreed} options={YES_NO} onChange={agreed => set({ agreed })} />}
     {draft.paper === 'yes' ? <Choice<YesNo> form={form} box="tellDoctor" label={`May we tell ${draft.doctor.trim() || 'the doctor on the paper'} about the result?`}

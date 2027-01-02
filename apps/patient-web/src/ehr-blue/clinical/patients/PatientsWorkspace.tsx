@@ -417,7 +417,7 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
 
       <Card>
         <form ref={searchBox} noValidate className="flex flex-col gap-2 p-5" onSubmit={event => { event.preventDefault(); search() }}>
-          <label htmlFor="patient-hid" className="text-[13px] font-medium text-ink-2">Health ID</label>
+          <label htmlFor="patient-hid" className="text-[0.8125rem] font-medium text-ink-2">Health ID</label>
           {/* With large text Find goes under the box, which would have no room for its letters beside it. */}
           <div className="flex flex-wrap gap-2">
             <div className="min-w-0 flex-[1_1_7rem]"><Input id="patient-hid" icon={IdCard} value={hid} placeholder="HID-ADA2345" autoComplete="off" spellCheck={false}
@@ -439,13 +439,13 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <Button size="sm" icon={ScanLine} disabled={!canLook || busy} loading={scanning} onClick={() => scanInput.current?.click()}>
               {scanning ? 'Reading the code…' : 'Scan card'}</Button>
-            <span className="text-[12px] text-ink-3">Take a photo of the QR code on the back of their card.</span>
+            <span className="text-[0.75rem] text-ink-3">Take a photo of the QR code on the back of their card.</span>
             <input ref={scanInput} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden="true"
               onChange={event => void scanned(event)} />
           </div>
-          <p id="patient-hid-hint" className="m-0 text-[12px] text-ink-3">It’s on the patient’s Health ID card. {HID_FORMAT}</p>
-          {lookupUnavailable ? <p id="patient-lookup-unavailable" className="m-0 text-[13px] text-ink-3">{lookupUnavailable}</p> : null}
-          {hidError ? <p id="patient-hid-problem" className="m-0 text-[13px] font-medium text-danger-ink">{hidError}</p> : null}
+          <p id="patient-hid-hint" className="m-0 text-[0.75rem] text-ink-3">It’s on the patient’s Health ID card. {HID_FORMAT}</p>
+          {lookupUnavailable ? <p id="patient-lookup-unavailable" className="m-0 text-[0.8125rem] text-ink-3">{lookupUnavailable}</p> : null}
+          {hidError ? <p id="patient-hid-problem" className="m-0 text-[0.8125rem] font-medium text-danger-ink">{hidError}</p> : null}
         </form>
 
         {/* No patient has this Health ID: say so, and offer registering them where this role may (owner, 17 Nov 2026). */}
@@ -453,7 +453,7 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
           <div className="flex flex-wrap items-start gap-3">
             <IconChip icon={UserPlus} tone="brand" />
             <div role="alert" className="min-w-0 flex-[1_1_16rem]"><p id="patient-lookup-unknown" tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">No patient has the Health ID {unknown}</p>
-              <p className="m-0 mt-0.5 text-[13px] text-ink-3">{registers ? 'Check it with the patient. If they’re new, register them and they get a Health ID.' : 'Check it with the patient and try again.'}</p></div>
+              <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-3">{registers ? 'Check it with the patient. If they’re new, register them and they get a Health ID.' : 'Check it with the patient and try again.'}</p></div>
             {registers ? <Button variant="primary" icon={UserPlus} to="/provider/registration">Register a new patient</Button> : null}
           </div>
         </div> : null}
@@ -464,7 +464,7 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
             <IconChip icon={Lock} tone="warn" />
             <div role="alert" className="min-w-0"><p id="patient-lookup-refused" tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">You don’t have access to {refused.hid} yet</p>
               {/* Today's sentence for a lookup Health ID did not allow (Patients.tsx:145), or why else it was refused. */}
-              <p className="m-0 mt-0.5 text-[13px] text-ink-3">{refused.message}</p></div>
+              <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-3">{refused.message}</p></div>
           </div>
         </div> : null}
 
@@ -474,9 +474,9 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
         {showWays ? <div role="group" aria-labelledby="patients-other-access" className={cx('border-t border-line p-5', refused ? 'pt-0' : '')}>
           <h2 id="patients-other-access" className="sr-only">Obtain access</h2>
           {/* A way the role cannot take is not offered as a dead end: it is turned off, with today's reason. */}
-          {pinUnavailable ? <p id="other-pin-unavailable" className="m-0 mb-2 text-[13px] text-ink-3">{pinUnavailable}</p> : null}
-          {requestUnavailable ? <p id="request-access-unavailable" className="m-0 mb-2 text-[13px] text-ink-3">{requestUnavailable}</p> : null}
-          {offersEmergency && emergencyUnavailable ? <p id="other-emergency-unavailable" className="m-0 mb-2 text-[13px] text-ink-3">{emergencyUnavailable}</p> : null}
+          {pinUnavailable ? <p id="other-pin-unavailable" className="m-0 mb-2 text-[0.8125rem] text-ink-3">{pinUnavailable}</p> : null}
+          {requestUnavailable ? <p id="request-access-unavailable" className="m-0 mb-2 text-[0.8125rem] text-ink-3">{requestUnavailable}</p> : null}
+          {offersEmergency && emergencyUnavailable ? <p id="other-emergency-unavailable" className="m-0 mb-2 text-[0.8125rem] text-ink-3">{emergencyUnavailable}</p> : null}
           <ul className={`m-0 grid list-none gap-1.5 rounded-2xl bg-tray p-1.5 ${offersEmergency && !ownsRefused ? '@xl:grid-cols-3' : '@xl:grid-cols-2'}`}>
             {ownsRefused ? <AccessWay icon={Building2} title={OWN_FACILITY_TITLE} hint={OWN_FACILITY_HINT} primary busy={busy}
               onClick={() => void openOwnFacility()} /> : null}
@@ -491,7 +491,7 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
         {/* Today's error is the sentence alone (Patients.tsx:271): no title of its own (parity 13c). */}
         {error ? <div id="patient-lookup-failed" tabIndex={-1} className="border-t border-line p-5 outline-none"><Alert intent="error">{error}</Alert></div> : null}
         {/* Mounted throughout, so what an access step says is announced. */}
-        <div role="status" className="empty:hidden">{notice ? <p className="m-0 border-t border-line px-5 py-3 text-[13px] text-ink-2">{notice}</p> : null}</div>
+        <div role="status" className="empty:hidden">{notice ? <p className="m-0 border-t border-line px-5 py-3 text-[0.8125rem] text-ink-2">{notice}</p> : null}</div>
       </Card>
 
       {searchesByName ? <NameSearchCard facilityId={facility?.id} registers={registers} busy={busy} onOpen={openFound}
@@ -503,16 +503,16 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
         <SectionHeader id="patients-open" title={activePatient.purpose === 'emergency' ? 'Current emergency summary' : 'Current authorized record'} />
         <Card>
           <div className="flex flex-wrap items-center gap-4 p-5">
-            <span aria-hidden="true" className="inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[15px] font-semibold text-brand-ink">{open_.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase()}</span>
+            <span aria-hidden="true" className="inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[0.9375rem] font-semibold text-brand-ink">{open_.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase()}</span>
             <div className="min-w-0 flex-1">
               <p className="m-0 truncate text-title-3 text-ink">{open_.name}</p>
-              <p className="m-0 mt-0.5 text-[13px] text-ink-3"><span className="font-medium tracking-[.06em] text-ink-2">{open_.hid}</span>{expires ? ` · until ${formatWhen(expires)}` : ''}</p>
+              <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-3"><span className="font-medium tracking-[.06em] text-ink-2">{open_.hid}</span>{expires ? ` · until ${formatWhen(expires)}` : ''}</p>
             </div>
             <Badge tone={activePatient.purpose === 'emergency' ? 'danger' : 'success'} size="sm">{accessLabel(activePatient)}</Badge>
             {recordHref ? <Button to={recordHref} iconRight={ArrowRight}>{activePatient.purpose === 'emergency' ? 'Open read-only emergency summary' : 'Open clinical record'}</Button> : null}
           </div>
           {grantId ? <div className="flex flex-col items-start gap-1.5 border-t border-line px-5 py-3">
-            {closeUnavailable ? <p id="close-grant-unavailable" className="m-0 text-[12px] text-ink-3">{closeUnavailable}</p> : null}
+            {closeUnavailable ? <p id="close-grant-unavailable" className="m-0 text-[0.75rem] text-ink-3">{closeUnavailable}</p> : null}
             {/* Busy, it stays focusable (aria-disabled, not disabled), as today's: a second press sends nothing. */}
             <Button size="sm" icon={LogOut} disabled={closeUnavailable !== null} aria-describedby={closeUnavailable ? 'close-grant-unavailable' : undefined}
               aria-disabled={busy || undefined} onClick={() => void closeGrant()}>Close my grant</Button>
@@ -542,6 +542,6 @@ function AccessWay({ icon, title, hint, onClick, primary, danger, unavailableId,
       primary ? 'bg-brand-soft ring-brand-line' : 'bg-surface ring-line')}>
     <IconChip icon={icon} tone={danger ? 'danger' : primary ? 'brand' : 'neutral'} size="sm" />
     <span className="text-sm font-semibold text-ink">{title}</span>
-    <span className="text-[12px] leading-snug text-ink-3">{hint}</span>
+    <span className="text-[0.75rem] leading-snug text-ink-3">{hint}</span>
   </button></li>
 }

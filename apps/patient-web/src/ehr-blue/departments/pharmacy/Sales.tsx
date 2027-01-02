@@ -146,15 +146,15 @@ function SaleCard({ bill, today }: { readonly bill: Bill; readonly today: boolea
       <span className="flex min-w-0 flex-1 flex-col gap-1.5">
         <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
           <span className="min-w-0 flex-[1_1_10rem]">
-            <span className="block text-[17px] font-semibold text-ink break-words">{billName(bill)}</span>
-            <span className="block text-[13px] font-normal text-ink-3">
+            <span className="block text-[1.0625rem] font-semibold text-ink break-words">{billName(bill)}</span>
+            <span className="block text-[0.8125rem] font-normal text-ink-3">
               <span className="tabular">{bill.receiptNumber ?? bill.number}</span> · {today ? clock(bill.createdAt) : formatTimeOrDateTime(bill.createdAt)}
               {healthIdEnding(bill.patient) ? <> · <span className="whitespace-nowrap">{healthIdEnding(bill.patient)}</span></> : null}
             </span>
           </span>
-          <span className="shrink-0 text-[19px] font-semibold text-ink tabular">{naira(bill.totalKobo)}</span>
+          <span className="shrink-0 text-[1.1875rem] font-semibold text-ink tabular">{naira(bill.totalKobo)}</span>
         </span>
-        <span className="line-clamp-2 text-[14px] font-normal text-ink-2">{what || 'No items'}</span>
+        <span className="line-clamp-2 text-[0.875rem] font-normal text-ink-2">{what || 'No items'}</span>
         <span><Badge size="sm" tone={state.tone}>{state.word}</Badge></span>
       </span>
       <ChevronRight className="mt-1 size-5 shrink-0 text-ink-3" aria-hidden />
@@ -249,7 +249,7 @@ function SaleRecord({ billId }: { readonly billId: string }) {
     {refundedSale(bill) ? <RefundedNote canCancel={canCancel} action={canCancel ? openInPayments : undefined} /> : null}
     <Receipt bill={bill} receipt={receipt.data} facilityName={facility?.name} hmos={settings.data?.hmos} footer={settings.data?.receiptFooter} />
     {cancelled.length > 0 ? <ul aria-label={cancelled.every(isRefund) ? 'Refunds' : cancelled.some(isRefund) ? 'Refunds and cancelled payments' : 'Cancelled payments'}
-      className="m-0 flex list-none flex-col gap-1 p-0 text-[14px] text-ink-2">
+      className="m-0 flex list-none flex-col gap-1 p-0 text-[0.875rem] text-ink-2">
       {cancelled.map(payment => <li key={payment.id}>
         {isRefund(payment) ? 'Refunded' : 'Cancelled'} <span className="font-medium text-ink tabular">{naira(payment.amountKobo)}</span> ({METHOD_LABEL[payment.method] ?? 'Payment'}){payment.voidReason ? `: ${payment.voidReason.replace(/^Refund:\s*/i, '')}` : ''}{payment.voidedBy ? ` · ${payment.voidedBy}` : ''}</li>)}
     </ul> : null}
@@ -332,17 +332,17 @@ function RefundSheet({ picked, onPick, facilityId, bill, payments, tills, onClos
   }
 
   return <ConfirmSheet open onClose={onClose} title="Refund" destructive busy={busy} confirmLabel={`Refund ${naira(payment.amountKobo)}`} onConfirm={() => void refund()}
-    subject={<p className="m-0 text-[14px] text-ink-2">{billName(bill)} · Bill {bill.number}</p>}
+    subject={<p className="m-0 text-[0.875rem] text-ink-2">{billName(bill)} · Bill {bill.number}</p>}
     effect={payment.status === 'pending_check'
       ? <>This transfer of <strong className="tabular">{naira(payment.amountKobo)}</strong> was never confirmed. Give money back only if it reached the bank account.</>
       : <>Give back <strong className="tabular">{naira(payment.amountKobo)}</strong> paid by {METHOD_LABEL[payment.method] ?? 'payment'}.</>}
     undo="A refund can’t be undone. The sale shows it, with your name and the reason. Another member of staff must record it, not the person who took the payment.">
     {payments.length > 1 ? <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-      <legend className="mb-1 p-0 text-[13px] font-medium text-ink-2">Which payment?</legend>
+      <legend className="mb-1 p-0 text-[0.8125rem] font-medium text-ink-2">Which payment?</legend>
       {payments.map(entry => <label key={entry.id} className={cx('flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 ring-1 ring-inset',
         entry.id === payment.id ? 'bg-brand-soft ring-brand-line' : 'ring-line-strong hover:bg-subtle')}>
         <input type="radio" name="refund-payment" checked={entry.id === payment.id} onChange={() => onPick(entry.id)} className="m-0 size-5 shrink-0 accent-[var(--color-brand)]" />
-        <span className="text-[15px] text-ink">{METHOD_LABEL[entry.method] ?? 'Payment'} · <span className="tabular">{naira(entry.amountKobo)}</span></span>
+        <span className="text-[0.9375rem] text-ink">{METHOD_LABEL[entry.method] ?? 'Payment'} · <span className="tabular">{naira(entry.amountKobo)}</span></span>
       </label>)}
     </fieldset> : null}
     <Field label="Why?" htmlFor="refund-reason" error={error || undefined} errorId="refund-reason-error">

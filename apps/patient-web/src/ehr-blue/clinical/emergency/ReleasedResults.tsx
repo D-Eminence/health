@@ -35,7 +35,7 @@ function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
   return (
     <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {revisions.map(revision => { const same = sameScientistCheck(revision); return withdrawnVersion(revision) ? (
-        <li key={revision.version} className="flex flex-col gap-1 rounded-lg bg-subtle px-3 py-2.5 text-[13px] text-ink-2">
+        <li key={revision.version} className="flex flex-col gap-1 rounded-lg bg-subtle px-3 py-2.5 text-[0.8125rem] text-ink-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-ink">Version {revision.version}</span>
             <Badge size="sm" tone="danger" solid>{WITHDRAWN}</Badge>
@@ -44,7 +44,7 @@ function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
           <span>Entered {when(revision.enteredAt)}{revision.releasedAt ? ` · released ${when(revision.releasedAt)}` : ''}</span>
         </li>
       ) : (
-        <li key={revision.version} className="flex flex-col gap-1 rounded-lg bg-subtle px-3 py-2.5 text-[13px] text-ink-2">
+        <li key={revision.version} className="flex flex-col gap-1 rounded-lg bg-subtle px-3 py-2.5 text-[0.8125rem] text-ink-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-ink">Version {revision.version}</span>
             <Badge size="sm" tone={revision.releaseStatus === 'released' ? 'success' : 'warn'}>{RELEASE[revision.releaseStatus] ?? revision.releaseStatus}</Badge>
@@ -104,14 +104,14 @@ export function ReleasedResults({ facilityId, requestId }: { facilityId: string;
         <>
           <div role="status" className="empty:hidden">{loading ? <LoadingRows rows={1} label="Loading results" /> : null}</div>
           {error ? <Alert intent="error" size="sm" title="Couldn’t load results">{error}</Alert> : null}
-          {released ? released.results.length === 0 ? <p className="m-0 text-[13px] text-ink-3">No released results. If the lab phoned you a result, check it with them.</p> : (
+          {released ? released.results.length === 0 ? <p className="m-0 text-[0.8125rem] text-ink-3">No released results. If the lab phoned you a result, check it with them.</p> : (
             <>
               {/* As at the top of the order's page (OrderPage.tsx): what was withdrawn first, whichever of the results below it is. */}
               {goneFirst.length > 0 ? <div role="alert" className="flex flex-col gap-1.5 rounded-lg border border-notice-line bg-notice px-3 py-2.5 text-sm leading-snug font-medium text-danger-ink">
                 {goneFirst.map(words => <p key={words} className="m-0">{words}</p>)}
               </div> : null}
               {/* The test by name; its code system and code (Clinical.tsx:935) under More details (owner decision 33.4). */}
-              <p className="m-0 text-[13px] text-ink-3">{released.test.name?.trim() || codeText(released.test.codeSystem, released.test.code)} · accepted by the lab {when(released.acceptedAt)}</p>
+              <p className="m-0 text-[0.8125rem] text-ink-3">{released.test.name?.trim() || codeText(released.test.codeSystem, released.test.code)} · accepted by the lab {when(released.acceptedAt)}</p>
               {released.test.name?.trim() && codeText(released.test.codeSystem, released.test.code) ? (
                 <MoreDetails about={released.test.name}><span>Code: {codeText(released.test.codeSystem, released.test.code)}</span></MoreDetails>
               ) : null}
@@ -124,7 +124,7 @@ export function ReleasedResults({ facilityId, requestId }: { facilityId: string;
                     </div>
                     {/* Beside the one it is about, where there are others. */}
                     {released.results.length > 1 && criticalWithdrawn(result) ? <Alert intent="error" size="sm" live={false} title={criticalWithdrawn(result)} /> : null}
-                    <p className="m-0 text-[13px] font-medium text-danger-ink">{withdrawnByLab(result)}</p>
+                    <p className="m-0 text-[0.8125rem] font-medium text-danger-ink">{withdrawnByLab(result)}</p>
                   </li>
                 ) : (
                   <li key={result.id} className="flex flex-col gap-2">
@@ -134,7 +134,7 @@ export function ReleasedResults({ facilityId, requestId }: { facilityId: string;
                       {correctionOf(result).pending ? <Badge size="sm" tone="warn">{BEING_CORRECTED}</Badge> : null}
                     </div>
                     {correctionOf(result).ask ? <Alert intent="warning" size="sm" live={false} title={LAB_CORRECTING[0]}>{LAB_CORRECTING[1]}</Alert> : null}
-                    {skipsVersions(result.revisions) ? <p className="m-0 text-[12px] text-ink-3">Versions that were never released are not shown.</p> : null}
+                    {skipsVersions(result.revisions) ? <p className="m-0 text-[0.75rem] text-ink-3">Versions that were never released are not shown.</p> : null}
                     <Revisions revisions={result.revisions} />
                   </li>
                 ))}

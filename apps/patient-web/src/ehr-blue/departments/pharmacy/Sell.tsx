@@ -283,7 +283,7 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-ink-3" aria-hidden />
           <Input id={SEARCH_ID} type="search" value={query} autoComplete="off" spellCheck={false} enterKeyHint="go"
-            placeholder="Search or scan a drug" className="h-14 text-[17px]" style={{ paddingLeft: '3rem' }}
+            placeholder="Search or scan a drug" className="h-14 text-[1.0625rem]" style={{ paddingLeft: '3rem' }}
             onChange={event => { setQuery(event.target.value); setAnswered(null) }} onKeyDown={onSearchKey} />
         </div>
         <div role="status" aria-live="polite" className="sr-only">{said}</div>
@@ -304,14 +304,14 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
       <aside aria-labelledby={BASKET_ID} className="flex min-w-0 flex-col gap-3 @4xl:sticky @4xl:top-20">
         <Card>
           <CardHeader as="h2" title={<span id={BASKET_ID} tabIndex={-1} className="outline-none">Basket</span>} icon={ShoppingBag}
-            actions={lines.length ? <span className="text-[13px] text-ink-3 tabular">{count} {count === 1 ? 'item' : 'items'}</span> : undefined} />
+            actions={lines.length ? <span className="text-[0.8125rem] text-ink-3 tabular">{count} {count === 1 ? 'item' : 'items'}</span> : undefined} />
           {lines.length === 0
-            ? <p className="m-0 px-5 py-6 text-[15px] text-ink-2">Tap a drug to add it.</p>
+            ? <p className="m-0 px-5 py-6 text-[0.9375rem] text-ink-2">Tap a drug to add it.</p>
             : <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
               {lines.map(line => <BasketLine key={line.item.id} line={line} onChange={patch => change(line.item.id, patch)} onRemove={() => remove(line)} />)}
             </ul>}
           {prescription ? <div className="flex items-start justify-between gap-3 border-t border-line px-5 py-3">
-            <p className="m-0 min-w-0 text-[14px] text-ink-2 [overflow-wrap:anywhere]"><FileText className="mr-1.5 inline size-4 align-[-3px] text-ink-3" aria-hidden />
+            <p className="m-0 min-w-0 text-[0.875rem] text-ink-2 [overflow-wrap:anywhere]"><FileText className="mr-1.5 inline size-4 align-[-3px] text-ink-3" aria-hidden />
               Prescription: <span className="font-medium text-ink">{[prescription.prescriberName, prescription.facilityName, formatDate(prescription.writtenOn)].filter(Boolean).join(' · ')}</span></p>
             <Button variant="ghost" size="sm" icon={Pencil} aria-label="Change the prescription" className="max-sm:size-11 max-sm:px-0" onClick={() => setAsking({ entry: null })} />
           </div> : null}
@@ -319,8 +319,8 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
             onOpen={next => { setCustomerOpen(next); setHidError(''); setDetailsError(null); focus(next === 'hid' ? 'sell-hid' : next === 'details' ? 'sell-name' : 'sell-customer-add') }}
             onChange={next => { setCustomer(next); setHidError(''); setDetailsError(null) }} />
           <div className="flex items-baseline justify-between gap-3 border-t border-line px-5 py-4">
-            <span className="text-[15px] text-ink-2">Total</span>
-            <span className="text-[28px] font-semibold leading-none text-ink tabular" aria-live="polite">{naira(total)}</span>
+            <span className="text-[0.9375rem] text-ink-2">Total</span>
+            <span className="text-[1.75rem] font-semibold leading-none text-ink tabular" aria-live="polite">{naira(total)}</span>
           </div>
           {off || sendError ? <div className="px-5 pb-4">
             {off ? <NotSwitchedOn message={NOT_SET_UP_UNSAVED} /> : <NotSaved size="sm" lost={sendAgain} title="The sale wasn’t made" unknown="We don’t know yet if the sale was made" again="Try again: it won’t be made twice.">{sendError}</NotSaved>}
@@ -339,7 +339,7 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
         title?.focus({ preventScroll: true })
         title?.scrollIntoView({ block: 'start' })
       }}
-        className="inline-flex min-h-11 shrink-0 flex-col justify-center text-[13px] text-ink-2 no-underline">
+        className="inline-flex min-h-11 shrink-0 flex-col justify-center text-[0.8125rem] text-ink-2 no-underline">
         <span className="font-semibold text-ink tabular">{count} {count === 1 ? 'item' : 'items'}</span><span className="underline">See basket</span></a>
       {primary('bar')}
     </div> : null}
@@ -419,11 +419,11 @@ function BasketLine({ line, onChange, onRemove }: { readonly line: Line; readonl
   return <li className="flex flex-col gap-2 px-5 py-3">
     <div className="flex items-start gap-3">
       <div className="min-w-0 flex-1">
-        <p className="m-0 text-[15px] font-semibold leading-snug text-ink break-words"><Breakable text={name} /></p>
-        <p className="m-0 text-[13px] text-ink-3 tabular">{naira(line.item.prices.cashKobo)} each{line.onHand !== null ? ` · ${line.onHand} ${line.unit ?? ''} in stock` : ''}</p>
+        <p className="m-0 text-[0.9375rem] font-semibold leading-snug text-ink break-words"><Breakable text={name} /></p>
+        <p className="m-0 text-[0.8125rem] text-ink-3 tabular">{naira(line.item.prices.cashKobo)} each{line.onHand !== null ? ` · ${line.onHand} ${line.unit ?? ''} in stock` : ''}</p>
         {line.item.prescriptionOnly ? <Badge size="sm" tone="violet" className="mt-1">Prescription</Badge> : null}
       </div>
-      <span className="shrink-0 text-[16px] font-semibold text-ink tabular">{naira(line.item.prices.cashKobo * line.quantity)}</span>
+      <span className="shrink-0 text-[1rem] font-semibold text-ink tabular">{naira(line.item.prices.cashKobo * line.quantity)}</span>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <Stepper id={`${id}-qty`} label={name} value={line.quantity} max={mostOf(line)} onChange={quantity => onChange({ quantity })} />
@@ -456,7 +456,7 @@ function CustomerPart({ customer, open, hidError, detailsError, onOpen, onChange
   </div>
   return <div className="flex flex-col gap-3 border-t border-line px-5 py-4">
     <div className="flex items-center justify-between gap-2">
-      <p className="m-0 text-[13px] font-medium text-ink-2">{open === 'hid' ? 'Their Health ID' : 'Customer'} <span className="font-normal text-ink-3">(optional)</span></p>
+      <p className="m-0 text-[0.8125rem] font-medium text-ink-2">{open === 'hid' ? 'Their Health ID' : 'Customer'} <span className="font-normal text-ink-3">(optional)</span></p>
       <Button variant="ghost" size="sm" icon={X} aria-label="No customer details" className="max-sm:size-11 max-sm:px-0"
         onClick={() => { onChange(NO_CUSTOMER); onOpen('none') }} />
     </div>
@@ -572,7 +572,7 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
     <FormActions sticky={false} align="start">
       {waiting ? <Button icon={Plus} onClick={() => ask(onStartAgain)}>New sale</Button> : <Button variant="ghost" onClick={() => void leave()}>Start again</Button>}
     </FormActions>
-    {waiting ? <p className="m-0 text-[14px] text-ink-2">You can serve the next customer now. This sale stays in Sales &amp; receipts: hand the items over from there once the transfer is confirmed.</p> : null}
+    {waiting ? <p className="m-0 text-[0.875rem] text-ink-2">You can serve the next customer now. This sale stays in Sales &amp; receipts: hand the items over from there once the transfer is confirmed.</p> : null}
     {/* Opened at once when the counter takes payment: the quickest way through. */}
     <TakePayment open={paying} bill={sale} onPaid={bill => { paid.current = bill; onSale(bill) }}
       onClose={() => { onPayingChange(false); const bill = paid.current; paid.current = null; focus('sell-pay-title', true); if (bill && billCleared(bill)) onCleared() }} />
@@ -642,8 +642,8 @@ function HandOverStage({ facilityId, sale, lines, list, permissions, onSale, onH
           return <li key={billLine.id} className="flex items-center gap-4 px-5 py-4">
             {line ? <ItemCover imageUrl={line.item.imageUrl} form={drugFormFromCatalogue(line.item.form)} /> : null}
             <div className="min-w-0 flex-1">
-              <p className="m-0 text-[17px] font-semibold text-ink break-words"><span className="tabular">{billLine.quantity} ×</span> {billLine.name}</p>
-              {typedDirections(line).length ? <p className="m-0 text-[14px] text-ink-2 [overflow-wrap:anywhere]">{typedDirections(line).map(({ text }) => text).join(' · ')}</p> : null}
+              <p className="m-0 text-[1.0625rem] font-semibold text-ink break-words"><span className="tabular">{billLine.quantity} ×</span> {billLine.name}</p>
+              {typedDirections(line).length ? <p className="m-0 text-[0.875rem] text-ink-2 [overflow-wrap:anywhere]">{typedDirections(line).map(({ text }) => text).join(' · ')}</p> : null}
             </div>
           </li>
         })}
@@ -698,7 +698,7 @@ function DoneStage({ facilityId, sale, settings, list, onSale, onNext }: {
       <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-6" aria-hidden /></span>
       <h1 id="sell-done-title" tabIndex={-1} className="m-0 text-title-1 text-ink outline-none">Sale complete</h1>
     </div>
-    {named ? <p className="m-0 text-[14px] text-ink-2">{SALE_UNDER_NAME}</p> : null}
+    {named ? <p className="m-0 text-[0.875rem] text-ink-2">{SALE_UNDER_NAME}</p> : null}
     {onlyHere ? <OnlyCopyNote kept={list.kept} next="New sale" /> : null}
     <PrintOrShare sale={sale} onKept={list.onKept}
       receipt={{ data: receipt.data, paper: <Receipt bill={sale} receipt={receipt.data} facilityName={facility?.name} hmos={settings?.hmos} footer={settings?.receiptFooter} /> }}

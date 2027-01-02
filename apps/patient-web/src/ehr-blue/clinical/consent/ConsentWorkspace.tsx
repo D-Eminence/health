@@ -185,7 +185,7 @@ function RequestList() {
               {failedInRow && refusedRow === request.accessRequestId ? <div ref={refusal} className="basis-full px-5 pb-3"><Alert intent="error" size="sm">{failure}</Alert></div> : null}
             </li>)}
           </ul>
-          {requests && requests.length === 100 ? <p className="m-0 border-t border-line px-5 py-3 text-[13px] text-ink-3">Showing the 100 most recent requests.</p> : null}
+          {requests && requests.length === 100 ? <p className="m-0 border-t border-line px-5 py-3 text-[0.8125rem] text-ink-3">Showing the 100 most recent requests.</p> : null}
         </Card>
       </PageState>}
       {/* Patient sharing lives on Patients; a role that cannot open Patients (identity.patient.read) has it here, so

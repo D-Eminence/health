@@ -155,9 +155,9 @@ export function TeamInvitations({ facilityId, invitations, sent, onRefresh, onAs
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex min-w-0 flex-col">
                     <span className="font-semibold break-words">{name}</span>
-                    <span className="text-[13px] text-ink-3 break-all">{invitation.email}</span>
+                    <span className="text-[0.8125rem] text-ink-3 break-all">{invitation.email}</span>
                   </span>
-                  <span className="flex flex-wrap items-center gap-2 text-[13px] text-ink-3">
+                  <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-ink-3">
                     {waiting && invitation.expiresAt ? <span>Expires {dateText(invitation.expiresAt)}</span> : null}
                     <Badge size="sm" tone={status.tone}>{status.label}</Badge>
                     {waiting && asked !== id ? <Button id={IDS.row(id)} aria-label={`Cancel invitation to ${name}`} className="hid-ehr-dept-outreach-unavailable"

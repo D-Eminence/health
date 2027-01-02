@@ -52,12 +52,12 @@ export function CallsCard({ facilityId, again }: {
         onRead={list => { items.current = list; read.replace({ items: list }) }}
         onAnswers={answers => { read.replace({ items: answers.reduce<readonly LabCall[]>((list, { sent, calls, known }) => withAnswer(list, sent, calls, known), items.current) }); read.reload() }}
         onDone={name => setNotice({ name })} /> : undefined} />
-    <div id="lab-calls-said" tabIndex={-1} role="status" aria-live="polite" className="outline-none">{undone ? <p className="m-0 px-5 pt-4 text-[15px] font-medium text-danger-ink">{undone}</p> : said ? <p className="m-0 px-5 pt-4 text-[15px] font-medium text-success-ink">{said}</p> : waiting ? <p className="m-0 px-5 py-4 text-[15px] text-ink-2">Loading the calls…</p> : null}</div>
+    <div id="lab-calls-said" tabIndex={-1} role="status" aria-live="polite" className="outline-none">{undone ? <p className="m-0 px-5 pt-4 text-[0.9375rem] font-medium text-danger-ink">{undone}</p> : said ? <p className="m-0 px-5 pt-4 text-[0.9375rem] font-medium text-success-ink">{said}</p> : waiting ? <p className="m-0 px-5 py-4 text-[0.9375rem] text-ink-2">Loading the calls…</p> : null}</div>
     {read.error ? <div className="p-5"><Alert intent="error" title="Couldn’t load the calls" action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>
       {read.error}{groups.length > 0 ? ' What is shown may be old.' : ''}</Alert></div> : null}
     {groups.length > 0 ? <ul aria-labelledby="lab-calls-title" className="m-0 list-none divide-y divide-line p-0">
       {groups.map(group => <CallRow key={group.key} group={group} now={now} />)}
-    </ul> : read.error || waiting ? null : <p className="m-0 px-5 py-4 text-[15px] text-ink-2">Nobody to call now.</p>}
+    </ul> : read.error || waiting ? null : <p className="m-0 px-5 py-4 text-[0.9375rem] text-ink-2">Nobody to call now.</p>}
   </Card>
 }
 
@@ -69,15 +69,15 @@ export function CallRow({ group, now }: { readonly group: CallGroup; readonly no
   const own = `/provider/laboratory/work/${encodeURIComponent(first.workItemId)}`
   return <li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-5 py-4">
     <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-0.5">
-      <p className={cx('m-0 text-[15px] font-semibold', first.about === 'critical' ? 'text-danger-ink' : 'text-warn-ink')}>{callText(first, step === 'settle')}</p>
-      <p className="m-0 break-words text-[15px] font-medium text-ink">{first.name} · {testsOf(group)}</p>
-      <p className="m-0 text-[14px] text-ink-2"><span className="tabular">{first.number}</span>{due ? <> · <span className={due.tone === 'danger' ? 'font-semibold text-danger-ink' : undefined}>{due.text}</span></> : null}</p>
-      {tried ? <p className="m-0 text-[14px] text-ink-2">{tried}</p> : null}
-      {first.carriedOnBy ? <p className="m-0 break-words text-[14px] text-ink-2">{first.carriedOnBy} goes on with this.</p> : null}
-      {first.warned ? <p className="m-0 text-[14px] text-ink-2">The patient was warned.</p> : null}
-      {warn && step === 'check' ? <p className="m-0 text-[14px] font-medium text-ink">Not checked. You may warn the patient.</p> : null}
-      {step === 'settle' ? <p className="m-0 text-[14px] font-medium text-ink">{warn ? WALK_IN_WORDS.SWAP_OPEN : 'Settle first whose sample it is.'}{settles ? '' : ` ${ASK_WHO_SETTLES}`}</p> : null}
-      {first.about === 'ended' ? <p className="m-0 max-w-prose text-[14px] text-ink-2">Still here? If a new sample can be tested and checked within 30 minutes, do that first and ask them to stay.</p> : null}
+      <p className={cx('m-0 text-[0.9375rem] font-semibold', first.about === 'critical' ? 'text-danger-ink' : 'text-warn-ink')}>{callText(first, step === 'settle')}</p>
+      <p className="m-0 break-words text-[0.9375rem] font-medium text-ink">{first.name} · {testsOf(group)}</p>
+      <p className="m-0 text-[0.875rem] text-ink-2"><span className="tabular">{first.number}</span>{due ? <> · <span className={due.tone === 'danger' ? 'font-semibold text-danger-ink' : undefined}>{due.text}</span></> : null}</p>
+      {tried ? <p className="m-0 text-[0.875rem] text-ink-2">{tried}</p> : null}
+      {first.carriedOnBy ? <p className="m-0 break-words text-[0.875rem] text-ink-2">{first.carriedOnBy} goes on with this.</p> : null}
+      {first.warned ? <p className="m-0 text-[0.875rem] text-ink-2">The patient was warned.</p> : null}
+      {warn && step === 'check' ? <p className="m-0 text-[0.875rem] font-medium text-ink">Not checked. You may warn the patient.</p> : null}
+      {step === 'settle' ? <p className="m-0 text-[0.875rem] font-medium text-ink">{warn ? WALK_IN_WORDS.SWAP_OPEN : 'Settle first whose sample it is.'}{settles ? '' : ` ${ASK_WHO_SETTLES}`}</p> : null}
+      {first.about === 'ended' ? <p className="m-0 max-w-prose text-[0.875rem] text-ink-2">Still here? If a new sample can be tested and checked within 30 minutes, do that first and ask them to stay.</p> : null}
     </div>
     <div className="flex flex-wrap gap-2">
       {/* To settle whose sample it is can take long: where they may be warned, that is what to do now. */}

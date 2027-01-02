@@ -23,9 +23,9 @@ export function Owing({ facilityId, request, permissions, onPaid }: { readonly f
   const due = billOf(request)
   const owing = due ? owed(due) : ''
   return <>
-    {owing ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><p className="m-0 text-[15px] font-medium text-ink tabular">{owing}</p>
+    {owing ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><p className="m-0 text-[0.9375rem] font-medium text-ink tabular">{owing}</p>
       {takes && due && due.dueKobo > 0 ? <Button size="sm" icon={Wallet} onClick={() => setPaying(due)}>Take payment</Button> : null}</div> : null}
-    {back > 0 ? <p className="m-0 text-[15px] text-ink"><span className="font-medium tabular">Money to give back: {naira(back)}.</span> It’s given back in Payments, by somebody other than who took it.</p> : null}
+    {back > 0 ? <p className="m-0 text-[0.9375rem] text-ink"><span className="font-medium tabular">Money to give back: {naira(back)}.</span> It’s given back in Payments, by somebody other than who took it.</p> : null}
     <TakePayment open={paying !== null} bill={paying} onClose={() => { setPaying(null); onPaid(); focus('lab-record-title', true) }} />
   </>
 }

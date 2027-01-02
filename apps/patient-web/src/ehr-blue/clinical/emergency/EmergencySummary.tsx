@@ -135,7 +135,7 @@ function SummarySection<T extends { id: string }>({ title, items, cap, empty, no
   withheld?: boolean
   truncated?: boolean
 }) {
-  const line = (text: string) => <p className="m-0 px-5 py-4 text-[13px] text-ink-3">{text}</p>
+  const line = (text: string) => <p className="m-0 px-5 py-4 text-[0.8125rem] text-ink-3">{text}</p>
   if (withheld && (!Array.isArray(items) || items.length === 0)) {
     return <Card><CardHeader as="h2" title={title} />{line(`${title} aren’t shared with your role here.`)}</Card>
   }
@@ -143,15 +143,15 @@ function SummarySection<T extends { id: string }>({ title, items, cap, empty, no
   return (
     <Card>
       <CardHeader as="h2" title={title} description={Array.isArray(items) && items.length > 0 ? `${items.length}` : undefined} />
-      {note ? <div className="border-b border-line px-5 py-3 text-[13px] text-ink-3">{note}</div> : null}
+      {note ? <div className="border-b border-line px-5 py-3 text-[0.8125rem] text-ink-3">{note}</div> : null}
       {!Array.isArray(items) ? line(`${title} aren’t available in this summary.`)
         : items.length === 0 ? line(empty)
           : <ul className="m-0 list-none divide-y divide-line p-0">
-              {items.map(item => <li key={item.id} className="flex flex-col gap-1 px-5 py-3.5 text-[13px] text-ink-2">{render(item)}</li>)}
+              {items.map(item => <li key={item.id} className="flex flex-col gap-1 px-5 py-3.5 text-[0.8125rem] text-ink-2">{render(item)}</li>)}
             </ul>}
       {/* One EHR reports as cut short has older entries; from one that reports nothing, it may (Clinical.tsx:1070-1073). */}
       {shortened ? (
-        <p className="m-0 border-t border-line px-5 py-3 text-[12px] text-ink-3">
+        <p className="m-0 border-t border-line px-5 py-3 text-[0.75rem] text-ink-3">
           {truncated === undefined ? `Only the ${cap} most recent are shown.` : `Only the ${cap} most recent are shown; older ones exist and are not shown.`}
         </p>
       ) : null}
@@ -204,7 +204,7 @@ function AllergiesSection({ allergies }: { allergies: EmergencyAllergies | null 
         <section aria-labelledby={reportedId}>
           <ReportedHeading id={reportedId} fromOldHealthId={patientReported.fromOldHealthId} />
           {patientReported.allergies ? <>
-            <p className="m-0 mt-1 text-[12px] text-ink-3">{patientReported.fromOldHealthId
+            <p className="m-0 mt-1 text-[0.75rem] text-ink-3">{patientReported.fromOldHealthId
               ? `${OLD_HEALTH_ID_SOURCE}${oldRecordUpdated(patientReported.updatedAt)}` : `${PATIENT_REPORTED_SOURCE}${profileUpdated(patientReported.updatedAt)}`}</p>
             <p className="m-0 mt-1 text-sm whitespace-pre-line text-ink [overflow-wrap:anywhere]">{patientReported.allergies}</p>
           </> : <p className="m-0 mt-1 text-sm text-ink-3">{NOTHING_REPORTED}</p>}
@@ -239,7 +239,7 @@ function Sections({ summary, facilityId, may }: { summary: EmergencyRecords; fac
           <span>{words(item.noteType)} · {words(item.status)} · version {item.revisionNo}{item.signedAt ? ` · signed ${formatWhen(item.signedAt)}` : ''}</span>
           <Text>{item.content}</Text>
           {/* A nursing observation saved under the old "Vitals" category: a note, not vitals. */}
-          {oldVitalsLine(item) ? <span className="text-[13px] text-ink-3">{oldVitalsLine(item)}</span> : null}
+          {oldVitalsLine(item) ? <span className="text-[0.8125rem] text-ink-3">{oldVitalsLine(item)}</span> : null}
         </>} />
       {may('ehr.diagnosis.read') ? (
         <SummarySection title="Diagnoses" {...sectionProps('diagnoses')}
@@ -396,7 +396,7 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
             {permissions.includes('identity.patient.read')
               ? <Button variant="ghost" icon={UserSearch} to={href.to('patients')}>Find another patient</Button> : null}
           </div>
-          {grantId && closeUnavailable ? <p id={closeUnavailableId} className="m-0 text-[13px] text-ink-3">{closeUnavailable}</p> : null}
+          {grantId && closeUnavailable ? <p id={closeUnavailableId} className="m-0 text-[0.8125rem] text-ink-3">{closeUnavailable}</p> : null}
           {/* Today's failure has no title of its own (Patients.tsx:246, 271). */}
           {closeError ? <Alert intent="error">{closeError}</Alert> : null}
         </div>

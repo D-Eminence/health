@@ -67,11 +67,11 @@ export interface SampleLabel {
 export function Labels({ labels }: { readonly labels: readonly SampleLabel[] }) {
   return <div className="flex flex-col gap-2 p-1 text-black">
     {labels.map(label => <div key={label.key} data-lab-label="" className="flex flex-col gap-0.5 border border-black px-2 py-1.5">
-      <p className="m-0 text-[14px] leading-tight font-semibold">{label.name}</p>
-      {label.ageSex ? <p className="m-0 text-[12px] leading-tight">{label.ageSex}</p> : null}
-      <p className="m-0 text-[13px] leading-tight font-medium">{label.test}</p>
-      {label.tube ? <p className="m-0 text-[12px] leading-tight">{label.tube}</p> : null}
-      <p className="m-0 text-[12px] leading-tight tracking-[.04em]">{label.requestNumber} · {label.date}</p>
+      <p className="m-0 text-[0.875rem] leading-tight font-semibold">{label.name}</p>
+      {label.ageSex ? <p className="m-0 text-[0.75rem] leading-tight">{label.ageSex}</p> : null}
+      <p className="m-0 text-[0.8125rem] leading-tight font-medium">{label.test}</p>
+      {label.tube ? <p className="m-0 text-[0.75rem] leading-tight">{label.tube}</p> : null}
+      <p className="m-0 text-[0.75rem] leading-tight tracking-[.04em]">{label.requestNumber} · {label.date}</p>
     </div>)}
   </div>
 }
@@ -98,14 +98,14 @@ export function ResultSlip({ facility, name, ageSex, hid, requestNumber, release
   return <div className="flex flex-col gap-3 p-4 text-black">
     <div>
       <PrintHeader facility={facility} />
-      <p className="m-0 text-[13px]">Laboratory result</p>
+      <p className="m-0 text-[0.8125rem]">Laboratory result</p>
     </div>
-    <div className="text-[13px]">
-      <p className="m-0 text-[15px] font-semibold">{name}</p>
+    <div className="text-[0.8125rem]">
+      <p className="m-0 text-[0.9375rem] font-semibold">{name}</p>
       <p className="m-0">{[ageSex, hid].filter(Boolean).join(' · ')}</p>
       <p className="m-0">Request {requestNumber} · Released {released}</p>
     </div>
-    <table className="w-full border-collapse text-left text-[13px]">
+    <table className="w-full border-collapse text-left text-[0.8125rem]">
       <thead><tr className="border-b border-black"><th className="py-1 pr-2">Test</th><th className="py-1 pr-2">Result</th><th className="py-1 pr-2">Range</th><th className="py-1">Flag</th></tr></thead>
       <tbody>{lines.map(line => <Fragment key={line.key}><tr className={line.corrected ? undefined : 'border-b border-[#999]'}>
         <td className="py-1 pr-2">{line.test}</td>
@@ -114,6 +114,6 @@ export function ResultSlip({ facility, name, ageSex, hid, requestNumber, release
         <td className="py-1">{line.flag === 'normal' || line.flag === 'unknown' ? '' : FLAG_WORDS[line.flag]}</td>
       </tr>{line.corrected ? <tr className="border-b border-[#999]"><td colSpan={4} className="pb-1 font-semibold">{line.corrected}</td></tr> : null}</Fragment>)}</tbody>
     </table>
-    <p data-pdf-lost="Letters or signs that couldn’t be printed show as “?”. Ask the laboratory." className="m-0 text-[13px] font-semibold" />
+    <p data-pdf-lost="Letters or signs that couldn’t be printed show as “?”. Ask the laboratory." className="m-0 text-[0.8125rem] font-semibold" />
   </div>
 }

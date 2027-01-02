@@ -95,7 +95,7 @@ export function CancelTests({ facilityId, requestId, tests: all, subject, onDone
   // Said below the last box, the words would stand behind the buttons of the sheet.
   useEffect(() => { if (problem) document.getElementById(`${id}-wrong`)?.scrollIntoView?.({ block: 'nearest' }) }, [problem, id])
   const wrong = (at: 'tests' | 'reason' | 'other') => problem?.at === at ? `${id}-wrong` : undefined
-  const lacking = (at: 'tests' | 'reason') => problem?.at === at ? <p id={`${id}-wrong`} className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null
+  const lacking = (at: 'tests' | 'reason') => problem?.at === at ? <p id={`${id}-wrong`} className="m-0 text-[0.875rem] font-medium text-danger-ink">{problem.text}</p> : null
 
   return <>
     {now.length > 0 ? <Button id="lab-cancel-tests" variant="danger" icon={Ban} onClick={start}>{now.length === 1 && all.length === 1 ? 'Cancel this test' : 'Cancel tests'}</Button> : null}
@@ -104,13 +104,13 @@ export function CancelTests({ facilityId, requestId, tests: all, subject, onDone
       effect="Nothing more is done for a test that is cancelled, and no result comes." undo="It can’t be brought back. To do it after all, take a new request.">
       <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
         <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-          <legend className="mb-2 p-0 text-[15px] font-semibold text-ink">Which tests?</legend>{lacking('tests')}
+          <legend className="mb-2 p-0 text-[0.9375rem] font-semibold text-ink">Which tests?</legend>{lacking('tests')}
           {tests.map(test => <Tick key={test.workItemId} id={`${id}-${test.workItemId}`} on={chosen.has(test.workItemId)} describedBy={wrong('tests')}
             onTick={on => { setProblem(null); setChosen(current => { const next = new Set(current); if (on) next.add(test.workItemId); else next.delete(test.workItemId); return next }) }}>
-            {test.testName}<span className="block text-[14px] text-ink-2">{(all.find(({ workItemId }) => workItemId === test.workItemId) ?? test).sample ? 'The sample was taken: it stays on the bill.' : 'No sample yet: it comes off the bill.'}</span></Tick>)}
+            {test.testName}<span className="block text-[0.875rem] text-ink-2">{(all.find(({ workItemId }) => workItemId === test.workItemId) ?? test).sample ? 'The sample was taken: it stays on the bill.' : 'No sample yet: it comes off the bill.'}</span></Tick>)}
         </fieldset>
         <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-          <legend className="mb-2 p-0 text-[15px] font-semibold text-ink">Why?</legend>{lacking('reason')}
+          <legend className="mb-2 p-0 text-[0.9375rem] font-semibold text-ink">Why?</legend>{lacking('reason')}
           {[...REASONS, OTHER].map((why, at) => <Choose key={why} id={`${id}-why-${at}`} name={`${id}-why`} on={reason === why} describedBy={wrong('reason')}
             onChoose={() => { setProblem(null); setReason(why) }}>{why === OTHER ? 'Another reason' : why}</Choose>)}
         </fieldset>

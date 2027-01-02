@@ -116,10 +116,10 @@ export function CollectStep({ facilityId, permissions, subject, routed, onDone, 
   // Lab takes one accession per request and has no step to take another sample (hid-system 0019:40), so a rejected
   // sample ends this request's sampling: on an order from another facility, by ending the order; else by a new request.
   if (accession && required.length === 0) return rejected.length > 0
-    ? <p className="m-0 text-[15px] text-ink-2">{routed
+    ? <p className="m-0 text-[0.9375rem] text-ink-2">{routed
       ? 'The sample was rejected. Use “We can’t complete this order” below, or call the ordering facility.'
       : 'The sample was rejected. Ask the doctor who asked for the test to send a new request, so a new sample can be taken.'}</p>
-    : <p className="m-0 text-[15px] text-ink-2">Nothing to collect.</p>
+    : <p className="m-0 text-[0.9375rem] text-ink-2">Nothing to collect.</p>
   return <div className="flex flex-col gap-4">
     {item.patient && acts ? <Alert intent="warning" size="sm">{sampleCheckText(item.patient.fullName)}</Alert> : null}
     {accession ? required.map(specimen => <SpecimenForm key={`${specimen.id}-${specimen.version}`} {...base} specimen={specimen}
@@ -146,7 +146,7 @@ function RegisterForm({ facilityId, permissions, routed, onDone, onRefused, item
   const [errors, setErrors] = useState<{ type?: string; reason?: string }>({})
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  if (!permissions.includes('lab.accession.create')) return <p className="m-0 text-[15px] text-ink-2">Your role can’t register samples. Ask a colleague who can.</p>
+  if (!permissions.includes('lab.accession.create')) return <p className="m-0 text-[0.9375rem] text-ink-2">Your role can’t register samples. Ask a colleague who can.</p>
 
   async function register(event: FormEvent) {
     event.preventDefault()
@@ -211,7 +211,7 @@ export function TestingStep({ facilityId, permissions, subject, routed, onDone, 
 
 /** A sample's type, number and where it is. `labelId`: its type and number name the sample's own step (`${labelId}-type`, `-number`). */
 function SpecimenLine({ specimen, status, labelId }: { readonly specimen: LabSpecimen; readonly status: string; readonly labelId?: string }) {
-  return <p className="m-0 flex flex-wrap items-center gap-2 text-[15px] text-ink">
+  return <p className="m-0 flex flex-wrap items-center gap-2 text-[0.9375rem] text-ink">
     <FlaskConical className="size-4 text-ink-3" aria-hidden />
     <span id={labelId && `${labelId}-type`} className="font-medium">{specimen.specimenType}{labelId ? <span className="sr-only">,</span> : null}</span>
     <span className="text-ink-3 tabular">Tube <span id={labelId && `${labelId}-number`}>{specimen.specimenIdentifier}</span></span>
@@ -336,7 +336,7 @@ function SpecimenForm({ facilityId, permissions, subject, routed, onDone, onRefu
   return <div role="group" aria-labelledby={`lab-specimen-${id}-type lab-specimen-${id}-number`} className="flex flex-col gap-3">
     <SpecimenLine specimen={specimen} status={next.badge} labelId={`lab-specimen-${id}`} />
     {/* Without the step's own permission it is said plainly; rejecting, a permission of its own, may still be offered. */}
-    {!canStep ? <p className="m-0 text-[15px] text-ink-2">{next.cant}</p> : null}
+    {!canStep ? <p className="m-0 text-[0.9375rem] text-ink-2">{next.cant}</p> : null}
     {canStep || canReject ? <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
       {canStep && !rejecting ? <Field label={next.field} htmlFor={`${next.fieldId}-${id}`} optional>
         <Input id={`${next.fieldId}-${id}`} value={detail} maxLength={next.maxLength} autoComplete="off" className="h-11" placeholder={next.placeholder}
@@ -371,7 +371,7 @@ function StartForm({ facilityId, permissions, routed, onDone, onRefused, specime
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const id = specimen.id
-  if (!permissions.includes('lab.execution.start')) return <p className="m-0 text-[15px] text-ink-2">Your role can’t start tests.</p>
+  if (!permissions.includes('lab.execution.start')) return <p className="m-0 text-[0.9375rem] text-ink-2">Your role can’t start tests.</p>
   async function start(event: FormEvent) {
     event.preventDefault()
     if (busy) return
@@ -383,7 +383,7 @@ function StartForm({ facilityId, permissions, routed, onDone, onRefused, specime
     finally { setBusy(false) }
   }
   return <form className="@container flex flex-col gap-4" noValidate onSubmit={event => void start(event)}>
-    <p className="m-0 text-[15px] text-ink-2">Begin analysis for this received specimen. Health ID checks the exact specimen version and patient authorization.</p>
+    <p className="m-0 text-[0.9375rem] text-ink-2">Begin analysis for this received specimen. Health ID checks the exact specimen version and patient authorization.</p>
     <div className="grid gap-4 @md:grid-cols-2">
       <Field label="Method" htmlFor={`lab-method-${id}`} optional>
         <Input id={`lab-method-${id}`} value={method} maxLength={240} autoComplete="off" className="h-11" onChange={event => setMethod(event.target.value)} />
@@ -402,7 +402,7 @@ function FinishForm({ facilityId, permissions, routed, onDone, onRefused, execut
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  if (!permissions.includes('lab.execution.complete')) return <p className="m-0 text-[15px] text-ink-2">{execution.test.name} is running.</p>
+  if (!permissions.includes('lab.execution.complete')) return <p className="m-0 text-[0.9375rem] text-ink-2">{execution.test.name} is running.</p>
   async function finish(event: FormEvent) {
     event.preventDefault()
     if (busy) return
@@ -412,7 +412,7 @@ function FinishForm({ facilityId, permissions, routed, onDone, onRefused, execut
     finally { setBusy(false) }
   }
   return <form className="flex flex-col gap-4" noValidate onSubmit={event => void finish(event)}>
-    <p className="m-0 text-[15px] text-ink">{execution.test.name}{execution.method ? <span className="text-ink-3"> · {execution.method}</span> : null}</p>
+    <p className="m-0 text-[0.9375rem] text-ink">{execution.test.name}{execution.method ? <span className="text-ink-3"> · {execution.method}</span> : null}</p>
     <Field label="Completion notes" htmlFor={`lab-finish-${execution.id}`} optional>
       <Input id={`lab-finish-${execution.id}`} value={notes} maxLength={1000} autoComplete="off" className="h-11" onChange={event => setNotes(event.target.value)} />
     </Field>
@@ -567,7 +567,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onL
     </div>
     {kind === 'numeric' ? <div className="grid gap-4 @md:grid-cols-2 @xl:grid-cols-3">
       <Field label="Numeric value" htmlFor={`lab-value-${id}`} error={errors.value} errorId={`lab-value-${id}-error`}>
-        <Input {...control('value')} type="text" inputMode="decimal" autoComplete="off" value={value.replace(/\s*[\r\n]\s*/g, ' ')} className="h-12 text-[17px] font-semibold tabular"
+        <Input {...control('value')} type="text" inputMode="decimal" autoComplete="off" value={value.replace(/\s*[\r\n]\s*/g, ' ')} className="h-12 text-[1.0625rem] font-semibold tabular"
           onFocus={() => setTypingRange(true)} onBlur={() => setTypingRange(false)} onChange={event => { setValue(event.target.value); setErrors({}) }} />
       </Field>
       <Field label="Unit" htmlFor={`lab-unit-${id}`} error={errors.unit} errorId={`lab-unit-${id}-error`}>
@@ -604,7 +604,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, onL
         <Textarea {...control('reason')} rows={2} maxLength={500} value={reason} onChange={event => { setReason(event.target.value); setErrors({}) }} />
       </Field>
     </> : null}
-    {twoPerson ? <p className="m-0 text-[14px] text-ink-2">{SECOND_PERSON_AFTER_SAVE}</p> : null}
+    {twoPerson ? <p className="m-0 text-[0.875rem] text-ink-2">{SECOND_PERSON_AFTER_SAVE}</p> : null}
     <Problem text={problem} />
     <FormActions sticky={false}>
       {onCancel ? <Button onClick={() => { settled.current = typed; onCancel() }}>Cancel</Button> : null}
@@ -621,7 +621,7 @@ export function ResultValue({ result, version, range = true }: { readonly result
   const current = result.revisions.find(revision => revision.version === (version ?? result.currentVersion)) ?? (version === undefined ? result.revisions.at(-1) : undefined)
   if (!current) return <span className="text-ink-3">Not recorded</span>
   return <span className="flex flex-col gap-0.5">
-    <span className="text-[17px]"><Value value={revisionText(current)} unit={current.unit} flag={flagLevel(current.abnormalFlag)} lines={current.resultType === 'text'} /></span>
+    <span className="text-[1.0625rem]"><Value value={revisionText(current)} unit={current.unit} flag={flagLevel(current.abnormalFlag)} lines={current.resultType === 'text'} /></span>
     {range && current.referenceRange ? <span className="text-caption text-ink-3">Reference range {current.referenceRange}</span> : null}
   </span>
 }
@@ -741,15 +741,15 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
       </div>
       <Badge size="sm" tone={needsVerify ? 'warn' : 'info'}>{needsVerify ? 'Entered, not verified' : 'Verified, not released'}</Badge>
     </div>
-    {checkedBySame ? <p className="m-0 text-[14px] text-ink-2">{checkedBySame.text}.</p> : null}
-    {selfCheck && can ? <p className="m-0 text-[14px] text-ink-2">{SELF_CHECK_HINT}</p> : null}
+    {checkedBySame ? <p className="m-0 text-[0.875rem] text-ink-2">{checkedBySame.text}.</p> : null}
+    {selfCheck && can ? <p className="m-0 text-[0.875rem] text-ink-2">{SELF_CHECK_HINT}</p> : null}
     <Problem text={problem} />
     {secondPerson ? <Alert intent="info" size="sm">{SECOND_PERSON} You entered it, so a colleague who can verify results checks it.</Alert>
-      : can && needsVerify && counter === null ? <p className="m-0 text-[14px] text-ink-2">It can be checked once the request is read.</p>
+      : can && needsVerify && counter === null ? <p className="m-0 text-[0.875rem] text-ink-2">It can be checked once the request is read.</p>
       : can ? <FormActions sticky={false}><Button variant="primary" size="lg" icon={CheckCheck} onClick={() => {
         setReason(''); setReasonError(''); setCritical(null); setUnanswered(false); setPerson(needsVerify && counter ? counter : null); setAsking(true)
       }}>{words.action}</Button></FormActions>
-        : <p className="m-0 text-[14px] text-ink-2">{needsVerify ? 'Waiting for someone who can verify results.' : 'Waiting for someone who can release results.'}</p>}
+        : <p className="m-0 text-[0.875rem] text-ink-2">{needsVerify ? 'Waiting for someone who can verify results.' : 'Waiting for someone who can release results.'}</p>}
     <ConfirmSheet open={asking} onClose={() => setAsking(false)} title={words.action} subject={person?.banner ?? subject.banner} busy={busy}
       effect={selfCheck
         ? <>Check version {result.currentVersion} of the {execution.test.name} result for <strong>{person?.name ?? subject.name}</strong> yourself?</>
@@ -779,7 +779,7 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
 function sameScientist(entry: LabResultRevision) {
   const same = sameScientistCheck(entry)
   if (!same) return null
-  return <div className="mt-2 flex flex-col gap-0.5 text-[14px]">
+  return <div className="mt-2 flex flex-col gap-0.5 text-[0.875rem]">
     <p className="m-0 font-medium text-ink">{same.text}</p>
     {same.reason ? <p className="m-0 text-ink-2">Their reason: {same.reason}</p> : null}
   </div>
@@ -838,23 +838,23 @@ export function ResultHistory({ facilityId, execution, showWithdrawn = false, on
         <Button size="sm" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={toggle}>{open ? 'Hide result history' : 'View result history'}</Button>
       </>} />
     <div id={panel} className="flex flex-col gap-3 p-5">
-      {!open ? <p className="m-0 text-[14px] text-ink-2">{!gone ? 'Every version of this result is kept. View the history to read them.'
+      {!open ? <p className="m-0 text-[0.875rem] text-ink-2">{!gone ? 'Every version of this result is kept. View the history to read them.'
         : showWithdrawn ? 'Only the lab can still read what this result was. View the history if the doctor asks for the number.'
           : 'Every version of this result is kept. The lab can still read them.'}</p> : null}
-      {open && loading ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading result history…</p> : null}
+      {open && loading ? <p role="status" className="m-0 text-[0.875rem] text-ink-3">Loading result history…</p> : null}
       {open && error ? <Alert intent="error" size="sm">{error}</Alert> : null}
       {open && !loading && !error && history ? <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {history.revisions.map(entry => {
           const withdrawn = gone || withdrawnVersion(entry)
-          if (withdrawn && !showWithdrawn) return <li key={entry.version} className="flex flex-col gap-0.5 rounded-lg px-4 py-3 text-[14px] ring-1 ring-inset ring-line">
+          if (withdrawn && !showWithdrawn) return <li key={entry.version} className="flex flex-col gap-0.5 rounded-lg px-4 py-3 text-[0.875rem] ring-1 ring-inset ring-line">
             <span className="font-medium text-ink">Version {entry.version} · {WITHDRAWN}</span>
             <span className="text-ink-2">Entered {dateText(entry.enteredAt)}{entry.releasedAt ? ` · released ${dateText(entry.releasedAt)}` : ''}</span>
           </li>
           return <li key={entry.version}><details className="rounded-lg ring-1 ring-inset ring-line">
-            <summary className="cursor-pointer px-4 py-3 text-[14px] font-medium text-ink">Version {entry.version} · {withdrawn ? WITHDRAWN : RELEASE_WORDS[entry.releaseStatus]}
+            <summary className="cursor-pointer px-4 py-3 text-[0.875rem] font-medium text-ink">Version {entry.version} · {withdrawn ? WITHDRAWN : RELEASE_WORDS[entry.releaseStatus]}
               {entry.correctionReason ? ` · ${entry.correctionReason}` : ''}</summary>
             <div className="px-4 pb-3">
-              {withdrawn ? <p className="m-0 pb-2 text-[14px] font-medium text-danger-ink">{WITHDRAWN}: do not use this value.</p> : null}
+              {withdrawn ? <p className="m-0 pb-2 text-[0.875rem] font-medium text-danger-ink">{WITHDRAWN}: do not use this value.</p> : null}
               <DescriptionList items={[
                 ['Value', <span className={entry.resultType === 'text' ? 'whitespace-pre-line' : undefined}>{`${revisionText(entry)}${entry.unit ? ` ${entry.unit}` : ''} · ${FLAG_WORDS[entry.abnormalFlag]}`}</span>],
                 ['Entered', dateText(entry.enteredAt)],

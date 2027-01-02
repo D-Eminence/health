@@ -107,12 +107,12 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
     <h3 id={`${idBase}-hid-title`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Give them a Health ID</h3>
     {made ? <>
       <MadeHealthIdPanel idBase={idBase} made={made} />
-      {attach.kind === 'busy' ? <p role="status" className="m-0 text-[14px] text-ink-2">Putting this sale under their name…</p> : null}
+      {attach.kind === 'busy' ? <p role="status" className="m-0 text-[0.875rem] text-ink-2">Putting this sale under their name…</p> : null}
       {attach.kind === 'done' ? <>
-        <p role="status" className="m-0 text-[14px] font-medium text-success-ink">{SALE_UNDER_NAME}</p>
+        <p role="status" className="m-0 text-[0.875rem] font-medium text-success-ink">{SALE_UNDER_NAME}</p>
         <Button className="self-start" onClick={close}>Close</Button>
       </> : null}
-      {attach.kind === 'kept' ? <p role="status" className="m-0 text-[14px] text-ink-2">This sale stays on its receipt only.</p> : null}
+      {attach.kind === 'kept' ? <p role="status" className="m-0 text-[0.875rem] text-ink-2">This sale stays on its receipt only.</p> : null}
       {attach.kind === 'taken' ? <OnOneAlready patient={attach.patient} onClose={close} /> : null}
       {attach.kind === 'error' ? <Refusal title={attach.lost ? MAYBE_ON_IT : 'This sale is not under their name'}
         action={<Button size="sm" onClick={() => { focus(`${idBase}-made`); void attachTo(made.hid) }}>Try again</Button>}>{attach.message}</Refusal> : null}

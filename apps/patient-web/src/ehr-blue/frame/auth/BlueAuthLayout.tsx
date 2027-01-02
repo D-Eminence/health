@@ -48,7 +48,7 @@ export function siteName(product: Product = productOf(window.location.hostname, 
 }
 
 export const NOTE = 'm-0 text-sm text-ink-2'
-export const HINT = 'm-0 text-[13px] text-ink-3'
+export const HINT = 'm-0 text-[0.8125rem] text-ink-3'
 /** A text link with a 44px target, 48px on a touch screen. */
 export const LINK = 'inline-flex min-h-11 items-center font-medium text-brand-ink pointer-coarse:min-h-12'
 
@@ -84,7 +84,7 @@ export function registerLabel(hostname = window.location.hostname): string {
 export function BlueAuthLinks() {
   const hrefs = authHrefs()
   return (
-    <nav className="flex flex-wrap gap-x-5 text-[13px]" aria-label="Other ways in">
+    <nav className="flex flex-wrap gap-x-5 text-[0.8125rem]" aria-label="Other ways in">
       <SiteLink className={LINK} href={hrefs.register}>{registerLabel()}</SiteLink>
       <SiteLink className={LINK} href={hrefs.signIn}>Sign in</SiteLink>
       <SiteLink className={LINK} href={hrefs.recover}>Recover access</SiteLink>

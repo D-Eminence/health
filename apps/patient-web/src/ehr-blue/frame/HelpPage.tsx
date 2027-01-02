@@ -145,7 +145,7 @@ export function HelpPage() {
                     {guide.steps.map(step => <li key={step}>{step}</li>)}
                   </ol>
                   {guide.note && (guide.notePage === undefined || opensHere(product, guide.notePage))
-                    ? <p className="m-0 mt-2 text-[13px] text-ink-3">{guide.note}</p> : null}
+                    ? <p className="m-0 mt-2 text-[0.8125rem] text-ink-3">{guide.note}</p> : null}
                 </details>
               </li>
             ))}

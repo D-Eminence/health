@@ -369,7 +369,7 @@ function FindBySampleNumber({ facilityId, number, onFound }: {
   }
   return <div className="flex flex-col gap-2 @4xl:items-end">
     <Button icon={Search} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={() => void find()}>Find by sample number</Button>
-    {problem ? <p role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{problem}</p> : null}
+    {problem ? <p role="alert" className="m-0 text-[0.8125rem] font-medium text-danger-ink">{problem}</p> : null}
   </div>
 }
 
@@ -416,9 +416,9 @@ function RequestCard({ group, settings, onOpen, below, taken, counter, onTakePay
         </span> : null}
       </div>
     </div>
-    <p className="m-0 text-[15px] font-medium text-ink break-words">{group.items.map(item => item.testName ?? 'Lab test').join(' · ')}</p>
+    <p className="m-0 text-[0.9375rem] font-medium text-ink break-words">{group.items.map(item => item.testName ?? 'Lab test').join(' · ')}</p>
     {says.size > 0 ? <ul className="m-0 flex list-none flex-col gap-1 p-0">{[...says.values()].map(({ text, tone }) => <li key={text}
-      className={cx('text-[14px]', tone === 'danger' ? 'font-semibold text-danger-ink' : tone === 'warn' ? 'font-medium text-warn-ink' : 'text-ink-2')}>{text}</li>)}</ul> : null}
+      className={cx('text-[0.875rem]', tone === 'danger' ? 'font-semibold text-danger-ink' : tone === 'warn' ? 'font-medium text-warn-ink' : 'text-ink-2')}>{text}</li>)}</ul> : null}
     <div className="flex flex-wrap items-center justify-between gap-3">
       <span className="inline-flex items-center gap-1.5 text-caption text-ink-3 tabular">
         <Clock className="size-3.5" aria-hidden />{waited ? `Waiting ${waited}` : group.withdrawn ? WITHDRAWN : ended ? 'Ended' : group.stage === 'done' ? 'Finished' : 'Just in'}{requestOf(first) ? ` · ${requestOf(first)!.number}` : ''}

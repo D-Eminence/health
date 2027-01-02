@@ -171,7 +171,7 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
           aria-invalid={refused || undefined} aria-describedby={refused ? 'payments-search-refused' : undefined} />
       </div>
     </div>
-    {refused ? <p id="payments-search-refused" role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{BILLING_WORDS.BILLING_SEARCH_TEXT_NOT_ALLOWED}</p> : null}
+    {refused ? <p id="payments-search-refused" role="alert" className="m-0 text-[0.8125rem] font-medium text-danger-ink">{BILLING_WORDS.BILLING_SEARCH_TEXT_NOT_ALLOWED}</p> : null}
     <PageState loading={read.status === 'loading' && all.length === 0} error={read.status === 'error' && all.length === 0 ? read.error : null}
       hasData={all.length > 0 || read.data !== null} onRetry={read.reload} what="bills" rows={4}
       found={{ asked: `${view}:${source}:${searched}`, words: read.status === 'ready' ? `${countText(shown.length, 'bill')}${more ? ' shown' : ''}` : null }}
@@ -192,7 +192,7 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
         ))}
       </ul>
     </PageState>
-    {read.status === 'error' && all.length > 0 ? <p role="alert" className="m-0 text-[13px] text-danger-ink">{read.error}</p> : null}
+    {read.status === 'error' && all.length > 0 ? <p role="alert" className="m-0 text-[0.8125rem] text-danger-ink">{read.error}</p> : null}
     {read.data?.nextPage ? <Button className="self-center" loading={read.status === 'loading'}
       onClick={() => { setEarlier(all); setPage(read.data!.nextPage!) }}>Show older bills</Button> : null}
 
@@ -274,19 +274,19 @@ function BillCard({ facilityId, bill, onPay, onView }: {
           </div>
           <Badge size="sm" tone="neutral" className="max-w-full">{SOURCE_LABEL[bill.source] ?? 'Bill'}</Badge>
         </div>
-        <p className="m-0 line-clamp-2 text-[13px] text-ink-2">{what || 'No items'}</p>
-        {(bill.hmoCoveredKobo ?? 0) > 0 ? <p className="m-0 text-[13px] text-ink-2"><ShieldCheck className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
+        <p className="m-0 line-clamp-2 text-[0.8125rem] text-ink-2">{what || 'No items'}</p>
+        {(bill.hmoCoveredKobo ?? 0) > 0 ? <p className="m-0 text-[0.8125rem] text-ink-2"><ShieldCheck className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
           HMO to pay <span className="font-medium text-ink tabular">{naira(bill.hmoCoveredKobo!)}</span></p> : null}
-        {(bill.waivedKobo ?? 0) > 0 ? <p className="m-0 text-[13px] text-ink-2"><BadgeCheck className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
+        {(bill.waivedKobo ?? 0) > 0 ? <p className="m-0 text-[0.8125rem] text-ink-2"><BadgeCheck className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
           Waived <span className="font-medium text-ink tabular">{naira(bill.waivedKobo!)}</span></p> : null}
-        {waiting > 0 && amountWord(bill) !== WAITING_FOR_CHECK ? <p className="m-0 text-[13px] text-ink-2"><Hourglass className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
+        {waiting > 0 && amountWord(bill) !== WAITING_FOR_CHECK ? <p className="m-0 text-[0.8125rem] text-ink-2"><Hourglass className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
           Transfer not confirmed <span className="font-medium text-ink tabular">{naira(waiting)}</span></p> : null}
-        {refunded ? <p className="m-0 text-[13px] text-ink-2">{DONT_ASK_AGAIN} Open the bill to cancel it.</p> : null}
+        {refunded ? <p className="m-0 text-[0.8125rem] text-ink-2">{DONT_ASK_AGAIN} Open the bill to cancel it.</p> : null}
         {onPay && notKnown ? <NotKnownNote /> : null}
         <div className="mt-auto flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="m-0 text-caption text-ink-3">{amountWord(bill)}</p>
-            <p className="m-0 text-[22px] leading-8 font-semibold tracking-[-0.01em] text-ink tabular">{naira(amountShown(bill))}</p>
+            <p className="m-0 text-[1.375rem] leading-8 font-semibold tracking-[-0.01em] text-ink tabular">{naira(amountShown(bill))}</p>
           </div>
           {refunded ? <Badge size="sm" tone="neutral" icon={Undo2}>Refunded</Badge>
             : waiting > 0 ? <Badge size="sm" tone="info" icon={Hourglass}>{WAITING_FOR_CHECK}</Badge>
@@ -342,7 +342,7 @@ function Outstanding({ facilityId }: { readonly facilityId: string }) {
             action={<Button size="sm" onClick={patients.reload}>Try again</Button>}>{patients.error}</Alert> : null}
           {patients.data?.nextPage ? <Button className="mt-3" loading={patients.status === 'loading'}
             onClick={() => { setEarlier(owing); setPage(patients.data!.nextPage!) }}>Show more</Button> : null}
-          {owing.some(entry => !entry.patient) ? <p className="m-0 mt-3 text-[13px] text-ink-2">Counter sales here can include refunded ones. Don’t ask for that money again: open the bill in Bills and choose Cancel bill.</p> : null}
+          {owing.some(entry => !entry.patient) ? <p className="m-0 mt-3 text-[0.8125rem] text-ink-2">Counter sales here can include refunded ones. Don’t ask for that money again: open the bill in Bills and choose Cancel bill.</p> : null}
         </div>
       </PageState>
     </Card>

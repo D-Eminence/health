@@ -57,7 +57,7 @@ export function PageGuideButton({ guide, label, onAllGuides, onSupport, look = '
               {guide.tips.map(tip => <li key={tip}>{tip}</li>)}
             </ul>
           </section> : null}
-          <p className="m-0 text-[12px] text-ink-3">Press Alt, Shift and / together on any page to open its guide (not while you’re typing in a box).</p>
+          <p className="m-0 text-[0.75rem] text-ink-3">Press Alt, Shift and / together on any page to open its guide (not while you’re typing in a box).</p>
         </div>
         : <p className="m-0 text-sm text-ink-2">This page has no guide yet.{onAllGuides ? ' All guides lists the steps for the work your role does.' : ''}</p>}
       </Drawer>

@@ -25,10 +25,10 @@ export function RequestSlip({ facility, made, request: { patient, guardian, noAd
   const { request, bill, slip } = made
   const baby = babysAge(patient.dateOfBirth)
   const signer = guardian ? `${guardian.name} (${guardian.relation})` : patient.name
-  return <div className="flex flex-col gap-4 p-4 text-[13px] text-black">
+  return <div className="flex flex-col gap-4 p-4 text-[0.8125rem] text-black">
     <section className="flex flex-col gap-2">
       <div><PrintHeader facility={facility} /><p className="m-0">Laboratory’s part. Keep it at the laboratory.</p></div>
-      <p className="m-0 text-[17px] font-semibold">Request {request.number}</p>
+      <p className="m-0 text-[1.0625rem] font-semibold">Request {request.number}</p>
       {corrected ? <p className="m-0 font-semibold">Corrected. This slip takes the place of the one signed before.</p> : null}
       <table className="w-full border-collapse"><tbody>
         <Row label="Patient">{patient.name}</Row>
@@ -49,7 +49,7 @@ export function RequestSlip({ facility, made, request: { patient, guardian, noAd
     </section>
     <section className="flex flex-col gap-2 border-t border-dashed border-black pt-4">
       <div><PrintHeader facility={facility} /><p className="m-0">Patient’s part. Take it home.</p></div>
-      <p className="m-0 text-[17px] font-semibold">Request {request.number}</p>
+      <p className="m-0 text-[1.0625rem] font-semibold">Request {request.number}</p>
       <p className="m-0">Bring this slip when you come for your result. We ask for your name and your date of birth or age first.</p>
       {slip.collector ? <p className="m-0">{slip.collector.name} may collect it for you.</p> : null}
     </section>

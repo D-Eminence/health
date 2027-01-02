@@ -166,11 +166,11 @@ function StockCard({ line, onOpen }: { readonly line: StockLine; readonly onOpen
         out ? 'ring-danger/50' : low || expiry ? 'ring-warn/50' : 'ring-line')}>
       <ItemCover imageUrl={line.imageUrl} form={drugFormFromCatalogue(line.form)} />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="text-[17px] font-semibold leading-tight text-ink break-words">{line.name}</span>
-        {line.strength ? <span className="text-[14px] text-ink-2">{line.strength}</span> : null}
+        <span className="text-[1.0625rem] font-semibold leading-tight text-ink break-words">{line.name}</span>
+        {line.strength ? <span className="text-[0.875rem] text-ink-2">{line.strength}</span> : null}
         <span className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
-          <span className="text-[24px] font-semibold text-ink tabular">{line.onHand}</span>
-          <span className="text-[14px] text-ink-2">{line.unit} on hand</span>
+          <span className="text-[1.5rem] font-semibold text-ink tabular">{line.onHand}</span>
+          <span className="text-[0.875rem] text-ink-2">{line.unit} on hand</span>
         </span>
         <span className="flex flex-wrap gap-1.5">
           {out ? <Badge size="sm" tone="danger" icon={PackageX}>Out of stock</Badge>
@@ -216,23 +216,23 @@ function StockDrawer({ facilityId, line, canManage, onClose, onChanged, onStale 
     icon={<ItemCover imageUrl={line.imageUrl} form={drugFormFromCatalogue(line.form)} />}>
     <div className="flex flex-col gap-6">
       <div role="status">{said ? <Alert intent="success" size="sm">{said}</Alert> : null}</div>
-      <p className="m-0 text-[14px] text-ink-2">Counted in {line.unit}. Reorder at {line.reorderLevel}.{expiredOf(line) > 0 ? ` ${expiredOf(line)} ${line.unit} in expired batches: never given out.` : ''}</p>
+      <p className="m-0 text-[0.875rem] text-ink-2">Counted in {line.unit}. Reorder at {line.reorderLevel}.{expiredOf(line) > 0 ? ` ${expiredOf(line)} ${line.unit} in expired batches: never given out.` : ''}</p>
       {canManage ? <Button size="sm" icon={Settings2} className="self-start" onClick={() => setSettingUp(true)}>Stock settings</Button> : null}
       <section aria-labelledby="stock-batches" className="flex flex-col gap-2">
         <h3 id="stock-batches" className="m-0 text-title-3 text-ink">Batches</h3>
-        {batches.length === 0 ? <p className="m-0 text-[14px] text-ink-3">No batches on the shelf.</p> : null}
+        {batches.length === 0 ? <p className="m-0 text-[0.875rem] text-ink-3">No batches on the shelf.</p> : null}
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {batches.map(batch => {
             const expired = batchExpired(batch)
             const soon = !expired && daysLeft(batch.expiresOn) <= SOON_DAYS
             return <li key={batch.batchId} className="flex flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-2.5 ring-1 ring-inset ring-line">
               <span className="min-w-0">
-                <span className="block text-[15px] font-medium text-ink">Batch {batch.batchNumber}</span>
-                <span className={cx('block text-[13px]', expired ? 'font-medium text-danger-ink' : soon ? 'font-medium text-warn-ink' : 'text-ink-3')}>
+                <span className="block text-[0.9375rem] font-medium text-ink">Batch {batch.batchNumber}</span>
+                <span className={cx('block text-[0.8125rem]', expired ? 'font-medium text-danger-ink' : soon ? 'font-medium text-warn-ink' : 'text-ink-3')}>
                   {expired ? 'Expired' : soon ? 'Expiring soon:' : 'Expires'} {dayText(batch.expiresOn)}</span>
               </span>
               <span className="flex items-center gap-3">
-                <span className="text-[16px] font-semibold text-ink tabular">{batch.quantity} <span className="text-[13px] font-normal text-ink-2">{line.unit}</span></span>
+                <span className="text-[1rem] font-semibold text-ink tabular">{batch.quantity} <span className="text-[0.8125rem] font-normal text-ink-2">{line.unit}</span></span>
                 {canManage ? <Button size="sm" icon={SlidersHorizontal} aria-label={`Adjust batch ${batch.batchNumber}`} onClick={() => setAdjusting(batch)}>Adjust</Button> : null}
               </span>
             </li>
@@ -246,10 +246,10 @@ function StockDrawer({ facilityId, line, canManage, onClose, onChanged, onStale 
             <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
               {movements.data?.items.map(entry => <li key={entry.id} className="flex items-start justify-between gap-3 py-2.5">
                 <span className="min-w-0">
-                  <span className="block text-[14px] font-medium text-ink">{Object.hasOwn(MOVEMENT_WORD, entry.kind) ? MOVEMENT_WORD[entry.kind] : 'Stock change'}{entry.batchNumber ? ` · Batch ${entry.batchNumber}` : ''}{entry.reason && Object.hasOwn(REASON_WORD, entry.reason) ? ` · ${REASON_WORD[entry.reason as StockAdjustment['reason']]}` : ''}</span>
-                  <span className="block text-[13px] text-ink-3">{dayText(entry.at)}{entry.by ? ` · ${entry.by}` : ''}</span>
+                  <span className="block text-[0.875rem] font-medium text-ink">{Object.hasOwn(MOVEMENT_WORD, entry.kind) ? MOVEMENT_WORD[entry.kind] : 'Stock change'}{entry.batchNumber ? ` · Batch ${entry.batchNumber}` : ''}{entry.reason && Object.hasOwn(REASON_WORD, entry.reason) ? ` · ${REASON_WORD[entry.reason as StockAdjustment['reason']]}` : ''}</span>
+                  <span className="block text-[0.8125rem] text-ink-3">{dayText(entry.at)}{entry.by ? ` · ${entry.by}` : ''}</span>
                 </span>
-                <span className={cx('shrink-0 text-[15px] font-semibold tabular', entry.change < 0 ? 'text-ink' : 'text-success-ink')}>{entry.change > 0 ? `+${entry.change}` : entry.change}</span>
+                <span className={cx('shrink-0 text-[0.9375rem] font-semibold tabular', entry.change < 0 ? 'text-ink' : 'text-success-ink')}>{entry.change > 0 ? `+${entry.change}` : entry.change}</span>
               </li>)}
             </ul>
           </PageState>
@@ -305,7 +305,7 @@ function AdjustSheet({ facilityId, line, batch, onClose, onDone }: {
     setError(result.error)
   }
   return <ConfirmSheet open onClose={onClose} title="Adjust stock" busy={busy} confirmLabel="Save adjustment" onConfirm={() => void save()}
-    subject={<p className="m-0 text-[15px] font-medium text-ink">{line.name}{line.strength ? ` ${line.strength}` : ''} · Batch {batch.batchNumber} · {batch.quantity} {line.unit}</p>}
+    subject={<p className="m-0 text-[0.9375rem] font-medium text-ink">{line.name}{line.strength ? ` ${line.strength}` : ''} · Batch {batch.batchNumber} · {batch.quantity} {line.unit}</p>}
     effect="Change the count on the shelf for this batch. Every change is kept, with who made it and why."
     undo="To undo, make another adjustment the other way.">
     <div className="flex flex-col gap-4">
@@ -323,7 +323,7 @@ function AdjustSheet({ facilityId, line, batch, onClose, onDone }: {
         <Textarea id="adjust-note" aria-invalid={box === 'note' || undefined} aria-describedby={box === 'note' ? 'adjust-error' : undefined} rows={2} maxLength={500} value={note} onChange={event => { setNote(event.target.value); setError(''); setBox(null) }} />
       </Field>
       {off ? <NotSwitchedOn compact message={NOT_SET_UP_UNSAVED} /> : null}
-      {error ? <p id="adjust-error" role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{error}</p> : null}
+      {error ? <p id="adjust-error" role="alert" className="m-0 text-[0.8125rem] font-medium text-danger-ink">{error}</p> : null}
     </div>
   </ConfirmSheet>
 }
@@ -387,7 +387,7 @@ function StockSettingsSheet({ facilityId, line, onClose, onSaved, onStale }: {
   }
   return <ConfirmSheet open onClose={() => { if (!busy) onClose() }} title={line ? 'Stock settings' : 'Count stock for an item'} busy={busy}
     confirmLabel={line ? 'Save settings' : 'Start counting'} onConfirm={() => void save()}
-    subject={line ? <p className="m-0 text-[15px] font-medium text-ink">{line.name}{line.strength ? ` ${line.strength}` : ''}</p> : null}
+    subject={line ? <p className="m-0 text-[0.9375rem] font-medium text-ink">{line.name}{line.strength ? ` ${line.strength}` : ''}</p> : null}
     effect={line ? 'The unit stock is counted and dispensed in, and when it shows as low.' : 'Stock is then counted for this drug: receive it, and dispensing and counter sales take from it.'}
     undo="Change these again at any time. The unit can’t change while there is stock.">
     <div className="flex flex-col gap-4">
@@ -397,7 +397,7 @@ function StockSettingsSheet({ facilityId, line, onClose, onSaved, onStale }: {
         </Field>
         {q.length < 2 ? null
           // A search refused (a Health ID or NIN typed) or failed says so, never "no drug matches"; a failed one with Try again.
-          : searchTextRefused(q) ? <p role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{ITEM_SEARCH_REFUSED}</p>
+          : searchTextRefused(q) ? <p role="alert" className="m-0 text-[0.8125rem] font-medium text-danger-ink">{ITEM_SEARCH_REFUSED}</p>
           : found.status === 'error' ? <Alert size="sm" intent="error" title="Couldn’t search the price list"
             action={<Button size="sm" onClick={found.reload}>Try again</Button>}>{found.error}</Alert>
             : <Select aria-label="Choose the drug" value={itemId} onChange={event => { setItemId(event.target.value); setError('') }}>
@@ -414,7 +414,7 @@ function StockSettingsSheet({ facilityId, line, onClose, onSaved, onStale }: {
           aria-invalid={box === 'reorder' || undefined} aria-describedby={box === 'reorder' ? 'stock-setup-error' : undefined} />
       </Field>
       {off ? <NotSwitchedOn compact message={NOT_SET_UP_UNSAVED} /> : null}
-      {error ? <p id="stock-setup-error" role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{error}</p> : null}
+      {error ? <p id="stock-setup-error" role="alert" className="m-0 text-[0.8125rem] font-medium text-danger-ink">{error}</p> : null}
     </div>
   </ConfirmSheet>
 }

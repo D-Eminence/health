@@ -82,8 +82,8 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
       <ul aria-labelledby="lab-request-tests" className="m-0 list-none divide-y divide-line p-0">
         {tests.map(test => { const { text, to, go } = standing(request, test); return <li key={test.workItemId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
           <div className="min-w-0 flex-[1_1_14rem]">
-            <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{test.testName}</p>
-            <p className="m-0 text-[14px] text-ink-2">{text}{test.sample && !test.ended ? ` Drawn ${formatDateTime(test.sample.collectedAt)}.` : ''}</p>
+            <p className="m-0 text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">{test.testName}</p>
+            <p className="m-0 text-[0.875rem] text-ink-2">{text}{test.sample && !test.ended ? ` Drawn ${formatDateTime(test.sample.collectedAt)}.` : ''}</p>
           </div>
           {to ? <Button size="sm" to={to} iconRight={ArrowRight}>{go}<span className="sr-only">: {test.testName}</span></Button> : null}
         </li> })}
@@ -104,7 +104,7 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
     <Card>
       <CardHeader as="h2" title="Bill" />
       <div className="flex flex-col gap-2 p-5">
-        {settled ? <p className="m-0 text-[15px] text-ink">{settled}</p> : null}
+        {settled ? <p className="m-0 text-[0.9375rem] text-ink">{settled}</p> : null}
         <Owing facilityId={facilityId} request={request} permissions={permissions} onPaid={read.reload} />
       </div>
     </Card>

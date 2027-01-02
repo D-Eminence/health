@@ -23,7 +23,7 @@
 .hid-ehr .hid-ehr-dept-eyebrow {
   margin: 0 0 6px;
   color: var(--ehr-muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -53,7 +53,7 @@
 .hid-ehr .hid-ehr-dept-section h3 {
   margin: 18px 0 10px;
   color: var(--ehr-ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -87,7 +87,7 @@
 .hid-ehr .hid-ehr-dept-muted {
   margin: 0;
   color: var(--ehr-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-dept-strong {
@@ -99,14 +99,14 @@
   display: block;
   margin-top: 4px;
   color: var(--ehr-muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
   /* Between words where it can: 'anywhere' let a table squeeze the Record column to one character. */
   overflow-wrap: break-word;
 }
 
 .hid-ehr .hid-ehr-dept-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: 0.75rem;
   overflow-wrap: anywhere;
 }
 
@@ -124,7 +124,7 @@
   background: none;
   color: var(--ehr-brand-dark);
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   text-align: left;
   text-decoration: none;
   cursor: pointer;
@@ -192,7 +192,7 @@
 
 .hid-ehr .hid-ehr-dept-toolbar-note {
   color: var(--ehr-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 /* A record's status line under its title. */
@@ -206,12 +206,12 @@
 
 .hid-ehr .hid-ehr-dept-context-item {
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .hid-ehr .hid-ehr-dept-context-item:nth-of-type(2) {
   color: var(--ehr-text);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 /* "Saved record": label and value in two columns. */
@@ -230,7 +230,7 @@
 
 .hid-ehr .hid-ehr-dept-fact dt {
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .hid-ehr .hid-ehr-dept-fact dd {
@@ -258,7 +258,7 @@
 .hid-ehr .hid-ehr-dept-actions-empty {
   margin: 8px 0 0;
   color: var(--ehr-text);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 /* Actions as buttons sized to their words, side by side and wrapping; a chosen action's form takes the full width
@@ -411,7 +411,7 @@
   border-radius: 50%;
   background: var(--ehr-tint);
   color: var(--ehr-brand-dark);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   flex: none;
 }
@@ -419,7 +419,7 @@
 /* Notices: the design's Banner (a persistent condition) and its ErrorBox and info box (what an action answered). */
 .hid-ehr .hid-ehr-dept-notice {
   color: var(--ehr-ink);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .hid-ehr .hid-ehr-dept-notice:focus-visible {
@@ -504,7 +504,7 @@
   gap: 8px;
   margin: 0 0 18px;
   color: var(--ehr-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 400;
 }
 
@@ -514,9 +514,9 @@
   padding: 1px 7px;
   border: 1px solid var(--ehr-line-strong);
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
-  line-height: 16px;
+  line-height: 1rem;
 }
 
 .hid-ehr .hid-ehr-dept-icon {
@@ -569,7 +569,7 @@
 .hid-ehr .hid-ehr-dept-embedded .staff-card h2,
 .hid-ehr .hid-ehr-dept-embedded .staff-section > h2 {
   color: var(--ehr-ink);
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 500;
 }
 
@@ -586,7 +586,7 @@
   padding: 10px 16px;
   border-radius: 6px;
   font-family: var(--ehr-font-body);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 
@@ -623,7 +623,7 @@
 .hid-ehr .hid-ehr-dept-routed-from {
   margin: 4px 0 0;
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 /* By the room the page gives its content (a size container), not the window: the sidebar takes 264px from 1024px. */
@@ -657,7 +657,7 @@
 .hid-ehr .hid-ehr-dept-laboratory-success {
   margin: 0 0 10px;
   color: var(--ehr-success-600);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 
@@ -671,14 +671,14 @@
 .hid-ehr .hid-ehr-dept-laboratory .hid-ehr-dept-routed-from {
   margin: 0;
   color: var(--ehr-muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
   overflow-wrap: anywhere;
 }
 
 .hid-ehr .hid-ehr-dept-laboratory-cell .hid-ehr-dept-notice {
   margin: 4px 0 0;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .hid-ehr .hid-ehr-dept-laboratory-routed {
@@ -687,7 +687,7 @@
 
 .hid-ehr .hid-ehr-dept-laboratory-routed .hid-ehr-dept-routed-from {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 /* Today's order parts reused in the blue look: nothing when they show nothing. */
@@ -721,7 +721,7 @@
 .hid-ehr .hid-ehr-dept-laboratory-quick h3 {
   margin: 0;
   color: var(--ehr-ink);
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 600;
 }
 
@@ -744,7 +744,7 @@
   border-radius: var(--ehr-radius-md);
   background: var(--ehr-danger-50);
   color: var(--ehr-danger-text);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 /* What a list row's ending form said, and how a routed order ended, under the record or its status. */
@@ -753,7 +753,7 @@
   display: block;
   margin: 0;
   color: var(--ehr-danger-text);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-dept-pharmacy-said:focus-visible {
@@ -763,13 +763,13 @@
 
 .hid-ehr .hid-ehr-dept-pharmacy-footnote {
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .hid-ehr .hid-ehr-dept-pharmacy-success {
   margin: 16px 0 0;
   color: var(--ehr-success-600);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 /* The route lines under "Saved record", and the order's ending actions under "Available actions". */
@@ -824,7 +824,7 @@
 .hid-ehr .hid-ehr-dept-migrate-text {
   max-height: 300px;
   overflow-y: auto;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .hid-ehr .hid-ehr-dept-migrate-reading {
@@ -836,7 +836,7 @@
 .hid-ehr .hid-ehr-dept-migrate-reading h3 {
   margin: 0 0 6px;
   color: var(--ehr-ink);
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600;
 }
 
@@ -866,7 +866,7 @@
 .hid-ehr .hid-ehr-dept-migrate-details > summary {
   cursor: pointer;
   color: var(--ehr-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-dept-migrate-why[open] > span {
@@ -893,9 +893,9 @@
   border-radius: 999px;
   background: var(--ehr-line);
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 400;
-  line-height: 18px;
+  line-height: 1.125rem;
   vertical-align: baseline;
 }
 
@@ -995,7 +995,7 @@
   gap: 12px;
   min-height: 40px;
   color: var(--ehr-ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
   cursor: pointer;
 }
@@ -1115,7 +1115,7 @@
 .hid-ehr .hid-ehr-dept-migrate-starting > p {
   margin: 24px 0;
   color: var(--ehr-text);
-  font-size: 16px;
+  font-size: 1rem;
 }
 
 .hid-ehr .hid-ehr-dept-migrate-state {
@@ -1152,7 +1152,7 @@
 .hid-ehr .hid-ehr-dept-migrate-quick h3 {
   margin: 0;
   color: var(--ehr-ink);
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600;
 }
 
@@ -1177,12 +1177,12 @@
   border-radius: var(--ehr-radius-md);
   background: var(--ehr-danger-50);
   color: var(--ehr-danger-text);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .hid-ehr .hid-ehr-dept-outreach-note {
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .hid-ehr .hid-ehr-dept-outreach-pages {
@@ -1297,14 +1297,14 @@
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
-  font-size: 18px;
+  font-size: 1.125rem;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
 .hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-page-description {
   margin: 2px 0 0;
   padding-left: 40px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.35;
 }
 .hid-ehr .hid-ehr-dept-outreach-person .hid-ehr-page-actions {
@@ -1342,7 +1342,7 @@
   box-sizing: border-box;
   height: 2.2em;
   background: var(--color-surface);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .hid-ehr .hid-ehr-dept-outreach-person[data-more-warnings] [data-before-next]::before {
   content: 'More below ↓';
@@ -1470,7 +1470,7 @@
 
 .hid-ehr .hid-ehr-dept-staff-sub {
   color: var(--ehr-text);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .hid-ehr .hid-ehr-dept-staff-select {
@@ -1529,7 +1529,7 @@
 
 .hid-ehr .hid-ehr-dept-staff-note {
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .hid-ehr .hid-ehr-dept-staff-check {
@@ -1537,7 +1537,7 @@
   align-items: flex-start;
   gap: 8px;
   color: var(--ehr-ink);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-dept-staff-check input {
@@ -1589,7 +1589,7 @@
 .hid-ehr .hid-ehr-dept-staff-drawer h3 {
   margin: 0 0 4px;
   color: var(--ehr-ink);
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600;
 }
 
@@ -1614,7 +1614,7 @@
 .hid-ehr .hid-ehr-dept-audit-intro {
   margin: 0 0 20px;
   color: var(--ehr-ink);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-dept-audit-card:focus-visible {
@@ -1636,7 +1636,7 @@
 .hid-ehr .hid-ehr-dept-audit-meta {
   display: block;
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.6;
   overflow-wrap: break-word;
 }
@@ -1651,7 +1651,7 @@
 
 .hid-ehr .hid-ehr-dept-audit-pager-note {
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 /* ---- Facility profile ---------------------------------------------------------- */
@@ -1668,14 +1668,14 @@
 
 @container (min-width: 641px) {
   .hid-ehr .hid-ehr-dept-facility .hid-ehr-page-title {
-    font-size: 28px;
+    font-size: 1.75rem;
   }
 }
 
 .hid-ehr .hid-ehr-dept-facility-intro {
   margin: 0 0 20px;
   color: var(--ehr-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-dept-section .hid-ehr-dept-facility-inner {
@@ -1687,7 +1687,7 @@
 
 .hid-ehr .hid-ehr-dept-section .hid-ehr-dept-facility-inner h3 {
   margin: 0 0 16px;
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 500;
 }
 
@@ -1741,7 +1741,7 @@
   border-radius: 50%;
   background: var(--ehr-tint);
   color: var(--ehr-brand-dark);
-  font-size: 28px;
+  font-size: 1.75rem;
   font-weight: 600;
 }
 
@@ -1760,7 +1760,7 @@
 .hid-ehr .hid-ehr-dept-hr-quick > h3 {
   margin: 0;
   color: var(--ehr-ink);
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600;
 }
 
@@ -1801,7 +1801,7 @@
 .hid-ehr .hid-ehr-dept-sample-quick h3 {
   margin: 0;
   color: var(--ehr-ink);
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 600;
 }
 
@@ -1827,7 +1827,7 @@
 
 /* "Connected hospital history": each record a link and its status. */
 .hid-ehr .hid-ehr-dept-sample-connected .hid-ehr-dept-link {
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 /* A date in a list keeps its time on one line. */
@@ -1843,7 +1843,7 @@
 /* In a list table: the reference sits tight under the name, and the name keeps the table's size (design rows 69px). */
 .hid-ehr .hid-ehr-table .hid-ehr-dept-reference {
   margin-top: 0;
-  font-size: 10px;
+  font-size: 0.625rem;
 }
 
 .hid-ehr .hid-ehr-table .hid-ehr-dept-link {
@@ -1924,7 +1924,7 @@
 .hid-ehr .hid-ehr-dept-quality-tile h3 {
   margin: 0;
   color: var(--ehr-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   overflow-wrap: break-word;
 }
@@ -1932,7 +1932,7 @@
 .hid-ehr .hid-ehr-dept-quality-value {
   margin: 0;
   color: var(--ehr-ink);
-  font-size: 22px;
+  font-size: 1.375rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1943,7 +1943,7 @@
   margin: 6px 0 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-dept-quality-breakdown li {

@@ -5286,3 +5286,14 @@ text size in their browser saw no change at all. Pixels don't answer that settin
 - **Code:** `packages/ui/src/tokens.css`, `packages/ui/src/ehr/ehr.css`, `kasuwa/ui.tsx`. **Tests:** the EHR foundation's
   checks read the design's sizes back in pixels (`ehrCss.ts`: `drawnAt16`).
 - **Order:** any. Nothing is sent or kept.
+
+## 2027-01-02: the staff departments grow with the browser's text setting
+
+Area 3 of the large finding from the walk, after the shared parts (health#551, live) and the patient's pages (health#552).
+
+- **Written in rem now:** 602 text sizes in the staff departments' pages and 183 in their eleven stylesheets, each the size
+  it is today at the usual setting. Line boxes written in pixels go with them, so the lines never crowd.
+- **Left alone:** the six files that are Ola's until their page is live, two of which hold four sizes between them; the
+  admin pages, which are not mine; and the papers, which are measured in millimetres and answer no browser setting.
+- **Order:** after health#552.
+- **Code:** `ehr-blue/` and its stylesheets.

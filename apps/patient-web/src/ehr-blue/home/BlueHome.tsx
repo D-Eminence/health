@@ -208,7 +208,7 @@ export function BlueHome() {
             ? checking ? <Card><LoadingRows rows={1} label="Loading what needs attention" /></Card>
               : allClear ? <EmptyState compact icon={ShieldCheck} title="All clear" description={clearDescription} />
                 // A failed access-request read already says so: above when there is no card, else on the card.
-                : requestsHere && requestsRead === 'failed' ? null : <p className="m-0 px-1 text-[13px] text-ink-3">We couldn’t check everything that needs attention just now.</p>
+                : requestsHere && requestsRead === 'failed' ? null : <p className="m-0 px-1 text-[0.8125rem] text-ink-3">We couldn’t check everything that needs attention just now.</p>
             : <Card><ul className="m-0 list-none divide-y divide-line p-0">{attention.map(a => <li key={a.key}>
                 <ListRow to={a.to} leading={<IconChip size="sm" icon={a.icon} tone={a.tone} />} title={a.title} subtitle={a.subtitle}
                   trailing={<ChevronRight className="size-4 text-ink-3" aria-hidden />} /></li>)}</ul></Card>}
@@ -224,7 +224,7 @@ export function BlueHome() {
                 ? <ul className="m-0 list-none divide-y divide-line p-0">{work.map(w => <li key={w.key}>
                     <ListRow to={w.to} state={fromHere('/provider', 'Back to Home')} leading={<IconChip size="sm" icon={w.icon} tone={w.urgent ? 'danger' : 'neutral'} />} title={w.title} subtitle={w.meta}
                       trailing={w.urgent ? <Badge tone="danger" size="sm" solid>Urgent</Badge> : <ChevronRight className="size-4 text-ink-3" aria-hidden />} /></li>)}</ul>
-                : <p className="m-0 px-5 py-6 text-[13px] text-ink-3">Tests and prescriptions show here once they are accepted.</p>
+                : <p className="m-0 px-5 py-6 text-[0.8125rem] text-ink-3">Tests and prescriptions show here once they are accepted.</p>
             : <ul className="m-0 list-none divide-y divide-line p-0">
                 {lab && <li><ListRow to="/provider/laboratory" leading={<IconChip size="sm" icon={FlaskConical} />} title="Laboratory" subtitle="Accepted tests" trailing={<ChevronRight className="size-4 text-ink-3" aria-hidden />} /></li>}
                 {pharmacy && <li><ListRow to="/provider/pharmacy" leading={<IconChip size="sm" icon={Pill} />} title="Pharmacy" subtitle="Prescriptions to dispense" trailing={<ChevronRight className="size-4 text-ink-3" aria-hidden />} /></li>}
@@ -276,7 +276,7 @@ export function BlueHome() {
                 {shortcuts.map(page => <li key={page.path}><ListRow to={pageHrefOf(page)} leading={<AreaChip page={page} />}
                   title={page.label} subtitle={page.status === 'sample' ? 'Sample' : areaName(page)} trailing={<ChevronRight className="size-4 text-ink-3" aria-hidden />} /></li>)}
               </ul></Card>
-            : <p className="m-0 px-1 text-[13px] text-ink-3">Pin the pages you use most. Choose Edit to add them.</p>}
+            : <p className="m-0 px-1 text-[0.8125rem] text-ink-3">Pin the pages you use most. Choose Edit to add them.</p>}
         </section>
 
         {facility && permissions.includes('workforce.manage') ? <HomePeopleCard facility={facility} /> : null}
@@ -291,7 +291,7 @@ export function BlueHome() {
               <option value="7">Last 7 days</option><option value="30">Last 30 days</option></Select>} />
           <div className="grid grid-cols-2 gap-px bg-line">
             {ACTIVITY.map(id => <div key={id} className="bg-surface px-5 py-4">
-              <p className="m-0 text-[22px] font-semibold text-ink tabular">{sampleRecords(id).length}</p>
+              <p className="m-0 text-[1.375rem] font-semibold text-ink tabular">{sampleRecords(id).length}</p>
               <p className="m-0 text-xs text-ink-3">{sampleModule(id)?.title}</p>
             </div>)}
           </div>

@@ -131,14 +131,14 @@ export function SharedWithYouCard({ facilityId, permissions, openUnavailable, bu
         description="Patients who let you see their record here, and invitations they sent to your email." />
       {shared.state === 'failed' ? <div className="px-5 pt-4"><Alert intent="error" size="sm" title="Couldn’t load patients shared with you">{shared.message}</Alert></div> : null}
       {invites.state === 'failed' ? <div className="px-5 pt-4"><Alert intent="error" size="sm" title="Couldn’t load your invitations">{invites.message}</Alert></div> : null}
-      {notes.length > 0 ? <div className="flex flex-col gap-1 px-5 py-4">{notes.map(note => <p key={note} className="m-0 text-[13px] text-ink-3">{note}</p>)}</div> : null}
-      {openUnavailable && patients.length > 0 ? <p id="shared-open-unavailable" className="m-0 px-5 pt-3 text-[12px] text-ink-3">{openUnavailable}</p> : null}
+      {notes.length > 0 ? <div className="flex flex-col gap-1 px-5 py-4">{notes.map(note => <p key={note} className="m-0 text-[0.8125rem] text-ink-3">{note}</p>)}</div> : null}
+      {openUnavailable && patients.length > 0 ? <p id="shared-open-unavailable" className="m-0 px-5 pt-3 text-[0.75rem] text-ink-3">{openUnavailable}</p> : null}
       {!empty ? <ul className="m-0 list-none divide-y divide-line p-0">
         {patients.map(item => (
           <li key={item.consentGrantId} className="flex items-center gap-3 px-5 py-3">
-            <span aria-hidden="true" className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[12px] font-semibold text-brand-ink">{item.fullName.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase()}</span>
+            <span aria-hidden="true" className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[0.75rem] font-semibold text-brand-ink">{item.fullName.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase()}</span>
             <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink">{item.fullName}</span>
-              <span className="block text-[12px] text-ink-3">{item.hid} · until {shareDay(item.expiresAt)}</span></span>
+              <span className="block text-[0.75rem] text-ink-3">{item.hid} · until {shareDay(item.expiresAt)}</span></span>
             <Badge size="sm" tone="brand">{shareLevelLabel(item.level) ?? item.level}</Badge>
             <Button size="sm" disabled={openUnavailable !== null} aria-disabled={busy || undefined} aria-label={`Open ${item.fullName}’s record`}
               aria-describedby={openUnavailable ? 'shared-open-unavailable' : undefined} onClick={() => { if (!busy) onOpen(item.hid) }}>Open</Button>
@@ -149,8 +149,8 @@ export function SharedWithYouCard({ facilityId, permissions, openUnavailable, bu
             <span aria-hidden="true" className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-soft text-violet-ink"><Mail className="size-4" /></span>
             <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-ink">{item.reference ? `Invitation ${item.reference}` : 'Invitation'}</span>
               {/* Who it was sent to and when, as classic says them (SharedPatients.tsx:150-152). */}
-              {item.inviteeName ? <span className="block truncate text-[12px] text-ink-3">To {item.inviteeName}</span> : null}
-              <span className="block text-[12px] text-ink-3">{DURATION_LABELS[item.duration]} · sent {shareDay(item.createdAt)} · open until {shareDay(item.expiresAt)}</span></span>
+              {item.inviteeName ? <span className="block truncate text-[0.75rem] text-ink-3">To {item.inviteeName}</span> : null}
+              <span className="block text-[0.75rem] text-ink-3">{DURATION_LABELS[item.duration]} · sent {shareDay(item.createdAt)} · open until {shareDay(item.expiresAt)}</span></span>
             <Badge size="sm" tone="violet">{shareLevelLabel(item.level) ?? item.level}</Badge>
             {/* Today's Accept (SharedPatients.tsx:153-156): busy, it stays focusable (aria-disabled, not disabled), so focus is not
                 lost while it is sent, and a second press sends nothing (accept returns while one is on its way). */}
@@ -162,8 +162,8 @@ export function SharedWithYouCard({ facilityId, permissions, openUnavailable, bu
         ))}
       </ul> : null}
       {/* Today's refusal is the sentence alone, said at once (SharedPatients.tsx:158): no title of its own. */}
-      {error ? <p ref={errorRef} tabIndex={-1} role="alert" className="m-0 px-5 py-4 text-[13px] font-medium text-danger-ink outline-none">{error}</p> : null}
-      <div role="status" className="empty:hidden">{accepted ? <p ref={resultRef} tabIndex={-1} className="m-0 px-5 py-4 text-[13px] text-ink-2 outline-none">{accepted}</p> : null}</div>
+      {error ? <p ref={errorRef} tabIndex={-1} role="alert" className="m-0 px-5 py-4 text-[0.8125rem] font-medium text-danger-ink outline-none">{error}</p> : null}
+      <div role="status" className="empty:hidden">{accepted ? <p ref={resultRef} tabIndex={-1} className="m-0 px-5 py-4 text-[0.8125rem] text-ink-2 outline-none">{accepted}</p> : null}</div>
     </Card>
   )
 }

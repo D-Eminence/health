@@ -7,7 +7,7 @@ import type { ReactNode } from 'react'
  */
 export function MoreDetails({ about, children }: { readonly about?: string; readonly children: ReactNode }) {
   return (
-    <details className="hid-ehr-more-details text-[13px] text-ink-3">
+    <details className="hid-ehr-more-details text-[0.8125rem] text-ink-3">
       <summary className="w-fit cursor-pointer rounded font-medium text-ink-2">
         More details{about ? <span className="sr-only">: {about}</span> : null}
       </summary>

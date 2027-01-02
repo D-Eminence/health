@@ -27,7 +27,7 @@
 .hid-ehr .hid-ehr-onboarding-stepper .hid-ehr-button {
   flex-shrink: 0;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 /* The step shown, as the screenshots draw it. */
@@ -112,7 +112,7 @@
 .hid-ehr .hid-ehr-onboarding-problem {
   margin: 0;
   color: var(--ehr-critical);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 /* Checkboxes, their label beside them (the design's .checks). */
@@ -172,8 +172,8 @@
 .hid-ehr .hid-ehr-onboarding-department small {
   grid-column: 1 / -1;
   color: var(--ehr-muted);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
 }
 
 /* The role templates: one disclosure row each, ruled below. */
@@ -190,7 +190,7 @@
 .hid-ehr .hid-ehr-onboarding-roles details p {
   margin: 8px 0 0;
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   overflow-wrap: anywhere;
 }
 
@@ -213,7 +213,7 @@
 
 .hid-ehr .hid-ehr-onboarding-detail dt {
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .hid-ehr .hid-ehr-onboarding-detail dd {
@@ -225,7 +225,7 @@
 .hid-ehr .hid-ehr-onboarding-subheading {
   margin: 0 0 8px;
   color: var(--ehr-ink);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
 }
 

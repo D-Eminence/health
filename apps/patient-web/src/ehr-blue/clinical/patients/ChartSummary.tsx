@@ -212,13 +212,13 @@ function Section<Value>({ title, section, empty, note, more, children }: {
   const count = Array.isArray(rows) ? rows.length : 0
   const after = section.shown && count > 0 && more ? more(section.value) : null
   return <section aria-label={title} className="py-1">
-    <h3 className="m-0 px-5 pt-3 text-[13px] font-semibold text-ink">{title}</h3>
-    {!section.shown ? <p className="m-0 px-5 py-3 text-[13px] text-ink-3">{section.message}</p>
+    <h3 className="m-0 px-5 pt-3 text-[0.8125rem] font-semibold text-ink">{title}</h3>
+    {!section.shown ? <p className="m-0 px-5 py-3 text-[0.8125rem] text-ink-3">{section.message}</p>
       : <>
-        {note ? <p className="m-0 px-5 pt-2 text-[13px] text-ink-3">{note}</p> : null}
-        {count === 0 ? <p className="m-0 px-5 py-3 text-[13px] text-ink-3">{empty}</p>
+        {note ? <p className="m-0 px-5 pt-2 text-[0.8125rem] text-ink-3">{note}</p> : null}
+        {count === 0 ? <p className="m-0 px-5 py-3 text-[0.8125rem] text-ink-3">{empty}</p>
           : <ul className="m-0 list-none divide-y divide-line p-0">{rows}</ul>}
-        {after ? <div className="flex flex-col gap-1 px-5 pb-3 text-[13px] text-ink-3">{after}</div> : null}
+        {after ? <div className="flex flex-col gap-1 px-5 pb-3 text-[0.8125rem] text-ink-3">{after}</div> : null}
       </>}
   </section>
 }
@@ -237,7 +237,7 @@ function newest<Item>(list: ChartList<Item>, limit: number | undefined, rest: st
  */
 function Trailing({ status, label, progress, caution = false }: { status: string; label?: string; progress: string | null; caution?: boolean }) {
   return <>
-    {progress ? <span className={caution ? 'text-[12px] font-medium text-warn-ink' : 'text-[12px] text-ink-3'}>{progress}</span> : null}
+    {progress ? <span className={caution ? 'text-[0.75rem] font-medium text-warn-ink' : 'text-[0.75rem] text-ink-3'}>{progress}</span> : null}
     <Badge size="sm" tone={status === 'on_hold' ? 'warn' : 'neutral'}>{label ?? statusWords(status)}</Badge>
   </>
 }
