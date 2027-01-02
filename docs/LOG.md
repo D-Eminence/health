@@ -4953,6 +4953,28 @@ clinician's pages, the pharmacy, the laboratory and the cash desk. This part is 
   `Pharmacy.tsx` and `IncomingOrders.tsx`. **Tests:** `keyboardPlace.test.ts` (new), `kasuwa/SaidAloud.test.tsx` (new), `DialogFocus.test.tsx` and the pages' own.
 - **Order:** any. Nothing is sent or kept that wasn't before.
 
+## 2027-01-02: the whole site by keyboard and by ear: the front desk and the clinician's pages
+
+From the same walk as parts 1 and 2. What was wrong on single pages:
+
+- **The keyboard lands where the next step is.** After a Health ID that isn't found, has no access or couldn't be read, on that answer; after "Show more" and
+  "Load more", on the first one added; after "Cancel" in a form that opens in place, on the button that opened it; after a saved diagnosis, a corrected vital
+  sign or a marked allergy, beside what is said about it. Whoever went on to another box meanwhile stays there, the page doesn't move, and the answer is said.
+- **What a list gives is said:** how many appointments, orders, requests or patients were found, also none. It is said once the typing pauses, not at each letter.
+- **A refusal stands where the button was pressed:** closing an access request, checking somebody in from the waiting list, the statements of an in-person check.
+  Before, it was at the top of the page, often out of sight.
+- **Vital signs:** a box's mark (High, Critical and so on) is tied to its box and said when the box is left, once.
+- **Results:** a line says what came ("2 released results for … Possibly critical: 1."). On the screen "critical candidate" is now "Possibly critical", as on the
+  laboratory's pages and on paper.
+- **Waiting list:** the buttons on a patient's card name the patient.
+- **Facility menu, top search and sign-in:** the question "Switch to …?" and a refused switch get the keyboard; the search says how many pages it found; after a
+  refused password the keyboard is in the password box.
+- **Large text:** the Health ID box keeps room for its letters; the button goes under it.
+- **Code:** `PatientsWorkspace`, `NameSearch`, `AllergiesCard`, `OrderedByMe`, `Results`, `Diagnoses`, `Vitals`, `VitalsForm`, `ConsentWorkspace`,
+  `EmergencySearch`, `Appointments`, `AppointmentDetail`, `NewAppointment`, `WaitingList`, `InPersonCheck`, `BlueFrame`, `BlueSignIn`, `pausedWords.ts` (new). **Tests:**
+  beside each.
+- **Order:** any. Nothing is sent or kept that wasn't before.
+
 ## 2027-01-02: the whole site by keyboard and by ear: sign-in, sign-up and the patient's pages
 
 From the same walk as parts 1 and 2. What was wrong on single pages:

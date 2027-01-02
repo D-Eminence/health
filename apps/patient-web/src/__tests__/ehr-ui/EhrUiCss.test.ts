@@ -228,4 +228,10 @@ describe('ehr.css behaviour', () => {
     expect(valueAt(ehrCss, '.hid-ehr .hid-ehr-sr-only', 'position', DESKTOP)).toBe('absolute')
     expect(valueAt(ehrCss, '.hid-ehr .hid-ehr-sr-only', 'width', DESKTOP)).toBe('1px')
   })
+
+  it('keeps a date box’s ring while the keyboard is on the calendar button inside it (walk)', () => {
+    const ringed = ehrRules.find(rule => rule.selectors.includes(".hid-ehr .hid-ehr-control[type='date']:focus-within"))
+    expect(ringed?.selectors).toContain('.hid-ehr .hid-ehr-control:focus-visible')
+    expect(ringed?.body).toContain('outline: var(--ehr-focus-ring-width) solid var(--ehr-focus-ring-color)')
+  })
 })
