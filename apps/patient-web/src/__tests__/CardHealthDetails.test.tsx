@@ -360,6 +360,19 @@ describe('the first allergy on the front of the card', () => {
     'Noni juice', 'Neem leaves', 'Nan milk', 'Naan bread', 'Negram', 'N95 mask', 'Absinthe', 'Wonton', 'Cantu cream', 'Bone meal', 'Nose drops', 'Goodies biscuit', 'Wellness tea', 'Clearasil', 'Allegra', 'Dental paste', 'Nasal spray', 'Zerodol'])(
     'is \u201cSee list\u201d where the list doesn\u2019t have the name, though nothing in it says none: %s', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, false]) })
 
+  // Lane D's later names (health#517): what our wards write on a chart.
+  it.each(['Crystalline penicillin', 'IV contrast', 'Cough syrup', 'TT injection', 'ATS', 'Mag sulph', 'Hydralazine', 'Lamotrigine', 'Anti tetanus serum',
+    'IV contrast dye'])(
+    'is printed, as a name our wards write: %s', text => { expect(allergiesOnFront(text)).toEqual({ first: text, more: 0 }) })
+
+  it('counts the others where such a name comes first', () => {
+    expect(allergiesOnFront('Crystalline penicillin, latex')).toEqual({ first: 'Crystalline penicillin', more: 1 })
+  })
+
+  // The words that may stand before such a name say nothing by themselves.
+  it.each(['Crystalline', 'IV', 'Cough', 'Anti'])(
+    'is “See list” where only the word before the name is there: %s', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, false]) })
+
   it.each(['Nenhuma, latex', 'Hakuna, latex', 'Keine bekannt. Latex', 'Ninguna. Solo latex', 'Wala po, latex', 'Yok. Latex', 'Zip. Latex', 'I eat what I like, latex', 'Same as last time, latex', 'Ask my doctor, latex', 'See my old card. Latex', 'Father: latex',
     'Infection, latex', 'Pas penicilline', '0 penicillin', 'O penicillin', 'Blood group O, latex', 'Date: 2 May, latex', 'Yes, latex', 'Asdf'])(
     'is \u201cSee list\u201d where it starts with a word the list doesn\u2019t have, also in front of a name: %s', text => { expect([allergiesOnFront(text), mayReadAsNone(text)]).toEqual([null, false]) })

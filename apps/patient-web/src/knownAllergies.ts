@@ -22,7 +22,7 @@ methyldopa nifedipine carvedilol digoxin furosemide frusemide spironolactone asp
 cimetidine famotidine bisacodyl lactulose hyoscine cyclizine testosterone progesterone oestrogen estrogen levonorgestrel gliclazide glimepiride metformin propylthiouracil levothyroxine thyroxine oxytocin misoprostol
 mifepristone budesonide ipratropium salbutamol salmeterol montelukast aminophylline theophylline xylometazoline ketotifen bicarbonate amitriptyline imipramine fluoxetine sertraline clomipramine chlorpromazine levodopa
 dihydrocodeine cocodamol fentanyl pethidine tramadol pentazocine oxycodone allopurinol colchicine diclofenac aceclofenac naproxen piroxicam indomethacin indometacin mefenamic ketorolac metamizole dipyrone baclofen
-methocarbamol tizanidine sildenafil riboflavin thiamine cyanocobalamin pyridoxine plasil flagyl augmentin rocephin zinnat amoxil ampiclox septrin septrine bactrim panadol coartem fansidar daraprim lasix voltaren voltarol
+methocarbamol tizanidine hydralazine lamotrigine sildenafil riboflavin thiamine cyanocobalamin pyridoxine plasil flagyl augmentin rocephin zinnat amoxil ampiclox septrin septrine bactrim panadol coartem fansidar daraprim lasix voltaren voltarol
 glucophage norvasc adalat buscopan valium phenergan piriton ventolin postinor lonart amatem lumartem palaxin alaxin camosunate ciprotab tarivid tavanic zithromax meronem mixtard actrapid lantus diamicron aldomet zestril
 micardis lipitor plavix motilium zofran imodium dulcolax tegretol epilim lyrica risperdal largactil cataflam celebrex fortwin clarityne seretide pulmicort diflucan canesten daktarin cytotec depoprovera diprivan ospamox loxagyl
 nurofen olfen orelox dalacin dermovate topamax lofnac clavulin amoksiklav amoxiclav coamoxiclav orbenin floxapen penbritin unasyn tazocin keflex brufen felvin feldene ponstan ponstel indocid toradol arcoxia naprosyn tramal
@@ -34,7 +34,7 @@ const KNOWN = new Set([...MEDICINES, ...`
 antimalaria sulfa sulpha sulfur sulphur sulfate sulphate nsaid steroid opioid opiate statin painkiller analgesic contraceptive chemotherapy antiretroviral arv vaccine vaccination immunisation immunization injection infusion
 transfusion tablet capsule syrup suppository ointment cream lotion eyedrop herb herbal herbs agbo agbojedi vitamin mineral supplement magnesium charcoal gluconate methylene protamine ferrous iron folic dextran nitrate benzoyl
 gentian zinc aluminium paraffin senna glucose insulin iodine iodide potassium sodium calcium lithium codeine ascorbic retinol mobic boska procold vicks robb andrews hepatitisb tetanus antitetanus rabies antivenom antisnake
-serum contrast gadolinium dye henna laali haemaccel gelatin gelatine plasma bloodtransfusion seafood fish crayfish stockfish catfish mackerel titus tilapia tuna sardine salmon croaker cod prawn shrimp crab lobster shellfish
+serum contrast gadolinium dye ats tt sulph mag henna laali haemaccel gelatin gelatine plasma bloodtransfusion seafood fish crayfish stockfish catfish mackerel titus tilapia tuna sardine salmon croaker cod prawn shrimp crab lobster shellfish
 periwinkle oyster squid octopus snail clam mussel calamari banda egg eggyolk eggwhite milk dairy lactose cheese wara yoghurt yogurt butter margarine icecream fura kunu whey casein soy soya soybean soyabean soymilk tofu
 awara peanut groundnut nut treenut cashew cashewnut almond walnut hazelnut pistachio pecan macadamia coconut kolanut bitterkola tigernut tigernuts sesame beniseed wheat gluten flour semovita semolina bread biscuit cake noodle
 spaghetti pasta macaroni indomie oat barley rye maize corn millet sorghum guineacorn ogi akamu pap rice beans bean cowpea akara kosai moimoi moinmoin ewa gbegiri lentil chickpea pea yam cocoyam cassava garri gari fufu eba
@@ -63,6 +63,8 @@ const BEFORE_IT = new RegExp(`^(?:${[
   'severe(?:ly)?', 'serious(?:ly)?', 'bad(?:ly)?', 'strong(?:ly)?', 'mild(?:ly)?', 'slight(?:ly)?', 'moderate', 'very', 'extreme(?:ly)?', 'anaphyla(?:xis|ctic)', 'shock', 'rash(?:es)?', 'hives', 'itch(?:y|ing)?', 'swelling', 'swollen', 'fits?', 'asthma', 'stung', 'bitten',
   'tak(?:e|es|ing)', 'us(?:e|es|ing)', 'eat(?:s|ing)?', 'drink(?:s|ing)?', 'touch(?:es|ing)?', 'smell(?:s|ing)?', 'raw', 'fresh', 'cooked', 'fried', 'roasted', 'boiled', 'smoked', 'dried', 'dry', 'frozen', 'canned', 'tinned', 'spicy', 'hot', 'warm', 'sweet', 'sour', 'bitter',
   'red', 'white', 'black', 'green', 'yellow', 'brown', 'local', 'native', 'wild', 'soft', 'hard', 'sea', 'ground', 'tree', 'baby', 'body', 'shea', 'xray', 'dental', 'nail', 'clothing', 'bathing', 'products?', '[1-9]\\d?',
+  // What stands before a medicine's name on a chart: "Crystalline penicillin", "IV contrast", "Cough syrup", "Anti tetanus serum".
+  'crystalline', 'iv', 'cough', 'anti',
 ].join('|')})$`, 'u')
 
 /** One slip of the finger in a longer name: a letter too many, too few or another, or two the wrong way round. Never in its first. */
