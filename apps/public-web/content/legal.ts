@@ -7,6 +7,10 @@
  * privacy notice, and its Data Protection Officer section names the DPO instead of saying HID "may appoint" one.
  * Every other section is still hid-1.0's word for word; the owner will update the rest later. Text in [owner to add:
  * ...] is a fact only the owner can supply and must not be guessed.
+ *
+ * Changed since, by the owner's decision of 30 Dec 2026 (hospitals see what was recorded at an outreach through the
+ * Health ID): the privacy notice names outreach teams among those who make records, and says that a Health ID from an
+ * outreach, given at check-in by someone with no sign-in yet, is their yes.
  */
 export interface LegalSection {
   readonly title: string
@@ -45,7 +49,8 @@ const DPO = DATA_PROTECTION_OFFICER
 
 /**
  * The privacy notice: what the live product does today, in plain words. Keep it true to the product: consent before
- * any facility sees a record, the Access PIN, emergency access (a reason is required, the patient is told, it is in
+ * any facility sees a record (checking in with a Health ID from an outreach counts as it, for someone with no sign-in
+ * yet), the Access PIN, emergency access (a reason is required, the patient is told, it is in
  * the audit log, it ends by itself after the 30 minutes the website asks for; no review process exists yet, so the
  * notice does not promise one, and it does not list what staff see), ending access under Access & sharing, data held
  * in AWS eu-west-1 (Ireland), the chat assistant's service provider, the profile photo (re-drawn in the browser so
@@ -64,7 +69,7 @@ const PRIVACY_NOTICE: LegalNotice = {
         'Your details: your name, phone number, email address, date of birth and gender.',
         'Your National Identification Number (NIN), if you add it to your profile. We check it with an identity verification service.',
         'What you add to your profile, such as your photo, contact details, health insurance (HMO), emergency contacts, and health information like your blood group and genotype.',
-        'The health records that hospitals, clinics, laboratories and pharmacies make about you on Health ID when they care for you.',
+        'The health records that hospitals, clinics, laboratories, pharmacies and outreach teams make about you on Health ID when they care for you.',
         'Details that keep your account safe, such as when you sign in and the device and browser you use.',
       ],
     },
@@ -82,6 +87,7 @@ const PRIVACY_NOTICE: LegalNotice = {
       title: 'Who can see it, and how you stay in control',
       bullets: [
         'No facility sees your records until you say yes. You can share your records with a facility, approve or refuse a facility’s request, or give your Access PIN to the staff caring for you.',
+        'If you got your Health ID at an outreach and have no sign-in yet, giving it to a hospital or clinic when you check in is your yes. In the 7 days after that, a doctor or nurse there can open your records, for 24 hours at a time.',
         'In an emergency, when you can’t give permission and care can’t wait, a health worker can open your records without asking you first. They must give a reason. You are told each time, it is recorded in the audit log, and their access ends by itself after 30 minutes.',
         'Every time staff open your records, it is recorded in an audit log.',
         'You can see who has access, and end a facility’s access at any time, under Access & sharing in your Health ID account. If that facility knows your Access PIN, change your PIN too.',

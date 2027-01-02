@@ -70,6 +70,15 @@ describe('the Terms of Service and Privacy Policy', () => {
     expect(document.body.textContent).not.toMatch(/owner to add/i)
   })
 
+  it('names outreach teams among those who make records, and what giving a Health ID from an outreach at check-in means', () => {
+    render(<PrivacyPage />)
+    const notice = screen.getByRole('region', { name: 'Privacy notice' })
+    expect(within(notice).getByText('The health records that hospitals, clinics, laboratories, pharmacies and outreach teams make about you on Health ID when they care for you.')).toBeTruthy()
+    const rule = within(notice).getByText(/^No facility sees your records until you say yes\./)
+    // Said right after the rule it belongs to.
+    expect(rule.nextElementSibling?.textContent).toBe('If you got your Health ID at an outreach and have no sign-in yet, giving it to a hospital or clinic when you check in is your yes. In the 7 days after that, a doctor or nurse there can open your records, for 24 hours at a time.')
+  })
+
   it('promises only what the product does: no emergency review, and a profile photo is the only upload today', () => {
     render(<PrivacyPage />)
     const notice = screen.getByRole('region', { name: 'Privacy notice' })
