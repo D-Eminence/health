@@ -4873,3 +4873,19 @@ clinician's pages, the pharmacy, the laboratory and the cash desk. This part is 
 - **Code:** `keyboardPlace.ts` (new), `pageFocus.ts`, `main.tsx`, `index.css`, `kasuwa/interactive.tsx`, `parts.tsx`, `toast.tsx`; "Ended…" messages in
   `Pharmacy.tsx` and `IncomingOrders.tsx`. **Tests:** `keyboardPlace.test.ts` (new), `kasuwa/SaidAloud.test.tsx` (new) and the pages' own.
 - **Order:** any. Nothing is sent or kept that wasn't before.
+
+## 2027-01-02: the whole site by keyboard and by ear, part 2: nothing covers the box, and a typed note isn't thrown away
+
+- **What has the keyboard is never under a held bar.** On a phone the Save bar hid the box being typed in, in every form of a side drawer, and the patient's
+  name at the top hid links when going backwards. Once the browser has scrolled, the page now looks at what really lies over the box and moves it clear. After
+  a tap only for a box to type in: what is tapped doesn't move under the finger.
+- **Large text on a phone** (the browser's own text size, or the page zoomed in): the held buttons and the patient's name go by with the page, and a drawer or
+  dialog scrolls as a whole. Before, they took most of the screen and left a strip for the form. At the usual text size nothing changes.
+- **A drawer's title** has the whole width when the text is large. It was a column of single letters.
+- **A side drawer with something typed in it asks before it closes:** "Close without saving?", with "Keep writing" and "Close without saving". On Escape,
+  Close, a press beside it, the browser's Back, a link in it and the top bar. Before, one Escape took a whole consultation note away. With nothing typed, after
+  a save, and where the drawer only finds a patient, it closes at once as before.
+- **Not in it:** the same forms opened as a page of their own (by their address or after a refresh) don't ask yet when they are left.
+- **Code:** `focusUncovered.ts` (new), `ehr-blue/frame/typedIn.ts` (new), `routeDrawer.tsx`, `kasuwa/interactive.tsx`, `index.css`, `main.tsx`.
+  **Tests:** `focusUncovered.test.ts` and `frame/DrawerAsksFirst.test.tsx` (both new).
+- **Order:** after part 1. Nothing is sent or kept that wasn't before.

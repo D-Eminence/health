@@ -845,6 +845,18 @@ input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
 input[type='number']::-webkit-inner-spin-button,
 input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }
 
+/* Large text on a phone held upright (the browser's own text size, or the page zoomed in: the em of a media query grows with
+   both). Held bars would take half the screen and more, so a form's buttons and the patient's name go by with the page, and a
+   drawer or dialog scrolls as a whole, its title and its buttons too. At the usual text size no phone is this low. */
+@media (orientation: portrait) and (max-height: 32em) {
+  [data-form-actions='sticky'],
+  .hid-ehr .hid-ehr-clinical-form-footer-sticky,
+  .hid-ehr .hid-route-drawer .hid-ehr-clinical-form-footer-sticky,
+  section.sticky { position: static !important; }
+  .hid-drawer, .hid-dialog { overflow-y: auto; }
+  .hid-drawer > *, .hid-dialog > * { flex: none; overflow: visible; }
+}
+
 /* Windows high contrast and the like ("forced colours") paint no shadows and no grounds of ours. Our edges, focus rings and
    "this one is chosen" are made of those, so there they are drawn with what the system keeps: outlines and its own colours. */
 @media (forced-colors: active) {
