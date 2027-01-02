@@ -4865,3 +4865,10 @@ coordinator's points on health#460.
 - **When the API opens:** put the words back in `apps/public-web/content/` and `API_REQUEST_CTA` in `content/site.ts`.
 - **Code:** `apps/public-web`: `content/*`, `app/products/[slug]/page.tsx`, `DemoDialog.tsx`, `SiteNav.tsx`, `Pricing.tsx`. **Tests:** `DemoDialog.test.tsx`,
   `OutreachSignUpAction.test.tsx`, `Pricing.test.tsx`.
+
+## 2027-01-02: the staff's record chat can cite an allergy saved in the chart
+
+- The page refused an answer that cites a kind of record it doesn't know. It now takes the kind `allergy` and calls it "Allergy in the chart", with its day.
+  A kind nobody named still refuses the answer.
+- **Order:** this page first, then the server that reads these allergies. Until then nothing changes: no answer cites one.
+- **Code:** `packages/contracts/src/chat.ts`, `ChatAnswer.tsx`. **Tests:** `staff-record-chat.test.ts`, `StaffRecordChat.test.tsx`.

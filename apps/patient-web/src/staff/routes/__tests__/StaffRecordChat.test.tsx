@@ -93,6 +93,14 @@ describe('StaffRecordChat', () => {
     expect(screen.getByText('Answers can be wrong. Check the record references before you rely on one.')).toBeTruthy()
   })
 
+  it('says that a record it cites is an allergy in the chart, with its day', async () => {
+    const cited = { ...answer(), sources: [{ ...source, kind: 'allergy' as const, title: 'Penicillin' }] }
+    render(<StaffRecordChat api={apiFor({ ask: vi.fn().mockResolvedValue(cited) })} {...props} />)
+    await ready()
+    ask('Any allergies?')
+    expect((await screen.findByText('Penicillin')).closest('li')!.textContent).toBe('[1]PenicillinAllergy in the chart · 1 Oct 2026')
+  })
+
   it('reuses the key when the same question is sent again after a failure, and a new one for a new question', async () => {
     const api = apiFor({ ask: vi.fn().mockRejectedValueOnce(refusal(503, 'RECORD_CHAT_UNAVAILABLE')).mockResolvedValue(answer()) })
     render(<StaffRecordChat api={api} {...props} />)
