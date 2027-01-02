@@ -70,7 +70,7 @@ const BUTTON_VARIANT = {
   link: 'text-brand-ink hover:underline underline-offset-4 !h-auto min-h-6 !px-0 !whitespace-normal text-left',
 } as const
 // 44px on phones (Fitts, WCAG 2.5.5), a little tighter where a pointer is precise.
-const BUTTON_SIZE = { sm: 'h-9 sm:h-8 px-3 text-[13px] rounded-sm', md: 'h-11 sm:h-10 px-4 text-sm rounded-md', lg: 'h-12 px-5 text-[15px] rounded-lg' } as const
+const BUTTON_SIZE = { sm: 'h-9 sm:h-8 px-3 text-[0.8125rem] rounded-sm', md: 'h-11 sm:h-10 px-4 text-sm rounded-md', lg: 'h-12 px-5 text-[0.9375rem] rounded-lg' } as const
 // With enlarged text on a phone the words of a button may not fit on one line: they go on to the next, and the button grows
 // with them. 15rem is 240px at the usual text size, narrower than any page on a phone, so nothing changes there.
 const BUTTON_ENLARGED = { sm: '@max-[15rem]:min-h-9', md: '@max-[15rem]:min-h-11', lg: '@max-[15rem]:min-h-12' } as const
@@ -124,7 +124,7 @@ export function CardHeader({ title, description, icon, iconTone = 'neutral', act
       {icon && <IconChip icon={icon} tone={iconTone} size="sm" />}
       <div className="min-w-0">
         <H id={titleId} className="m-0 text-title-3 break-words text-ink">{title}</H>
-        {description && <p className="m-0 mt-0.5 text-[13px] break-words text-ink-3">{description}</p>}
+        {description && <p className="m-0 mt-0.5 text-[0.8125rem] break-words text-ink-3">{description}</p>}
       </div>
     </div>
     {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
@@ -203,9 +203,9 @@ export function PageHeader({ title, description, actions, eyebrow, titleRef, bac
 export function SectionHeader({ title, count, description, action, id }: { title: ReactNode; count?: number | null; description?: ReactNode; action?: ReactNode; id?: string }) {
   return <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-tray px-4 py-2.5">
     <div className="flex min-w-0 flex-1 items-baseline gap-2">
-      <h2 id={id} className="m-0 text-[14px] font-semibold text-ink">{title}</h2>
-      {count != null && <span className="text-[13px] text-ink-3 tabular">({count})</span>}
-      {description && <span className="hidden truncate text-[13px] text-ink-3 sm:inline">· {description}</span>}
+      <h2 id={id} className="m-0 text-[0.875rem] font-semibold text-ink">{title}</h2>
+      {count != null && <span className="text-[0.8125rem] text-ink-3 tabular">({count})</span>}
+      {description && <span className="hidden truncate text-[0.8125rem] text-ink-3 sm:inline">· {description}</span>}
     </div>
     {action}
   </div>
@@ -217,10 +217,10 @@ export function StatCard({ label, value, hint, icon, tone = 'neutral', trend, cl
   const body = <>
     {icon && <IconChip icon={icon} tone={tone} />}
     <div className={cx('flex flex-wrap items-center gap-2', icon && 'mt-3 sm:mt-5')}>
-      <span className="min-w-0 [overflow-wrap:anywhere] text-[20px] leading-8 font-semibold tracking-[-0.02em] text-ink tabular sm:text-[26px] sm:leading-9">{value}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere] text-[1.25rem] leading-8 font-semibold tracking-[-0.02em] text-ink tabular sm:text-[1.625rem] sm:leading-9">{value}</span>
       {trend && <TrendPill value={trend.value} direction={trend.direction} />}
     </div>
-    <span className="mt-0.5 text-[13px] break-words text-ink-2 sm:text-sm">{label}</span>
+    <span className="mt-0.5 text-[0.8125rem] break-words text-ink-2 sm:text-sm">{label}</span>
     {hint && <span className="mt-1 text-xs text-ink-3">{hint}</span>}
   </>
   const cls = cx('flex min-w-0 flex-col rounded-xl bg-surface p-4 sm:p-5 shadow-[var(--shadow-card)] ring-1 ring-line', to && 'no-underline transition-shadow hover:shadow-[var(--shadow-pop)]', className)
@@ -237,14 +237,14 @@ export function StatGroup({ children, cols = 4, className, label }: { children: 
 }
 
 export function TrendPill({ value, direction = 'up' }: { value: string; direction?: 'up' | 'down' }) {
-  return <span className={cx('inline-flex h-6 items-center rounded-full px-2 text-[11px] font-semibold ring-1 ring-inset', direction === 'up' ? TONE_SOFT.success : TONE_SOFT.danger)}>
+  return <span className={cx('inline-flex h-6 items-center rounded-full px-2 text-[0.6875rem] font-semibold ring-1 ring-inset', direction === 'up' ? TONE_SOFT.success : TONE_SOFT.danger)}>
     {direction === 'up' ? '↑' : '↓'} {value}
   </span>
 }
 
 export function Badge({ tone = 'neutral', icon: I, children, className, solid, size = 'md' }: { tone?: Tone; icon?: Icon; children: ReactNode; className?: string; solid?: boolean; size?: 'sm' | 'md' }) {
   return <span className={cx('inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-sm font-medium whitespace-nowrap ring-1 ring-inset',
-    size === 'sm' ? 'h-6 px-2 text-[11px]' : 'h-7 px-2.5 text-xs',
+    size === 'sm' ? 'h-6 px-2 text-[0.6875rem]' : 'h-7 px-2.5 text-xs',
     solid ? TONE_SOFT[tone] : cx('bg-surface', TONE_OUTLINE[tone]), className)}>
     {I && <I className={cx(size === 'sm' ? 'size-3' : 'size-3.5', 'shrink-0', !solid && TONE_ICON[tone])} aria-hidden />}
     {!I && <span className={cx('size-1.5 rounded-full', TONE_DOT[tone])} aria-hidden />}
@@ -281,7 +281,7 @@ export function EmptyState({ icon, illustration, title, description, action, com
     <Illustration name={illustration ?? illustrationFor(icon)} className={compact ? 'h-20 w-[100px]' : undefined} />
     <div className="min-w-0 max-w-full">
       {title ? <Title className="m-0 text-title-3 break-words text-ink">{title}</Title> : null}
-      {description && <p className={cx('m-0 mx-auto max-w-sm', title ? 'mt-1 text-[13px] text-ink-3' : 'text-sm text-ink-2')}>{description}</p>}
+      {description && <p className={cx('m-0 mx-auto max-w-sm', title ? 'mt-1 text-[0.8125rem] text-ink-3' : 'text-sm text-ink-2')}>{description}</p>}
     </div>
     {action ? <div className="mt-1 flex flex-wrap justify-center gap-2">{action}</div> : null}
   </div>
@@ -307,9 +307,9 @@ export function Alert({ intent = 'info', title, children, icon, action, size = '
     <I className={cx('shrink-0', sm ? 'mt-px size-4' : 'mt-0.5 size-[18px]', it.text)} strokeWidth={2} aria-hidden />
     <div className="min-w-0 flex-[1_1_10rem] break-words">
       <span className="sr-only">{it.label}: </span>
-      {title && <p className={cx('m-0 font-medium leading-snug', sm ? 'text-[13px]' : 'text-sm', it.text)}>{title}</p>}
+      {title && <p className={cx('m-0 font-medium leading-snug', sm ? 'text-[0.8125rem]' : 'text-sm', it.text)}>{title}</p>}
       {children && <div className={cx('leading-snug [&_a]:font-medium [&_a]:text-ink [&_a]:underline [&_a]:underline-offset-2 [&_strong]:font-medium [&_strong]:text-ink',
-        sm ? 'text-[12.5px]' : 'text-[13.5px]', title ? 'mt-1 text-notice-body' : 'text-ink')}>{children}</div>}
+        sm ? 'text-[0.78125rem]' : 'text-[0.84375rem]', title ? 'mt-1 text-notice-body' : 'text-ink')}>{children}</div>}
     </div>
     {action && <div className="ml-auto max-w-full shrink-0 self-center">{action}</div>}
   </div>
@@ -322,7 +322,7 @@ export function Field({ label, hint, error, children, className, htmlFor, option
   label?: ReactNode; hint?: ReactNode; error?: ReactNode; children: ReactNode; className?: string; htmlFor?: string; optional?: boolean; hintId?: string; errorId?: string
 }) {
   return <div className={cx('flex flex-col gap-1.5', className)}>
-    {label && <label htmlFor={htmlFor} className="text-[13px] font-medium text-ink-2">{label} {optional && <span className="font-normal text-ink-3">(optional)</span>}</label>}
+    {label && <label htmlFor={htmlFor} className="text-[0.8125rem] font-medium text-ink-2">{label} {optional && <span className="font-normal text-ink-3">(optional)</span>}</label>}
     {children}
     {error ? <p id={errorId} className="m-0 text-xs font-medium text-danger-ink">{error}</p> : hint && <p id={hintId} className="m-0 text-xs text-ink-3">{hint}</p>}
   </div>
@@ -343,7 +343,7 @@ export function Textarea({ className, ...rest }: React.TextareaHTMLAttributes<HT
 
 export function Select({ className, children, controlSize = 'md', ...rest }: React.SelectHTMLAttributes<HTMLSelectElement> & { controlSize?: 'sm' | 'md' }) {
   return <div className={cx('relative', className)}>
-    <select {...rest} className={cx(CONTROL, 'appearance-none pr-9', controlSize === 'sm' ? 'h-8 rounded-sm pl-2.5 text-[13px]' : 'h-10 pl-3.5')}>{children}</select>
+    <select {...rest} className={cx(CONTROL, 'appearance-none pr-9', controlSize === 'sm' ? 'h-8 rounded-sm pl-2.5 text-[0.8125rem]' : 'h-10 pl-3.5')}>{children}</select>
     <svg className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-ink-3" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
       <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
     </svg>
@@ -360,7 +360,7 @@ export function ListRow({ to, state, leading, title, subtitle, trailing, classNa
     {leading}
     <div className="min-w-0 flex-[1_1_10rem]">
       <div className="text-sm font-medium break-words text-ink">{title}</div>
-      {subtitle && <div className="mt-0.5 text-[13px] break-words text-ink-3">{subtitle}</div>}
+      {subtitle && <div className="mt-0.5 text-[0.8125rem] break-words text-ink-3">{subtitle}</div>}
     </div>
     {trailing && <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">{trailing}</div>}
   </>
@@ -373,7 +373,7 @@ export function ListRow({ to, state, leading, title, subtitle, trailing, classNa
 
 export function Avatar({ name = '', src, size = 'md', color }: { name?: string; src?: string | null; size?: 'sm' | 'md' | 'lg' | 'xl'; color?: string }) {
   const letters = name.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]!.toUpperCase()).join('') || '?'
-  const sizes = { sm: 'size-7 text-[11px]', md: 'size-9 text-xs', lg: 'size-12 text-sm', xl: 'size-16 text-lg' }
+  const sizes = { sm: 'size-7 text-[0.6875rem]', md: 'size-9 text-xs', lg: 'size-12 text-sm', xl: 'size-16 text-lg' }
   if (src) return <img src={src} alt="" className={cx('shrink-0 rounded-full bg-white object-cover ring-1 ring-line', sizes[size])} />
   return <span aria-hidden="true" className={cx('inline-flex shrink-0 items-center justify-center rounded-full font-semibold', sizes[size], !color && 'bg-brand-soft text-brand-ink')}
     style={color ? { background: color, color: '#fff' } : undefined}>{letters}</span>
@@ -391,7 +391,7 @@ export function DescriptionList({ items, className }: { items: Array<[ReactNode,
 }
 
 export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-line-strong bg-surface px-1 font-mono text-[11px] text-ink-3">{children}</kbd>
+  return <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-line-strong bg-surface px-1 font-mono text-[0.6875rem] text-ink-3">{children}</kbd>
 }
 
 /** paytrail page-skeleton.js: shown the instant a page opens, while its data loads. */
@@ -417,7 +417,7 @@ export function FilterTabs<T extends string>({ value, onChange, options, label }
 }) {
   return <nav className="inline-flex max-w-full flex-wrap items-center gap-0.5 self-start rounded-lg bg-tray p-1" aria-label={label}>
     {options.map(o => <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)}
-      className={cx('inline-flex h-10 sm:h-8 pointer-coarse:h-12 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 text-[13px] font-medium whitespace-nowrap',
+      className={cx('inline-flex h-10 sm:h-8 pointer-coarse:h-12 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 text-[0.8125rem] font-medium whitespace-nowrap',
         value === o.value ? 'bg-surface text-ink shadow-[var(--shadow-xs)] ring-1 ring-line' : 'bg-transparent text-ink-3 hover:text-ink')}>
       {o.label}{o.count != null && <span className={cx('tabular', o.tone === 'danger' && o.count ? 'text-danger-ink' : 'text-ink-3')}>{o.count}</span>}
     </button>)}
@@ -434,7 +434,7 @@ export function Timeline({ items, empty, emptyIcon, emptyAction }: {
 }) {
   if (items.length === 0) return <EmptyState compact icon={emptyIcon} illustration={emptyIcon ? undefined : 'inbox'} description={empty} action={emptyAction} />
   return <ol className="m-0 list-none space-y-4 px-5 py-4">
-    {items.map(a => <li key={a.id} className="flex gap-3 text-[13px]">
+    {items.map(a => <li key={a.id} className="flex gap-3 text-[0.8125rem]">
       <span className={cx('mt-1.5 size-2 shrink-0 rounded-full', a.tone ? TONE_DOT[a.tone] : 'bg-brand-fill/60')} />
       <span className="min-w-0 break-words">
         <span className="text-ink">{a.who && <strong className="font-medium">{a.who} </strong>}{a.to ? <Link to={a.to} className="text-ink no-underline hover:underline">{a.text}</Link> : a.text}</span>

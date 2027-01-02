@@ -40,7 +40,7 @@ export function FeedbackCard() {
       </fieldset>
       <div className="flex flex-col items-start gap-1.5">
         <Button href={href} variant="primary" icon={Mail}>Email customer care</Button>
-        <p className="m-0 text-caption text-ink-3">Opens your email app, addressed to {address}.</p>
+        <p className="m-0 text-caption text-ink-3 [overflow-wrap:anywhere]">Opens your email app, addressed to {address}.</p>
       </div>
     </Card>
   </section>
