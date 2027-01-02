@@ -10,7 +10,7 @@ import { cx, type Icon } from './ui'
 
 export type ToastIntent = 'success' | 'error' | 'warning' | 'info' | 'loading'
 export interface ToastInput { title?: string; message?: string; action?: { label: string; onClick: () => void }; duration?: number }
-interface Toast extends ToastInput { id: string; intent: ToastIntent }
+interface Toast extends ToastInput { id: string; intent: ToastIntent; /** How often it was said: a screen reader hears it each time. */ times: number }
 
 type Show = (input: string | ToastInput, extra?: Partial<ToastInput>) => string | null
 export interface ToastApi {
@@ -51,9 +51,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const t: ToastInput = { ...(typeof input === 'string' ? { message: input } : input), ...extra }
       if (!t.message && !t.title) return null
       const same = list.current.find(x => x.intent === intent && x.message === t.message && x.title === t.title)
-      if (same) { arm(same.id, intent, t.duration); return same.id }
+      if (same) { set(l => l.map(x => x.id === same.id ? { ...x, times: x.times + 1 } : x)); arm(same.id, intent, t.duration); return same.id }
       const id = Math.random().toString(36).slice(2)
-      set(l => [...l.slice(-3), { ...t, id, intent }])
+      set(l => [...l.slice(-3), { ...t, id, intent, times: 1 }])
       arm(id, intent, t.duration)
       return id
     }
@@ -86,8 +86,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     {/* Phones: across the top; larger screens: the top-right corner. Newest first. */}
     <div className="pointer-events-none fixed inset-x-0 top-[max(12px,env(safe-area-inset-top))] z-[var(--z-toast)] flex flex-col-reverse items-center gap-2 px-3 sm:top-5 sm:right-5 sm:left-auto sm:w-[400px] sm:items-end sm:px-0">
       {toasts.map(t => { const it = LOOK[t.intent]
-        return <div key={t.id} role={it.role} aria-live={it.role === 'alert' ? 'assertive' : 'polite'}
-          onMouseEnter={() => clear(t.id)} onMouseLeave={() => arm(t.id, t.intent, t.duration)}
+        return <div key={`${t.id} ${t.times}`} data-notice role={it.role} aria-live={it.role === 'alert' ? 'assertive' : 'polite'}
+          onMouseEnter={() => clear(t.id)} onMouseLeave={() => arm(t.id, t.intent, t.duration)} onFocus={() => clear(t.id)} onBlur={() => arm(t.id, t.intent, t.duration)}
           className="pointer-events-auto flex w-full max-w-[440px] animate-[toast-drop_.28s_cubic-bezier(.2,.9,.3,1)] items-start gap-3 rounded-2xl border border-notice-line bg-notice px-4 py-3 shadow-[var(--shadow-pop)]">
           <it.icon className={cx('mt-0.5 size-[18px] shrink-0', it.text, t.intent === 'loading' && 'animate-spin')} aria-hidden="true" />
           <div className="min-w-0 flex-1 leading-snug">

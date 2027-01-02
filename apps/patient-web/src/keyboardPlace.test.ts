@@ -1,0 +1,229 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { isLent, keepKeyboardPlace } from './keyboardPlace'
+import { focusLost } from './pageFocus'
+
+/** jsdom lays nothing out: here everything is shown that is in the page, and stands on the screen unless a test says otherwise. */
+const at = (id: string) => document.getElementById(id)!
+const has = () => document.activeElement === document.body ? 'nothing' : document.activeElement!.id || document.activeElement!.textContent
+const settled = () => vi.advanceTimersByTimeAsync(100)
+/** As a person does: the focus, then Enter or the space bar, which clicks. */
+const press = (id: string) => { at(id).focus(); document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); at(id).click() }
+const key = (name: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }))
+
+let stop: () => void
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(() => [new DOMRect(0, 0, 100, 20)] as unknown as DOMRectList)
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 100, 20))
+  document.body.innerHTML = '<main id="page"></main>'
+  stop = keepKeyboardPlace(window)
+})
+afterEach(() => { stop(); vi.useRealTimers(); vi.restoreAllMocks(); document.body.innerHTML = '' })
+const page = (html: string) => { at('page').innerHTML = html }
+
+describe('a control that went away', () => {
+  it('leaves the keyboard on the heading it stood under', async () => {
+    page('<h1 id="h1">Waiting list</h1><h2 id="h2">Waiting</h2><div id="form"><button id="cancel">Cancel</button></div><h2 id="next">Finished</h2>')
+    press('cancel'); at('form').remove()
+    expect(has()).toBe('nothing')
+    await settled(); expect(has()).toBe('h2')
+  })
+
+  it('goes on to a heading that is still there', async () => {
+    page('<h1 id="h1">Waiting list</h1><section id="card"><h2 id="h2">Add</h2><button id="cancel">Cancel</button></section>')
+    press('cancel'); at('card').remove(); await settled()
+    expect(has()).toBe('h1')
+  })
+
+  it('never lands on the next patient, nor on their heading', async () => {
+    page('<h1 id="h1">Waiting list</h1><ul><li id="a"><h2 id="ha">Patient One</h2><button>Start</button></li><li id="b"><h2 id="hb">Patient Two</h2><button id="two">Start</button></li><li id="c"><h2 id="hc">Patient Three</h2><button id="three">Start</button></li></ul>')
+    press('two'); at('b').remove(); await settled()
+    expect(has()).toBe('h1')
+  })
+
+  it('goes to one drawn just like it only where it wasn’t pressed: the page was read again around it', async () => {
+    const list = (id: string) => `<h1 id="h1">Requests</h1><ul><li>Patient One <button id="${id}1">Open</button></li><li>Patient Two <button id="${id}2">Open</button></li></ul>`
+    page(list('a')); at('a2').focus(); page(list('b').replaceAll(/ id="b(\d)"/g, ' data-new="$1"')); await settled()
+    // An id of its own tells it from the others.
+    expect(has()).toBe('h1')
+    const plain = '<h1 id="h1">Requests</h1><ul><li>Patient One <button>Open</button></li><li>Patient Two <button>Open</button></li></ul>'
+    page(plain); document.querySelectorAll('button')[1]!.focus(); page(plain); await settled()
+    expect(document.activeElement).toBe(document.querySelectorAll('button')[1])
+    const pressed = document.querySelectorAll('button')[1]!
+    pressed.focus(); pressed.click(); page(plain); await settled()
+    expect(has()).toBe('h1')
+  })
+
+  it('goes to none where two are alike', async () => {
+    const plain = '<h1 id="h1">Orders</h1><button>Open</button><button>Open</button>'
+    page(plain); document.querySelectorAll('button')[1]!.focus(); page(plain); await settled()
+    expect(has()).toBe('h1')
+  })
+
+  it('waits for a page that is still coming', async () => {
+    page('<a id="link" href="#x">Forgot password?</a>'); press('link'); page('<p>Loading…</p>'); await settled()
+    expect(has()).toBe('nothing')
+    page('<h1 id="h1">Reset your password</h1>'); await settled()
+    expect(has()).toBe('h1')
+  })
+
+  it('at the end of a long list leaves it on the last row, where the heading is off the screen', async () => {
+    page('<h2 id="h2">Orders</h2><ul id="list"><li id="r1">One</li><li id="r2">Two</li></ul><button id="more">Show more</button>')
+    at('h2').getBoundingClientRect = () => new DOMRect(0, -4000, 100, 20)
+    press('more'); at('more').remove(); at('list').insertAdjacentHTML('beforeend', '<li id="r3">Three</li>'); await settled()
+    expect(has()).toBe('r2')
+  })
+
+  it('and on the heading, where that is on the screen, or the list was over before', async () => {
+    page('<h2 id="h2">Orders</h2><ul><li id="r1">One</li></ul><button id="more">Show more</button>')
+    press('more'); at('more').remove(); await settled()
+    expect(has()).toBe('h2')
+    page('<ul><li id="r1">One</li></ul><h2 id="h2">Notes</h2><button id="more">Add a note</button>')
+    at('h2').getBoundingClientRect = () => new DOMRect(0, -4000, 100, 20)
+    press('more'); at('more').remove(); await settled()
+    expect(has()).toBe('h2')
+  })
+
+  it('hidden is gone too', async () => {
+    page('<h2 id="h2">More</h2><div id="panel"><button id="x">Use it</button></div>')
+    press('x'); at('panel').hidden = true; (document.activeElement as HTMLElement).blur(); await settled()
+    expect(has()).toBe('h2')
+  })
+
+  it('is found again before the browser’s own Tab starts from the top', async () => {
+    page('<h2 id="h2">Orders</h2><div id="form"><button id="cancel">Cancel</button></div>')
+    press('cancel'); at('form').remove(); await vi.advanceTimersByTimeAsync(1)
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    expect(has()).toBe('h2')
+  })
+})
+
+describe('a control that is switched off while an answer is awaited', () => {
+  beforeEach(() => { page('<h1 id="h1">Sign in</h1><label>Email <input id="email"></label><button id="go">Sign in</button><p id="said" tabindex="-1"></p>') })
+  const go = () => at('go') as HTMLButtonElement
+  /** As browsers do a moment later; jsdom leaves the focus on it. */
+  const off = async (control: HTMLButtonElement | HTMLInputElement, busy = true) => { control.blur(); control.disabled = true; if (busy) control.setAttribute('aria-busy', 'true'); await settled() }
+  const on = async (control: HTMLButtonElement | HTMLInputElement) => { control.disabled = false; control.removeAttribute('aria-busy'); await settled() }
+
+  it('has the keyboard again once it is on, without moving the screen from the answer', async () => {
+    press('go'); await off(go()); expect(has()).toBe('nothing')
+    const focus = vi.spyOn(go(), 'focus'); await on(go())
+    expect([has(), focus.mock.calls]).toEqual(['go', [[{ preventScroll: true }]]])
+  })
+
+  it('comes after the page’s own handing on', async () => {
+    press('go'); await off(go()); go().disabled = false; at('said').focus(); await settled()
+    expect(has()).toBe('said')
+  })
+
+  it('still counts as lost for a page that hands it on later, until the person does something', async () => {
+    press('go'); await off(go()); await on(go())
+    expect([focusLost(), isLent(go())]).toEqual([true, true])
+    key('ArrowDown')
+    expect([focusLost(), isLent(go())]).toEqual([false, false])
+  })
+
+  it('leaves it where the person went meanwhile', async () => {
+    press('go'); await off(go()); at('email').focus(); await on(go())
+    expect(has()).toBe('email')
+    press('go'); await off(go()); document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); await on(go())
+    expect(has()).toBe('nothing')
+  })
+
+  it('goes on to the heading where it stays off when its work is done', async () => {
+    press('go'); await off(go()); go().removeAttribute('aria-busy'); await settled()
+    expect(has()).toBe('h1')
+  })
+
+  it('waits where nothing says that its work is done', async () => {
+    press('go'); await off(go(), false); at('said').textContent = 'Still checking'; await settled()
+    expect(has()).toBe('nothing')
+    await on(go()); expect(has()).toBe('go')
+  })
+
+  it('holds for a box that Enter was pressed in, but doesn’t bring a phone’s keyboard back', async () => {
+    const email = at('email') as HTMLInputElement
+    email.focus(); key('Enter'); await off(email, false); await on(email)
+    expect(has()).toBe('email')
+    email.dispatchEvent(new Event('pointerdown', { bubbles: true })); email.blur(); email.focus(); await off(email, false); await on(email)
+    expect(has()).toBe('nothing')
+  })
+})
+
+describe('a dialog, drawer or notice that closes', () => {
+  const layer = (html: string, kind = 'role="dialog"') => { document.body.insertAdjacentHTML('beforeend', `<div id="layer" ${kind}>${html}</div>`) }
+  const PAGE = '<h1 id="h1">Consultation</h1><a href="/orders/1">Paracetamol</a><a href="/orders/2">Amoxicillin</a>'
+  const second = () => document.querySelectorAll('a')[1]!
+  async function opened() { page(PAGE); second().focus(); second().click(); layer('<h2 id="title" tabindex="-1">Amoxicillin</h2><button id="close">Close</button>'); at('title').focus(); await settled(); press('close') }
+
+  it('leaves the keyboard on what opened it', async () => {
+    await opened(); at('layer').remove(); await settled()
+    expect(document.activeElement).toBe(second())
+  })
+
+  it('also where the page under it is drawn anew', async () => {
+    await opened(); at('layer').remove(); second().focus(); page(PAGE); await settled()
+    expect(document.activeElement).toBe(second())
+  })
+
+  it('also where the page reads its data again first: on its heading until then', async () => {
+    await opened(); at('layer').remove(); page('<h1 id="h1">Consultation</h1><p>Loading…</p>'); await settled()
+    expect(has()).toBe('h1')
+    await vi.advanceTimersByTimeAsync(3000); page(PAGE); await settled()
+    expect(document.activeElement).toBe(second())
+  })
+
+  it('but not once the person has gone on, nor after a long time', async () => {
+    await opened(); at('layer').remove(); page('<h1 id="h1">Consultation</h1>'); await settled(); key('ArrowDown')
+    at('page').insertAdjacentHTML('beforeend', '<a href="/orders/1">Paracetamol</a><a href="/orders/2">Amoxicillin</a>'); await settled()
+    expect(has()).toBe('h1')
+    await opened(); at('layer').remove(); page('<h1 id="h1">Consultation</h1>'); await settled()
+    const now = performance.now(); vi.spyOn(performance, 'now').mockReturnValue(now + 8001)
+    at('page').insertAdjacentHTML('beforeend', '<a href="/orders/1">Paracetamol</a><a href="/orders/2">Amoxicillin</a>'); await settled()
+    expect(has()).toBe('h1')
+  })
+
+  it('leaves it in the dialog where only a button of it goes', async () => {
+    page(PAGE); second().focus(); layer('<h2 id="title">Source</h2><p><button id="again">Try again</button></p>')
+    press('again'); at('again').remove(); await settled()
+    expect(has()).toBe('title')
+  })
+
+  it('leaves it on the dialog itself where that has no heading', async () => {
+    page(PAGE); layer('<p><button id="again">Try again</button></p>'); press('again'); at('again').remove(); await settled()
+    expect(has()).toBe('layer')
+  })
+
+  it('leaves it where it was before a notice was closed', async () => {
+    page('<h1 id="h1">Notifications</h1><button id="read">Mark as read</button>'); press('read')
+    layer('<button id="dismiss">Dismiss</button>', 'data-notice'); press('dismiss'); at('layer').remove(); await settled()
+    expect(has()).toBe('read')
+  })
+})
+
+it('leaves the keyboard alone where the person clicked beside everything', async () => {
+  page('<h1 id="h1">Home</h1><button id="a">A</button>'); at('a').focus(); at('a').blur()
+  at('page').insertAdjacentHTML('beforeend', '<p>New</p>'); await settled()
+  expect(has()).toBe('nothing')
+})
+
+it('moves no screen for somebody with a mouse or a finger', async () => {
+  page('<h1 id="h1" tabindex="-1">Home</h1><button id="a">A</button>')
+  at('a').dispatchEvent(new Event('pointerdown', { bubbles: true })); at('a').focus(); at('a').click()
+  const focus = vi.spyOn(at('h1'), 'focus'); at('a').remove(); await settled()
+  expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
+})
+
+it('stops when told to', async () => {
+  page('<h1 id="h1">Home</h1><button id="a">A</button>'); stop(); press('a'); at('a').remove(); await settled()
+  expect(has()).toBe('nothing')
+})
+
+it('is on before the page is drawn', () => {
+  const main = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'main.tsx'), 'utf8')
+  expect(main.indexOf('keepKeyboardPlace(window)')).toBeGreaterThan(0)
+  expect(main.indexOf('keepKeyboardPlace(window)')).toBeLessThan(main.indexOf('createRoot(container'))
+})
