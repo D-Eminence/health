@@ -52,7 +52,7 @@ async function serve(_facility: string, _request: string, body: WrongPersonInput
     if (open.length === 0) throw refusal(409, 'WORK_ENDED')
     kept.push({ key, body }); atServer = { ...atServer, tests: atServer.tests.map(test => ({ ...test, ended: {} })) }
   }
-  return { ended: open.map(test => test.workItemId), withdrawn: open.filter(test => test.resultId).map(test => test.workItemId), linesStay: open.filter(test => test.sample).map(test => test.workItemId),
+  return { ended: open.map(test => test.workItemId), withdrawn: open.filter(test => test.resultId).map(test => test.workItemId), linesStay: [],
     refundDueKobo: 0, swapQuestion: open.some(test => test.sample), ...answer }
 }
 
@@ -105,7 +105,7 @@ describe('a request made for the wrong person', () => {
     expect(text()).toContain('Ada Example (fictional)')
     expect(text()).toContain('Use it only if it was made for somebody else than the person who was here. Is it the same person, with a mistake in the name or the age? Then correct the details.')
     expect(screen.getByRole('link', { name: 'Correct the details' }).getAttribute('href')).toBe(`${ONE}/details`)
-    expect(lines()).toEqual(['Full blood countNo sample yet: the test ends, and comes off the bill.', 'Malaria parasite testThe sample was taken: the test ends, and stays on the bill.',
+    expect(lines()).toEqual(['Full blood countNo sample yet: the test ends, and comes off the bill.', 'Malaria parasite testThe sample was taken: the test ends, and comes off the bill.',
       'PotassiumIt has a result: that is taken back, and the test ends.'])
     expect(api.labWorkItem.mock.calls.map(call => call[1] as string)).toEqual(['w-3'])
     await follow('Back to the request')
@@ -143,7 +143,7 @@ describe('a request made for the wrong person', () => {
     why('  The form  was given to another person '); await press()
     expect(kept.map(({ body }) => body)).toEqual([{ reason: WHY, criticalAnswers: [] }])
     expect(focused()).toBe('The request is ended')
-    expect(done().textContent).toContain('Ended: Full blood count, Malaria parasite test.Still on the bill: Malaria parasite test.Money to give back: ₦2,500.00.')
+    expect(done().textContent).toContain('Ended: Full blood count, Malaria parasite test.Money to give back: ₦2,500.00.')
     expect(done().textContent).not.toMatch(/Taken back|list of calls/)
     expect(steps()).toEqual([expect.stringContaining('Its sample may be someone else’s'), 'The right person needs a new request and a new sample.New request'])
     expect(within(done()).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['Whose sample is it?', `${ONE}/whose-sample`], ['New request', '/provider/laboratory/new'], ['Back to the request', ONE]])
@@ -539,7 +539,7 @@ describe('a request that changed while the page was open', () => {
   const LOOK = 'The request changed while this page was open, so nothing was saved. Look at it again before you press.'
   const changes: readonly (readonly [string, () => void, string])[] = [
     ['its details', () => { atServer = { ...atServer, detailsVersion: 2, details: { ...atServer.details, name: 'Ada Exampel' } } }, 'Ada Exampel'],
-    ['a sample', () => { atServer = { ...atServer, tests: [{ ...FBC, sample }, POTASSIUM] } }, 'The sample was taken: the test ends, and stays on the bill.'],
+    ['a sample', () => { atServer = { ...atServer, tests: [{ ...FBC, sample }, POTASSIUM] } }, 'The sample was taken: the test ends, and comes off the bill.'],
     ['a test that ended', () => { atServer = { ...atServer, tests: [{ ...FBC, ended: {} }, POTASSIUM] } }, 'What happens to its test'],
     ['a result that was entered', () => { atServer = { ...atServer, tests: [{ ...FBC, resultId: 'result-1' }, POTASSIUM] } }, 'Full blood countIt has a result'],
     ['a result', () => { results['w-3'] = entered('result-3', { currentVersion: 2, revisions: [revision(), revision({ version: 2, numericValue: 8.4 })] }) }, '8.4'],
@@ -614,7 +614,7 @@ describe('where it isn’t known if it was ended', () => {
     expect(text()).toContain('Press the same button again: it can’t be saved twice. Your answers stay as they are until we know.')
     expect([screen.getByLabelText(WHAT).matches(':disabled'), within(question('Potassium')).getAllByRole('radio').every(one => one.matches(':disabled'))]).toEqual([true, true])
     const reads = api.labWalkInRequest.mock.calls.length
-    answer = { ended: ['w-3'], withdrawn: ['w-3'], linesStay: ['w-3'], swapQuestion: true, replayed: true }
+    answer = { ended: ['w-3'], withdrawn: ['w-3'], linesStay: [], swapQuestion: true, replayed: true }
     await press()
     const sent = api.endLabWalkInForWrongPerson.mock.calls
     expect([sent.length, sent[0]![3] === sent[1]![3], JSON.stringify(sent[0]![2]) === JSON.stringify(sent[1]![2])]).toEqual([2, true, true])

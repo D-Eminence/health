@@ -1691,9 +1691,10 @@ function labRoute(method, path, { body, query, headers } = {}) {
       if (others.some(id => !walkIns.has(id))) return pocProblem(404, 'WALK_IN_REQUEST_NOT_FOUND', 'No such request.')
       if (!asked) return pocProblem(409, 'NOT_ASKED', 'Nobody asks that.')
       if (asked === 'named' && body.answer === 'yes') return pocProblem(409, 'USE_WRONG_PERSON', 'Another request named this one.')
-      for (const work of rows) work.walkIn.swap = null
+      // Named as the wrong person: this request's own samples stay held as well, each until it is answered.
+      for (const work of rows) work.walkIn.swap = 'named'
       for (const work of labWork.filter(entry => others.includes(entry.walkIn?.requestId))) work.walkIn.swap ??= 'named'
-      return keep({ swap: null })
+      return keep({ swap: 'named' })
     }
     if (counter[2] === '/wrong-person') {
       const reason = String(body.reason ?? '').trim(), open = rows.filter(work => !work.walkIn.ended), answers = body.criticalAnswers
@@ -1709,8 +1710,8 @@ function labRoute(method, path, { body, query, headers } = {}) {
         Object.assign(work.walkIn, { ended: { at: iso(), by: 'Dr Tunde Bello', reason }, takeAgain: false, swap: taken.length ? 'asked' : null, call: critical || told ? { about: critical ? 'critical' : 'ended', ...due } : null })
         if (result) Object.assign(result, { status: 'entered_in_error', withdrawal: { at: iso(), reason: 'other_person', byYou: true } })
       }
-      if (bill) settleBill(Object.assign(bill, { lines: bill.lines.filter(line => !open.some(work => work.id === line.workItemId && !work.sample)) }))
-      return keep({ ended: open.map(work => work.id), withdrawn: withdrawn.map(work => work.id), linesStay: taken.map(work => work.id), refundDueKobo: bill ? Math.max(0, bill.paidKobo - bill.totalKobo) : 0, swapQuestion: taken.length > 0 })
+      if (bill) settleBill(Object.assign(bill, { lines: bill.lines.filter(line => !open.some(work => work.id === line.workItemId)) }))
+      return keep({ ended: open.map(work => work.id), withdrawn: withdrawn.map(work => work.id), linesStay: [], refundDueKobo: bill ? Math.max(0, bill.paidKobo - bill.totalKobo) : 0, swapQuestion: taken.length > 0 })
     }
     const about = (status, code, works) => [status, { ...pocProblem(status, code, 'These tests.')[1], errors: [{ field: 'tests', messages: works.map(work => work.id) }] }]
     const asked = counter[2] === '/collect' ? body.samples?.map(sample => sample.workItemId) : counter[2] === '/contacts' ? body.tests?.map(test => test.workItemId) : counter[2] === '/hand-overs' ? body.results?.map(result => result.workItemId) : body.workItemIds

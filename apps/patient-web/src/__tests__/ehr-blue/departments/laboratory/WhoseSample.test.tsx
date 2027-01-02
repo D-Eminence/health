@@ -143,7 +143,7 @@ describe('whose sample it is', () => {
     expect(screen.getAllByRole('link', { name: /^Whose sample is it\?/ }).map(link => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Whose sample is it?: Chidi Example, L-000008', '/provider/laboratory/requests/lr-8/whose-sample'], ['Whose sample is it?: Bola Example, L-000007', '/provider/laboratory/requests/lr-7/whose-sample']])
     // The one that is marked already is to be taken again, and the other is still in use.
-    expect(document.body.textContent).toContain('Look at the other samples of L-000121 tooMalaria parasite test: no longer held. Could that sample be someone else’s as well?')
+    expect(document.body.textContent).toContain('Look at the other samples of L-000121 tooMalaria parasite test: these stay held until each is answered. Could that sample be someone else’s as well?')
   })
 
   it('leaves out one that was unticked, at the next search', async () => {
@@ -210,16 +210,16 @@ describe('which sample it is about', () => {
     choose('Yes, it could be')
     expect([screen.queryByRole('region', { name: 'What to do' }), screen.getByLabelText(SEARCH) !== null]).toEqual([null, true])
     // Nothing else of this request was held.
-    expect(document.body.textContent).not.toContain('No longer held')
+    expect(document.body.textContent).not.toContain('Still held')
   })
 
-  it('names before the save what is no longer held after a yes', async () => {
+  it('names before the save what stays held after a yes', async () => {
     await open()
-    expect(document.body.textContent).not.toContain('No longer held')
+    expect(document.body.textContent).not.toContain('Still held')
     choose('Yes, it could be')
-    expect(document.body.textContent).toContain('No longer held once this is savedMalaria parasite test. If one of these was in the same tube as the sample in doubt, or could be someone else’s too, mark it as no good first.')
+    expect(document.body.textContent).toContain('Still held once this is savedMalaria parasite test: these stay held until each is answered. If one of them was in the same tube as the sample in doubt, or could be someone else’s too, mark it as no good first.')
     choose('No, it is theirs')
-    expect(document.body.textContent).not.toContain('No longer held')
+    expect(document.body.textContent).not.toContain('Still held')
   })
 
   it('takes no reason over from one answer to the other', async () => {
@@ -473,12 +473,12 @@ describe('where it isn’t saved', () => {
   })
 
   it.each([['asked', 'Another sample of L-000121 was marked since.'], ['named', 'At another request somebody said since that its sample may have been mixed up with L-000121.']])(
-    'never says that something is no longer held where the request is %s all the same after a yes', async (swap, words) => {
+    'never says what stays held where the request is %s all the same after a yes', async (swap, words) => {
       await open(); await yes()
       api.answerLabSwap.mockResolvedValueOnce({ swap })
       await press('Save')
       expect(document.body.textContent).toContain(`It is asked again${words} Nothing of the request is given out until that is settled too.`)
-      expect(document.body.textContent).not.toContain('no longer held')
+      expect(document.body.textContent).not.toContain('stay held until each is answered')
     })
 
   it('says why, and keeps what was typed, where the request can’t be read again', async () => {

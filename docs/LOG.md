@@ -5334,3 +5334,19 @@ small part: three points that stand on their own. Nothing of it is live yet on t
 - **Order:** any. It only reads what the server already sends.
 - **Left for the next parts:** the wrong person's bill lines, the `'named'` swap, `unreadable` in the read, the answer a
   critical result needs, and the field names of the read.
+
+## 2027-01-02: the laboratory's counter pages meet the real server, part 2
+
+Lane D's next two points: what the real server does that the pages described wrongly. The stand-in server is changed with
+them, so the demo and the pages agree.
+
+- **After "yes, the sample could be someone else's", the other samples of that request stay held.** The request is named
+  as the wrong person (`swap` becomes `named`, not nothing), and each of its samples waits for its own answer. Both
+  sentences that said "no longer held" now say "these stay held until each is answered": the one before the save, whose
+  heading becomes "Still held once this is saved", and the one after it.
+- **Where a request was made for the wrong person, every line comes off the bill,** the ones whose sample was taken as
+  well. The page said "The sample was taken: the test ends, and stays on the bill"; it now says "comes off the bill", and
+  the line "Still on the bill" no longer appears, because the server names nothing there.
+- **Code:** `laboratory/WhoseSample.tsx`, `WrongPerson.tsx`, `dev/mock-gateway/routes.mjs`. **Tests:** `WhoseSample`,
+  `WrongPerson`.
+- **Order:** with the server that answers this way. Before it, the pages would say one thing and the server do another.
