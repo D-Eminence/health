@@ -74,7 +74,7 @@ export const ehrTokens = {
   fontBody: "'Figtree Variable', Figtree, ui-sans-serif, system-ui, sans-serif",
   fontDisplay: "'Figtree Variable', Figtree, ui-sans-serif, system-ui, sans-serif",
   textMd: '0.875rem',
-  leadingMd: '1.5',
+  leadingMd: '1.3125rem',
   textSm: '0.75rem',
   headingMd: '1.875rem',
   headingSm: '1.5rem',

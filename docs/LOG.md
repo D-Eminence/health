@@ -5265,16 +5265,18 @@ text size in their browser saw no change at all. Pixels don't answer that settin
 - **The shared parts now size their text in rem:** the design's own text classes (`tokens.css`: display, titles, overline,
   body, caption and the rest), the staff foundation's stylesheet (`ehr.css`), and the shared widgets in `kasuwa/ui.tsx`.
   Each value is the same size it was at the usual setting: 13px is 0.8125rem, 15px is 0.9375rem, and so on.
-- **Nothing looks different at the usual text size.** Every box on seven pages was measured before and after at 390 px: 600
-  of them identical, one list 1 px wider from rounding.
+- **Nothing looks different at the usual text size.** Every box inside `main` on eleven pages, at 390 and at 1280 px, was
+  measured on this version against `main`: of 5,518 boxes, 29 differ, and none by more than 1 px, from rounding a rem back
+  to pixels.
 - **What it gains:** at the browser's doubled text size the share of a page's words that actually grow goes from 0 to 31 %
   up to 56 to 86 %, measured over six patient pages and five staff pages at 390 px.
 - **Nothing new runs off the screen:** buttons whose words spill, buttons lying over each other and pages wider than the
   screen were counted in Chromium and in Safari's engine at 150 % and 200 %, at 320 and 390 px: no new one.
-- **The line boxes grow with the words.** A size in rem beside a line height in pixels crowds the lines at a large setting:
-  the foundation's nine line heights and the staff stylesheet's seven are in rem too, and the staff shell's own line token is
-  a plain number, so it follows each element's size. Measured at 200 %: no line box smaller than its own letters, on eleven
-  pages, as on `main`.
+- **The line boxes grow with the words.** A size in rem beside a line height in pixels crowds the lines at a large setting,
+  so the foundation's nine line heights and the staff stylesheet's seven are in rem too, each the same number of pixels at
+  the usual setting. The staff shell's inherited line token keeps its 21 px as `1.3125rem` rather than becoming a plain
+  number, so that every row and card it reaches stands exactly as tall as today at the usual setting. Measured at 200 %: no
+  line box smaller than its own letters, on eleven pages, as on `main`.
 - **Also here:** the staff shell's five text tokens (`--ehr-text-md` and the rest, which the first sweep passed over because
   they are custom properties), four sizes inside a `font:` shorthand (the support chat's answers among them), the notice's
   message, and the support address on Health information, which is one long word and now has to break.
