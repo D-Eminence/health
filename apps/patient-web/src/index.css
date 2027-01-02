@@ -844,3 +844,18 @@
 input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
 input[type='number']::-webkit-inner-spin-button,
 input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }
+
+/* Windows high contrast and the like ("forced colours") paint no shadows and no grounds of ours. Our edges, focus rings and
+   "this one is chosen" are made of those, so there they are drawn with what the system keeps: outlines and its own colours. */
+@media (forced-colors: active) {
+  :is(input, select, textarea, button, [role='button'], [role='dialog'], [data-main]):not([type='checkbox'], [type='radio']) { outline: 1px solid ButtonText !important; outline-offset: -1px !important; }
+  :is(button, input, select, textarea):disabled { outline-color: GrayText !important; }
+  :is([aria-checked='true'], [aria-pressed='true'], [aria-selected='true'], :is(a, button)[aria-current]:not([aria-current='false'])):not([role='switch'], input, :has(img)) { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
+  :is([aria-checked='true'], [aria-pressed='true'], [aria-selected='true'], :is(a, button)[aria-current]:not([aria-current='false'])):not([role='switch'], input, :has(img)) * { background: transparent !important; color: inherit !important; }
+  [role='switch'] > span:last-child { outline: 1px solid ButtonText; }
+  [role='switch'] > span:last-child > span { forced-color-adjust: none; background: ButtonText !important; }
+  [role='switch'][aria-checked='true'] > span:last-child { forced-color-adjust: none; background: Highlight !important; }
+  [role='switch'][aria-checked='true'] > span:last-child > span { background: HighlightText !important; }
+  :focus-visible { outline: 3px solid Highlight !important; outline-offset: 2px !important; }
+  :is([aria-checked='true'], [aria-pressed='true'], [aria-selected='true'], [aria-current]:not([aria-current='false'])):focus-visible { outline-color: ButtonText !important; }
+}

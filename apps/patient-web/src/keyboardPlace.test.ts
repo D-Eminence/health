@@ -153,6 +153,35 @@ describe('a control that is switched off while an answer is awaited', () => {
   })
 })
 
+describe('a slow answer', () => {
+  const said = () => document.querySelector('[role="status"]')!.textContent
+  const works = (id: string, text: string) => { const control = at(id) as HTMLButtonElement; control.textContent = text; control.disabled = true; control.setAttribute('aria-busy', 'true') }
+  beforeEach(() => { page('<h1>Sign in</h1><input id="email"><button id="cancel">Cancel</button><button id="go">Sign in</button>') })
+
+  it('is said once it takes long, in the button’s own words by then, and not the other button’s', async () => {
+    press('go'); (at('cancel') as HTMLButtonElement).disabled = true; works('go', 'Signing in…')
+    await vi.advanceTimersByTimeAsync(1400); expect(said()).toBe('')
+    await vi.advanceTimersByTimeAsync(200); expect(said()).toBe('Signing in…')
+  })
+
+  it('is said where Enter was pressed in a box', async () => {
+    at('email').focus(); at('go').click(); works('go', 'Signing in…')
+    await vi.advanceTimersByTimeAsync(1600); expect([has(), said()]).toEqual(['email', 'Signing in…'])
+  })
+
+  it('is said of a button that only goes off', async () => {
+    press('go'); at('go').textContent = 'Checking…'; (at('go') as HTMLButtonElement).disabled = true; (at('cancel') as HTMLButtonElement).disabled = true
+    await vi.advanceTimersByTimeAsync(1600); expect(said()).toBe('Checking…')
+  })
+
+  it('is not said where the answer was quick, nor of what works by itself', async () => {
+    press('go'); works('go', 'Signing in…'); await vi.advanceTimersByTimeAsync(700)
+    ;(at('go') as HTMLButtonElement).disabled = false; await vi.advanceTimersByTimeAsync(2000); expect(said()).toBe('')
+    const now = performance.now(); vi.spyOn(performance, 'now').mockReturnValue(now + 5000)
+    works('go', 'Refreshing…'); await vi.advanceTimersByTimeAsync(2000); expect(said()).toBe('')
+  })
+})
+
 describe('a dialog, drawer or notice that closes', () => {
   const layer = (html: string, kind = 'role="dialog"') => { document.body.insertAdjacentHTML('beforeend', `<div id="layer" ${kind}>${html}</div>`) }
   const PAGE = '<h1 id="h1">Consultation</h1><a href="/orders/1">Paracetamol</a><a href="/orders/2">Amoxicillin</a>'

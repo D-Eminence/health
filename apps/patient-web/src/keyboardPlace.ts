@@ -11,10 +11,15 @@
  *
  * What is drawn anew is the same only if its words, its address and the row it stands in are, and there is one of it. A place put
  * here counts as lost (`isLent`) until the person does something, so a page that moves the focus later still does.
+ *
+ * While a slow answer is awaited, what the button says by then ("Signing in…") is said once, also where Enter was pressed in a
+ * box: the button is off, so nothing else would.
  */
 
 /** The page's own handing on, and what it does once its answer is in, come first. */
 const SETTLE_MS = 60
+/** An answer that comes sooner speaks for itself. */
+const SLOW_MS = 1500
 /** How long a page may take to read its data again before the heading has to do. */
 const SEEK_MS = 8000
 /** How many places are remembered: a dialog over a drawer over a page, each with a few stops. */
@@ -66,6 +71,18 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   let byPointer = false
   let placing = false
   let timer: number | undefined
+  let waiting: number | undefined
+  const said = document.createElement('p')
+  said.className = 'sr-only'
+  said.setAttribute('role', 'status')
+  document.body.append(said)
+  /** When the person last pressed something: a list that reads itself again says nothing. */
+  let pressedAt = -Infinity
+  function saySoon(control: HTMLElement) {
+    page.clearTimeout(waiting)
+    said.textContent = ''
+    waiting = page.setTimeout(() => { if (shown(control) && off(control)) said.textContent = words(control) || 'Please wait' }, SLOW_MS)
+  }
 
   const layerOf = (element: Element) => element.closest(LAYER)
   function headingsOver(element: HTMLElement): Place['headings'] {
@@ -149,13 +166,17 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   const soon = () => { timer ??= page.setTimeout(resolve, SETTLE_MS) }
 
   /** After every change of the page: is what had the focus gone, hidden or off? */
-  function look() {
+  function look(changes: readonly MutationRecord[]) {
     if (lost === null) {
       const last = places.at(-1)
       const at = document.activeElement
       if (last && (nowhere() || at === last.element) && (!shown(last.element) || off(last.element))) { lost = last; wasBusy = last.element.getAttribute('aria-busy') === 'true' }
     }
     if (lost !== null || seek !== null) soon()
+    // "Cancel" beside it is off too: the one that works, else the one that was pressed.
+    const last = places.at(-1)
+    const works = changes.find(({ target }) => target instanceof page.HTMLButtonElement && target.disabled && target.getAttribute('aria-busy') === 'true')?.target ?? (last?.pressed && off(last.element) ? last.element : null)
+    if (works && page.performance.now() - pressedAt < 1000) { pressedAt = -Infinity; saySoon(works as HTMLElement) }
   }
 
   const watcher = new page.MutationObserver(look)
@@ -176,13 +197,14 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   const onPointer = () => { byPointer = true; lent = null; lost = null; seek = null }
   // Enter and the space bar click a button too.
   const onPress = (event: MouseEvent) => {
+    pressedAt = page.performance.now()
     const last = places.at(-1)
     if (last && event.target instanceof page.Node && last.element.contains(event.target)) last.pressed = true
   }
   const listeners = [['focusin', onFocus], ['keydown', onKey], ['pointerdown', onPointer], ['click', onPress]] as const
   for (const [kind, heard] of listeners) document.addEventListener(kind, heard as EventListener, true)
   return () => {
-    watcher.disconnect(); page.clearTimeout(timer); lent = null
+    watcher.disconnect(); page.clearTimeout(timer); page.clearTimeout(waiting); said.remove(); lent = null
     for (const [kind, heard] of listeners) document.removeEventListener(kind, heard as EventListener, true)
   }
 }
