@@ -14,8 +14,8 @@ import {
  * The pharmacy queue as large cards, one per prescription, made for a counter tablet and a phone. Each card leads with
  * the drug (its form drawn, its name large, strength and form under it), then the dose and how often with units (and how
  * long, when the prescriber said), then who it is for, smaller. A stat, as soon as possible or urgent prescription says
- * so beside its status. The whole card is one button that opens the picking view; its name is the medicine as
- * prescribed, and the rest of the card describes it.
+ * so beside its status. The whole card is one button that opens the picking view, and what is read on it is its name; the
+ * spaces between its parts keep them apart when heard.
  */
 
 export interface PharmacyCardProps {
@@ -42,7 +42,6 @@ export function PharmacyCard({ item, buttonId, status, tone, missing, patientFal
   const { form, name, strength } = drugOf(item)
   const dose = doseText(item)
   const duration = durationText(item)
-  const detailId = `${buttonId}-detail`
   // Withdrawn by the prescribing team before it was dispensed (0133): it waits no more. Why is said under the card.
   const withdrawn = isWithdrawn(item)
   // Received or accepted by a pharmacist (ORD-4), beside the status; nothing when the backend sends no step.
@@ -50,29 +49,29 @@ export function PharmacyCard({ item, buttonId, status, tone, missing, patientFal
   return (
     <li className={cx('@container flex min-w-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-[var(--shadow-card)] ring-1',
       missing ? 'ring-warn/60' : 'ring-line')}>
-      <button type="button" id={buttonId} onClick={onOpen} aria-label={item.medication.display} aria-describedby={detailId}
+      <button type="button" id={buttonId} onClick={onOpen}
         className="flex w-full flex-1 cursor-pointer items-start gap-4 border-0 bg-transparent p-4 text-left text-ink transition-colors hover:bg-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring-color)] @sm:p-5">
         <DrugTile form={form} />
-        <span id={detailId} className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex flex-wrap items-center gap-1.5">
-            <Badge size="sm" tone={tone}>{statusWord(status)}</Badge>
-            {step ? <Badge size="sm" tone="neutral">{step}</Badge> : null}
-            {isUrgent(item.priority) ? <PriorityBadge priority={item.priority} /> : null}
+            <Badge size="sm" tone={tone}>{statusWord(status)}</Badge>{' '}
+            {step ? <Badge size="sm" tone="neutral">{step}</Badge> : null}{' '}
+            {isUrgent(item.priority) ? <PriorityBadge priority={item.priority} /> : null}{' '}
             {missing ? <span className="inline-flex items-center gap-1 rounded-md bg-warn-soft px-2 py-0.5 text-[12px] font-semibold text-warn-ink">
-              <TriangleAlert className="size-3.5" aria-hidden />{DOSE_MISSING}</span> : null}
+              <TriangleAlert className="size-3.5" aria-hidden />{DOSE_MISSING}</span> : null}{' '}
             {badges}
-          </span>
-          <span className="text-[19px] font-semibold leading-tight text-ink break-words @sm:text-[21px]"><Breakable text={name} /></span>
-          <span className="text-[14px] text-ink-2">{[strength, FORM_WORD[form]].filter(Boolean).join(' · ')}</span>
+          </span>{' '}
+          <span className="text-[19px] font-semibold leading-tight text-ink break-words @sm:text-[21px]"><Breakable text={name} /></span>{' '}
+          <span className="text-[14px] text-ink-2">{[strength, FORM_WORD[form]].filter(Boolean).join(' · ')}</span>{' '}
           <span className="mt-1 text-[15px] font-medium text-ink tabular break-words">
             {dose ?? <span className={missing ? 'text-warn-ink' : 'text-ink-2'}>Dose not recorded</span>}
             <span className="text-ink-3"> · </span>
             {item.frequency?.trim() || <span className="text-warn-ink">How often not recorded</span>}
             {duration ? <><span className="text-ink-3"> · </span>for {duration}</> : null}
-          </span>
-          {item.instructions ? <span className="text-[13px] text-ink-2 break-words">{item.instructions}</span> : null}
+          </span>{' '}
+          {item.instructions ? <span className="text-[13px] text-ink-2 break-words">{item.instructions}</span> : null}{' '}
           <span className="mt-2 flex flex-wrap items-end justify-between gap-x-3 gap-y-1 border-t border-line pt-2 text-[13px]">
-            <span className="min-w-0"><span className="sr-only">For </span><QueuePatient patient={item.patient} fallback={patientFallback} /></span>
+            <span className="min-w-0"><span className="sr-only">For</span>{' '}<QueuePatient patient={item.patient} fallback={patientFallback} /></span>{' '}
             <span className="text-ink-3 tabular" title={`Accepted ${when}`}>{item.dispensing || withdrawn ? `Accepted ${formatTimeOrDateTime(item.acceptedAt)}` : waitingText(item.acceptedAt)}</span>
           </span>
         </span>

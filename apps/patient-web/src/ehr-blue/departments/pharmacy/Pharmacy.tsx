@@ -5,6 +5,7 @@ import { EhrButton } from '@hid/ui/ehr'
 import { CircleCheck, FileText, Pill, Search, Wallet } from 'lucide-react'
 import { PageState } from '../../../kasuwa/parts'
 import { Alert, Button, FilterTabs, Input } from '../../../kasuwa/ui'
+import { focusLost } from '../../../pageFocus'
 import { staffApi, type PharmacyWorkItem } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { cannotCompleteOffered, holdsReceivePermission, receivingAnswer, routeClosedForWork, wrongPatientOffered } from '../../../staff/orderRoutes'
@@ -18,7 +19,7 @@ import { useDeptAccess } from '../parts/access'
 import { DeptEmbedded } from '../parts/DeptEmbedded'
 import { DeptNotice } from '../parts/DeptNotice'
 import { DeptPage } from '../parts/DeptPage'
-import { dateText } from '../parts/format'
+import { countText, dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { useLearnDocumentTypesServed } from '../parts/WorkItemDocuments'
 import {
@@ -150,7 +151,8 @@ function PrescriptionQueue() {
   useLayoutEffect(() => {
     const was = lastOpened.current
     lastOpened.current = openedId
-    if (was && !openedId) focus([`pharmacy-${was}-name`, HEADING], true)
+    // Lost with the page they leave: the frame gives it to the heading before this does.
+    if (was && !openedId) focus([`pharmacy-${was}-name`, HEADING], !focusLost())
     else if (openedId && openedId !== was && openedId !== 'paper') focus(`pharmacy-${openedId}-title`)
   }, [openedId, focus])
   useEffect(() => {
@@ -288,6 +290,7 @@ function PrescriptionQueue() {
         </nav>}
         <PageState loading={read.loading} error={listed ? null : read.error || null} hasData={listed} onRetry={() => void read.refresh()}
           what="prescriptions" errorTitle={null} rows={3}
+          found={{ asked: `${tab}:${search.trim()}`, words: countText(matching.length, 'prescription') }}
           empty={!listed ? emptyList : matching.length === 0 ? (search
             ? { icon: Search, title: 'No matching prescriptions', description: 'Check the spelling, or search by another drug or patient name.' }
             : emptyTab) : null}>

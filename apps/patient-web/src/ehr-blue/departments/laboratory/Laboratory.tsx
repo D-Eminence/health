@@ -23,7 +23,7 @@ import { useDeptAccess } from '../parts/access'
 import { DeptEmbedded } from '../parts/DeptEmbedded'
 import { DeptNotice } from '../parts/DeptNotice'
 import { errorText } from '../parts/errors'
-import { matchesSearch } from '../parts/format'
+import { countText, matchesSearch } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { isUrgent, urgencyRank } from '../parts/WorkQueue'
 import { useLearnDocumentTypesServed } from '../parts/WorkItemDocuments'
@@ -312,6 +312,7 @@ export function Laboratory() {
       {sampleNumber && (list.items !== null || !list.loading) && searched.length === 0 ? <FindBySampleNumber key={`${workFacility}:${sampleNumber}`} facilityId={workFacility} number={sampleNumber}
         onFound={item => { setKept({ facilityId: workFacility, item }); open(item) }} /> : null}
       <PageState loading={list.loading} error={list.error || null} hasData={list.items !== null} onRetry={() => void list.refresh()} what="the work list" rows={4}
+        found={{ asked: `${stage}:${search.trim()}`, words: countText(shown.length, 'request') }}
         empty={shown.length === 0 ? { icon: FlaskConical,
           title: search.trim() ? 'Nothing matches' : stage === 'done' && !listsStage ? 'Finished requests aren’t listed here yet' : EMPTY_TITLE[stage],
           description: search.trim() ? 'Check the spelling, or try another stage.' : stage === 'collect' ? 'New requests show here.'

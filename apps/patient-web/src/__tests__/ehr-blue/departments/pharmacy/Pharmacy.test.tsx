@@ -11,9 +11,10 @@ import { Pharmacy } from '../../../../ehr-blue/departments/pharmacy/Pharmacy'
 import { PharmacyRecord, type PharmacyRecordProps } from '../../../../ehr-blue/departments/pharmacy/PharmacyRecord'
 import { dateText } from '../../../../ehr-blue/departments/parts/format'
 import { DEMO_HOSPITAL_ID, DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
+import { asBrowsersFocus, Frame } from '../framed'
 import { SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_TRY_SHORTLY, SAID_UNAVAILABLE } from '../../../said'
 import {
-  accepted, ALL, AMOXICILLIN, CREATE, deferred, dispensed, expectNoFullPatientIds, facts, IBUPROFEN, METFORMIN, otherActions,
+  accepted, ALL, AMOXICILLIN, cardOf, CREATE, deferred, dispensed, expectNoFullPatientIds, facts, IBUPROFEN, METFORMIN, otherActions,
   otherFacilityItem, PATIENT, pickCard, PRESCRIPTIONS, READ, recordStatus, reversed, routed, row, SALBUTAMOL, showTab, Where,
 } from './fixtures'
 
@@ -73,7 +74,7 @@ function renderPage(route = PRESCRIPTIONS) {
 
 async function renderList() {
   renderPage()
-  await screen.findByRole('button', { name: AMOXICILLIN })
+  await screen.findByRole('button', { name: cardOf(AMOXICILLIN) })
 }
 
 /** A fictional facility that is not one of the demo facilities. */
@@ -156,7 +157,7 @@ describe('the queue', () => {
     expect(within(tabs).getAllByRole('button').map(tab => [tab.textContent, tab.getAttribute('aria-pressed')]))
       .toEqual([['To dispense1', 'true'], ['Dispensed1', 'false'], ['All3', 'false']])
     const list = screen.getByRole('list', { name: 'Prescriptions' })
-    expect(within(list).getAllByRole('button').map(card => card.getAttribute('aria-label'))).toEqual([AMOXICILLIN])
+    expect(within(list).getAllByRole('button').map(card => card.textContent)).toEqual([expect.stringContaining('Amoxicillin capsule 500 mg · Capsule')])
     expect(api.pharmacyWorkItems).toHaveBeenCalledTimes(1)
     expect(api.pharmacyWorkItems).toHaveBeenCalledWith(DEMO_PHARMACY_ID)
   })
@@ -220,16 +221,16 @@ describe('the queue', () => {
     expect(within(card).getByText('Dose not recorded').className).not.toContain('text-warn-ink')
     // Accepted first, so first in the queue.
     const list = screen.getByRole('list', { name: 'Prescriptions' })
-    expect(within(list).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['Hydrocortisone 1% cream', AMOXICILLIN])
+    expect(within(list).getAllByRole('button').map(button => button.textContent)).toEqual([expect.stringContaining('Hydrocortisone'), expect.stringContaining('Amoxicillin')])
   })
 
-  it('makes each card one real button named by its medicine and described by the rest', async () => {
+  it('makes each card one real button, named by what is read on it', async () => {
     await renderList()
-    const open = screen.getByRole('button', { name: AMOXICILLIN })
+    const open = screen.getByRole('button', { name: /^To dispense Amoxicillin capsule 500 mg · Capsule 1 capsule ?· ?Three times daily Take with food\.\s+Finish the course\. For Patient / })
     expect(open.tagName).toBe('BUTTON')
     expect(open.getAttribute('type')).toBe('button')
     expect(open.getAttribute('tabindex')).toBeNull()
-    expect(document.getElementById(open.getAttribute('aria-describedby') ?? '')?.textContent).toContain('Three times daily')
+    expect(open.getAttribute('aria-describedby')).toBeNull()
   })
 
   it('shows a loading state while the list is read, with Refresh busy but focusable', async () => {
@@ -246,7 +247,7 @@ describe('the queue', () => {
     fireEvent.click(refresh)
     expect(api.pharmacyWorkItems).toHaveBeenCalledTimes(1)
     await act(async () => { load.resolve({ items: [accepted] }) })
-    expect(await screen.findByRole('button', { name: AMOXICILLIN })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: cardOf(AMOXICILLIN) })).toBeTruthy()
     expect(screen.queryByRole('status', { name: 'Loading prescriptions' })).toBeNull()
     expect(refresh.getAttribute('aria-busy')).toBeNull()
   })
@@ -263,7 +264,7 @@ describe('the queue', () => {
       + 'patient authorization before dispensing or reversal.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Refresh work' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-    expect(await screen.findByRole('button', { name: AMOXICILLIN })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: cardOf(AMOXICILLIN) })).toBeTruthy()
     expect(api.pharmacyWorkItems).toHaveBeenCalledTimes(2)
     expect(api.pharmacyWorkItems).toHaveBeenLastCalledWith(DEMO_PHARMACY_ID)
   })
@@ -281,7 +282,7 @@ describe('the queue', () => {
     expect(document.body.textContent).not.toContain('Patient ••••')
     expectNoFullPatientIds()
     fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('button', { name: AMOXICILLIN })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: cardOf(AMOXICILLIN) })).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -302,14 +303,14 @@ describe('the queue', () => {
     api.pharmacyWorkItems.mockResolvedValueOnce({ items: [accepted] }).mockReturnValueOnce(reload.promise)
     await renderList()
     fireEvent.click(screen.getByRole('button', { name: 'Refresh work' }))
-    expect(screen.getByRole('button', { name: AMOXICILLIN })).toBeTruthy()
+    expect(screen.getByRole('button', { name: cardOf(AMOXICILLIN) })).toBeTruthy()
     expect(screen.queryByRole('status', { name: 'Loading prescriptions' })).toBeNull()
     await act(async () => { reload.reject(new HidApiError(503, 'Pharmacy work is temporarily unavailable.', { code: 'PHARMACY_SERVICE_UNAVAILABLE' })) })
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).not.toMatch(/Couldn’t (load|refresh) prescriptions/)
     expect(alert.textContent).toContain(`${SAID_UNAVAILABLE} What is shown may be out of date.`)
     expect(alert.textContent).not.toContain('Pharmacy work is temporarily unavailable.')
-    expect(screen.getByRole('button', { name: AMOXICILLIN })).toBeTruthy()
+    expect(screen.getByRole('button', { name: cardOf(AMOXICILLIN) })).toBeTruthy()
   })
 })
 
@@ -327,7 +328,7 @@ describe('the list cut short at 200', () => {
   it('says nothing of it for a shorter list', async () => {
     api.pharmacyWorkItems.mockResolvedValue({ items: many(199) })
     renderPage()
-    await screen.findAllByRole('button', { name: AMOXICILLIN })
+    await screen.findAllByRole('button', { name: cardOf(AMOXICILLIN) })
     expect(screen.queryByText(/oldest accepted work items/)).toBeNull()
     expect(screen.queryByText(/counts toward these 200/)).toBeNull()
   })
@@ -335,15 +336,15 @@ describe('the list cut short at 200', () => {
   it('shows 50 records a page', async () => {
     api.pharmacyWorkItems.mockResolvedValue({ items: many(120) })
     renderPage()
-    await screen.findAllByRole('button', { name: AMOXICILLIN })
+    await screen.findAllByRole('button', { name: cardOf(AMOXICILLIN) })
     const pages = screen.getByRole('navigation', { name: 'Record pages' })
     expect(within(pages).getByText('Page 1 of 3')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: AMOXICILLIN })).toHaveLength(50)
+    expect(screen.getAllByRole('button', { name: cardOf(AMOXICILLIN) })).toHaveLength(50)
     expect(within(pages).getByRole('button', { name: 'Previous page' }).getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(within(pages).getByRole('button', { name: 'Next page' }))
     fireEvent.click(within(pages).getByRole('button', { name: 'Next page' }))
     expect(within(pages).getByText('Page 3 of 3')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: AMOXICILLIN })).toHaveLength(20)
+    expect(screen.getAllByRole('button', { name: cardOf(AMOXICILLIN) })).toHaveLength(20)
     expect(within(pages).getByRole('button', { name: 'Next page' }).getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(within(pages).getByRole('button', { name: 'Previous page' }))
     expect(within(pages).getByText('Page 2 of 3')).toBeTruthy()
@@ -356,17 +357,18 @@ describe('the search', () => {
     showTab('All')
     const search = screen.getByRole('searchbox', { name: 'Search Pharmacy' })
     fireEvent.change(search, { target: { value: 'metformin twice' } })
-    expect(screen.getByRole('button', { name: METFORMIN })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: AMOXICILLIN })).toBeNull()
+    expect(screen.getByRole('button', { name: cardOf(METFORMIN) })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: cardOf(AMOXICILLIN) })).toBeNull()
     fireEvent.change(search, { target: { value: 'reversed' } })
-    expect(screen.getByRole('button', { name: SALBUTAMOL })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: METFORMIN })).toBeNull()
+    expect(screen.getByRole('button', { name: cardOf(SALBUTAMOL) })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: cardOf(METFORMIN) })).toBeNull()
     fireEvent.change(search, { target: { value: 'warfarin' } })
     expect(screen.getByText('No matching prescriptions')).toBeTruthy()
     expect(screen.getByText('Check the spelling, or search by another drug or patient name.')).toBeTruthy()
+    expect(await screen.findByText('No matching prescriptions', { selector: '[role=status]' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
     expect((search as HTMLInputElement).value).toBe('')
-    expect(screen.getByRole('button', { name: AMOXICILLIN })).toBeTruthy()
+    expect(screen.getByRole('button', { name: cardOf(AMOXICILLIN) })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull()
     expect(api.pharmacyWorkItems).toHaveBeenCalledTimes(1)
   })
@@ -375,7 +377,7 @@ describe('the search', () => {
 describe('the picking view', () => {
   it('opens from its card at its own address, focus on its title, and goes back to the list with focus on the card', async () => {
     await renderList()
-    const card = screen.getByRole('button', { name: AMOXICILLIN })
+    const card = screen.getByRole('button', { name: cardOf(AMOXICILLIN) })
     card.focus()
     fireEvent.click(card)
     expect(screen.getAllByRole('heading', { level: 1 }).map(heading => heading.textContent)).toEqual([AMOXICILLIN])
@@ -406,8 +408,19 @@ describe('the picking view', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Prescriptions' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Prescription' })).toBeNull()
     expect(screen.getByTestId('where').textContent).toBe(PRESCRIPTIONS)
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: AMOXICILLIN })))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: cardOf(AMOXICILLIN) })))
     expect(api.pharmacyWorkItems).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes back to the card just read in the workspace too, whose frame takes a lost focus to the heading', async () => {
+    asBrowsersFocus()
+    renderDept(<Frame><Pharmacy /><Where /></Frame>, { route: PRESCRIPTIONS })
+    fireEvent.click(await screen.findByRole('button', { name: cardOf(AMOXICILLIN) }))
+    const back = await screen.findByRole('button', { name: 'Back to prescriptions' })
+    await waitFor(() => expect(document.activeElement?.closest('h1')?.textContent).toBe(AMOXICILLIN))
+    back.focus()
+    fireEvent.click(back)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: cardOf(AMOXICILLIN) })))
   })
 
   it.each([
@@ -431,7 +444,7 @@ describe('the picking view', () => {
   it('says what is missing on a record with no dose, frequency or route', async () => {
     await renderList()
     showTab('All')
-    fireEvent.click(screen.getByRole('button', { name: SALBUTAMOL }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(SALBUTAMOL) }))
     expect(facts()).toMatchObject({ Medicine: SALBUTAMOL, Dose: 'Not recorded', 'How often': 'Not recorded', Route: 'Not recorded', Dispensed: 'Reversed' })
     expect(facts()).not.toHaveProperty('Instructions')
     expect(recordStatus()).toBe('Reversed')
@@ -441,16 +454,16 @@ describe('the picking view', () => {
   it('offers Dispense on accepted work and Reverse dispensing on a dispensing still in effect, by permission', async () => {
     working(ALL)
     await renderList()
-    fireEvent.click(screen.getByRole('button', { name: AMOXICILLIN }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(AMOXICILLIN) }))
     expect(within(pickCard()).getByRole('button', { name: 'Dispense' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Other actions' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Back to prescriptions' }))
     showTab('All')
-    fireEvent.click(screen.getByRole('button', { name: METFORMIN }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(METFORMIN) }))
     expect(screen.queryByRole('form', { name: 'Dispense' })).toBeNull()
     expect(within(otherActions()).getAllByRole('button').map(button => button.textContent)).toEqual(['Reverse dispensing'])
     fireEvent.click(screen.getByRole('button', { name: 'Back to prescriptions' }))
-    fireEvent.click(screen.getByRole('button', { name: SALBUTAMOL }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(SALBUTAMOL) }))
     expect(screen.queryByRole('form')).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Other actions' })).toBeNull()
     expectNoFullPatientIds()
@@ -485,7 +498,7 @@ describe('payment first', () => {
     commerceApi.bill = bill
     await renderList()
     expect(within(row(AMOXICILLIN)).getByText(/Unpaid/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: AMOXICILLIN }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(AMOXICILLIN) }))
     expect(screen.getByRole('form', { name: 'Dispense' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Payment first' })).toBeNull()
     await act(async () => {})
@@ -506,7 +519,7 @@ describe('payment first', () => {
     await renderList()
     await waitFor(() => expect(paymentSettings).toHaveBeenCalled())
     await act(async () => {})
-    fireEvent.click(screen.getByRole('button', { name: AMOXICILLIN }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(AMOXICILLIN) }))
     expect(screen.getByRole('form', { name: 'Dispense' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Payment first' })).toBeNull()
     await act(async () => {})
@@ -565,7 +578,7 @@ describe('the working facility', () => {
     const second = deferred<{ items: PharmacyWorkItem[] }>()
     api.pharmacyWorkItems.mockResolvedValueOnce({ items: [accepted] }).mockReturnValueOnce(second.promise)
     const view = renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: AMOXICILLIN }))
+    fireEvent.click(await screen.findByRole('button', { name: cardOf(AMOXICILLIN) }))
     working([READ], { id: DEMO_HOSPITAL_ID, name: 'Demo Hospital', membershipId: 'membership-demo-2' })
     view.rerender(<MemoryRouter><div className="hid-ehr"><Pharmacy /><Where /></div></MemoryRouter>)
     expect(screen.queryByText(AMOXICILLIN)).toBeNull()
@@ -573,8 +586,8 @@ describe('the working facility', () => {
     expect(screen.getByRole('status', { name: 'Loading prescriptions' })).toBeTruthy()
     expect(api.pharmacyWorkItems).toHaveBeenLastCalledWith(DEMO_HOSPITAL_ID)
     await act(async () => { second.resolve({ items: [otherFacilityItem] }) })
-    expect(await screen.findByRole('button', { name: IBUPROFEN })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: AMOXICILLIN })).toBeNull()
+    expect(await screen.findByRole('button', { name: cardOf(IBUPROFEN) })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: cardOf(AMOXICILLIN) })).toBeNull()
   })
 
   it('ignores a late answer for the previous facility', async () => {
@@ -583,7 +596,7 @@ describe('the working facility', () => {
     const view = renderPage()
     working([READ], { id: DEMO_HOSPITAL_ID, name: 'Demo Hospital', membershipId: 'membership-demo-2' })
     view.rerender(<MemoryRouter><div className="hid-ehr"><Pharmacy /><Where /></div></MemoryRouter>)
-    await screen.findByRole('button', { name: IBUPROFEN })
+    await screen.findByRole('button', { name: cardOf(IBUPROFEN) })
     await act(async () => { first.resolve({ items: [accepted, dispensed] }) })
     expect(screen.queryByText(AMOXICILLIN)).toBeNull()
     expect(screen.queryByText(METFORMIN)).toBeNull()

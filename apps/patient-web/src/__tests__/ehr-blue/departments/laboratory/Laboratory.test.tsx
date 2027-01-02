@@ -482,6 +482,10 @@ describe('the work list', () => {
     fireEvent.change(search, { target: { value: 'urea' } })
     expect(screen.getByText('Nothing matches')).toBeTruthy()
     expect(screen.getByText('Check the spelling, or try another stage.')).toBeTruthy()
+    // For those who can't see the list change, said once the typing stops.
+    expect(await screen.findByText('Nothing matches', { selector: '[role=status]' })).toBeTruthy()
+    fireEvent.change(search, { target: { value: 'ferr' } })
+    expect(await screen.findByText('1 request', { selector: '[role=status]' })).toBeTruthy()
     expect(api.labWorkItems).toHaveBeenCalledTimes(1)
   })
 

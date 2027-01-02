@@ -5,7 +5,7 @@ import { forgetDocumentTypesServed } from '../../../../documentTypes'
 import { setStaffSessionReady } from '../../../../staff/session'
 import { Pharmacy } from '../../../../ehr-blue/departments/pharmacy/Pharmacy'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { accepted, AMOXICILLIN, CREATE, PATIENT_A, PRESCRIPTIONS, READ } from './fixtures'
+import { accepted, AMOXICILLIN, cardOf, CREATE, PATIENT_A, PRESCRIPTIONS, READ } from './fixtures'
 
 /**
  * What the blue Pharmacy page actually sends for a work item's prescription sheets: the real staff API, with only the
@@ -62,7 +62,7 @@ const pointOfCare = (request: { url: URL }) => request.url.pathname.startsWith('
 
 async function openRecord() {
   renderDept(<Pharmacy />, { route: PRESCRIPTIONS })
-  fireEvent.click(await screen.findByRole('button', { name: AMOXICILLIN }))
+  fireEvent.click(await screen.findByRole('button', { name: cardOf(AMOXICILLIN) }))
   await screen.findByRole('heading', { level: 1, name: AMOXICILLIN })
 }
 

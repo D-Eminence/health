@@ -12,7 +12,7 @@ import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
 import { labCounterOpen } from '../commerce/served'
 import { useTabReturn } from '../commerce/useTabReturn'
 import { useDeptAccess } from '../parts/access'
-import { matchesSearch } from '../parts/format'
+import { countText, matchesSearch } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { personBanner, requestBanner } from './LabRequest'
 import type { PrintJob } from '../../../print/printPaper'
@@ -88,6 +88,7 @@ export function Results() {
       <Input icon={Search} type="search" aria-label="Search results" placeholder="Name, test or number" value={search}
         onChange={event => setSearch(event.target.value)} className="@3xl:max-w-md" />
       <PageState loading={read.loading} error={read.error || null} hasData={read.value !== null} onRetry={() => void read.refresh()} what="results" rows={4}
+        found={{ asked: search.trim(), words: countText(shown.length, 'result') }}
         empty={shown.length === 0 ? { icon: FileText, title: search.trim() ? 'Nothing matches' : listsResults ? 'No results released yet' : 'Results aren’t listed here yet',
           description: search.trim() ? 'Check the spelling.' : listsResults ? 'Results show here once they are checked and released.'
             : 'Open a request from the Work list to see its result and give it to the patient.',
