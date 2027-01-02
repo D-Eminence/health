@@ -275,7 +275,7 @@ it('names an allergy in the chart as one among the references, and tells a clini
   render(<StagingChatConversation api={api} staff={{ patientName: 'Ada Example', hid: 'HID-AB12CD', facilityName: 'Demo Hospital' }} />)
   await waitFor(() => expect(screen.queryByText(/Loading your saved conversation/)).toBeNull())
   fireEvent.click(screen.getByText('Which records can I ask about?'))
-  expect(screen.getByText('Every answer ends with the allergies saved in the chart.')).toBeTruthy()
+  expect(screen.getByText('Under an answer from the record Health ID writes the allergies saved in the chart. Ask the patient as well.')).toBeTruthy()
   fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Any allergies?' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send question' }))
   const line = async (title: string) => (await screen.findByText(title)).closest('li')!.textContent
