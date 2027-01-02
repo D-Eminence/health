@@ -4856,3 +4856,12 @@ coordinator's points on health#460.
   paper". The rest of that sentence stays. Where one result is withdrawn it stands as it was.
 - **Order:** any. Real facilities see none of it.
 - **Code:** `laboratory/WrongPerson.tsx`, `WithdrawResult.tsx`, `NeedsDoctor.tsx`. **Tests:** `WrongPerson.test.tsx`, `NeedsDoctor.test.tsx`, `LabWithdraw.test.tsx`.
+
+## 2027-01-02: the API page says "Request access"
+
+- **The Health ID API isn't open yet,** so the website no longer says that software can connect today: "Coming soon" stands wherever the API is named, and its
+  page, the navigation there and its price ask for "Request access" (owner's decision).
+- **"Request access" opens the same request form** with the API chosen and its own words. It promises no demo.
+- **When the API opens:** put the words back in `apps/public-web/content/` and `API_REQUEST_CTA` in `content/site.ts`.
+- **Code:** `apps/public-web`: `content/*`, `app/products/[slug]/page.tsx`, `DemoDialog.tsx`, `SiteNav.tsx`, `Pricing.tsx`. **Tests:** `DemoDialog.test.tsx`,
+  `OutreachSignUpAction.test.tsx`, `Pricing.test.tsx`.

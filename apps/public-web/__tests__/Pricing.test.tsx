@@ -36,7 +36,7 @@ describe('PricingSection', () => {
     expect(await screen.findByText('Custom quote')).toBeDefined()
   })
 
-  it('preserves the API demo action while routing facility products to applications', async () => {
+  it('asks for interest in the API while routing facility products to applications', async () => {
     read.mockResolvedValue([
       { product_slug: 'api', context: 'standalone', visibility: 'custom_quote',
         amount_minor: null, currency: 'NGN', billing_period: null, unit: null },
@@ -44,7 +44,7 @@ describe('PricingSection', () => {
         amount_minor: null, currency: 'NGN', billing_period: null, unit: null },
     ])
     render(<PricingSection />)
-    expect((await screen.findByRole('link', { name: 'Book a demo' })).getAttribute('href')).toBe('#demo')
+    expect((await screen.findByRole('link', { name: 'Request access' })).getAttribute('href')).toBe('#demo')
     expect(screen.getByRole('link', { name: 'Set up your facility' }).getAttribute('href'))
       .toBe('/provider/apply?product=pharmacy')
   })
