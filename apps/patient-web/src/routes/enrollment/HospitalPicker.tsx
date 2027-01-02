@@ -65,6 +65,11 @@ export function HospitalPicker({ id: inputId, inputRef, value, onChange, invalid
     return () => document.removeEventListener('pointerdown', close)
   }, [])
 
+  // The list and the page go along with the arrow keys: nobody chooses a hospital they can't see.
+  useEffect(() => {
+    if (shown && active >= 0) document.getElementById(`${listId}-${active}`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [shown, active, listId])
+
   const pick = (facility: Facility) => { onChange(facility.name); setOpen(false); setActive(-1) }
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown' && suggestions.length > 0) {

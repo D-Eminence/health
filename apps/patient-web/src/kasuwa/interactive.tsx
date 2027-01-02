@@ -3,10 +3,11 @@
  * theme toggle. The theme follows the device (prefers-color-scheme); a change made with the toggle holds for the visit
  * only, since this repository persists nothing in browser storage.
  */
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { Moon, Sun, X } from 'lucide-react'
 import { ScreenLayer, useScreenReady } from './screenLayer'
 import { cx } from './ui'
+import { useRadioKeys } from './useRadioKeys'
 
 /*
  * Open dialogs and drawers, newest last: Escape closes only the top one (a confirm opened over a drawer closes alone).
@@ -197,13 +198,6 @@ export function Switch({ checked, onChange, label, description, disabled }: { ch
   </button>
 }
 
-/** The keys that move a one-of choice, and where each goes from `at` of `count`. */
-const SEGMENT_KEYS: Readonly<Record<string, (at: number, count: number) => number>> = {
-  ArrowRight: (at, count) => (at + 1) % count, ArrowDown: (at, count) => (at + 1) % count,
-  ArrowLeft: (at, count) => (at - 1 + count) % count, ArrowUp: (at, count) => (at - 1 + count) % count,
-  Home: () => 0, End: (_, count) => count - 1,
-}
-
 /**
  * A choice of one, as a row of segments (role radiogroup). It is one Tab stop, the chosen option; the arrow keys, Home
  * and End move the choice and focus with it, as the ARIA radio group pattern says.
@@ -213,21 +207,11 @@ export function Segmented<T extends string>({ value, onChange, options, size = '
   /** Of the group itself, which can then take the focus: where a form goes to a question without an answer. `errorId`: the words of what is wrong. */
   id?: string; errorId?: string
 }) {
-  const buttons = useRef<Array<HTMLButtonElement | null>>([])
-  const chosen = options.findIndex(o => o.value === value)
-  const stop = chosen >= 0 ? chosen : 0
-  const move = (at: number, event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    const to = SEGMENT_KEYS[event.key]
-    if (!to || options.length === 0) return
-    event.preventDefault()
-    const next = to(at, options.length)
-    onChange(options[next]!.value)
-    buttons.current[next]?.focus()
-  }
+  const radio = useRadioKeys(options.map(o => o.value), value, onChange)
   return <div id={id} tabIndex={id ? -1 : undefined} role="radiogroup" aria-label={ariaLabel} aria-invalid={errorId ? true : undefined} aria-describedby={errorId}
     className={cx('inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-tray p-1', id && 'outline-none focus-visible:shadow-[var(--shadow-focus)]', className)}>
-    {options.map((o, index) => <button key={o.value} ref={element => { buttons.current[index] = element }} type="button" role="radio"
-      aria-checked={value === o.value} tabIndex={index === stop ? 0 : -1} onClick={() => onChange(o.value)} onKeyDown={event => move(index, event)}
+    {options.map((o, index) => <button key={o.value} {...radio(index)} type="button" role="radio"
+      aria-checked={value === o.value} onClick={() => onChange(o.value)}
       className={cx('inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border-0 px-3 font-medium whitespace-nowrap', size === 'sm' ? 'h-9 sm:h-7 text-[12px]' : 'h-10 sm:h-8 text-[13px]',
         value === o.value ? 'bg-surface text-ink shadow-[var(--shadow-xs)] ring-1 ring-line' : 'bg-transparent text-ink-3 hover:text-ink')}>{o.label}</button>)}
   </div>

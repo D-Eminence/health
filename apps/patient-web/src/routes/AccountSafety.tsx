@@ -518,7 +518,7 @@ export function EmergencyContactsCard({ alone = false }: { alone?: boolean }) {
         {!paused && verifying?.contactId === contact.contactId && <form className="flex flex-col gap-3" onSubmit={confirmCode}>
           <CodeBoxes id={`contact-code-${contact.contactId}`} label={`Code from ${contact.name}`} value={code}
             onChange={value => { setCode(value); setCodeInvalid(false) }} busy={busy} autoFocus
-            invalid={codeInvalid && errorAt === 'code' ? true : undefined} describedBy={codeInvalid && errorAt === 'code' ? 'emergency-contacts-error' : undefined} />
+            invalid={codeInvalid && errorAt === 'code' ? true : undefined} errorId="emergency-contacts-error" />
           {problemAt('code')}
           <Actions>{codeExpired
             ? <Button id={`contact-resend-${contact.contactId}`} variant="primary" disabled={busy} loading={running === `send:${contact.contactId}`}

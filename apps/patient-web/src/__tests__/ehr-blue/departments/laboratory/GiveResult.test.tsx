@@ -2097,6 +2097,15 @@ describe('where it isn’t offered', () => {
     expect(screen.queryByRole('link', { name: 'Whose sample is it?' })).toBeNull()
   })
 
+  it('says how many results a search found', async () => {
+    session.facility = fakeFacility(MAY)
+    api.labWorkItems.mockResolvedValue({ items: [item({ resultStatuses: ['released'] }), item({ id: 'work-item-2', testName: 'Urinalysis', resultStatuses: ['released'] })] })
+    renderDept(<Results />, { route: '/provider/laboratory/results' })
+    await screen.findByText('Urinalysis')
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search results' }), { target: { value: 'urin' } })
+    expect(await screen.findByText('1 result', { selector: '[role=status]' })).toBeTruthy()
+  })
+
   it('lists no test that was cancelled', async () => {
     session.facility = fakeFacility(MAY)
     api.labWorkItems.mockResolvedValue({ items: [item({ id: 'work-item-2', testName: 'Urinalysis', accessionId: null, walkIn: walkInRow({ ended: {} }) }), item({ resultStatuses: ['released'] })] })

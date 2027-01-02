@@ -14,6 +14,7 @@ import { Sell } from '../../../../ehr-blue/departments/pharmacy/Sell'
 import type { Bill } from '../../../../ehr-blue/departments/commerce/api'
 import { AtLocation, useRouteDrawer } from '../../../../ehr-blue/frame/routeDrawer'
 import { AppShell } from '../../../../kasuwa/AppShell'
+import { ToastProvider } from '../../../../kasuwa/toast'
 
 /*
  * Whose sale. "Give them a Health ID" sits on one customer's sale (the pharmacy's Sell, and Sales & receipts), and a second
@@ -1794,6 +1795,15 @@ describe.each(PLACES)('on %s', (_where, bill, _subject, open) => {
 })
 
 // ---- Once it is added, and when the next customer is there first ----
+it('says it is added in one place, by the sale: no note over the page says it again', async () => {
+  show(<ToastProvider><GiveHealthId idBase="sale" facilityId="facility-demo" bill={sale()} closeTo="sale-title" onAttached={vi.fn()} /></ToastProvider>)
+  await press('Give them a Health ID')
+  await decideAdas('not sent')
+  await press(YES)
+  expect(await screen.findByText(PUT_ON)).toBeTruthy()
+  expect(document.querySelector('[data-notice]')).toBeNull()
+})
+
 const SALE_PLACES = [PLACES[1]!, PLACES[2]!]
 describe.each(SALE_PLACES)('once it is added, on %s', (where, bill, _subject, open) => {
   it.each(['at once', 'after Yes'] as const)('(%s) the Health ID and its slip stay, with the focus, until staff close them', async how => {

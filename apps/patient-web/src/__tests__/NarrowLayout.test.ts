@@ -116,6 +116,14 @@ describe('keyboard focus under the sticky headers', () => {
     expect(Number.parseFloat(/(\d+)px/.exec(padding)?.[1] ?? '0')).toBeGreaterThanOrEqual(124 + 8)
   })
 
+  it('scrolls a focused control clear of the two buttons Share your records holds above the bottom menu', () => {
+    // Measured at 320 to 390px: 133px for the buttons, one above the other, on the menu's 64px.
+    const padding = valueAt(portalCss, ':root:has([data-held-over-menu])', 'scroll-padding-bottom', 390) ?? ''
+    expect(Number.parseFloat(/(\d+)px/.exec(padding)?.[1] ?? '0')).toBeGreaterThanOrEqual(133 + 64 + 8)
+    expect(padding).toContain('env(safe-area-inset-bottom)')
+    expect(valueAt(portalCss, ':root:has([data-held-over-menu])', 'scroll-padding-bottom', DESKTOP)).toBeUndefined()
+  })
+
   it('keeps no space for a bottom menu on a computer, where there is none', () => {
     expect(valueAt(portalCss, 'html', 'scroll-padding-bottom', 1024)).toBeUndefined()
     expect(valueAt(portalCss, 'html', 'scroll-padding-bottom', DESKTOP)).toBeUndefined()

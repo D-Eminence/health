@@ -11,7 +11,7 @@
  * - Value / Flag: a measurement always with its unit, and an abnormal one said in words with an icon, not colour alone.
  */
 import { ageInYears, formatDate } from '@hid/ui/display'
-import { useId, type ComponentProps, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useState, type ComponentProps, type ReactNode, type Ref } from 'react'
 import { ArrowDown, ArrowUp, CircleAlert, RotateCcw, TriangleAlert } from 'lucide-react'
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, cx, type BackAction, type Icon, type Tone } from './ui'
 import { Modal } from './interactive'
@@ -29,11 +29,15 @@ export function FormPage({ title, description, back, actions, children, titleRef
   </div>
 }
 
-export function Step({ n, title, hint, children, done, bodyClassName }: { n: number; title: string; hint?: string; children: ReactNode; done?: boolean; bodyClassName?: string }) {
+export function Step({ n, title, hint, children, done, bodyClassName, as: Heading = 'h3' }: {
+  n: number; title: string; hint?: string; children: ReactNode; done?: boolean; bodyClassName?: string
+  /** h2 where the step stands straight under the page's title. */
+  as?: 'h2' | 'h3'
+}) {
   return <Card>
     <div className="flex items-center gap-3 border-b border-line px-4 py-3.5 sm:px-5">
       <span aria-hidden="true" className={cx('inline-flex size-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold text-white', done ? 'bg-success' : 'bg-brand-fill')}>{n}</span>
-      <div className="min-w-0"><h3 className="m-0 text-title-3 break-words text-ink">{title}</h3>{hint ? <p className="m-0 text-caption text-ink-3">{hint}</p> : null}</div>
+      <div className="min-w-0"><Heading className="m-0 text-title-3 break-words text-ink">{title}</Heading>{hint ? <p className="m-0 text-caption text-ink-3">{hint}</p> : null}</div>
     </div>
     <div className={cx('flex min-w-0 flex-col gap-4 p-4 sm:p-5', bodyClassName)}>{children}</div>
   </Card>
@@ -73,6 +77,19 @@ export function LoadingRows({ rows = 3, label = 'Loading' }: { rows?: number; la
   </div>
 }
 
+/** How long a search is left alone before what it found is said, so nobody hears a count for every letter. */
+const TYPING_ENDS_MS = 600
+/** What a search or filter found, for those who can't see the list change: in the page before its words come, and said once for each thing asked. */
+function Found({ asked, words }: { asked: string; words: string | null }) {
+  const [said, setSaid] = useState({ asked, words: '' })
+  useEffect(() => {
+    if (words === null || said.asked === asked) return
+    const timer = setTimeout(() => setSaid({ asked, words }), TYPING_ENDS_MS)
+    return () => clearTimeout(timer)
+  }, [asked, words, said.asked])
+  return <p role="status" className="sr-only">{said.asked === asked ? said.words : ''}</p>
+}
+
 /**
  * The states of anything that is read: still loading (and nothing to show yet), failed (what failed, and Retry), empty
  * (one line on what will appear), else the content. Content already shown stays while it reloads.
@@ -80,7 +97,7 @@ export function LoadingRows({ rows = 3, label = 'Loading' }: { rows?: number; la
 /** The Button, typed to take a ref (React 19 passes it as a prop, and Button spreads it onto its <button>). */
 const RefButton = Button as (props: ComponentProps<typeof Button> & { ref?: Ref<HTMLButtonElement> }) => ReactNode
 
-export function PageState({ loading, error, hasData, onRetry, retryLabel = 'Try again', retryRef, what, errorTitle, empty, children, rows }: {
+export function PageState({ loading, error, hasData, onRetry, retryLabel = 'Try again', retryRef, what, errorTitle, empty, found, children, rows }: {
   loading: boolean; error: string | null | undefined; hasData: boolean; onRetry?: () => void; retryLabel?: string
   /** The Retry button, for a page that moves focus to it when the read fails again (useRetryFocus's `button`). */
   retryRef?: Ref<HTMLButtonElement>
@@ -89,12 +106,20 @@ export function PageState({ loading, error, hasData, onRetry, retryLabel = 'Try 
   /** The error's title; by default "Couldn’t load {what}". Null: the error alone, as a page whose classic said no title. */
   errorTitle?: string | null
   empty?: { icon?: Icon; illustration?: IllustrationName; title: string; description?: ReactNode; action?: ReactNode } | null
+  /**
+   * For a list with a search or filters: what was asked of it (the search and the tab), and what it found ("3 sales"), null
+   * until that is read. Said after the search or a filter changes, the empty title where nothing was found.
+   */
+  found?: { asked: string; words: string | null }
   children: ReactNode; rows?: number
 }) {
-  if (loading && !hasData) return <LoadingRows rows={rows} label={`Loading ${what}`} />
-  if (error) return <Alert intent="error" title={errorTitle === null ? undefined : errorTitle ?? `Couldn’t load ${what}`} action={onRetry ? <RefButton ref={retryRef} size="sm" icon={RotateCcw} onClick={onRetry}>{retryLabel}</RefButton> : undefined}>{error}</Alert>
-  if (empty) return <EmptyState compact icon={empty.icon} illustration={empty.illustration} title={empty.title} description={empty.description} action={empty.action} />
-  return <>{children}</>
+  const reading = loading && !hasData
+  const shown = reading ? <LoadingRows rows={rows} label={`Loading ${what}`} />
+    : error ? <Alert intent="error" title={errorTitle === null ? undefined : errorTitle ?? `Couldn’t load ${what}`} action={onRetry ? <RefButton ref={retryRef} size="sm" icon={RotateCcw} onClick={onRetry}>{retryLabel}</RefButton> : undefined}>{error}</Alert>
+      : empty ? <EmptyState compact icon={empty.icon} illustration={empty.illustration} title={empty.title} description={empty.description} action={empty.action} />
+        : <>{children}</>
+  if (!found) return shown
+  return <><Found asked={found.asked} words={reading || error || found.words === null ? null : empty ? empty.title : found.words} />{shown}</>
 }
 
 /**

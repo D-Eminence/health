@@ -8,7 +8,7 @@ import { Pharmacy } from '../../../../ehr-blue/departments/pharmacy/Pharmacy'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { SAID_REFUSED } from '../../../said'
 import {
-  accepted, AMOXICILLIN, CREATE, deferred, dispensed, DISPENSING_READ, expectNoFullPatientIds, METFORMIN, otherActions, PATIENT_A, PATIENT_B,
+  accepted, AMOXICILLIN, cardOf, CREATE, deferred, dispensed, DISPENSING_READ, expectNoFullPatientIds, METFORMIN, otherActions, PATIENT_A, PATIENT_B,
   PRESCRIPTIONS, prescriptionCard, READ, recorded, REVERSE, routeCard, showTab,
 } from './fixtures'
 
@@ -71,7 +71,7 @@ function working(permissions: string[]) {
 
 async function openRecord(name = AMOXICILLIN) {
   renderDept(<Pharmacy />, { route: PRESCRIPTIONS })
-  fireEvent.click(await screen.findByRole('button', { name }))
+  fireEvent.click(await screen.findByRole('button', { name: cardOf(name) }))
   await screen.findByRole('heading', { level: 1, name })
 }
 
@@ -155,9 +155,9 @@ describe('served, for a member who reads and attaches pharmacy documents', () =>
     working([...DOCUMENTS, DISPENSING_READ, REVERSE])
     api.workItemDocuments.mockResolvedValue(page([sheet({ patientId: PATIENT_B, pharmacyWorkItemId: dispensed.id })]))
     renderDept(<Pharmacy />, { route: PRESCRIPTIONS })
-    await screen.findByRole('button', { name: AMOXICILLIN })
+    await screen.findByRole('button', { name: cardOf(AMOXICILLIN) })
     showTab('All')
-    fireEvent.click(screen.getByRole('button', { name: METFORMIN }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(METFORMIN) }))
     await screen.findByRole('heading', { level: 1, name: METFORMIN })
     expect(await within(card()).findByText('prescription-sheet.png')).toBeTruthy()
     expect(api.workItemDocuments).toHaveBeenCalledWith(DEMO_PHARMACY_ID, PATIENT_B, { kind: 'pharmacy', id: dispensed.id })
@@ -172,7 +172,7 @@ describe('served, for a member who reads and attaches pharmacy documents', () =>
     expect(within(card()).queryByRole('button', { name: 'Open file' })).toBeNull()
     backToList()
     api.workItemDocuments.mockResolvedValueOnce(page([]))
-    fireEvent.click(await screen.findByRole('button', { name: AMOXICILLIN }))
+    fireEvent.click(await screen.findByRole('button', { name: cardOf(AMOXICILLIN) }))
     expect(await within(card()).findByText('No prescription sheets yet.')).toBeTruthy()
     expect(api.workItemDocuments).toHaveBeenCalledTimes(2)
   })

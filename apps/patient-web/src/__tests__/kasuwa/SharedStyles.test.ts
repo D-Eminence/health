@@ -48,6 +48,27 @@ describe('the six code boxes', () => {
   })
 })
 
+describe('the sign-in and sign-up pages on a narrow screen and with large text', () => {
+  it.each([320, 390, 1023])('never let a long line make the card wider than the screen, at %ipx', width => {
+    // An auto track took the longest line's width, and the card's right side stood outside the screen, where nothing scrolls to.
+    expect(declared(authCss, '.auth-columns', 'grid-template-columns', width)).toBe('minmax(0, 1fr)')
+  })
+
+  it('let the words of a text button go on to the next line', () => {
+    const classes = buttonClass({ variant: 'link' }).split(' ')
+    expect(classes).toEqual(expect.arrayContaining(['!whitespace-normal', 'text-left']))
+  })
+
+  it('let the words of any other button go on to the next line only where the page is under 15rem wide, in the person\'s own text size', () => {
+    for (const size of ['sm', 'md', 'lg'] as const) {
+      const classes = buttonClass({ size }).split(' ')
+      expect(classes).toEqual(expect.arrayContaining(['whitespace-nowrap', '@max-[15rem]:whitespace-normal', '@max-[15rem]:h-auto']))
+      // As tall as it is on one line.
+      expect(classes).toContain(`@max-[15rem]:min-h-${{ sm: '9', md: '11', lg: '12' }[size]}`)
+    }
+  })
+})
+
 describe('a whole-page state\'s action (the session check\'s Try again, Reload after an error)', () => {
   it.each([320, 1366])('is a full-size button, 44px tall, at %ipx', width => {
     // The redesign's buttons are 40px; the one way on from a state screen is thumb-sized, as the shell's buttons are.

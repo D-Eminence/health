@@ -7,6 +7,7 @@ import { PageState } from '../../../kasuwa/parts'
 import { useToast } from '../../../kasuwa/toast'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
+import { countText } from '../parts/format'
 import { DrugTile } from '../pharmacy/DrugTile'
 import type { DrugForm } from '../pharmacy/drugForm'
 import {
@@ -167,6 +168,7 @@ export function PriceList({ kinds = ALL_KINDS, title = 'Price list', description
         onPrice={code => open(code)} /> : null}
       <PageState loading={items.status === 'loading' && all.length === 0} error={items.status === 'error' && all.length === 0 ? items.error : null}
         hasData={all.length > 0 || items.data !== null} onRetry={items.reload} what="the price list" rows={4}
+        found={{ asked: `${kind}:${searched}`, words: items.status === 'ready' ? `${countText(shown.length, 'item')}${items.data.nextPage ? ' shown' : ''}` : null }}
         empty={shown.length === 0 ? { icon: Tag, title: searched ? 'Nothing matches that name' : 'No prices yet',
           description: searched ? 'Try the start of another word of the name, or the generic name.' : canManage ? 'Add the drugs, tests and services you charge for.' : undefined } : null}>
         <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
@@ -362,6 +364,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
     }
     let key: string
     let result
+    let done = 'Item added'
     if (item) {
       // Only what changed, with the version read (BILL-1 §2). An HMO no longer accepted keeps no price.
       const patch: CatalogueItemPatch = { expectedVersion: item.version }
@@ -372,6 +375,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
       if (input.prices.cashKobo !== item.prices.cashKobo || !same(input.prices.hmo, beforeHmo) || beforeHmo.length !== (item.prices.hmo ?? []).length) patch.prices = input.prices
       if (active !== item.active) patch.active = active
       if (Object.keys(patch).length === 1) { setBusy(false); onClose(); return }
+      done = patch.prices ? 'Price saved' : 'Item saved'
       key = keyFor(JSON.stringify(patch))
       result = await commerce.updateCatalogueItem(facilityId, item.id, patch, key)
     } else {
@@ -380,7 +384,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
     }
     setBusy(false)
     const unsure = stillUnsure(key, result)
-    if (result.ok) { toast.success({ title: item ? 'Price saved' : 'Item added', message: result.data.name }); onSaved(result.data); return }
+    if (result.ok) { toast.success({ title: done, message: result.data.name }); onSaved(result.data); return }
     if (unsure) { setProblem(reasonOf(result)); setLost(true); return }
     if (result.notAvailable) { setOff(true); return }
     if (item && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED')) {

@@ -11,7 +11,7 @@ import { PharmacyRecord, type PharmacyRecordProps } from '../../../../ehr-blue/d
 import { Sell } from '../../../../ehr-blue/departments/pharmacy/Sell'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { billOf, off, ok, readThenDone, refused, settingsOf } from '../commerce/billingFixtures'
-import { accepted, ALL, AMOXICILLIN, PRESCRIPTIONS, routed } from './fixtures'
+import { accepted, ALL, AMOXICILLIN, cardOf, PRESCRIPTIONS, routed } from './fixtures'
 
 /**
  * 2A at the pharmacy counter: Sell says which payment rule is in force, from the payment setup the facility answered
@@ -241,7 +241,7 @@ describe('the prescriptions list passes the payment setup to the record', () => 
     commerceApi.paymentSettings = settings
     api.pharmacyWorkItems.mockResolvedValue({ items: [owing] })
     renderDept(<Pharmacy />, { route: PRESCRIPTIONS })
-    fireEvent.click(await screen.findByRole('button', { name: AMOXICILLIN }))
+    fireEvent.click(await screen.findByRole('button', { name: cardOf(AMOXICILLIN) }))
     expect(await screen.findByRole('button', { name: 'Take payment' })).toBeTruthy()
     expect(settings).toHaveBeenCalledTimes(1)
     expect(settings.mock.calls[0]).toEqual(expect.arrayContaining([DEMO_PHARMACY_ID]))
@@ -253,7 +253,7 @@ describe('the prescriptions list passes the payment setup to the record', () => 
     commerceApi.paymentSettings = settings
     api.pharmacyWorkItems.mockResolvedValue({ items: [owing] })
     renderDept(<Pharmacy />, { route: PRESCRIPTIONS })
-    fireEvent.click(await screen.findByRole('button', { name: AMOXICILLIN }))
+    fireEvent.click(await screen.findByRole('button', { name: cardOf(AMOXICILLIN) }))
     await act(async () => {})
     expect(settings).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: 'Take payment' })).toBeNull()
@@ -268,7 +268,7 @@ describe('the prescriptions list passes the payment setup to the record', () => 
     commerceApi.paymentSettings = settings
     api.pharmacyWorkItems.mockResolvedValue({ items: [owing] })
     renderDept(<Pharmacy />, { route: PRESCRIPTIONS })
-    fireEvent.click(await screen.findByRole('button', { name: AMOXICILLIN }))
+    fireEvent.click(await screen.findByRole('button', { name: cardOf(AMOXICILLIN) }))
     await act(async () => {})
     expect(settings).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: 'Take payment' })).toBeNull()
