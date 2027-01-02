@@ -620,6 +620,21 @@ describe('where it isn’t saved', () => {
     api.correctLabWalkIn.mockRejectedValueOnce(refusal(409, 'USE_WRONG_PERSON'))
     await press('Save')
     expect([focused(), kept]).toEqual([expect.stringContaining('This looks like another person, so it can’t be changed here.'), []])
+    expect(screen.getByText('Ask a colleague in the laboratory who can.')).toBeTruthy()
+  })
+
+  it('leads to where the whole request is ended, from the start and where it looks like somebody else', async () => {
+    session.facility = fakeFacility([...ALL, 'lab.result.entered-in-error'])
+    await open()
+    const ways = () => screen.queryAllByRole('link', { name: 'Wrong person' }).map(link => link.getAttribute('href'))
+    expect(ways()).toEqual(['/provider/laboratory/requests/lr-1/wrong-person'])
+    await spelling()
+    expect(ways()).toEqual([])
+    api.correctLabWalkIn.mockRejectedValueOnce(refusal(409, 'USE_WRONG_PERSON')).mockRejectedValueOnce(refusal(403, 'FORBIDDEN'))
+    await press('Save')
+    expect(ways()).toEqual(['/provider/laboratory/requests/lr-1/wrong-person'])
+    await press('Save')
+    expect(ways()).toEqual([])
   })
 
   it('asks for the slip where only the server knows that one is needed', async () => {

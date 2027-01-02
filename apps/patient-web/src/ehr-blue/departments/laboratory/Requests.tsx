@@ -13,13 +13,15 @@ import { foundWords, useRequestFinder } from './requestFinder'
 import { keepSearch, keptSearch, requestHref, searchedFor, SEARCH_BY, SEARCH_MAX } from './requestSearch'
 import { ageWords, ENDED, sexWord } from './stage'
 import { WhoseSample } from './WhoseSample'
+import { WrongPerson } from './WrongPerson'
 
-/** What is open by its address: a request, and of its own pages the one where its details are corrected, or whose sample it is. */
-function opened(pathname: string): { readonly id: string | null; readonly part: 'details' | 'whose-sample' | '' } {
-  const match = /\/laboratory\/requests\/([^/]+)(?:\/(details|whose-sample))?\/?$/.exec(pathname)
-  return { id: match ? decodeURIComponent(match[1]!) : null, part: (match?.[2] ?? '') as 'details' | 'whose-sample' | '' }
+/** What is open by its address: a request, and of its own pages the one where its details are corrected, whose sample it is, or where it is ended. */
+type Part = 'details' | 'whose-sample' | 'wrong-person' | ''
+function opened(pathname: string): { readonly id: string | null; readonly part: Part } {
+  const match = /\/laboratory\/requests\/([^/]+)(?:\/(details|whose-sample|wrong-person))?\/?$/.exec(pathname)
+  return { id: match ? decodeURIComponent(match[1]!) : null, part: (match?.[2] ?? '') as Part }
 }
-const TITLES = { details: 'lab-details-title', 'whose-sample': 'lab-whose-title', '': 'lab-record-title' } as const
+const TITLES = { details: 'lab-details-title', 'whose-sample': 'lab-whose-title', 'wrong-person': 'lab-wrong-title', '': 'lab-record-title' } as const
 
 /**
  * Find a request (laboratory/requests): one made at the counter, by its number, a phone number or a name, however old. The work list
@@ -67,7 +69,8 @@ function Find({ facilityId, permissions }: { readonly facilityId: string; readon
   const count = found?.items.length ?? 0
   const more = found !== null && found.next !== null
   return <div>
-    {id && part === 'details' ? <CorrectDetails key={id} facilityId={facilityId} requestId={id} /> : id && part ? <WhoseSample key={id} facilityId={facilityId} requestId={id} /> : id ? <OneRequest key={id} facilityId={facilityId} requestId={id} permissions={permissions} onRead={readNow} /> : null}
+    {id && part === 'details' ? <CorrectDetails key={id} facilityId={facilityId} requestId={id} /> : id && part === 'wrong-person' ? <WrongPerson key={id} facilityId={facilityId} requestId={id} />
+      : id && part ? <WhoseSample key={id} facilityId={facilityId} requestId={id} /> : id ? <OneRequest key={id} facilityId={facilityId} requestId={id} permissions={permissions} onRead={readNow} /> : null}
     <div hidden={id !== null} className="flex flex-col gap-5">
       <PageHeader title={<span id="lab-find-title" tabIndex={-1} className="outline-none">Find a request</span>} description="One made at the counter, however old." />
       <form role="search" noValidate className="flex flex-col gap-2" onSubmit={(event: FormEvent) => { event.preventDefault(); search(typed) }}>

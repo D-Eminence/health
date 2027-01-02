@@ -27,7 +27,7 @@ export interface LabRecordState {
 const EMPTY: LabRecordState = { accession: null, executions: [], loading: true, error: '', hidden: null, executionsRead: false, reads: 0 }
 
 type RecordRead = Omit<LabRecordState, 'reads'>
-async function readRecord(facilityId: string, accessionId: string, canReadExecutions: boolean): Promise<RecordRead> {
+export async function readRecord(facilityId: string, accessionId: string, canReadExecutions: boolean): Promise<RecordRead> {
   try {
     const accession = await staffApi.labAccession(facilityId, accessionId)
     const received = canReadExecutions ? accession.specimens.filter(specimen => specimen.status === 'received') : []

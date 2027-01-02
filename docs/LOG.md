@@ -4820,3 +4820,24 @@ coordinator's points on health#460.
 - **For now:** the page where the desk looks at both and says whether it is the same person comes with the server's part.
 - **Order:** before the server starts to answer so. Until then nothing changes.
 - **Code:** `staff/registrationFlow.ts`, `pharmacy/newHealthId.tsx`. **Tests:** `ninCheckWire.test.ts`, `RegistrationNinCheck.test.tsx`, `HealthIdForSale.test.tsx`. Made-up people only.
+
+## 2027-01-01: Wrong person (demo facilities only)
+
+- **"Wrong person"** where the whole request was made for somebody else than the person who was here. All of its tests are ended in one press, and the
+  results that are there are taken back. It says first what happens to each test, and that a mistake in the name or the age is corrected instead.
+- **Where it is found:** on the request, where its details are corrected, where whose sample it is is asked about a request that another one named, and
+  where a result is withdrawn because it is another person's.
+- **A result nobody had checked** is shown, with "Does this result need a doctor now?". After "Yes", or where a checker had said so, the first thing to
+  do is to find out whose sample it was and to phone that patient's clinician, or the patient.
+- **A result that can't be shown** is asked about too, and what to do about it is said all the same. Once it can be shown, it is looked at before anything is sent.
+- **A "Yes" about a result that a colleague took back first** is never lost: the page says that it may not be saved, and whom to phone.
+- **If the request changed while the page was open,** nothing is saved, and it is shown as it is now: its details, its tests, their samples and results.
+- **After it is saved** the page says what was ended and taken back, what stays on the bill, what money to give back, and what to do now: whose sample it
+  is, whom to phone, and the new request for the right person.
+- **After a lost answer** the same press can't end it twice, and nothing can be changed until it is known.
+- **Who can:** who makes requests and may take results back. Everybody else is sent to a colleague.
+- **Order:** after the checker's question. The laboratory's server doesn't have this route yet. Real facilities see none of it.
+- **Code:** `laboratory/WrongPerson.tsx`, `WrongPersonLink.tsx` (new), `Requests.tsx`, `OneRequest.tsx`, `CorrectDetails.tsx`, `WhoseSample.tsx`,
+  `LabRequest.tsx`, `WithdrawResult.tsx`, `labRecord.ts`, `requestSearch.ts`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes
+  (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `WrongPerson.test.tsx` (new), `CorrectDetails.test.tsx`, `WhoseSample.test.tsx`, `NeedsDoctor.test.tsx`. Made-up people only.

@@ -30,6 +30,7 @@ import { useLabRecord } from './labRecord'
 import { Labels, usePrint } from './labPrint'
 import { RequestLink } from './RequestLinks'
 import { useWhoseSample, WhoseSampleLink } from './MaySwapped'
+import { WrongPersonLink } from './WrongPersonLink'
 import { SampleNoGood } from './SampleNoGood'
 import { numberToCall, tubeLabels, tubeOf, useWalkInRequest } from './walkInRequest'
 import { callText, MAY_BE_SWAPPED, walkInSays } from './walkInRow'
@@ -432,7 +433,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
     {stands && !about && !withdrawing ? <Alert intent="error" live={false} title={stands.critical}>{stands.text}</Alert> : null}
     {movedOn || typedBefore.length > 0 ? <Alert intent="warning">{!movedOn ? TYPED_BEFORE : perhapsOwn ? MOVED_ON : CHANGED_FIRST}
       {/* It stands at the top too, where a screen reader isn't told of it. */}
-      {movedOn && row?.call?.about === 'critical' ? <span className="sr-only"> {callText(row.call, inDoubt)}</span> : null}
+      {movedOn && row?.call?.about === 'critical' ? <span className="sr-only"> {walkInSays(row)[0]!.text}</span> : null}
       {typedBefore.map(execution => <span key={execution.id} className="mt-1 block break-words whitespace-pre-line">
         {record.executions.length > 1 ? `${execution.test.name}\n` : ''}{lost.get(execution.id)?.join('\n')}</span>)}</Alert> : null}
     {listedWithdrawn ? <Alert intent="info" live={false}>The lab withdrew this result. If this patient still needs the test, {asked.walkIn ? 'make' : 'ask the doctor for'} a new request.</Alert> : null}
@@ -601,6 +602,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
       checking={Boolean(stands?.changed) && record.loading} canCorrect={canCorrect(target) && !besideWork.some(execution => execution.id === target.id)}
       onCorrect={() => { setWithdrawing(null); setCorrecting(resultShown(target)); focus(`lab-value-${target.id}`) }}
       onClose={() => setWithdrawing(null)} onWithdraw={(reason, critical) => void withdraw(target, reason, critical)}
+      wrongPerson={checkedFor && counter ? <WrongPersonLink requestId={counter.request.id} from="Back to the test" /> : undefined}
       marked={listSays || urgent.has(target.result.id)} askCritical={checkedFor !== undefined && target.result.status === 'entered_unverified'} /> : null}
     {area}
   </FormPage>

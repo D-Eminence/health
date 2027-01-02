@@ -260,7 +260,7 @@ describe('named by another request', () => {
     choose('Yes, it could be')
     const todo = screen.getByRole('region', { name: 'What to do' })
     expect(todo.textContent).toContain('Then a new sample is needed here. Open each test, and mark its sample as no good: choose “Something else”, and write what happened. Where it has a result, withdraw that. A sample that was taken since can stay.')
-    expect(within(todo).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['Malaria parasite test, drawn 1 Jan 2027, 09:30', '/provider/laboratory/work/w-2']])
+    expect(within(todo).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['Wrong person', `${ONE}/wrong-person`], ['Malaria parasite test, drawn 1 Jan 2027, 09:30', '/provider/laboratory/work/w-2']])
     expect([screen.queryByRole('button', { name: 'Save' }), screen.queryByLabelText(SEARCH)]).toEqual([null, null])
   })
 
@@ -268,7 +268,7 @@ describe('named by another request', () => {
     await open({ swap: 'named', tests: [FBC, { ...MALARIA, ended: {} }] })
     choose('Yes, it could be')
     const todo = screen.getByRole('region', { name: 'What to do' })
-    expect([todo.textContent, within(todo).getAllByRole('link').length]).toEqual(['Then a new sample is needed here. Take it, and nothing of the last one is used.Full blood count', 1])
+    expect([todo.textContent, within(todo).getAllByRole('link').length]).toEqual(['Then a new sample is needed here. Take it, and nothing of the last one is used.Was the whole request made for somebody else? Then end it instead.Wrong personFull blood count', 2])
   })
 
   it('has nothing to take where every test is over', async () => {

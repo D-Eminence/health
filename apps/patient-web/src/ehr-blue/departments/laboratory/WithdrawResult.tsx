@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import { isHidApiError } from '@hid/http'
 import { Ban } from 'lucide-react'
@@ -41,6 +41,9 @@ const phoneNow = ({ doctor, adult }: Asked, released: boolean) => doctor ? 'Phon
   : doctor === null ? `${IF_A_PAPER}${released ? ` If not, ${PATIENT(adult)}` : ''} Then phone the clinical lead now.`
   : released ? `${first(PATIENT(adult))} Then phone the clinical lead now.` : 'Phone the clinical lead now.'
 
+/** Of a walk-in's result that belongs to another person: then none of the request is this person's. */
+const WHOLE_REQUEST = 'This request was made here, so use Wrong person instead: it ends the whole request, and takes back each result.'
+
 /** Whether an error leaves open what became of the request: nothing came back, or the service failed. */
 const noAnswer = (caught: unknown) => !isHidApiError(caught) || caught.status === 0 || caught.status === 408 || caught.status >= 500
 
@@ -53,6 +56,7 @@ export function withdrawProblem(caught: unknown, asked: Asked, released: boolean
   if (caught.status === 412) return { changed: true, text: RESULT_CHANGED }
   if (caught.status === 403) return { text: `You can’t withdraw this result. ${phoneNow(asked, released)}` }
   if (caught.code === 'ORDER_FROM_ANOTHER_FACILITY') return { text: 'This order came from another facility, so its result can’t be withdrawn here. Phone that facility now.' }
+  if (caught.code === 'USE_WRONG_PERSON') return { text: `The result was not withdrawn. ${WHOLE_REQUEST}` }
   if (caught.code === 'IDEMPOTENCY_CONFLICT') return { text: 'The result was not withdrawn. Press again.' }
   return { text: `The result was not withdrawn. ${stepProblem(caught, 'Try again.')}` }
 }
@@ -87,7 +91,7 @@ const NO_LONGER_SHOWN = 'It is no longer shown to anyone who opens it. A page th
  * "Withdraw this result?": the test, its sample and the patient, why (nothing chosen for them), what happens, and Correct it instead
  * where only the number is wrong. Mounted while it is open, so it opens afresh each time. What a press that failed says is beside the buttons, so it is in view on a phone too.
  */
-export function WithdrawWindow({ execution, sample, hidden, subject, asked, problem, busy, checking, canCorrect, marked = false, askCritical = false, onCorrect, onClose, onWithdraw }: {
+export function WithdrawWindow({ execution, sample, hidden, subject, asked, problem, busy, checking, canCorrect, marked = false, askCritical = false, wrongPerson, onCorrect, onClose, onWithdraw }: {
   readonly execution: LabExecution
   readonly sample: string
   /** The results can't be shown just now (their read failed): neither can this one's value. */
@@ -103,6 +107,8 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
   readonly marked?: boolean
   /** Of a walk-in, and nobody had checked it: whoever takes it back says whether it needs a doctor now. */
   readonly askCritical?: boolean
+  /** Of a walk-in: the way to end the whole request, where the result belongs to another person. */
+  readonly wrongPerson?: ReactNode
   readonly onCorrect: () => void
   readonly onClose: () => void
   readonly onWithdraw: (reason: WithdrawReason, critical?: boolean) => void
@@ -160,6 +166,7 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
             onChange={() => { setReason(value); setMissing(false) }} />{REASON_WORDS[value]}
         </label>)}
       </div>
+      {wrongPerson && reason === 'other_person' ? <div role="status"><Alert intent="warning" size="sm" live={false} action={wrongPerson}>{WHOLE_REQUEST}</Alert></div> : null}
       {askCritical ? <NeedsDoctor id={`${id}-doctor`} answer={needsDoctor} wrong={unanswered} busy={busy} result={null}
         onAnswer={critical => { setSaid({ version: result.currentVersion, critical }); setUnanswered(false) }} /> : null}
       <p className="m-0 text-[14px] text-ink-2">{released ? ONCE_WITHDRAWN
@@ -186,8 +193,8 @@ export function executionWithdrawn({ execution, answer }: WithdrawnHere): LabExe
 const MIXED_UP: ReadonlySet<WithdrawReason | null> = new Set<WithdrawReason | null>(['other_person', 'sample_mix_up'])
 export const isMixUp = (withdrawal: Pick<LabWithdrawal, 'reason'> | undefined, asked?: WithdrawReason) => MIXED_UP.has(withdrawReason(withdrawal?.reason)) || MIXED_UP.has(asked ?? null)
 
-/** What to do now, one line each. The software tells the doctor nothing, so the first is always to phone. */
-function stepsFor(result: LabResult, reasons: ReadonlySet<WithdrawReason>, released: boolean, asked: Asked, said: boolean): string[] {
+/** What to do now, one line each. The software tells the doctor nothing, so the first is always to phone. `newRequest`: also that a new one is made. */
+export function stepsFor(result: LabResult, reasons: ReadonlySet<WithdrawReason>, released: boolean, asked: Asked, said: boolean, newRequest = true): string[] {
   const critical = criticalSteps(result, [...reasons], asked, said)
   const mixed = [...reasons].some(reason => MIXED_UP.has(reason))
   // The sample of another person's result is most likely that person's too.
@@ -203,7 +210,7 @@ function stepsFor(result: LabResult, reasons: ReadonlySet<WithdrawReason>, relea
     mixed ? 'Make sure the right person gets their result: withdrawing this one does not give it to them. Check the tests ordered or handled with it.' : '',
     reasons.has('result_not_reliable') ? 'Check the other results from the same run.' : '',
     reasons.has('wrong_test_or_double') && critical.steps.length === 0 ? 'Check that the right result is there.' : '',
-    critical.again ? '' : `If this patient still needs the test, ${asked.walkIn ? 'make' : 'ask the doctor for'} a new request${again}`,
+    critical.again || !newRequest ? '' : `If this patient still needs the test, ${asked.walkIn ? 'make' : 'ask the doctor for'} a new request${again}`,
     released ? 'Tell anyone who has a printed copy not to use it.' : '',
     released ? 'Tell the cash desk: the repeat should not be charged again.' : '',
   ].filter(Boolean)
@@ -245,7 +252,7 @@ export function WithdrawnCard({ execution, here, routed, asked: by, needsDoctor 
         {routed ? null : released ? ` ${NO_LONGER_SHOWN}` : by.doctor ? ' The doctor will see that the lab can’t give this result.' : null}</p>
       {reason ? <p className="m-0">Reason: {REASON_WORDS[reason]}.</p> : null}
       {asked ? <p className="m-0">You chose: {REASON_WORDS[asked]}.</p> : null}
-      {again && here.critical ? <p className="m-0 font-medium">Your “Yes” may not be saved, because the result was already withdrawn. Make sure that somebody calls the patient now.</p> : null}
+      {again && here.critical ? <p className="m-0 font-medium">Your “Yes” may not be saved, because the result was already withdrawn. Make sure that somebody calls the patient now{by.adult ? '' : ', or the adult named for a child'}.</p> : null}
       {routed ? null : <>
         <h3 id={`${id}-steps`} className="m-0 text-[15px] font-semibold text-ink">What to do now</h3>
         <ol aria-labelledby={`${id}-steps`} className="m-0 flex list-decimal flex-col gap-2 pl-5">

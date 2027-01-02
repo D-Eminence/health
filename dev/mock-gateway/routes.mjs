@@ -1617,7 +1617,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
     })
     return [200, { items, nextPage: page * size < found.length ? page + 1 : null }]
   }
-  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/details|\/collect|\/sample-no-good|\/swap-answers|\/cancel|\/contacts|\/hand-overs(?:\/([^/]+)\/wrong-address)?)?$/.exec(path)
+  const counter = /^\/lab\/walk-in-requests\/([^/]+)(\/details|\/collect|\/sample-no-good|\/swap-answers|\/wrong-person|\/cancel|\/contacts|\/hand-overs(?:\/([^/]+)\/wrong-address)?)?$/.exec(path)
   if (counter) {
     const made = walkIns.get(decodeURIComponent(counter[1]))
     if (!made) return pocProblem(404, 'WALK_IN_REQUEST_NOT_FOUND', 'No such request.')
@@ -1692,6 +1692,23 @@ function labRoute(method, path, { body, query, headers } = {}) {
       for (const work of rows) work.walkIn.swap = null
       for (const work of labWork.filter(entry => others.includes(entry.walkIn?.requestId))) work.walkIn.swap ??= 'named'
       return keep({ swap: null })
+    }
+    if (counter[2] === '/wrong-person') {
+      const reason = String(body.reason ?? '').trim(), open = rows.filter(work => !work.walkIn.ended), answers = body.criticalAnswers
+      if (reason.length < 8 || reason.length > 500 || !Array.isArray(answers) || answers.some(said => typeof said.critical !== 'boolean')) return pocProblem(400, 'VALIDATION_FAILED', 'A field is missing or wrong.')
+      if (!open.length) return pocProblem(409, 'WORK_ENDED', 'It is ended.')
+      const said = new Map(answers.map(({ workItemId, critical }) => [workItemId, critical]))
+      const unsaid = open.filter(work => resultOf(work)?.status === 'entered_unverified' && !said.has(work.id))
+      if (unsaid.length) return [422, { ...pocProblem(422, 'CRITICAL_ANSWER_NEEDED', 'Say it of each.')[1], errors: [{ field: 'tests', messages: unsaid.map(work => work.id) }] }]
+      const withdrawn = open.filter(resultOf), taken = open.filter(work => work.sample), bill = pocBills.find(entry => entry.lines.some(line => rows.some(work => work.id === line.workItemId)))
+      for (const work of open) {
+        const result = resultOf(work), told = Boolean(result?.currentReleasedVersion), critical = labNeedsDoctor(work) || said.get(work.id) === true
+        const due = critical ? { dueAt: iso(30 * MIN), lateAt: iso(60 * MIN) } : { dueAt: null, lateAt: null }
+        Object.assign(work.walkIn, { ended: { at: iso(), by: 'Dr Tunde Bello', reason }, takeAgain: false, swap: taken.length ? 'asked' : null, call: critical || told ? { about: critical ? 'critical' : 'ended', ...due } : null })
+        if (result) Object.assign(result, { status: 'entered_in_error', withdrawal: { at: iso(), reason: 'other_person', byYou: true } })
+      }
+      if (bill) settleBill(Object.assign(bill, { lines: bill.lines.filter(line => !open.some(work => work.id === line.workItemId && !work.sample)) }))
+      return keep({ ended: open.map(work => work.id), withdrawn: withdrawn.map(work => work.id), linesStay: taken.map(work => work.id), refundDueKobo: bill ? Math.max(0, bill.paidKobo - bill.totalKobo) : 0, swapQuestion: taken.length > 0 })
     }
     const about = (status, code, works) => [status, { ...pocProblem(status, code, 'These tests.')[1], errors: [{ field: 'tests', messages: works.map(work => work.id) }] }]
     const asked = counter[2] === '/collect' ? body.samples?.map(sample => sample.workItemId) : counter[2] === '/contacts' ? body.tests?.map(test => test.workItemId) : counter[2] === '/hand-overs' ? body.results?.map(result => result.workItemId) : body.workItemIds

@@ -20,6 +20,7 @@ import { Refused } from './Refused'
 import { detailsHref, REQUESTS_HREF, workHref } from './requestSearch'
 import { ENDED } from './stage'
 import { billOf, owed, useWalkInRequest, waitsForSample } from './walkInRequest'
+import { useEndsForWrongPerson, WrongPersonLink } from './WrongPersonLink'
 
 const person = ({ name, relation }: NonNullable<WalkInRequest['details']['guardian']>) => `${name} (${relation})`
 
@@ -53,6 +54,7 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
   useEveryMinute(read.reload)
   useEffect(() => { if (request) onRead(request) }, [request, onRead])
   const focus = useFocusById()
+  const ends = useEndsForWrongPerson()
   const [said, setSaid] = useState('')
   const [moved, setMoved] = useState({ why: '', times: 0 })
   /** The button goes with the words it stands beside. */
@@ -107,7 +109,10 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
     </Card>
     <HandOvers facilityId={facilityId} request={request} onReread={read.reload} />
     <Card>
-      <CardHeader as="h2" title="Details" actions={permissions.includes('lab.walk-in.create') ? <Button size="sm" icon={Pencil} to={detailsHref(requestId)}>Correct the details</Button> : undefined} />
+      <CardHeader as="h2" title="Details" actions={permissions.includes('lab.walk-in.create') ? <div className="flex flex-wrap gap-2">
+        <Button size="sm" icon={Pencil} to={detailsHref(requestId)}>Correct the details</Button>
+        {ends && tests.some(test => !test.ended) ? <WrongPersonLink requestId={requestId} /> : null}
+      </div> : undefined} />
       <DescriptionList items={[
         ['Phone', details.phone ? formatPhone(details.phone) : 'None'],
         details.secondContact ? ['Somebody else to call', `${details.secondContact.name}, ${formatPhone(details.secondContact.phone)}`] : null,

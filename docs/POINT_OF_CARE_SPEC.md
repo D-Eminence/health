@@ -143,6 +143,11 @@ is refused. The types are in `apps/patient-web/src/staff/labWalkIns.ts`.
   whether a sample of the request could be someone else's. It answers `{ swap }`, as the request stands then. The request says that it is asked with `swap`: `asked` here, or `named` by another
   request. With `yes` the other requests it could belong to are named, and their results are held until it is settled there too. Refused where nobody
   asks (`NOT_ASKED`), and a `yes` on a request that another one named (`USE_WRONG_PERSON`): that one needs a new sample.
+- `POST /api/v1/lab/walk-in-requests/:id/wrong-person` (`lab.walk-in.create` and `lab.result.entered-in-error`) with an `Idempotency-Key` and
+  `{ reason, criticalAnswers: [{ workItemId, critical }] }`: the whole request was made for somebody else. It ends each test that is open, takes back each
+  result, and answers `{ ended, withdrawn, linesStay, refundDueKobo, swapQuestion }`. `criticalAnswers` has one answer for each result nobody had
+  checked; where one is missing it is refused and named (`CRITICAL_ANSWER_NEEDED`). Refused too where a test has ended already (`WORK_ENDED`). With
+  `swapQuestion` the page leads to whose sample it is.
 - `GET /api/v1/lab/work-items/:id` opens a test that the work list doesn't go back to.
 - `POST /api/v1/lab/results/:id/verify`, for a walk-in's result, takes two more fields: `critical`, the answer to "Does this result need a doctor
   now?", asked each time with nothing chosen before, and the `detailsVersion` of the request that was looked at. Refused without the answer

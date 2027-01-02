@@ -1304,6 +1304,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${POINT_OF_CARE} A sample that was taken can't be used: its tests wait for a new one.`)),
   proposed(r('lab.walkInSwapAnswers','lab','/api/v1/lab/walk-in-requests/:requestId/swap-answers',P,false,one('POST','lab.walk-in.create'),
     `${POINT_OF_CARE} Whether a sample could be someone else's, and of which other requests: their results wait until that is settled.`)),
+  proposed(r('lab.walkInWrongPerson','lab','/api/v1/lab/walk-in-requests/:requestId/wrong-person',P,false,one('POST','lab.walk-in.create'),
+    `${POINT_OF_CARE} The whole request was made for somebody else: its tests are ended and its results taken back.`)),
   proposed(r('lab.criticalCalls','lab','/api/v1/lab/critical-calls',G,false,one('GET','lab.result.enter'),
     `${POINT_OF_CARE} Whom the laboratory must still call about a test, in the order to work through.`)),
   proposed(r('lab.walkInContacts','lab','/api/v1/lab/walk-in-requests/:requestId/contacts',P,false,one('POST','lab.result.enter'),
