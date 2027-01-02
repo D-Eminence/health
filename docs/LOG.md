@@ -4865,3 +4865,13 @@ coordinator's points on health#460.
 - **When the API opens:** put the words back in `apps/public-web/content/` and `API_REQUEST_CTA` in `content/site.ts`.
 - **Code:** `apps/public-web`: `content/*`, `app/products/[slug]/page.tsx`, `DemoDialog.tsx`, `SiteNav.tsx`, `Pricing.tsx`. **Tests:** `DemoDialog.test.tsx`,
   `OutreachSignUpAction.test.tsx`, `Pricing.test.tsx`.
+
+## 2027-01-02: a side drawer with something typed in it asks before it closes
+
+- **One press of Escape closed the drawer and took a whole consultation note away.** Now the drawer asks "Close without saving?", with "Keep writing" and
+  "Close without saving": on Escape, Close, a press beside it, the browser's Back, a link in it and the top bar.
+- **It closes at once as before** with nothing typed, after a save, when what was typed was taken out again, and where the drawer only finds a patient. A word
+  added by a button and a tick count as typed; a search box doesn't.
+- **Not in it:** the same forms opened as a page of their own (by their address or after a refresh) don't ask yet when they are left.
+- **Code:** `ehr-blue/frame/typedIn.ts` (new), `routeDrawer.tsx`. **Test:** `frame/DrawerAsksFirst.test.tsx` (new).
+- **Order:** any. Nothing is sent or kept that wasn't before.
