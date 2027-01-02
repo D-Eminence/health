@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { PriceList } from '../../../../ehr-blue/departments/commerce/PriceList'
 import { PaymentSetup, WHERE_EXPLAINED } from '../../../../ehr-blue/departments/commerce/PaymentSetup'
@@ -7,7 +7,7 @@ import { ToastProvider } from '../../../../kasuwa/toast'
 import { HomeBillingTodayCard } from '../../../../ehr-blue/home/adminCards'
 import type { CatalogueItem, Shift } from '../../../../ehr-blue/departments/commerce/api'
 import { DEMO_HOSPITAL_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { HMO_ID, ITEM_ID, TILL_ID, off, ok, refused, settingsOf } from './billingFixtures'
+import { HMO_ID, ITEM_ID, TILL_ID, keyboardDropped, off, ok, refused, settingsOf } from './billingFixtures'
 
 /**
  * The price list (the one item master, BILL-7, with Services as the Service catalogue), Payment setup (pay before
@@ -427,6 +427,73 @@ describe('Payment setup', () => {
     expect(document.activeElement!.closest('h1')).toBeTruthy()
   })
 
+  /** Presses Save setup and holds the answer back: `answer` lets it come. */
+  async function saveSlowly() {
+    let answer: (result: unknown) => void = () => undefined
+    const save = vi.fn((..._args: unknown[]) => new Promise(resolve => { answer = resolve }))
+    commerceApi.savePaymentSettings = save
+    const button = screen.getByRole('button', { name: 'Save setup' })
+    button.focus()
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toHaveProperty('disabled', true))
+    keyboardDropped()
+    return { save, button, answer: (result: unknown) => act(async () => answer(result)) }
+  }
+
+  it('leaves somebody who went on typing where they are once it is saved, with what they typed', async () => {
+    renderDept(<ToastProvider><PaymentSetup /></ToastProvider>)
+    const line = await screen.findByLabelText<HTMLTextAreaElement>(/^Line at the foot of each receipt/)
+    const { save, button, answer } = await saveSlowly()
+    line.focus()
+    fireEvent.change(line, { target: { value: 'Thank you. Come again' } })
+    await answer(ok(settingsOf({ version: 4 })))
+    expect(await screen.findByText('Payment setup saved')).toBeTruthy()
+    expect(document.activeElement).toBe(line)
+    expect(line.isConnected).toBe(true)
+    expect(line.value).toBe('Thank you. Come again')
+    // The next save is asked with the version just saved.
+    fireEvent.click(button)
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    expect(save.mock.calls[1]![1]).toMatchObject({ expectedVersion: 4, receiptFooter: 'Thank you. Come again' })
+  })
+
+  it('keeps somebody in another box, and who typed on in the box where Enter was pressed', async () => {
+    renderDept(<PaymentSetup />)
+    const bank = await screen.findByLabelText<HTMLInputElement>(/^Bank/)
+    const first = await saveSlowly()
+    bank.focus()
+    await first.answer(ok(settingsOf({ version: 4 })))
+    expect(document.activeElement).toBe(bank)
+    // Enter in a box presses Save setup for it, and the keyboard stays there.
+    let answer: (result: unknown) => void = () => undefined
+    commerceApi.savePaymentSettings = () => new Promise(resolve => { answer = resolve })
+    fireEvent.submit(bank.closest('form')!)
+    fireEvent.change(bank, { target: { value: 'Test Bank Two' } })
+    await act(async () => answer(ok(settingsOf({ version: 5 }))))
+    expect(document.activeElement).toBe(bank)
+    expect(bank.value).toBe('Test Bank Two')
+  })
+
+  it('knows an HMO it has just saved, and one added or taken off while it was being saved', async () => {
+    renderDept(<PaymentSetup />)
+    const name = await screen.findByRole('textbox', { name: 'HMO name' })
+    const add = (hmo: string) => { fireEvent.change(name, { target: { value: hmo } }); fireEvent.keyDown(name, { key: 'Enter' }) }
+    add('Fictional Care HMO')
+    add('Made-up Health')
+    const { save, button, answer } = await saveSlowly()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop accepting Made-up Health' }))
+    add('Example HMO')
+    const demo = { id: HMO_ID, name: 'Demo HMO', active: true }
+    await answer(ok(settingsOf({ version: 4, hmos: [demo, { id: 'hmo-2', name: 'Fictional Care HMO', active: true }, { id: 'hmo-3', name: 'Made-up Health', active: true }] })))
+    await waitFor(() => expect(button).toHaveProperty('disabled', false))
+    expect(screen.getAllByRole('button', { name: /^Stop accepting/ }).map(off => off.getAttribute('aria-label'))).toEqual(
+      ['Stop accepting Demo HMO', 'Stop accepting Fictional Care HMO', 'Stop accepting Example HMO'])
+    fireEvent.click(button)
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    expect(save.mock.calls[1]![1]).toMatchObject({ expectedVersion: 4,
+      hmos: [demo, { id: 'hmo-2', name: 'Fictional Care HMO', active: true }, { name: 'Example HMO', active: true }, { id: 'hmo-3', name: 'Made-up Health', active: false }] })
+  })
+
   it('goes to the first part that is wrong, in the page’s order, each with its words on the box', async () => {
     commerceApi.paymentSettings = async () => ok(settingsOf({ methods: [], hmos: [], tills: [], transferAccount: null }))
     const save = vi.fn()
@@ -467,6 +534,43 @@ describe('Payment setup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop accepting Fictional Care HMO' }))
     await waitFor(() => expect(document.activeElement).toBe(name))
     expect(said.textContent).toBe('Fictional Care HMO removed')
+  })
+
+  it('takes off one HMO or till while Enter is held down: the keyboard is on the next one’s button by then', async () => {
+    const names = ['Demo HMO', 'Fictional Care HMO', 'Example HMO']
+    commerceApi.paymentSettings = async () => ok(settingsOf({ hmos: names.map((name, at) => ({ id: `hmo-${at}`, name, active: true })),
+      dayCloseBy: 'till', tills: ['Front till', 'Back till', 'Night till'].map((name, at) => ({ id: `till-${at}`, name, active: true })) }))
+    renderDept(<PaymentSetup />)
+    // As a browser does it: every Enter of a key held down presses the button that has the keyboard, unless it is refused.
+    const enter = (repeat: boolean) => { const on = document.activeElement!; if (fireEvent.keyDown(on, { key: 'Enter', repeat })) fireEvent.click(on) }
+    for (const [first, next] of [['Stop accepting Demo HMO', 'Stop accepting Fictional Care HMO'], ['Stop using Front till', 'Stop using Back till']]) {
+      (await screen.findByRole('button', { name: first })).focus()
+      enter(false)
+      await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(next))
+      enter(true)
+      enter(true)
+      expect(document.activeElement?.getAttribute('aria-label')).toBe(next)
+      // Let go and pressed again, it is another press.
+      enter(false)
+      await waitFor(() => expect(screen.queryByRole('button', { name: next })).toBeNull())
+    }
+  })
+
+  it('says again that a name is already in the list, when it is typed and added again', async () => {
+    commerceApi.paymentSettings = async () => ok(settingsOf({ dayCloseBy: 'till', tills: [{ id: TILL_ID, name: 'Front till', active: true }] }))
+    renderDept(<PaymentSetup />)
+    await screen.findByRole('textbox', { name: 'HMO name' })
+    const said = screen.getAllByRole('status').find(line => line.textContent === '')!
+    for (const [box, name] of [['HMO name', 'Demo HMO'], ['Till name', 'Front till']]) {
+      const typed = screen.getByRole('textbox', { name: box })
+      for (const _again of [1, 2]) {
+        fireEvent.change(typed, { target: { value: name } })
+        // Words that don't change are not said: they go as the name is typed.
+        expect(said.textContent).toBe('')
+        fireEvent.keyDown(typed, { key: 'Enter' })
+        expect(said.textContent).toBe(`${name} is already in the list`)
+      }
+    }
   })
 
   it('moves where people pay, and who closes the day, with the arrow keys', async () => {

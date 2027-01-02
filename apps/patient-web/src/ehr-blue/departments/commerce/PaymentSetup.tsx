@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Plus, X } from 'lucide-react'
 import { Switch } from '../../../kasuwa/interactive'
 import { Alert, Button, Field, Input, PageHeader, Select, Textarea, cx } from '../../../kasuwa/ui'
@@ -10,6 +10,7 @@ import { useCommerceRead } from './useCommerceRead'
 import { FormActions, FormPage, LoadingRows, Step } from '../../../kasuwa/parts'
 import { useToast } from '../../../kasuwa/toast'
 import { useRadioKeys } from '../../../kasuwa/useRadioKeys'
+import { waitingHere } from '../../../pageFocus'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import { commerce, METHOD_LABEL, PAYMENT_METHODS, type CatalogueItem, type DayCloseBy, type ListPage, type PaymentMethod, type PaymentSettings } from './api'
@@ -57,6 +58,14 @@ const BOXES = [['methods', 'methods'], ['bankName', 'bank'], ['accountName', 'ac
 interface Entry { key: string; id?: string; name: string; active: boolean }
 const entriesOf = (list: readonly { id: string; name: string; active?: boolean }[]): Entry[] =>
   list.map(entry => ({ key: entry.id, id: entry.id, name: entry.name, active: entry.active !== false }))
+/** A list that may have been changed while it was being saved: a new one has its id by now, and one taken off since is kept as not active. */
+function savedMeanwhile(list: readonly Entry[], answer: Parameters<typeof entriesOf>[0]): readonly Entry[] {
+  const saved = entriesOf(answer)
+  const named = (among: readonly Entry[], { name }: Entry) => among.find(one => one.name.toLowerCase() === name.toLowerCase())
+  return [...list.map(entry => ({ ...entry, id: entry.id ?? named(saved, entry)?.id })), ...saved.filter(entry => !named(list, entry)).map(entry => ({ ...entry, active: false }))]
+}
+/** Enter held down is one press: by then the keyboard is on the next one's button. */
+const pressedOnce = (event: KeyboardEvent) => { if (event.key === 'Enter' && event.repeat) event.preventDefault() }
 
 /**
  * Payment setup (docs/POINT_OF_CARE_SPEC.md §1): where people pay, the ways this facility takes, whether the pharmacy and
@@ -68,6 +77,8 @@ export function PaymentSetup() {
   const settings = useCommerceRead<PaymentSettings>(facilityId ? `settings:${facilityId}` : null, signal => commerce.paymentSettings(facilityId!, signal))
   const [changedMeanwhile, setChangedMeanwhile] = useState(false)
   const focus = useFocusById()
+  /** The version a form saved while somebody went on in it: that one is not drawn anew. */
+  const [goesOn, setGoesOn] = useState<{ readonly version: number; readonly form: number } | null>(null)
   // Payment setup that answers 404: billing is not switched on here.
   if (settings.status === 'off') return <div className="flex flex-col gap-5"><PageHeader title="Payment setup" /><NotSwitchedOn message={BILLING_OFF} /></div>
   if (settings.status === 'loading' && settings.data === null) return <div className="flex flex-col gap-5"><PageHeader title="Payment setup" /><LoadingRows rows={4} label="Loading payment setup" /></div>
@@ -78,8 +89,12 @@ export function PaymentSetup() {
   const initial = settings.data ?? DEFAULTS
   // Refused because someone else saved the setup meanwhile: it is read again, and the form (keyed on the version read)
   // starts again from what they saved, saying so.
-  return <SetupForm key={initial.version} initial={initial} changedMeanwhile={changedMeanwhile}
-    onSaved={saved => { setChangedMeanwhile(false); settings.replace(saved); focus(TITLE, true) }}
+  const form = goesOn?.version === initial.version ? goesOn.form : initial.version
+  return <SetupForm key={form} initial={initial} changedMeanwhile={changedMeanwhile}
+    onSaved={(saved, wentOn) => {
+      setChangedMeanwhile(false); setGoesOn(wentOn ? { version: saved.version, form } : null); settings.replace(saved)
+      if (!wentOn) focus(TITLE)
+    }}
     onStale={() => { setChangedMeanwhile(true); settings.reload() }} />
 }
 
@@ -90,7 +105,8 @@ const SETUP_CHANGED = 'Someone else saved the payment setup meanwhile. It has be
 
 function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
   readonly initial: PaymentSettings; readonly changedMeanwhile: boolean
-  readonly onSaved: (settings: PaymentSettings) => void; readonly onStale: () => void
+  /** `wentOn`: the person did something else on the page before the answer came. */
+  readonly onSaved: (settings: PaymentSettings, wentOn: boolean) => void; readonly onStale: () => void
 }) {
   const { facilityId } = useDeptAccess()
   const ids = useId()
@@ -118,6 +134,8 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
   const [told, setTold] = useState('')
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
+  /** Whether something was typed or chosen since Save setup was pressed. */
+  const changed = useRef(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [lost, setLost] = useState(false)
   const keyFor = useAttemptKey()
@@ -204,10 +222,22 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
       checkInChargeItemId: checkInItem || null, expectedVersion: initial.version,
     }
     const key = keyFor(JSON.stringify(next))
+    changed.current = false
+    const stillHere = waitingHere()
     const result = await commerce.savePaymentSettings(facilityId, next, key)
     setBusy(false)
     const unsure = stillUnsure(key, result)
-    if (result.ok) { toast.success({ title: 'Payment setup saved' }); onSaved(result.data); return }
+    if (result.ok) {
+      toast.success({ title: 'Payment setup saved' })
+      // Who went on stays there, with what was typed or chosen meanwhile, for the next save.
+      const wentOn = changed.current || !stillHere()
+      if (wentOn) {
+        setTried(false)
+        setHmos(list => savedMeanwhile(list, result.data.hmos)); setTills(list => savedMeanwhile(list, result.data.tills ?? []))
+      }
+      onSaved(result.data, wentOn)
+      return
+    }
     if (unsure) { setProblem(reasonOf(result)); setLost(true); return }
     if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
     if (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') {
@@ -221,7 +251,8 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
 
   return (
     <FormPage title={<span id={TITLE} tabIndex={-1} className="outline-none">Payment setup</span>} description="How this facility takes payment.">
-      <form className="flex flex-col gap-4" noValidate onSubmit={event => { event.preventDefault(); void save() }} onChange={() => setRefused(null)}>
+      <form className="flex flex-col gap-4" noValidate onSubmit={event => { event.preventDefault(); void save() }}
+        onChange={() => { changed.current = true; setRefused(null) }} onClick={() => { changed.current = true }}>
         <p role="status" className="sr-only">{told}</p>
         <Step as="h2" n={1} title="Where people pay">
           <div role="radiogroup" aria-label="Where people pay" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">
@@ -285,7 +316,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
                 <li key={hmo.key} className="flex items-center justify-between gap-3 py-1 pr-1 pl-3.5">
                   <span className="min-w-0 break-words text-sm text-ink">{hmo.name}</span>
                   <Button id={`${ids}-off-${hmo.key}`} variant="ghost" size="sm" icon={X} aria-label={`Stop accepting ${hmo.name}`} className="size-11 px-0 sm:size-9"
-                    onClick={() => takeOff(hmo, hmos, setHmos, `${ids}-hmo`)} />
+                    onKeyDown={pressedOnce} onClick={() => takeOff(hmo, hmos, setHmos, `${ids}-hmo`)} />
                 </li>
               ))}
             </ul>
@@ -294,7 +325,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
           <div className="flex gap-2">
             <Input id={`${ids}-hmo`} aria-label="HMO name" placeholder="NHIA, Hygeia HMO…" autoComplete="off" maxLength={LIMITS.hmoOrTill} value={newHmo} className="flex-1"
               aria-invalid={Boolean(shown.hmos)} aria-describedby={shown.hmos ? `${ids}-hmo-error` : undefined}
-              onChange={event => setNewHmo(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addHmo() } }} />
+              onChange={event => { setNewHmo(event.target.value); setTold('') }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addHmo() } }} />
             <Button icon={Plus} onClick={addHmo} disabled={newHmo.trim().length < 2}>Add HMO</Button>
           </div>
           {shown.hmos ? <p id={`${ids}-hmo-error`} className="m-0 text-xs font-medium text-danger-ink">{shown.hmos}</p> : null}
@@ -325,7 +356,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
                   <li key={till.key} className="flex items-center justify-between gap-3 py-1 pr-1 pl-3.5">
                     <span className="min-w-0 break-words text-sm text-ink">{till.name}</span>
                     <Button id={`${ids}-off-${till.key}`} variant="ghost" size="sm" icon={X} aria-label={`Stop using ${till.name}`} className="size-11 px-0 sm:size-9"
-                      onClick={() => takeOff(till, tills, setTills, `${ids}-till`)} />
+                      onKeyDown={pressedOnce} onClick={() => takeOff(till, tills, setTills, `${ids}-till`)} />
                   </li>
                 ))}
               </ul>
@@ -333,7 +364,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
             <div className="flex gap-2">
               <Input id={`${ids}-till`} aria-label="Till name" placeholder="Pharmacy till, Lab till…" autoComplete="off" maxLength={LIMITS.hmoOrTill} value={newTill} className="flex-1"
                 aria-invalid={Boolean(shown.tills)} aria-describedby={shown.tills ? `${ids}-till-error` : undefined}
-                onChange={event => setNewTill(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addTill() } }} />
+                onChange={event => { setNewTill(event.target.value); setTold('') }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addTill() } }} />
               <Button icon={Plus} onClick={addTill} disabled={newTill.trim().length < 2}>Add till</Button>
             </div>
             {shown.tills ? <p id={`${ids}-till-error`} className="m-0 text-xs font-medium text-danger-ink">{shown.tills}</p> : null}
