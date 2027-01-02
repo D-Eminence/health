@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '../../../../kasuwa/toast'
@@ -9,7 +9,7 @@ import { BillBadge } from '../../../../ehr-blue/departments/commerce/BillBadge'
 import { naira } from '../../../../ehr-blue/departments/commerce/money'
 import { BILL_LINE_WORDS, type Bill } from '../../../../ehr-blue/departments/commerce/api'
 import { DEMO_HOSPITAL_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { HMO_ID, LINE_1, LINE_2, TILL_ID, billOf, off, ok, refused, settingsOf, unpaidBill } from './billingFixtures'
+import { HMO_ID, LINE_1, LINE_2, TILL_ID, billOf, keyboardDropped, off, ok, refused, settingsOf, unpaidBill } from './billingFixtures'
 
 /**
  * Payments, Take payment and the receipt against hid-system BILL-1's shapes: names with the last four of the Health ID
@@ -231,6 +231,51 @@ describe('a bill’s actions', () => {
     fireEvent.click(cancel)
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cancel this payment?' })).toBeNull())
     expect(document.activeElement).toBe(within(drawer).getByRole('heading', { name: 'On this bill' }))
+  })
+
+  /** Asks to cancel the payment and holds the answer back: `answer` lets it come. */
+  async function cancelSlowly(again: Partial<Bill>) {
+    as(OFFICER)
+    let bill = billOf()
+    let answer: (result: unknown) => void = () => undefined
+    commerceApi.bill = async () => ok(bill)
+    commerceApi.voidPayment = () => new Promise(resolve => { answer = resolve })
+    const drawer = await openBill()
+    const refund = within(drawer).getByRole('button', { name: /^Cancel or refund/ })
+    refund.focus()
+    fireEvent.click(refund)
+    const sheet = await screen.findByRole('dialog', { name: 'Cancel this payment?' })
+    fireEvent.change(within(sheet).getByLabelText('Why is it refunded?'), { target: { value: 'Patient returned the items' } })
+    const cancel = within(sheet).getByRole('button', { name: 'Cancel payment' })
+    cancel.focus()
+    fireEvent.click(cancel)
+    await waitFor(() => expect(cancel).toHaveProperty('disabled', true))
+    keyboardDropped()
+    const onThisBill = within(drawer).getByRole('heading', { name: 'On this bill' })
+    bill = billOf({ version: 6, ...again })
+    return { drawer, sheet, refund, onThisBill, wentBehind: vi.spyOn(onThisBill, 'focus'), answer: (result: unknown) => act(async () => answer(result)) }
+  }
+
+  it.each([
+    ['refused because someone changed the bill', refused('VERSION_CONFLICT', 'Someone else changed this. Reload it and try again.'), /Someone else changed this bill meanwhile/],
+    ['left without an answer', refused('UNAVAILABLE', 'Health ID didn’t answer.', 503), /The bill was read again, and it doesn’t show this/],
+  ])('keeps the keyboard in the question while it is open: a cancel %s, and the bill read again under it', async (_why, result, words) => {
+    const { drawer, sheet, refund, wentBehind, answer } = await cancelSlowly({ lines: [...billOf().lines, malaria] })
+    await answer(result)
+    expect((await within(sheet).findAllByText((_, element) => words.test(element?.textContent ?? ''))).length).toBeGreaterThan(0)
+    // The bill read again is on the page, under the question.
+    expect(await within(drawer).findByRole('button', { name: 'Cancel line: Malaria test' })).toBeTruthy()
+    expect(wentBehind).not.toHaveBeenCalled()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cancel this payment?' })).toBeNull())
+    expect(document.activeElement).toBe(refund)
+  })
+
+  it('goes on from “On this bill” where the answer was lost and the bill, read again, says it was saved', async () => {
+    const { onThisBill, answer } = await cancelSlowly({ payments: [{ ...billOf().payments[0]!, voided: true, voidReason: 'Refund: Patient returned the items' }], paidKobo: 0, dueKobo: 450000 })
+    await answer(refused('UNAVAILABLE', 'Health ID didn’t answer.', 503))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cancel this payment?' })).toBeNull())
+    expect(document.activeElement).toBe(onThisBill)
   })
 
   it('refunds at a till with a day per till: the till is asked for, and sent', async () => {

@@ -52,6 +52,14 @@ export const ok = <T,>(data: T) => ({ ok: true as const, data })
 export const off = () => ({ ok: false as const, notAvailable: true as const })
 export const refused = (code: string, error: string, status = 409, field?: string) => ({ ok: false as const, error, code, status, ...(field ? { field } : {}) })
 
+/** A browser takes the keyboard from a button that is switched off and leaves it nowhere; jsdom leaves it on the button. */
+export function keyboardDropped() {
+  const gone = document.createElement('button')
+  document.body.append(gone)
+  gone.focus()
+  gone.remove()
+}
+
 const clock = performance.now.bind(performance)
 let ahead = 0
 /** Time enough to read Paid and the change goes by: until then the payment drawer ignores Done and Close. */

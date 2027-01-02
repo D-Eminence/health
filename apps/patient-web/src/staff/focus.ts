@@ -51,12 +51,15 @@ export function useFocusById() {
     setRequest({ ids: typeof ids === 'string' ? [ids] : ids, ifLost }), [])
 }
 
-/** Once `value` has changed, focuses the element with `id` if the change took the focus away: a record saved, whose button went with what was done. */
-export function useFocusOnceChanged(id: string, value: unknown) {
+/**
+ * Once `value` has changed, focuses the element with `id` if the change took the focus away: a record saved, whose button went
+ * with what was done. It waits while `held`: a question that is still open over the element keeps the keyboard.
+ */
+export function useFocusOnceChanged(id: string, value: unknown, held = false) {
   const was = useRef(value)
   useLayoutEffect(() => {
-    if (was.current === value) return
+    if (held || was.current === value) return
     was.current = value
     if (focusLost()) document.getElementById(id)?.focus()
-  }, [id, value])
+  }, [id, value, held])
 }

@@ -80,7 +80,8 @@ export function BillActions({ bill, settings = null, onChanged, onPrint, onStale
   const refundDue = bill.refundDueKobo ?? 0
   const coverOver = bill.coverOverKobo ?? 0
   const nothingTaken = payments.length === 0 && covers.length === 0
-  useFocusOnceChanged(`bill-actions-${bill.id}`, bill.version)
+  // A refusal or a lost answer has the bill read again under the sheet, which stays open.
+  useFocusOnceChanged(`bill-actions-${bill.id}`, bill.version, sheet !== null)
 
   return <section aria-labelledby={`bill-actions-${bill.id}`} className="flex flex-col gap-4">
     <h3 id={`bill-actions-${bill.id}`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">On this bill</h3>
