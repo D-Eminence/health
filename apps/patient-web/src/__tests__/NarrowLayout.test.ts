@@ -141,6 +141,12 @@ function inMedia(css: string, condition: string, selector: string, property: str
 const px = (value: string | undefined) => Number.parseFloat(/(\d+)px/.exec(value ?? '')?.[1] ?? 'NaN')
 
 describe('a form\'s buttons on a phone', () => {
+  // The em of a media query grows with the browser's own text size, and when the page is zoomed in.
+  it('go by with the page where the text is large, and a drawer scrolls as a whole', () => {
+    for (const held of [STICKY, '.hid-ehr .hid-ehr-clinical-form-footer-sticky', 'section.sticky']) expect(inMedia(portalCss, '(max-height: 32em)', held, 'position'), held).toBe('static !important')
+    for (const sheet of ['.hid-drawer', '.hid-dialog']) expect(inMedia(portalCss, '(max-height: 32em)', sheet, 'overflow-y'), sheet).toBe('auto')
+  })
+
   it.each([PHONE, 375, 639])('are one pinned row at %ipx: Cancel at its own width, Save filling the rest', width => {
     expect(valueAt(portalCss, STICKY, 'position', width)).toBe('sticky')
     expect(valueAt(portalCss, STICKY, 'flex-direction', width)).toBe('row')

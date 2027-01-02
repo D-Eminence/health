@@ -46,6 +46,8 @@ export function parse(css: string, context: string[] = []): Rule[] {
  */
 export function appliesAt(context: string[], width: number): boolean {
   if (context.some(prelude => prelude.startsWith('@container') && /\(min-width:/.test(prelude))) return false
+  // A height in em is asked for with large text alone (index.css): at the usual size no phone is that low.
+  if (context.some(prelude => prelude.startsWith('@media') && /\(max-height:\s*\d+em\)/.test(prelude))) return false
   return context.filter(prelude => prelude.startsWith('@media') || prelude.startsWith('@container')).every(prelude =>
     [...prelude.matchAll(/\((max|min)-width:\s*(\d+)px\)/g)].every(([, bound, px]) => bound === 'max' ? width <= Number(px) : width >= Number(px)))
 }
