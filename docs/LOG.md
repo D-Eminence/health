@@ -5304,9 +5304,10 @@ the browser's text setting, so the page never grows for the person who asked for
 - **Measured at 100, 150 and 200 %** on eleven patient and staff pages at 390 px: no line box smaller than its own
   letters, no text over text, the same buttons with spilling words as today, and no page wider than the screen. The
   sign-in, reset and sign-up screens were measured the same way at 320 and 390 px, in Chromium and in Safari 15.4.
-- **The bottom menu's names shrink into their own box instead of running into each other.** At a doubled text size on a
-  320 px phone "Records" is wider than its quarter of the menu; it is shortened with an ellipsis now, and the whole name
-  is still what a screen reader says.
+- **The bottom menu leaves the names out where no name fits.** Four names and the ➕ share the width of a phone; at a
+  larger text size "Records" is wider than its quarter of the menu and two names ran into each other. Where the screen is
+  narrower than sixteen of the person's own text widths (a 320 px phone from about 150 %, a 390 px phone from about 200 %)
+  the icons stand alone, and each name is still what a screen reader says. At the usual setting nothing changes.
 - **Two pixel floors stay on purpose:** a box an iPhone would zoom must not fall under 16 px, and the room kept below the
   page must not fall under what the Support chat launcher needs, whose height is fixed. Both are written as `max(...)`.
 - **Paper keeps its pixels,** the allergies printed under the Health ID card included.

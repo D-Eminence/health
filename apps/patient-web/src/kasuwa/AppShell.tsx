@@ -316,7 +316,7 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
     <span className={cx('relative inline-flex h-7 w-12 items-center justify-center rounded-full transition-colors', on && 'bg-hover')}>
       <item.icon className="size-5" aria-hidden strokeWidth={on ? 2.2 : 1.8} />
       {item.badge ? <span className="absolute -top-1 right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger-fill px-1 text-[0.625rem] font-semibold text-white ring-2 ring-surface">{item.badge}</span> : null}
-    </span><span className="w-full truncate px-0.5 text-center">{item.label}</span></>
+    </span><span className="w-full truncate px-0.5 text-center max-[16rem]:sr-only">{item.label}</span></>
   const sidebarWidth = rail ? 'w-[76px]' : 'w-[264px]'
 
   // The page is a style container: its dialogs and drawers are drawn beside it, at the end of the shell.
