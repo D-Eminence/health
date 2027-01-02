@@ -153,8 +153,8 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
       onClick={() => { setPrepared(null); setOpen(true) }}>Remove photo</Button>}
 
     {links.length > 0 && <div className="flex flex-wrap gap-2">
-      {links.includes('share') && <Button to={shareTo} variant={sharePrimary ? 'primary' : 'secondary'} icon={Share2} className="flex-1">Share records</Button>}
-      {links.includes('profile') && <Button to="/profile" icon={UserRound} className="flex-1">View profile</Button>}
+      {links.includes('share') && <Button to={shareTo} variant={sharePrimary ? 'primary' : 'secondary'} icon={Share2} className="flex-[1_1_8rem]">Share records</Button>}
+      {links.includes('profile') && <Button to="/profile" icon={UserRound} className="flex-[1_1_8rem]">View profile</Button>}
     </div>}
 
     {allergies && <AllergyList text={allergies} open={allergiesOpen} onClose={() => setAllergiesOpen(false)}

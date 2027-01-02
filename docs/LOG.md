@@ -5217,3 +5217,21 @@ that helps.
 - **Code:** `focusUncovered.ts`, `index.css`, `kasuwa/interactive.tsx`. **Tests:** `focusUncovered.test.ts` (36),
   `NarrowLayout.test.ts`, `DialogFocus.test.tsx`.
 - **Order:** any. Nothing is sent or kept.
+
+## 2027-01-02: two rows of buttons stack instead of running off the screen
+
+The first of the two larger points the walk left over (the coordinator's list, item 11). It is about the text size somebody sets
+in their own browser, not page zoom. `main` already wraps a button's words where its container is narrow (health#542,
+`BUTTON_WRAPS` at `@max-[15rem]`); this adds the two rows that are fixed at two across, so the words have somewhere to go.
+
+- **The Health ID card's links** ("Share records", "View profile") wrap to one per row when there is no room for two, each at
+  least 8rem wide. Measured in Chromium at the browser's larger text sizes: "View profile" ran 17 px past the right edge at
+  320 px and 150%, 129 px at 200%, and 59 px at 390 px and 200%. It now stays inside at every size, and the page is no longer
+  wider than the screen.
+- **An accepted invitation's "Decline" and "Confirm and share"** do the same, each at least 7rem wide. At 320 px and 200% the
+  words ran out of both buttons by 7 px and 12 px, and the page was 59 px too wide; now nothing spills.
+- **Nothing changes at the usual text size:** both rows keep the widths they have today at 320 and 390 px, measured.
+- **Left for later:** at 320 px and 200% the page is still 59 px wider than the screen, from the row of names at the foot of a
+  phone; and most text is still written in pixels, so it doesn't grow with the browser's setting at all.
+- **Code:** `routes/HealthIdCard.tsx`, `routes/ShareInvitations.tsx`. **Tests:** the patient suite.
+- **Order:** any. Nothing is sent or kept.

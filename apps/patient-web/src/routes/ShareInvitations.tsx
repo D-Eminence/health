@@ -150,7 +150,7 @@ export function ShareInvitationsCard({ onShared, activeGrants }: {
             onClick={() => void act(item, 'cancel')}>{pressed(item, 'cancel') ? BUSY_WORDS.cancel : 'Cancel invitation'} <ItemName>to {item.inviteeEmail}</ItemName></Button></Actions>}
         {item.status === 'accepted' && adult && shareCoversPaper(item.level)
           && <p id={`invitation-paper-${item.invitationId}`} className="m-0 text-[13px] text-ink-3">{shareCoversPaperText(item.level)}</p>}
-        {item.status === 'accepted' && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
+        {item.status === 'accepted' && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2">
           <Button id={`decline-invitation-${item.invitationId}`} block disabled={busy} loading={pressed(item, 'decline')}
             onClick={() => void act(item, 'decline')}>{pressed(item, 'decline') ? BUSY_WORDS.decline : 'Decline'} <ItemName>the invitation to {item.inviteeEmail}</ItemName></Button>
           <Button id={`confirm-invitation-${item.invitationId}`} block variant="primary" disabled={busy} loading={pressed(item, 'confirm')}
