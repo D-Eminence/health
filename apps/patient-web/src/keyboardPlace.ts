@@ -5,8 +5,8 @@
  *
  * - back on the button or box that was switched off, once it is on again;
  * - where a dialog, drawer or notice went away with the focus: on what had it before, also where that was drawn anew meanwhile;
- * - else on the heading the control stood under: the nearest one that is still there. At the end of a long list ("Show more")
- *   that one is screens away: then on the last row before the control. Never on another control: whoever presses Enter twice
+ * - else on the heading the control stood under: the nearest one that is still there. In or under a long list that one may be
+ *   screens away: then on the row it stood in, or the last one before it ("Show more"). Never on another control: whoever presses Enter twice
  *   must not act on the next patient.
  *
  * What is drawn anew is the same only if its words, its address and the row it stands in are, and there is one of it. A place put
@@ -35,7 +35,7 @@ interface Place {
   readonly layer: Element | null
   /** The headings it stood under, the nearest first. */
   readonly headings: readonly { readonly element: HTMLElement; readonly like: string }[]
-  /** The last row of the list it stood below. */
+  /** The row it stood in, else the last one of the list it stood below. */
   readonly row: HTMLElement | null
   readonly like: string
   /** Whether it was pressed while it had the focus: then it went because of that, and its like is another one. */
@@ -96,11 +96,10 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
     return over.slice(0, 6).map(heading => ({ element: heading, like: likeOf(heading) }))
   }
 
-  function rowBefore(element: HTMLElement): HTMLElement | null {
-    if (element.closest(ROW)) return null
+  function rowOf(element: HTMLElement): HTMLElement | null {
     const layer = layerOf(element)
     const over = [...(layer ?? document).querySelectorAll<HTMLElement>(`${HEADING},${ROW}`)].filter(one => one.compareDocumentPosition(element) & page.Node.DOCUMENT_POSITION_FOLLOWING && layerOf(one) === layer && shown(one))
-    // A heading after it says that the list was over, and is the nearer one.
+    // The row it is in comes last. A heading after one says that the list was over, and is the nearer one.
     const last = over.reverse().find(one => one.matches(ROW) || !one.closest(ROW))
     return last?.matches(ROW) ? last : null
   }
@@ -121,9 +120,6 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
 
   function resolve() {
     timer = undefined
-    const at = document.activeElement
-    // Somebody has it: the person, or the page that handed it on. Or a heading has it until what was really left has come.
-    if (!nowhere() && at !== lost?.element && !isLent(at)) { lost = null; seek = null; return }
     if (seek && page.performance.now() > seek.until) seek = null
     const sought = seek && drawnAnew(seek.like, null)
     if (sought) { lost = null; seek = null; put(sought); return }
@@ -138,7 +134,7 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
         if (!(byPointer && from.element.matches(TYPED_IN))) put(from.element, false)
         return
       }
-      if (from.element.getAttribute('aria-busy') === 'true') { wasBusy = true; return }
+      if (from.element.getAttribute('aria-busy') === 'true') return
       // Off for good once its work is done: on to the heading. Else it may come on again.
       if (!wasBusy) return
     } else {
@@ -159,7 +155,7 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
     const heading = under.headings.map(over => shown(over.element) ? over.element : drawnAnew(over.like, layer)).find(over => over !== null)
       // Another page by now: its own heading.
       ?? layer as HTMLElement | null ?? [...document.querySelectorAll<HTMLElement>('h1')].find(over => shown(over) && !layerOf(over))
-    const row = under.row && shown(under.row) && onScreen(under.row) && !(heading && onScreen(heading)) ? under.row : null
+    const row = under.row && shown(under.row) && !(heading && onScreen(heading)) ? under.row : null
     // Without any yet, the page is still coming: its next change looks again.
     if (row ?? heading) { lost = null; put((row ?? heading)!) }
   }
@@ -176,7 +172,7 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
     // "Cancel" beside it is off too: the one that works, else the one that was pressed.
     const last = places.at(-1)
     const works = changes.find(({ target }) => target instanceof page.HTMLButtonElement && target.disabled && target.getAttribute('aria-busy') === 'true')?.target ?? (last?.pressed && off(last.element) ? last.element : null)
-    if (works && page.performance.now() - pressedAt < 1000) { pressedAt = -Infinity; saySoon(works as HTMLElement) }
+    if (works && page.performance.now() - pressedAt < 1000) saySoon(works as HTMLElement)
   }
 
   const watcher = new page.MutationObserver(look)
@@ -186,7 +182,7 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
     const element = event.target
     if (!(element instanceof page.HTMLElement) || element === document.body) return
     if (!placing) { lent = null; lost = null; seek = null }
-    places = [...places.filter(place => place.element !== element || place.layer !== null), { element, layer: layerOf(element), headings: headingsOver(element), row: rowBefore(element), like: likeOf(element), pressed: false }].slice(-KEPT)
+    places = [...places.filter(place => place.element !== element || place.layer !== null), { element, layer: layerOf(element), headings: headingsOver(element), row: rowOf(element), like: likeOf(element), pressed: false }].slice(-KEPT)
   }
   const onKey = (event: KeyboardEvent) => {
     byPointer = false

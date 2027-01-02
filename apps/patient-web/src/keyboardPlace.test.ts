@@ -57,6 +57,12 @@ describe('a control that went away', () => {
     expect(has()).toBe('h1')
   })
 
+  it('goes to none that only a dialog has', async () => {
+    page('<h1 id="h1">Orders</h1><button>Close</button>'); document.querySelector('button')!.focus()
+    page('<h1 id="h1">Orders</h1><div role="dialog"><button>Close</button></div>'); await settled()
+    expect(has()).toBe('h1')
+  })
+
   it('goes to none where two are alike', async () => {
     const plain = '<h1 id="h1">Orders</h1><button>Open</button><button>Open</button>'
     page(plain); document.querySelectorAll('button')[1]!.focus(); page(plain); await settled()
@@ -85,6 +91,19 @@ describe('a control that went away', () => {
     at('h2').getBoundingClientRect = () => new DOMRect(0, -4000, 100, 20)
     press('more'); at('more').remove(); await settled()
     expect(has()).toBe('h2')
+  })
+
+  it('and in a long list on the row it stood in', async () => {
+    page('<h2 id="h2">Waiting</h2><ul><li id="r1">Patient One</li><li id="r2">Patient Two <button id="cancel">Cancel</button></li></ul>')
+    at('h2').getBoundingClientRect = () => new DOMRect(0, -4000, 100, 20)
+    press('cancel'); at('cancel').remove(); await settled()
+    expect(has()).toBe('r2')
+  })
+
+  it('not on the title of a dialog that is beside it', async () => {
+    page('<h1 id="h1">Orders</h1><div role="dialog"><h2 id="title">Help</h2></div><button id="x">Cancel</button>')
+    press('x'); at('x').remove(); await settled()
+    expect(has()).toBe('h1')
   })
 
   it('hidden is gone too', async () => {
@@ -190,6 +209,18 @@ describe('a dialog, drawer or notice that closes', () => {
 
   it('leaves the keyboard on what opened it', async () => {
     await opened(); at('layer').remove(); await settled()
+    expect(document.activeElement).toBe(second())
+  })
+
+  it('that one, and not another that looks the same', async () => {
+    page('<h1 id="h1">Orders</h1><button>Open</button><button>Open</button>'); const b = document.querySelectorAll('button')[1]!
+    b.focus(); b.click(); layer('<button id="close">Close</button>'); press('close'); at('layer').remove(); await settled()
+    expect(document.activeElement).toBe(b)
+  })
+
+  it('tells two links with the same words by where they go', async () => {
+    const links = '<h1 id="h1">Orders</h1><a href="/orders/1">Open</a><a href="/orders/2">Open</a>'
+    page(links); second().focus(); layer('<button id="close">Close</button>'); press('close'); at('layer').remove(); page(links); await settled()
     expect(document.activeElement).toBe(second())
   })
 
