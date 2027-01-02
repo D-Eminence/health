@@ -5332,8 +5332,9 @@ small part: three points that stand on their own. Nothing of it is live yet on t
 - **Code:** `laboratory/walkInAnswer.ts`, `requestSearch.ts`, `walkInForm.ts`. **Tests:** `CorrectDetails`, `Requests`,
   `NewRequest`.
 - **Order:** any. It only reads what the server already sends.
-- **Left for the next parts:** the wrong person's bill lines, the `'named'` swap, `unreadable` in the read, the answer a
-  critical result needs, and the field names of the read.
+- **Left for the next parts:** `unreadable` in the read, the answer a critical result needs before the details, the
+  field names of the read, `errors[].field` (`catalogueItemIds` and `workItemIds`, not `tests`), and the five minutes a
+  typed time may be ahead.
 
 ## 2027-01-02: the laboratory's counter pages meet the real server, part 2
 
@@ -5345,8 +5346,10 @@ them, so the demo and the pages agree.
   sentences that said "no longer held" now say "these stay held until each is answered": the one before the save, whose
   heading becomes "Still held once this is saved", and the one after it.
 - **Where a request was made for the wrong person, every line comes off the bill,** the ones whose sample was taken as
-  well. The page said "The sample was taken: the test ends, and stays on the bill"; it now says "comes off the bill", and
-  the line "Still on the bill" no longer appears, because the server names nothing there.
+  well. All four sentences for a test say so now, and the card's "Still on the bill" line is gone, with the field it read
+  made optional: an older server still sends it, the real one names nothing there.
 - **Code:** `laboratory/WhoseSample.tsx`, `WrongPerson.tsx`, `dev/mock-gateway/routes.mjs`. **Tests:** `WhoseSample`,
   `WrongPerson`.
+- **Where the request is named again from elsewhere** the page still says so; where it is named by this very save, it
+  doesn't, because that is the answer, not news.
 - **Order:** with the server that answers this way. Before it, the pages would say one thing and the server do another.

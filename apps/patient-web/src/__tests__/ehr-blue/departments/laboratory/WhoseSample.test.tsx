@@ -39,8 +39,9 @@ const has = (more: Partial<WalkInRequest> = {}) => { atServer = { ...walkInReque
 async function serve(_facility: string, _request: string, body: SwapAnswerInput, key: string) {
   if (kept.some(one => one.key === key)) return { replayed: true }
   if (!atServer.swap) throw refusal(409, 'NOT_ASKED')
-  kept.push({ key, body }); atServer = { ...atServer, swap: null }
-  return {}
+  const becomes = body.answer === 'yes' ? 'named' : null
+  kept.push({ key, body }); atServer = { ...atServer, swap: becomes }
+  return { swap: becomes }
 }
 
 const Where = () => { const { pathname } = useLocation(); return <output data-testid="where" hidden>{pathname}</output> }
@@ -210,16 +211,16 @@ describe('which sample it is about', () => {
     choose('Yes, it could be')
     expect([screen.queryByRole('region', { name: 'What to do' }), screen.getByLabelText(SEARCH) !== null]).toEqual([null, true])
     // Nothing else of this request was held.
-    expect(document.body.textContent).not.toContain('Still held')
+    expect(document.body.textContent).not.toContain('These stay held')
   })
 
   it('names before the save what stays held after a yes', async () => {
     await open()
-    expect(document.body.textContent).not.toContain('Still held')
+    expect(document.body.textContent).not.toContain('These stay held')
     choose('Yes, it could be')
-    expect(document.body.textContent).toContain('Still held once this is savedMalaria parasite test: these stay held until each is answered. If one of them was in the same tube as the sample in doubt, or could be someone else’s too, mark it as no good first.')
+    expect(document.body.textContent).toContain('These stay heldMalaria parasite test: they stay held until each is answered. If one of them was in the same tube as the sample in doubt, or could be someone else’s too, mark it as no good first.')
     choose('No, it is theirs')
-    expect(document.body.textContent).not.toContain('Still held')
+    expect(document.body.textContent).not.toContain('These stay held')
   })
 
   it('takes no reason over from one answer to the other', async () => {
@@ -472,14 +473,22 @@ describe('where it isn’t saved', () => {
     expect([screen.queryAllByRole('radio', { checked: true }), screen.queryByLabelText('How do you know?')]).toEqual([[], null])
   })
 
-  it.each([['asked', 'Another sample of L-000121 was marked since.'], ['named', 'At another request somebody said since that its sample may have been mixed up with L-000121.']])(
-    'never says what stays held where the request is %s all the same after a yes', async (swap, words) => {
-      await open(); await yes()
-      api.answerLabSwap.mockResolvedValueOnce({ swap })
-      await press('Save')
-      expect(document.body.textContent).toContain(`It is asked again${words} Nothing of the request is given out until that is settled too.`)
-      expect(document.body.textContent).not.toContain('stay held until each is answered')
-    })
+  it('says that another sample was marked since, where the request is asked again all the same after a yes', async () => {
+    await open(); await yes()
+    api.answerLabSwap.mockResolvedValueOnce({ swap: 'asked' })
+    await press('Save')
+    expect(document.body.textContent).toContain('It is asked againAnother sample of L-000121 was marked since. Nothing of the request is given out until that is settled too.')
+    expect(document.body.textContent).not.toContain('stay held until each is answered')
+  })
+
+  // 'named' after a yes is this very save, so it is not news from another request, and what stays held is said instead.
+  it('says what stays held, not that another request named it, after a yes', async () => {
+    await open(); await yes()
+    await press('Save')
+    expect(document.body.textContent).not.toContain('It is asked again')
+    expect(document.body.textContent).toContain('Malaria parasite test: these stay held until each is answered.')
+  })
+
 
   it('says why, and keeps what was typed, where the request can’t be read again', async () => {
     await open()

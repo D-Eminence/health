@@ -190,7 +190,8 @@ export interface WrongPersonEnded {
   readonly withdrawn: readonly string[]
   /** Those of them that had been marked as needing a doctor now, by whomever. Not every server says it yet. */
   readonly critical?: readonly string[]
-  readonly linesStay: readonly string[]
+  /** Nothing stays on the bill for a wrong person: every line comes off, the ones whose sample was taken as well. Older servers still say it. */
+  readonly linesStay?: readonly string[]
   readonly refundDueKobo: number
   /** Asked from now on: whose sample it is. */
   readonly swapQuestion: boolean
@@ -230,7 +231,7 @@ export interface SampleNoGoodAnswer {
 
 /** "Could this sample be someone else's?" With yes, whose: the results of those requests are held too, until it is settled there. */
 export interface SwapAnswerInput { readonly answer: 'no' | 'yes'; readonly otherRequestIds: readonly string[]; readonly reason: string }
-/** How the request stands now: asked once more where another of its samples was marked since. */
+/** How the request stands now: `named` after a yes, and where another of its samples was marked since. */
 export type SwapAnswered = { readonly swap?: WalkInRequest['swap'] } | undefined
 
 export type CalledPerson = 'patient' | 'guardian' | 'outside_doctor' | 'hospital_doctor' | 'second_contact' | 'other'

@@ -106,7 +106,7 @@ describe('a request made for the wrong person', () => {
     expect(text()).toContain('Use it only if it was made for somebody else than the person who was here. Is it the same person, with a mistake in the name or the age? Then correct the details.')
     expect(screen.getByRole('link', { name: 'Correct the details' }).getAttribute('href')).toBe(`${ONE}/details`)
     expect(lines()).toEqual(['Full blood countNo sample yet: the test ends, and comes off the bill.', 'Malaria parasite testThe sample was taken: the test ends, and comes off the bill.',
-      'PotassiumIt has a result: that is taken back, and the test ends.'])
+      'PotassiumIt has a result: that is taken back, the test ends, and it comes off the bill.'])
     expect(api.labWorkItem.mock.calls.map(call => call[1] as string)).toEqual(['w-3'])
     await follow('Back to the request')
     expect([where(), focused()]).toEqual([ONE, 'Request L-000121'])
@@ -287,7 +287,7 @@ describe('the results of a request made for the wrong person', () => {
   it.each([['can be read', () => { results['w-3'] = entered('result-3', { status: 'entered_in_error' }) }], ['can’t', () => { results['w-3'] = refusal(503, 'UNAVAILABLE') }]] as const)('aren’t taken back again where they were before, and nothing is asked of one that %s', async (_what, set) => {
     set(); answer = { withdrawn: [] }
     await open([{ ...POTASSIUM, giveOut: { paper: 'RESULT_WITHDRAWN', file: 'RESULT_WITHDRAWN' } }])
-    expect([lines(), screen.queryByRole('radiogroup')]).toEqual([['PotassiumIts result was taken back before: the test ends.'], null])
+    expect([lines(), screen.queryByRole('radiogroup')]).toEqual([['PotassiumIts result was taken back before: the test ends, and it comes off the bill.'], null])
   })
 
   it('may have one name between them', async () => {
@@ -448,7 +448,7 @@ describe('a result that can’t be shown', () => {
 
   it('says so before it is ended too, where nobody is asked about it', async () => {
     unread(); await open([{ ...POTASSIUM, giveOut: { paper: 'SWAP_OPEN', file: 'SWAP_OPEN' } }])
-    expect(lines()).toEqual([`PotassiumIt has a result: that is taken back, and the test ends.${CANT}`])
+    expect(lines()).toEqual([`PotassiumIt has a result: that is taken back, the test ends, and it comes off the bill.${CANT}`])
   })
 
   it('and was checked by the time it can be: the value is shown, and the “Yes” counts', async () => {

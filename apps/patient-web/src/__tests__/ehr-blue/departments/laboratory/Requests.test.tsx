@@ -117,10 +117,10 @@ afterEach(() => { vi.useRealTimers() })
 describe('what is searched for', () => {
   it.each([
     ['L-000123', 'L-000123'], ['l000123', 'L-000123'], [' 123 ', '123'], ['0803 123 4567', '+2348031234567'], ['+234 803 123 4567', '+2348031234567'],
-    ['Ada', 'Ada'], ['  Ada   Example ', 'Ada Example'], ['Ọlá', 'Ọlá'], ['Ad', null], ['', null], ['A-1', null], ['0803 12', null],
-    // The server's own rule: a country code and eight digits is enough to search by phone; a number typed without one
-    // is sent with it, so the ten are counted on what is sent.
-    ['+234 803 12', '+23480312'], ['+2348', null], ['0803 123', null],
+    ['Ada', 'Ada'], ['  Ada   Example ', 'Ada Example'], ['Ọlá', 'Ọlá'], ['Ad', null], ['', null], ['A-1', null], ['0803 12', '+23480312'],
+    // The server takes a country code and eight digits, and what is sent always carries one: the same number is
+    // searched for however it was typed.
+    ['+234 803 12', '+23480312'], ['+2348', null], ['0803 123', '+234803123'], ['0 803', null],
   ])('reads %j as %j', (typed, q) => { expect(searchedFor(typed)).toBe(q) })
 })
 

@@ -718,7 +718,7 @@ describe('the form’s rules', () => {
   const whole: Draft = { ...EMPTY_DRAFT, tests: [FBC], testedHere: true, paper: 'no', name: 'Patient One', sex: 'male', by: 'age', age: '34', phone: '08031234567', agreed: 'yes', collect: 'no' }
 
   it.each([
-    ['years', '2,5', 'Type their age in years, like 34.'], ['years', '', 'Type their age in years, like 34.'], ['years', '131', 'Type their age in years, like 34.'],
+    ['years', '2,5', 'Type their age in years, like 34.'], ['years', '', 'Type their age in years, like 34.'], ['years', '121', 'Type their age in years, like 34.'],
     ['years', '0', 'Under one year: choose Months or Days.'], ['years', ' 34\u200e', undefined], ['months', '0', 'Under one month: choose Days.'], ['months', '121', 'Over 10 years: choose Years.'],
     ['months', '1.5', 'Type their age in months, like 6.'], ['months', '120', undefined], ['days', '0', undefined], ['days', '367', 'Over a year: choose Months or Years.'], ['days', '-1', 'Type their age in days, like 5.'],
   ] as const)('reads an age in %s typed as “%s”', (unit, age, words) => {

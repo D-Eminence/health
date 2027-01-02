@@ -554,6 +554,18 @@ describe('where it isn’t saved', () => {
     expect(new Set(api.correctLabWalkIn.mock.calls.map(asked => asked[3] as string)).size).toBe(1)
   })
 
+  it('leaves the doubt standing where the press before it was lost', async () => {
+    await open(); await spelling()
+    // Said before the server looks for the key, so it says nothing of what became of the press whose answer was lost.
+    api.correctLabWalkIn.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await press('Save')
+    expect(document.body.textContent).toContain('We don’t know yet if this was saved')
+    api.correctLabWalkIn.mockRejectedValueOnce(refusal(409, 'WALK_IN_PHONES_UNREADABLE'))
+    await press('Save')
+    expect(document.body.textContent).toContain('We don’t know yet if this was saved')
+    expect(document.body.textContent).toContain('Phone numbers can’t be read now, so nothing was saved. Try again in a moment.')
+  })
+
   it.each([
     ['an adult', refusal(422, 'GUARDIAN_NEEDED'), 'They are under 18 today, so an adult is needed. Check the date of birth, and the date on this device.'],
     ['an age', refusal(400, 'VALIDATION_FAILED', ['patient.age']), ''],

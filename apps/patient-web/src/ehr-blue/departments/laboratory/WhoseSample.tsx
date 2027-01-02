@@ -164,7 +164,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
   // How they know that it is theirs says nothing of what happened.
   const choose = (value: Answer, label: string) => <Choose id={`lab-whose-${value}`} name="lab-whose" on={answer === value} describedBy={wrong('answer')} onChoose={() => change(() => { setAnswer(value); setReason('') })}>{label}</Choose>
   const used = inUse(request), left = tests.filter(test => !test.ended)
-  /** With "yes" the hold on this request ends, so what is in the same tube as one that is no good has to be stopped first. */
+  /** With "yes" the request is named as the wrong person and its samples stay held, so what is in the same tube as one that is no good is stopped first. */
   const sameTube = drawnTubes(request).filter(({ bad }) => bad.length > 0).flatMap(({ tests: these }) => these.filter(test => used.some(({ workItemId }) => workItemId === test.workItemId)))
   const todo = answer !== 'yes' ? null : named ? used.length > 0 ? used : left : sameTube.length > 0 ? sameTube : null
   const why = sending ? null : unsure ? <NotSaved lost unknown="We don’t know yet if this was saved">{refused} Press Save again: it can’t be saved twice. Your answer stays as it is until we know.</NotSaved>
@@ -206,7 +206,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
               <Textarea id="lab-whose-reason" rows={3} value={reason} maxLength={REASON_MAX} readOnly={locked} aria-invalid={problem?.at === 'reason' || undefined} aria-describedby={wrong('reason')}
                 onChange={event => change(() => setReason(event.target.value))} />
             </Field> : null}
-            {answer === 'yes' && used.length > 0 ? <Alert intent="warning" live={false} title="Still held once this is saved">{namesOf(used)}: these stay held until each is answered. If one of them was in the same tube as the sample in doubt, or could be someone else’s too, mark it as no good first.</Alert> : null}
+            {answer === 'yes' && used.length > 0 ? <Alert intent="warning" live={false} title="These stay held">{namesOf(used)}: they stay held until each is answered. If one of them was in the same tube as the sample in doubt, or could be someone else’s too, mark it as no good first.</Alert> : null}
             {why}
             <FormActions sticky={false}>
               <Button type="submit" variant="primary" size="lg" aria-busy={sending || undefined} aria-disabled={sending || undefined}>{sending ? 'Saving…' : 'Save'}</Button>
@@ -254,14 +254,16 @@ function OtherRequests({ id, title, others, href, link, children }: {
 function Settled({ answer, others, askedAgain, request }: { readonly answer: Answer; readonly others: readonly FoundRequest[]; readonly askedAgain: NonNullable<WalkInRequest['swap']> | null; readonly request: WalkInRequest }) {
   const { request: { id, number }, tests } = request
   const again = namesOf(tests.filter(test => !test.ended && test.takeAgain)), kept = namesOf(inUse(request))
+  // 'named' after a yes is what this save did, not a doubt somebody else raised since.
+  const elsewhere = askedAgain === 'named' && answer === 'yes' ? null : askedAgain
   return <Card aria-labelledby="lab-whose-done">
     <CardHeader as="h2" title={<span id="lab-whose-done" tabIndex={-1} className="outline-none">{answer === 'no' ? 'Saved: the sample is theirs' : 'Saved: it could be someone else’s'}</span>} />
     <div className="flex flex-col gap-4 p-5">
-      {askedAgain ? <Alert intent="warning" live={false} title="It is asked again">{askedAgain === 'named' ? `At another request somebody said since that its sample may have been mixed up with ${number}.` : `Another sample of ${number} was marked since.`} Nothing of the request is given out until that is settled too.</Alert> : null}
+      {elsewhere ? <Alert intent="warning" live={false} title="It is asked again">{elsewhere === 'named' ? `At another request somebody said since that its sample may have been mixed up with ${number}.` : `Another sample of ${number} was marked since.`} Nothing of the request is given out until that is settled too.</Alert> : null}
       {answer === 'yes' ? <OtherRequests id="lab-whose-next" title={others.length === 1 ? 'Now settle the other request' : 'Now settle the other requests'} others={others} href={whoseSampleHref} link={WHOSE_SAMPLE}>
         Nothing of {others.length === 1 ? 'it' : 'them'} is given out until then.</OtherRequests> : null}
       {again ? <Alert intent="info" live={false} title={`Still to take for ${number}`}>{again}: a new sample is needed.</Alert> : null}
-      {answer === 'yes' && kept && !askedAgain ? <Alert intent="warning" live={false} title={`Look at the other samples of ${number} too`}>{kept}: these stay held until each is answered. Could that sample be someone else’s as well? If so, mark it as no good, or withdraw its result.</Alert> : null}
+      {answer === 'yes' && kept && !elsewhere ? <Alert intent="warning" live={false} title={`Look at the other samples of ${number} too`}>{kept}: these stay held until each is answered. Could that sample be someone else’s as well? If so, mark it as no good, or withdraw its result.</Alert> : null}
       <Button variant={answer === 'yes' ? undefined : 'primary'} className="self-start" to={requestHref(id)}>Back to the request</Button>
     </div>
   </Card>

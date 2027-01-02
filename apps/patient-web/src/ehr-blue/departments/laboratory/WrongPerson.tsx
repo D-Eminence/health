@@ -232,7 +232,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
       <ul aria-labelledby="lab-wrong-tests" className="m-0 list-none divide-y divide-line p-0">
         {tests.map(test => <li key={test.workItemId} className="px-5 py-3">
           <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{test.testName}</p>
-          <p className="m-0 text-[14px] text-ink-2">{hasResult(now, test) ? 'It has a result: that is taken back, and the test ends.' : test.resultId ? 'Its result was taken back before: the test ends.' : test.sample ? 'The sample was taken: the test ends, and comes off the bill.' : 'No sample yet: the test ends, and comes off the bill.'}</p>
+          <p className="m-0 text-[14px] text-ink-2">{hasResult(now, test) ? 'It has a result: that is taken back, the test ends, and it comes off the bill.' : test.resultId ? 'Its result was taken back before: the test ends, and it comes off the bill.' : test.sample ? 'The sample was taken: the test ends, and comes off the bill.' : 'No sample yet: the test ends, and comes off the bill.'}</p>
           {!hasResult(now, test) || asked.includes(test) ? null : results.has(test.workItemId) ? <ResultValue result={results.get(test.workItemId)!} /> : <p className="m-0 text-[14px] text-ink-2">{CANT_BE_SHOWN}</p>}
         </li>)}
       </ul>
@@ -297,7 +297,7 @@ function Ended({ answer, now: { request, results }, known, unsaid, urgent }: {
   }
   if (toHospital) first.push(IF_NOT_FOUND(asked.adult))
   const withButton = (words: string, button: ReactNode) => <li><div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="min-w-0 flex-[1_1_14rem]">{words}</span>{button}</div></li>
-  const said: readonly (readonly [string, string])[] = [['Ended', of(answer.ended)], ['Taken back', namesOf(back)], ['Still on the bill', of(answer.linesStay)],
+  const said: readonly (readonly [string, string])[] = [['Ended', of(answer.ended)], ['Taken back', namesOf(back)],
     ['Money to give back', answer.refundDueKobo > 0 ? naira(answer.refundDueKobo) : '']]
   return <Card aria-labelledby="lab-wrong-done">
     <CardHeader as="h2" title={<span id="lab-wrong-done" tabIndex={-1} className="outline-none">The request is ended</span>} />
