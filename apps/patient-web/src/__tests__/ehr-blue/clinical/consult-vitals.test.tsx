@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConsultWorkspace } from '../../../ehr-blue/clinical/consult/ConsultWorkspace'
 import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { TriageWorkspace } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
-import { MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
+import { MARKS_BEFORE_18_BY_AGE, MARKS_BY_A_CHILDS_AGE, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
 import { CORRECTION_UNREAD, LOADING_CORRECTION, RETRACTED_TEXT } from '../../../ehr-blue/clinical/triage/vitals'
 import { TONE_OUTLINE } from '../../../kasuwa/ui'
 import { consultationLabel } from '../../../plainLabels'
@@ -220,12 +220,15 @@ describe('Consultation record: Vitals card', () => {
     const FIRST = { ...VITAL, systolicMmhg: 150, diastolicMmhg: 95, pulseBpm: '45.00', weightKg: '20.000', heightCm: '110.00' }
     const SECOND = { systolicMmhg: '85.00', diastolicMmhg: '50.00', pulseBpm: '130.00', oxygenSaturationPercent: '88.00', weightKg: '20.500', heightCm: '110.00' }
 
+    /** 85/50 and a pulse of 130 are in range at 6; at 17 and for an adult they are not. Only an adult has a BMI. */
+    const AT_6 = { pressure: '', pulse: '', high: 2, bmi: false }, AT_17 = { pressure: ' Low', pulse: ' High', high: 3, bmi: false }, ADULT = { ...AT_17, bmi: true }
+
     it.each([
-      ['a child', '2020-04-12', FIRST.createdAt, false, [NO_MARKS_FOR_A_CHILD]],
-      ['an adult, on a reading from before 18', '2008-06-01', '2026-03-02T08:05:00.000Z', false, [NO_MARKS_BEFORE_18]],
-      ['an adult', '1990-04-12', FIRST.createdAt, true, []],
-      ['someone whose age isn’t known', undefined, FIRST.createdAt, true, [MARKS_WITHOUT_AN_AGE]],
-    ])('in the recorded, the corrected and the first values, and in the correction, for %s', async (_who, dateOfBirth, createdAt, marked, sentence) => {
+      ['a child', '2020-04-12', FIRST.createdAt, AT_6, [MARKS_BY_A_CHILDS_AGE]],
+      ['an adult, on a reading from before 18', '2008-06-01', '2026-03-02T08:05:00.000Z', AT_17, [MARKS_BEFORE_18_BY_AGE]],
+      ['an adult', '1990-04-12', FIRST.createdAt, ADULT, []],
+      ['someone whose age isn’t known', undefined, FIRST.createdAt, ADULT, [MARKS_WITHOUT_AN_AGE]],
+    ])('in the recorded, the corrected and the first values, and in the correction, for %s', async (_who, dateOfBirth, createdAt, marks, sentence) => {
       staff.permissions = [...READS, 'ehr.vital.write']
       const patient = activePatient()
       staff.activePatient = { ...patient, lookup: { ...patient.lookup, patient: { ...patient.lookup.patient, dateOfBirth } } }
@@ -233,21 +236,21 @@ describe('Consultation record: Vitals card', () => {
       api.vitalCorrections.mockResolvedValue([{ ...CORRECTION, vitalId: 'vital-2', replacementValues: SECOND }])
       const card = await openEncounter()
       const corrected = await card.findByText(/^Corrected \(correction 1\):/)
-      const [high, low, first, second] = marked ? [' High', ' Low', ' · BMI 16.5 kg/m²', ' · BMI 16.9 kg/m²'] : ['', '', '', '']
-      const recorded = `BP 150/95 mmHg${high} · 36.6 °C · 45 bpm${low} · SpO₂ 97.5% · 20 kg · 110 cm${first}`
+      const [first, second] = marks.bmi ? [' · BMI 16.5 kg/m²', ' · BMI 16.9 kg/m²'] : ['', '']
+      const recorded = `BP 150/95 mmHg High · 36.6 °C · 45 bpm Low · SpO₂ 97.5% · 20 kg · 110 cm${first}`
       expect(card.getByText(/^BP 150\/95 mmHg/).textContent).toBe(recorded)
       expect(card.getByText(/^Originally recorded:/).textContent).toBe(`Originally recorded: ${recorded}`)
-      expect(corrected.textContent).toBe(`Corrected (correction 1): BP 85/50 mmHg${low} · 130 bpm${high} · SpO₂ 88% Critical · 20.5 kg · 110 cm${second}`)
+      expect(corrected.textContent).toBe(`Corrected (correction 1): BP 85/50 mmHg${marks.pressure} · 130 bpm${marks.pulse} · SpO₂ 88% Critical · 20.5 kg · 110 cm${second}`)
 
       fireEvent.click((await card.findAllByRole('button', { name: 'Correct these vitals' }))[0]!)
       const form = card.getByRole('group', { name: 'Corrected vital measurements' })
       const group = within(form)
       fireEvent.change(group.getByLabelText(labelled('Pulse (bpm)')), { target: { value: '130' } })
       // 150/95 and the pulse just typed.
-      expect(group.queryAllByText('High')).toHaveLength(marked ? 3 : 0)
-      expect(group.queryAllByText(/^BMI /)).toHaveLength(marked ? 1 : 0)
+      expect(group.queryAllByText('High')).toHaveLength(marks.high)
+      expect(group.queryAllByText(/^BMI /)).toHaveLength(marks.bmi ? 1 : 0)
       // One sentence for the card's two readings, and one in the form, above its measurements.
-      const said = (scope: HTMLElement) => [NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE].flatMap(text => within(scope).queryAllByText(text).map(() => text))
+      const said = (scope: HTMLElement) => [MARKS_BY_A_CHILDS_AGE, MARKS_BEFORE_18_BY_AGE, NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE].flatMap(text => within(scope).queryAllByText(text).map(() => text))
       expect(said(form.closest('form')!)).toEqual(sentence)
       expect(said(document.body)).toEqual([...sentence, ...sentence])
     })
@@ -258,12 +261,12 @@ describe('Consultation record: Vitals card', () => {
       staff.activePatient = { ...patient, lookup: { ...patient.lookup, patient: { ...patient.lookup.patient, dateOfBirth: '2008-06-01' } } }
       vitals = [FIRST, { ...FIRST, createdAt: '2026-03-02T08:05:00.000Z', id: 'vital-2' }]
       const card = await openEncounter()
-      await card.findByText(NO_MARKS_BEFORE_18)
+      await card.findByText(MARKS_BEFORE_18_BY_AGE)
       const [later, before] = card.getAllByRole('button', { name: 'Correct these vitals' })
       fireEvent.click(later!)
       fireEvent.click(before!)
       const forms = card.getAllByRole('group', { name: 'Corrected vital measurements' }).map(group => group.closest('form')!)
-      expect(forms.map(form => within(form).queryAllByText(NO_MARKS_BEFORE_18).length)).toEqual([0, 1])
+      expect(forms.map(form => within(form).queryAllByText(MARKS_BEFORE_18_BY_AGE).length)).toEqual([0, 1])
     })
   })
 

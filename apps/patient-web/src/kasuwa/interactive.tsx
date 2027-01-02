@@ -63,7 +63,8 @@ function tabStops(box: HTMLElement): HTMLElement[] {
  * document while the layer is on top; a layer made inert or hidden under a lock screen stands down.
  */
 export function keepTabInside(event: KeyboardEvent, box: HTMLElement | null) {
-  if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey || !box) return
+  // With Option too: that is how Safari's Tab stops at buttons and links, unless its settings say so for every Tab.
+  if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || !box) return
   // A layer under something that took the page over (the provider workspace's session check makes it hidden and inert)
   // is not the one in use: the browser's Tab goes on to what is.
   if (box.closest('[inert], [hidden]')) return

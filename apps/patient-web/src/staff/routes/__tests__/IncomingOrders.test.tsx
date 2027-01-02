@@ -123,6 +123,8 @@ describe('Incoming at a laboratory', () => {
     // Show all puts the prefill back.
     fireEvent.click(await within(incoming).findByRole('button', { name: 'Show all' }))
     expect(field.value).toBe('HID-')
+    // The heading says how many there are now; in the box a phone's keyboard would open over them.
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Incoming \(\d+\)$/))
   })
 
   it('starts the patient’s Health ID at HID- when accepting, and the date of birth empty', async () => {

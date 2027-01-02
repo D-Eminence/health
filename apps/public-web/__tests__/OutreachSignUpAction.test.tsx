@@ -82,17 +82,19 @@ describe('the outreach product page’s main action', () => {
 })
 
 describe('the api product page', () => {
-  it('still offers "Book a demo" in the navigation, hero and closing, all opening the demo dialog', async () => {
+  it('asks for interest in the navigation, hero, steps and closing, and offers neither a demo nor a connection of today', async () => {
     vi.stubEnv('NEXT_PUBLIC_HID_ENVIRONMENT', 'production')
     await renderProductPage('api')
 
     const nav = screen.getByRole('navigation', { name: 'Primary' })
-    expect(within(nav).getByRole('link', { name: 'Book a demo', hidden: true }).getAttribute('href')).toBe('#demo')
+    expect(within(nav).getByRole('link', { name: 'Request access', hidden: true }).getAttribute('href')).toBe('#demo')
 
     const main = screen.getByRole('main')
-    expect(within(main).getByRole('link', { name: 'Book a demo', hidden: true }).getAttribute('href')).toBe('#demo')
+    expect(within(main).queryByRole('link', { name: 'Book a demo', hidden: true })).toBeNull()
+    expect(within(main).getByRole('link', { name: 'See what is coming', hidden: true }).getAttribute('href')).toBe('#steps-title')
+    expect(main.textContent).toContain('Coming soon')
     // The hero, the steps and the closing each offer the main action.
-    const connect = within(main).getAllByRole('link', { name: 'Connect your stack', hidden: true })
+    const connect = within(main).getAllByRole('link', { name: 'Request access', hidden: true })
     expect(connect.length).toBeGreaterThanOrEqual(3)
     for (const link of connect) expect(link.getAttribute('href')).toBe('#demo')
     expect(screen.queryByText(OUTREACH_SIGN_UP_CTA)).toBeNull()
