@@ -530,8 +530,8 @@ describe('End of day', () => {
     fireEvent.change(await screen.findByLabelText('Cash counted'), { target: { value: '14500' } })
     fireEvent.click(screen.getByRole('button', { name: 'Close day' }))
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Close the day?' })).getByRole('button', { name: 'Close day' }))
-    expect(await screen.findByText(/^Day closed/)).toBeTruthy()
-    expect(screen.getAllByText(/^Day closed/)).toHaveLength(1)
+    expect(await screen.findAllByText(/^Day closed/)).toHaveLength(1)
+    expect(document.querySelector('[data-notice]')).toBeNull()
   })
 
   it('takes the keyboard to the cash in the drawer when it can’t be read', async () => {
