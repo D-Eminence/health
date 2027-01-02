@@ -5316,3 +5316,37 @@ the browser's text setting, so the page never grows for the person who asked for
 - **Left for later:** area 3, the staff departments' own pages (581 places).
 - **Code:** `routes/`, `kasuwa/`, `staff/`, `notificationBadge.tsx`, `index.css`, `authLayout.css`. **Tests:** `SharedStyles`
   (a new whole-file check that neither stylesheet writes a text size or a line box in pixels), `NarrowLayout`, `SignInLaunch`.
+
+## 2027-01-02: the laboratory's counter pages meet the real server, part 1
+
+Lane D's notes on what the real laboratory server answers differently from the stand-in (steps 5 to 8). This is the first
+small part: three points that stand on their own. Nothing of it is live yet on the server side.
+
+- **Two refusals the pages had no words for.** Where the phone numbers can't be read at the moment, correcting details now
+  says "Phone numbers can't be read now, so nothing was saved. Try again in a moment." The server says it before it looks
+  for the key of the press, so nothing was saved and the next press keeps the same one. Where a search by phone can't be
+  answered, the page says "Phone numbers can't be searched now. Search by name or number instead."
+- **A phone search asks what the server allows:** ten digits or more, or a country code and eight. A number typed with a
+  leading 0 is sent with its country code, so the ten are counted on what is sent.
+- **An age over 120 years is refused by the server,** so the page says so at 120 rather than letting 130 through.
+- **Code:** `laboratory/walkInAnswer.ts`, `requestSearch.ts`, `walkInForm.ts`. **Tests:** `CorrectDetails`, `Requests`,
+  `NewRequest`.
+- **Order:** any. It only reads what the server already sends.
+- **Left for the next parts:** the wrong person's bill lines, the `'named'` swap, `unreadable` in the read, the answer a
+  critical result needs, and the field names of the read.
+
+## 2027-01-02: the laboratory's counter pages meet the real server, part 2
+
+Lane D's next two points: what the real server does that the pages described wrongly. The stand-in server is changed with
+them, so the demo and the pages agree.
+
+- **After "yes, the sample could be someone else's", the other samples of that request stay held.** The request is named
+  as the wrong person (`swap` becomes `named`, not nothing), and each of its samples waits for its own answer. Both
+  sentences that said "no longer held" now say "these stay held until each is answered": the one before the save, whose
+  heading becomes "Still held once this is saved", and the one after it.
+- **Where a request was made for the wrong person, every line comes off the bill,** the ones whose sample was taken as
+  well. The page said "The sample was taken: the test ends, and stays on the bill"; it now says "comes off the bill", and
+  the line "Still on the bill" no longer appears, because the server names nothing there.
+- **Code:** `laboratory/WhoseSample.tsx`, `WrongPerson.tsx`, `dev/mock-gateway/routes.mjs`. **Tests:** `WhoseSample`,
+  `WrongPerson`.
+- **Order:** with the server that answers this way. Before it, the pages would say one thing and the server do another.

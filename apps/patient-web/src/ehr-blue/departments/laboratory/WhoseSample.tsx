@@ -206,7 +206,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
               <Textarea id="lab-whose-reason" rows={3} value={reason} maxLength={REASON_MAX} readOnly={locked} aria-invalid={problem?.at === 'reason' || undefined} aria-describedby={wrong('reason')}
                 onChange={event => change(() => setReason(event.target.value))} />
             </Field> : null}
-            {answer === 'yes' && used.length > 0 ? <Alert intent="warning" live={false} title="No longer held once this is saved">{namesOf(used)}. If one of these was in the same tube as the sample in doubt, or could be someone else’s too, mark it as no good first.</Alert> : null}
+            {answer === 'yes' && used.length > 0 ? <Alert intent="warning" live={false} title="Still held once this is saved">{namesOf(used)}: these stay held until each is answered. If one of them was in the same tube as the sample in doubt, or could be someone else’s too, mark it as no good first.</Alert> : null}
             {why}
             <FormActions sticky={false}>
               <Button type="submit" variant="primary" size="lg" aria-busy={sending || undefined} aria-disabled={sending || undefined}>{sending ? 'Saving…' : 'Save'}</Button>
@@ -261,7 +261,7 @@ function Settled({ answer, others, askedAgain, request }: { readonly answer: Ans
       {answer === 'yes' ? <OtherRequests id="lab-whose-next" title={others.length === 1 ? 'Now settle the other request' : 'Now settle the other requests'} others={others} href={whoseSampleHref} link={WHOSE_SAMPLE}>
         Nothing of {others.length === 1 ? 'it' : 'them'} is given out until then.</OtherRequests> : null}
       {again ? <Alert intent="info" live={false} title={`Still to take for ${number}`}>{again}: a new sample is needed.</Alert> : null}
-      {answer === 'yes' && kept && !askedAgain ? <Alert intent="warning" live={false} title={`Look at the other samples of ${number} too`}>{kept}: no longer held. Could that sample be someone else’s as well? If so, mark it as no good, or withdraw its result.</Alert> : null}
+      {answer === 'yes' && kept && !askedAgain ? <Alert intent="warning" live={false} title={`Look at the other samples of ${number} too`}>{kept}: these stay held until each is answered. Could that sample be someone else’s as well? If so, mark it as no good, or withdraw its result.</Alert> : null}
       <Button variant={answer === 'yes' ? undefined : 'primary'} className="self-start" to={requestHref(id)}>Back to the request</Button>
     </div>
   </Card>

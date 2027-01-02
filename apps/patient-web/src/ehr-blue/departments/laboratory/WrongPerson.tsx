@@ -232,7 +232,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
       <ul aria-labelledby="lab-wrong-tests" className="m-0 list-none divide-y divide-line p-0">
         {tests.map(test => <li key={test.workItemId} className="px-5 py-3">
           <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{test.testName}</p>
-          <p className="m-0 text-[14px] text-ink-2">{hasResult(now, test) ? 'It has a result: that is taken back, and the test ends.' : test.resultId ? 'Its result was taken back before: the test ends.' : test.sample ? 'The sample was taken: the test ends, and stays on the bill.' : 'No sample yet: the test ends, and comes off the bill.'}</p>
+          <p className="m-0 text-[14px] text-ink-2">{hasResult(now, test) ? 'It has a result: that is taken back, and the test ends.' : test.resultId ? 'Its result was taken back before: the test ends.' : test.sample ? 'The sample was taken: the test ends, and comes off the bill.' : 'No sample yet: the test ends, and comes off the bill.'}</p>
           {!hasResult(now, test) || asked.includes(test) ? null : results.has(test.workItemId) ? <ResultValue result={results.get(test.workItemId)!} /> : <p className="m-0 text-[14px] text-ink-2">{CANT_BE_SHOWN}</p>}
         </li>)}
       </ul>

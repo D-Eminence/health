@@ -731,7 +731,7 @@ describe('the form’s rules', () => {
     expect(ageInYears('2009-01-05')).toBe(18)
     expect([isChild(born('2009-01-05')), isChild(born('2009-01-06')), isChild(born('2027-01-05'))]).toEqual([false, true, true])
     expect(patientProblems(born('2027-01-06')).born).toBe('The date of birth can’t be after today.')
-    expect(patientProblems(born('1890-01-01')).born).toBe('That is more than 130 years ago. Check the year.')
+    expect(patientProblems(born('1890-01-01')).born).toBe('That is more than 120 years ago. Check the year.')
     expect(patientProblems(born(''), box => box === 'born').born).toBe('Type the whole date, with a four-digit year.')
     expect(testsProblems({ ...whole, paper: 'yes', doctor: 'Dr Example', writtenOn: '2027-01-06' }).writtenOn).toBe('The date can’t be after today.')
   })
