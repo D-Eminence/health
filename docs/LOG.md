@@ -4979,10 +4979,12 @@ From the same walk as parts 1 and 2. What was wrong on single pages:
 
 Follows the keyboard helper of 2 January (#532).
 
-- **A list that one key changes** (a unit, a kind, a yes or no: `select`, radio buttons, and the same by role) doesn't get the keyboard back where a key was
-  pressed while it was switched off. The keyboard goes on the heading above instead. On the way back, that key would have chosen another answer, and a value
-  that fits both units could be saved with the wrong one.
-- **A key that comes within half a second** after the keyboard was put back on such a list does nothing, as Enter already did. A moment later it works as always.
+- **A list that one key changes doesn't get the keyboard back where a key was pressed while it was away.** The keyboard goes on the heading above instead. On
+  the way back, that key would have chosen another answer, and a value that fits both units could be saved with the wrong one. Such a list is a `select`, a
+  radio button, a range, and by role a listbox, option, spinbutton, radio, tab, slider, switch or menuitemradio. A box that is typed into is none of them, and
+  nor is a combobox. Only a key that could choose an answer counts: Escape, F5 and the like cost nobody their place.
+- **A key that comes within half a second** after the keyboard was put back on such a list does nothing, as Enter already did. A key held down after that is
+  somebody walking the list, and it works as always.
 - **Unchanged:** a button, a box and anything else keep the keyboard as before, and what is typed in a box is seen.
 - **Code:** `keyboardPlace.ts`. **Tests:** `keyboardPlace.test.ts`.
 - **Order:** any. Nothing is sent or kept.

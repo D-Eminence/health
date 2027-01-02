@@ -3,7 +3,8 @@
  * answer is awaited, leaves the focus on the page itself: a screen reader says nothing, and the next Tab often starts again
  * from the top. Pages that know where the work goes on move the focus themselves, and they come first. Where none did, this puts it:
  *
- * - back on the button or box that was switched off, once it is on again;
+ * - back on the button or box that was switched off, once it is on again, but never on a list that one key changes (a unit, a
+ *   kind, a yes or no) when a key was pressed while it was away: that key would choose another answer, so the heading takes it;
  * - where a dialog, drawer or notice went away with the focus: on what had it before, also where that was drawn anew meanwhile;
  * - else on the heading the control stood under: the nearest one that is still there. In or under a long list that one may be
  *   screens away: then on the row it stood in, the one beside that where it went too, or the last one before it ("Show more"). Never on
@@ -40,7 +41,7 @@ const READS_ON = /^(Arrow|Page|Home$|End$)/
  * A control that one key changes at once, with nothing to see first: a unit, a kind, a yes or no. A key pressed while it was off was
  * meant for what was on the screen then, and on one of these it would choose another answer.
  */
-const CHANGED_BY_KEY = 'select,input[type=radio],input[type=range],[role=radio],[role=option],[role=tab],[role=slider],[role=switch],[role=menuitemradio]'
+const CHANGED_BY_KEY = 'select,input[type=radio],input[type=range],[role=radio],[role=option],[role=listbox],[role=spinbutton],[role=tab],[role=slider],[role=switch],[role=menuitemradio]'
 /** What changes it: a letter, a digit or any single key, an arrow, Home, End, a page. */
 const changesIt = (key: string) => READS_ON.test(key) || key.length === 1
 
@@ -216,6 +217,8 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
     const row = heading && onScreen(heading) ? undefined : [under.row, ...under.beside ?? []].find((one): one is HTMLElement => one instanceof page.HTMLElement && one.matches(ROW) && shown(one))
     // Without any yet, the page is still coming: its next change looks again.
     if (row ?? heading) { lost = null; put((row ?? heading)!, !reading) }
+    // Nothing to go to yet, and its own control is kept from it: look again at the next change of the page.
+    else if (!mayPlace(from.element)) lost = from
   }
   function soon(ms: number) {
     if (timer !== undefined && timerMs <= ms) return
@@ -234,7 +237,7 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
     if (lost === null) {
       const last = places.at(-1)
       const at = document.activeElement
-      if (last && (nowhere() || at === last.element) && (!shown(last.element) || off(last.element))) { lost = last; wasBusy = last.element.getAttribute('aria-busy') === 'true'; typedLost = false }
+      if (last && (nowhere() || at === last.element) && (!shown(last.element) || off(last.element))) { lost = last; wasBusy = last.element.getAttribute('aria-busy') === 'true' }
     }
     if (lost !== null) soon(SETTLE_MS)
     else if (seek !== null) soon(SEEK_EVERY_MS)
@@ -261,12 +264,14 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   const onKey = (event: KeyboardEvent) => {
     const { key } = event, on = document.activeElement
     // The space bar writes in a box, and Enter in a large one.
-    const soonAfter = isLent(on) && (event.repeat || page.performance.now() - placedAt < TWICE_MS)
-    swallowed = soonAfter && (((key === 'Enter' && !on!.matches('textarea')) || (key === ' ' && !on!.matches(TYPED_IN))) && on!.matches('a[href],button,input,select,textarea,summary,[role]')
-      // On a list the keyboard was just put back on, a key so soon was meant for what was on the screen before.
-      || (changesIt(key) && !event.ctrlKey && !event.metaKey && !event.altKey && on!.matches(CHANGED_BY_KEY)))
+    const justPlaced = isLent(on) && page.performance.now() - placedAt < TWICE_MS
+    swallowed = isLent(on) && (((key === 'Enter' && !on!.matches('textarea')) || (key === ' ' && !on!.matches(TYPED_IN))) && (event.repeat || justPlaced) && on!.matches('a[href],button,input,select,textarea,summary,[role]')
+      // On a list the keyboard was just put back on, a key so soon was meant for what was on the screen before. A key held
+      // down after that is somebody walking the list, and it works as always.
+      || (justPlaced && changesIt(key) && !event.ctrlKey && !event.metaKey && !event.altKey && on!.matches(CHANGED_BY_KEY)))
     if (swallowed) { event.preventDefault(); event.stopPropagation(); return }
-    if (key !== 'Tab' && key.length > 0 && !/^(Shift|Control|Alt|Meta|CapsLock)$/.test(key)) typedLost = true
+    // Only a key that could choose an answer, and only while the place is away: Escape or F5 takes nobody's place from them.
+    if ((nowhere() || lost !== null) && changesIt(key) && !event.ctrlKey && !event.metaKey && !event.altKey) typedLost = true
     if (!byTouch || key === 'Tab') { byPointer = false; byTouch = false }
     // The space bar turns a page where it presses nothing.
     if (READS_ON.test(key) || (key === ' ' && !on?.matches('button,input,select,textarea,summary,[role]'))) reading = true

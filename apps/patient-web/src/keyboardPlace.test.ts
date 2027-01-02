@@ -331,6 +331,44 @@ describe('a list that one key changes', () => {
     expect([key('m'), key('ArrowDown')]).toEqual([true, true])
   })
 
+  it('has it back where the key came before it went off, and every time after a key took it to the heading', async () => {
+    const unit = at('unit') as HTMLSelectElement
+    unit.focus(); key('m'); await off(unit); await on(unit)
+    expect(has()).toBe('unit')
+    // The page takes the keyboard away first and switches the list off a moment later.
+    unit.blur(); key('m'); await off(unit); await on(unit)
+    expect(has()).toBe('h1')
+    // And the next time, with nothing typed, it is back on the list: the rule doesn't stay on.
+    unit.focus(); await off(unit); await on(unit)
+    expect(has()).toBe('unit')
+  })
+
+  it('takes a held key on a list it has just been put back on, and keys that change nothing never cost it its place', async () => {
+    const unit = at('unit') as HTMLSelectElement
+    unit.focus(); await off(unit); await on(unit)
+    later(600)
+    expect([has(), key('ArrowDown', true), key('m', true)]).toEqual(['unit', true, true])
+    for (const name of ['Escape', 'F5', 'Backspace', 'ContextMenu']) {
+      unit.focus(); await off(unit); key(name); await on(unit)
+      expect([name, has()]).toEqual([name, 'unit'])
+    }
+  })
+
+  it('holds for a list by role too: nothing it hears so soon chooses another answer', async () => {
+    page('<h1 id="h1">Blood sugar</h1><div id="units" role="listbox" tabindex="0"><div role="option">mmol/L</div></div><div id="amount" role="spinbutton" tabindex="0">5</div><input id="free" type="text">')
+    for (const [id, typed] of [['units', false], ['amount', false], ['free', true]] as const) {
+      at(id).focus()
+      // A notice closes over it and the keyboard comes back by itself.
+      document.body.insertAdjacentHTML('beforeend', '<div id="notice" data-notice><button id="dismiss">Dismiss</button></div>')
+      press('dismiss'); at('notice').remove(); await settled()
+      expect([id, has()]).toEqual([id, id])
+      expect([id, key('m'), key('ArrowDown')]).toEqual([id, typed, typed])
+      later(600)
+      expect([id, key('m')]).toEqual([id, true])
+      vi.spyOn(performance, 'now').mockRestore()
+    }
+  })
+
   it('leaves a button and a box as they were: what is typed there is seen', async () => {
     const send = at('send') as HTMLButtonElement
     press('send'); send.blur(); send.disabled = true; send.setAttribute('aria-busy', 'true'); await settled()
