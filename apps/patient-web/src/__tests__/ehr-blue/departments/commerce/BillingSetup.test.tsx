@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { PriceList } from '../../../../ehr-blue/departments/commerce/PriceList'
 import { PaymentSetup, WHERE_EXPLAINED } from '../../../../ehr-blue/departments/commerce/PaymentSetup'
 import { EndOfDay } from '../../../../ehr-blue/departments/commerce/EndOfDay'
+import { ToastProvider } from '../../../../kasuwa/toast'
 import { HomeBillingTodayCard } from '../../../../ehr-blue/home/adminCards'
 import type { CatalogueItem, Shift } from '../../../../ehr-blue/departments/commerce/api'
 import { DEMO_HOSPITAL_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
@@ -86,6 +87,24 @@ describe('the price list', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(update).toHaveBeenCalled())
     expect(update.mock.calls[0]![2]).toEqual({ expectedVersion: 4, prices: { cashKobo: 175000, hmo: [{ hmoId: HMO_ID, amountKobo: 120000 }] } })
+  })
+
+  it('says what was saved: the price, or the item when something else changed', async () => {
+    commerceApi.catalogueItems = async () => ok({ items: [amoxicillin], nextPage: null })
+    commerceApi.updateCatalogueItem = async () => ok({ ...amoxicillin, version: 5 })
+    renderDept(<ToastProvider><PriceList /></ToastProvider>)
+    const edit = async (label: string, value: string) => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit Amoxicillin' }))
+      const drawer = await screen.findByRole('dialog', { name: 'Edit Amoxicillin' })
+      fireEvent.change(within(drawer).getByLabelText(label), { target: { value } })
+      fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }))
+    }
+    await edit('Name', 'Amoxicillin trihydrate')
+    expect(await screen.findByText('Item saved')).toBeTruthy()
+    expect(screen.queryByText('Price saved')).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await edit('Cash price', '1750')
+    expect(await screen.findByText('Price saved')).toBeTruthy()
   })
 
   it('refuses a price of "12,50": the cash price and an HMO’s', async () => {
@@ -300,6 +319,14 @@ describe('the price list', () => {
     expect(JSON.stringify(calls)).not.toMatch(/ZDEM2A/i)
   })
 
+  it('says how many items a search found, once the typing stops', async () => {
+    commerceApi.catalogueItems = async (...args: never[]) => ok({ items: (args[1] as unknown as { q?: string }).q ? [consultation] : [consultation, amoxicillin], nextPage: null })
+    renderDept(<PriceList />)
+    await screen.findByText('Amoxicillin')
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search the price list' }), { target: { value: 'cons' } })
+    expect(await screen.findByText('1 item', { selector: '[role=status]' })).toBeTruthy()
+  })
+
   it('offers no unpriced list or Add item to someone who only reads prices, and says when billing is off', async () => {
     as(['billing.catalogue.read', 'billing.bill.read'])
     commerceApi.catalogueItems = async () => off()
@@ -389,6 +416,79 @@ describe('Payment setup', () => {
     expect(save.mock.calls[1]![2]).not.toBe(save.mock.calls[0]![2])
   })
 
+  it('goes on from the title once it is saved: the form is drawn anew from what was saved', async () => {
+    commerceApi.savePaymentSettings = async () => ok(settingsOf({ version: 4 }))
+    renderDept(<ToastProvider><PaymentSetup /></ToastProvider>)
+    const save = await screen.findByRole('button', { name: 'Save setup' })
+    save.focus()
+    fireEvent.click(save)
+    expect((await screen.findByText('Payment setup saved')).closest('[role=status]')).toBeTruthy()
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Payment setup'))
+    expect(document.activeElement!.closest('h1')).toBeTruthy()
+  })
+
+  it('goes to the first part that is wrong, in the page’s order, each with its words on the box', async () => {
+    commerceApi.paymentSettings = async () => ok(settingsOf({ methods: [], hmos: [], tills: [], transferAccount: null }))
+    const save = vi.fn()
+    commerceApi.savePaymentSettings = save
+    renderDept(<PaymentSetup />)
+    fireEvent.click(await screen.findByRole('radio', { name: /Each till/ }))
+    const press = () => fireEvent.click(screen.getByRole('button', { name: 'Save setup' }))
+    press()
+    const ways = screen.getByRole('group', { name: 'Ways to pay' })
+    await waitFor(() => expect(document.activeElement).toBe(ways))
+    expect(document.getElementById(ways.getAttribute('aria-describedby')!)?.textContent).toMatch(/way/)
+    fireEvent.click(within(ways).getByRole('switch', { name: /Transfer/ }))
+    press()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^Bank/)))
+    fireEvent.click(within(ways).getByRole('switch', { name: /Transfer/ }))
+    fireEvent.click(within(ways).getByRole('switch', { name: /Cash/ }))
+    press()
+    const till = screen.getByRole('textbox', { name: 'Till name' })
+    await waitFor(() => expect(document.activeElement).toBe(till))
+    expect(till.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(till.getAttribute('aria-describedby')!)?.textContent).toMatch(/till/i)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('says an HMO added or taken off, and keeps the keyboard at the list', async () => {
+    renderDept(<PaymentSetup />)
+    const name = await screen.findByRole('textbox', { name: 'HMO name' })
+    const said = screen.getAllByRole('status').find(line => line.textContent === '')!
+    const add = (hmo: string) => { fireEvent.change(name, { target: { value: hmo } }); const button = screen.getByRole('button', { name: 'Add HMO' }); button.focus(); fireEvent.click(button) }
+    add('Fictional Care HMO')
+    await waitFor(() => expect(document.activeElement).toBe(name))
+    expect(said.textContent).toBe('Fictional Care HMO added')
+    add('fictional care hmo')
+    await waitFor(() => expect(said.textContent).toBe('Fictional Care HMO is already in the list'))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop accepting Demo HMO' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop accepting Fictional Care HMO' })))
+    expect(said.textContent).toBe('Demo HMO removed')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop accepting Fictional Care HMO' }))
+    await waitFor(() => expect(document.activeElement).toBe(name))
+    expect(said.textContent).toBe('Fictional Care HMO removed')
+  })
+
+  it('moves where people pay, and who closes the day, with the arrow keys', async () => {
+    renderDept(<PaymentSetup />)
+    for (const name of ['Where people pay', 'Closing the day']) {
+      const options = within(await screen.findByRole('radiogroup', { name })).getAllByRole('radio')
+      const at = options.findIndex(option => option.getAttribute('aria-checked') === 'true')
+      expect(options.filter(option => option.tabIndex === 0)).toEqual([options[at]])
+      fireEvent.keyDown(options[at]!, { key: 'End' })
+      fireEvent.keyDown(options.at(-1)!, { key: 'ArrowRight' })
+      expect(options[0]!.getAttribute('aria-checked')).toBe('true')
+      expect(document.activeElement).toBe(options[0])
+    }
+  })
+
+  it('heads each step at the level under the title', async () => {
+    renderDept(<PaymentSetup />)
+    await screen.findByRole('textbox', { name: 'HMO name' })
+    expect(screen.queryAllByRole('heading', { level: 3 })).toEqual([])
+    expect(screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent)).toContain('Where people pay')
+  })
+
   it('says billing is not switched on when the setup answers 404', async () => {
     commerceApi.paymentSettings = async () => off()
     renderDept(<PaymentSetup />)
@@ -421,6 +521,26 @@ describe('End of day', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close day' }))
     await waitFor(() => expect(close).toHaveBeenCalled())
     expect(close.mock.calls[0]).toEqual(expect.arrayContaining(['day-1', 1400000, 'Change given twice', 2]))
+  })
+
+  it('is closed once: the closing page says so, with no note over it', async () => {
+    commerceApi.currentShift = async () => ok(openDay)
+    commerceApi.closeShift = async () => ok({ ...openDay, closedAt: '2026-11-26T18:00:00Z', countedCashKobo: 1450000, differenceKobo: 0, version: 3 })
+    renderDept(<ToastProvider><EndOfDay /></ToastProvider>)
+    fireEvent.change(await screen.findByLabelText('Cash counted'), { target: { value: '14500' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close day' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Close the day?' })).getByRole('button', { name: 'Close day' }))
+    expect(await screen.findByText(/^Day closed/)).toBeTruthy()
+    expect(screen.getAllByText(/^Day closed/)).toHaveLength(1)
+  })
+
+  it('takes the keyboard to the cash in the drawer when it can’t be read', async () => {
+    commerceApi.currentShift = async () => ok(null)
+    renderDept(<EndOfDay />)
+    const cash = await screen.findByLabelText('Cash in the drawer now')
+    fireEvent.change(cash, { target: { value: '2000,5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Open day' }))
+    await waitFor(() => expect(document.activeElement).toBe(cash))
   })
 
   it('says a day is already open, in BILL-1’s words', async () => {
@@ -531,6 +651,22 @@ describe('End of day', () => {
     expect(screen.queryByText('Checking…')).toBeNull()
     expect(screen.queryByText(/Couldn’t check which tills are open/)).toBeNull()
     expect(screen.queryByText(/Your role here does not include this/)).toBeNull()
+  })
+
+  it('moves through the tills with the arrow keys, and is one Tab stop', async () => {
+    as(CASHIER)
+    commerceApi.paymentSettings = async () => ok(settingsOf(TILLS))
+    commerceApi.currentShift = async () => ok(null)
+    renderDept(<EndOfDay />)
+    const front = await screen.findByRole('radio', { name: /Front till/ })
+    const back = screen.getByRole('radio', { name: /Back till/ })
+    expect([front.tabIndex, back.tabIndex]).toEqual([0, -1])
+    front.focus()
+    fireEvent.keyDown(front, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(back)
+    expect(back.getAttribute('aria-checked')).toBe('true')
+    expect(await screen.findByRole('button', { name: 'Open Back till' })).toBeTruthy()
+    expect(document.activeElement).toBe(back)
   })
 
   it('with a day per till, shows those who manage the days which tills are open', async () => {

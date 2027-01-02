@@ -5,7 +5,7 @@ import { Segmented } from '../../../kasuwa/interactive'
 import { ConfirmSheet } from '../../../kasuwa/parts'
 import { Alert, Button, Field, Input, Select, Textarea } from '../../../kasuwa/ui'
 import { useToast } from '../../../kasuwa/toast'
-import { useFocusById } from '../../../staff/focus'
+import { useFocusById, useFocusOnceChanged } from '../../../staff/focus'
 import { wholeNumber } from '../../../typedNumber'
 import { useDeptAccess } from '../parts/access'
 import {
@@ -80,9 +80,10 @@ export function BillActions({ bill, settings = null, onChanged, onPrint, onStale
   const refundDue = bill.refundDueKobo ?? 0
   const coverOver = bill.coverOverKobo ?? 0
   const nothingTaken = payments.length === 0 && covers.length === 0
+  useFocusOnceChanged(`bill-actions-${bill.id}`, bill.version)
 
   return <section aria-labelledby={`bill-actions-${bill.id}`} className="flex flex-col gap-4">
-    <h3 id={`bill-actions-${bill.id}`} className="m-0 text-title-3 text-ink">On this bill</h3>
+    <h3 id={`bill-actions-${bill.id}`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">On this bill</h3>
     {outcome ? <Alert size="sm" intent={outcome.saved ? 'success' : 'warning'} title={outcome.title}>{outcome.text}</Alert> : null}
     {bill.deferred ? <Alert size="sm" intent="info" title="Bill follows">
       {bill.deferred.reason === 'unknown_patient' ? 'An unknown patient: served first, billed when they are identified.'
@@ -274,7 +275,12 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone, onFound }: 
       setLost(now ? 'not on it' : 'unread')
     }
     setBusy(false)
-    if (result.ok) { toast.success({ title: sheet.kind === 'void-payment' && !moneyVoid ? WAIVER_DONE : DONE[sheet.kind], message: `Bill ${result.data.number}` }); onDone(result.data); return }
+    if (result.ok) {
+      // The bill says "Bill follows" itself, as it comes.
+      if (sheet.kind !== 'defer') toast.success({ title: sheet.kind === 'void-payment' && !moneyVoid ? WAIVER_DONE : DONE[sheet.kind], message: `Bill ${result.data.number}` })
+      onDone(result.data)
+      return
+    }
     if (unsure) { setProblem(reasonOf(result)); return }
     if (!result.notAvailable && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED')) {
       // Nothing was saved: the bill is read again, and the next press is a new request with the version read.
