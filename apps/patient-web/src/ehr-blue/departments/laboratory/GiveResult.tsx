@@ -15,7 +15,7 @@ import { reasonOf } from '../commerce/stillUnsure'
 import { normalizePhone } from '../pharmacy/walkIn'
 import { forThemAlone, onPaperOnly, PRIVATE_ON_PAPER } from './asFile'
 import { callAddress, callNext, callWord } from './calls'
-import { ABOUT_THE_RESULT, askedFor, EMPTY, GOES_BACK, HAND_OVER_WORDS, handOverOf, missingIn, needsDoctor, NOT_NOW, whyNot, type Box, type Draft, type Goes, type Receiver } from './handOver'
+import { ABOUT_THE_RESULT, askedFor, EMPTY, GOES_BACK, HAND_OVER_WORDS, handOverOf, isChild, missingIn, needsDoctor, NOT_NOW, whyNot, type Box, type Draft, type Goes, type Receiver } from './handOver'
 import { HandOverPaper } from './handOverPaper'
 import { isAgain, leftText, type Press, type Tries } from './handOverTries'
 import { LAB_RESULT_PAPER, usePrint, type SlipLine } from './labPrint'
@@ -51,6 +51,11 @@ const NOT_SHARED: Readonly<Record<Exclude<ShareOutcome, 'shared' | 'saved'>, str
 // On the page from the start, as an empty line read by nobody: a screen reader says what comes into it.
 export const Said = ({ children }: { readonly children: string }) => <div role="status" className={children ? undefined : 'sr-only'}>{children
   ? <p className="m-0 text-[14px] font-medium text-ink">{children}</p> : null}</div>
+
+/** Who is to be called about the result, and the way there. */
+export const CallNote = ({ row, workItemId, permissions }: { readonly row: Pick<WalkInRow, 'call' | 'swap'>; readonly workItemId: string; readonly permissions: readonly string[] }) => row.call
+  ? <Alert size="sm" live={false} intent={row.call.about === 'critical' ? 'error' : 'warning'}
+    action={callNext(row, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId, about: row.call.about })}>{callWord(row)}</Button> : undefined}>{callText(row.call)}</Alert> : null
 
 /** What is asked of somebody says nothing of somebody else, nor of the same one on the phone. */
 const NOT_ASKED: Partial<Draft> = { checked: new Set(), talked: false, readBack: false }
@@ -126,7 +131,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   const phone = formatPhone(details.phone)
   const critical = needsDoctor(test) || row.call?.about === 'critical'
   const age = ageOf(details), years = wholeYears(age, details.dateOfBirth)
-  const notAsFile = onPaperOnly(years, lines, critical) ?? whyNot(test, 'file') ?? (talkAsked ? PRIVATE_ON_PAPER : null)
+  const notAsFile = onPaperOnly(years, lines, critical, isChild(request)) ?? whyNot(test, 'file') ?? (talkAsked ? PRIVATE_ON_PAPER : null)
   const open = asking === 'file' && notAsFile ? null : asking
   const now = { alone: forThemAlone(years, lines, critical), talkAsked }
   const asked = askedFor(open ?? 'paper', request, test, draft, now)
@@ -319,15 +324,14 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   return <Card>
     <CardHeader as="h2" title="Give the result" description="Health ID writes down who takes it. It sends nothing itself." />
     <div className="flex flex-col gap-4 p-5">
-      {row.call ? <Alert size="sm" live={false} intent={row.call.about === 'critical' ? 'error' : 'warning'}
-        action={callNext(row, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: test.workItemId, about: row.call.about })}>{callWord(row)}</Button> : undefined}>{callText(row.call)}</Alert> : null}
+      <CallNote row={row} workItemId={test.workItemId} permissions={permissions} />
       <Owing facilityId={facilityId} request={request} permissions={permissions} onPaid={onReread} />
       <div className="flex flex-col items-start gap-2">
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" icon={Printer} aria-disabled={busy || undefined} onClick={() => ask('paper')}>{PRINT_WORD}</Button>
           {notAsFile ? null : <Button icon={canShare ? Share2 : Download} aria-disabled={busy || undefined} onClick={() => ask('file')}>{shareWord}</Button>}
         </div>
-        {notAsFile ? <p id={`${id}-paper-only`} tabIndex={-1} className="m-0 text-[15px] font-medium text-ink outline-none">{notAsFile}{critical && phone ? ` Their number: ${phone}.` : ''}</p> : null}
+        {notAsFile ? <p id={`${id}-paper-only`} tabIndex={-1} className="m-0 text-[15px] font-medium text-ink outline-none">{notAsFile}{critical && phone ? ` ${isChild(request) ? 'The number on the request' : 'Their number'}: ${phone}.` : ''}</p> : null}
         <Said>{[said, again && onPaper ? 'Hand the paper over now.' : '', open ? '' : others].filter(Boolean).join(' ')}</Said>
         {again ? <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="text-[14px] text-ink-2">Did the paper come out?</span>
           <Button size="sm" icon={Printer} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={() => { if (!busy) void printNow(again) }}>Print it again</Button></div> : null}
@@ -366,7 +370,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
         </>)}
         {asked.others.length > 0 ? part('Other results for the same paper', asked.others.map(other => <Tick key={other.workItemId} id={`${id}-also-${other.workItemId}`} on={draft.also.has(other.workItemId)}
           onTick={on => { const also = new Set(draft.also); if (on) also.add(other.workItemId); else also.delete(other.workItemId); set({ also }) }}>{other.testName}</Tick>)) : null}
-        {asked.openEach && asked.collector ? <p className="m-0 text-[15px] text-ink">For the other results, open each one: not all may go to {asked.collector.name}.</p> : null}
+        {asked.openEach ? <p className="m-0 text-[15px] text-ink">For the other results, open each one{asked.collector ? `: not all may go to ${asked.collector.name}` : ''}.</p> : null}
         {asked.talk ? <div className="flex flex-col gap-2">
           {lacking('talk')}
           <Tick id={`${id}-talk`} on={draft.talked} describedBy={wrong('talk')} onTick={talked => set({ talked })}>We talked in private</Tick>
