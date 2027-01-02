@@ -316,8 +316,11 @@ describe('this isn’t the order’s patient, from the record', () => {
     await waitFor(() => expect(document.activeElement).toBe(ended))
     await waitFor(() => expect(screen.queryByRole('button', { name: NAME })).toBeNull())
     expect(screen.getByText(/^Ended: Amoxicillin 250 mg capsules/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    const close = screen.getByRole('button', { name: 'Close' })
+    close.focus(); fireEvent.click(close)
     expect(screen.queryByText(/^Ended: Amoxicillin 250 mg capsules/)).toBeNull()
+    // The keyboard goes on from the page's heading, not from the top of the site.
+    await waitFor(() => expect(document.activeElement?.id).toBe('pharmacy-heading'))
   })
 
   it('keeps a refusal in the record, with focus on it, once the list read again no longer offers the form', async () => {

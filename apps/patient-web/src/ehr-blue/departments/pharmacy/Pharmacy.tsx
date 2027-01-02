@@ -245,7 +245,7 @@ function PrescriptionQueue() {
       {/* Classic's list says its failure alone (Operations.tsx ListState), with no title (parity 3.3-69, Q143 B). */}
       {read.error && (listed || selected) && <Alert intent="error"
         action={<EhrButton variant="secondary" size="sm" onClick={() => void read.refresh()}>Try again</EhrButton>}>{read.error} What is shown may be out of date.</Alert>}
-      <SaidAboveTheList service="pharmacy" said={ended} facilityId={here} onClose={() => setEnded(null)} />
+      <SaidAboveTheList service="pharmacy" said={ended} facilityId={here} onClose={() => { setEnded(null); focus(HEADING, true) }} />
       {notCompleted.endings.length > 0 && <DeptEmbedded><CannotCompleteEndings service="pharmacy" endings={notCompleted.endings}
         onClose={notCompleted.close} /></DeptEmbedded>}
       <div hidden={selected !== null} className="flex flex-col gap-4">

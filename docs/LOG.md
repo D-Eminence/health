@@ -4933,3 +4933,22 @@ coordinator's points on health#460.
 - **Code:** `laboratory/asFile.ts`, `handOver.ts` (`whyNotHere`), `GiveResult.tsx`, `handOverPaper.tsx`, `Results.tsx`, `OneRequest.tsx`, `WrongPerson.tsx`, `staff/labWalkIns.ts`. **Tests:** `GiveResult`,
   `Requests` and `WrongPerson`.
 - **Order:** any. Only the demo laboratories have these pages today.
+
+## 2027-01-02: the whole site by keyboard and by ear, part 1: what every page shares
+
+A walk through the site as somebody who can't use a mouse or can't see the screen: sign-up, sign-in, the card, sharing, booking, the front desk, the
+clinician's pages, the pharmacy, the laboratory and the cash desk. This part is what all pages share. The single pages follow.
+
+- **The keyboard's place is kept.** A control that went away, or was switched off while an answer was awaited, left the keyboard on nothing: a screen
+  reader said nothing, and the next Tab often started at the top of the page. Now the keyboard is put back on the button once it is on again; where a dialog, a
+  drawer or a message closed, on what was used before it, also if the page was drawn anew; where a row of a long list went, on the next row; else on the
+  heading above. Never behind a dialog that is still open, and never in a box that is only alike. An Enter pressed twice, or held, does nothing more there. The
+  screen stays where somebody went on reading, and a phone's keyboard stays down. Where a page moves the keyboard itself, that stays as it was.
+- **Option and Tab stays in a dialog.** In Safari that is the usual way to reach buttons; it left the dialog for the page behind it.
+- **A slow answer is said.** After a second and a half a screen reader hears what the button says by then ("Signing in…"), until the answer is there.
+- **A dialog says what will happen as it opens:** whom or what it is about, what is done, and whether it can be undone. Before, only its title and "Close" were heard.
+- **The same message again is said again.** Before, a second "Couldn't save" was silent. A message also stays while the keyboard is in it.
+- **Windows high contrast:** boxes, buttons and dialogs have an edge, the keyboard's ring is seen, and what is chosen looks chosen.
+- **Code:** `keyboardPlace.ts` (new), `pageFocus.ts`, `main.tsx`, `index.css`, `kasuwa/interactive.tsx`, `parts.tsx`, `toast.tsx`; "Ended…" messages in
+  `Pharmacy.tsx` and `IncomingOrders.tsx`. **Tests:** `keyboardPlace.test.ts` (new), `kasuwa/SaidAloud.test.tsx` (new), `DialogFocus.test.tsx` and the pages' own.
+- **Order:** any. Nothing is sent or kept that wasn't before.

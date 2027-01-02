@@ -11,7 +11,7 @@
  * - Value / Flag: a measurement always with its unit, and an abnormal one said in words with an icon, not colour alone.
  */
 import { ageInYears, formatDate } from '@hid/ui/display'
-import type { ComponentProps, ReactNode, Ref } from 'react'
+import { useId, type ComponentProps, type ReactNode, type Ref } from 'react'
 import { ArrowDown, ArrowUp, CircleAlert, RotateCcw, TriangleAlert } from 'lucide-react'
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, cx, type BackAction, type Icon, type Tone } from './ui'
 import { Modal } from './interactive'
@@ -107,14 +107,15 @@ export function ConfirmSheet({ open, onClose, title, subject, effect, undo, conf
   /** Another word than "Cancel", where what is confirmed is itself to cancel something. */
   closeLabel?: string; destructive?: boolean; busy?: boolean; onConfirm: () => void; children?: ReactNode
 }) {
-  return <Modal open={open} onClose={() => { if (!busy) onClose() }} title={title} size="sm"
+  const id = useId()
+  return <Modal open={open} onClose={() => { if (!busy) onClose() }} title={title} size="sm" describedBy={`${id}-subject ${id}-effect ${id}-undo`}
     footer={<><Button onClick={onClose} disabled={busy}>{closeLabel}</Button>
       <Button variant={destructive ? 'destructive' : 'primary'} loading={busy} disabled={busy} onClick={onConfirm}>{confirmLabel}</Button></>}>
     <div className="flex flex-col gap-4">
-      {subject}
-      <p className="m-0 text-body text-ink">{effect}</p>
+      {subject ? <div id={`${id}-subject`}>{subject}</div> : null}
+      <p id={`${id}-effect`} className="m-0 text-body text-ink">{effect}</p>
       {children}
-      {undo ? <p className="m-0 text-caption text-ink-3">{undo}</p> : null}
+      {undo ? <p id={`${id}-undo`} className="m-0 text-caption text-ink-3">{undo}</p> : null}
     </div>
   </Modal>
 }
