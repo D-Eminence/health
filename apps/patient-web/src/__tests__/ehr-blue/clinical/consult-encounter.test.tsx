@@ -1438,6 +1438,25 @@ describe('Consultation record: diagnoses', () => {
       { expectedRowVersion: 1, changeReason: 'Smear positive', verificationStatus: 'confirmed' })
   })
 
+  it('says a saved diagnosis in its card, in a line that was there, and takes the focus to the card’s title (walk, 41)', async () => {
+    await openEncounter()
+    const diagnoses = within(card('Diagnoses'))
+    const title = () => within(screen.getByRole('heading', { level: 2, name: 'Diagnoses' })).getByText('Diagnoses')
+    const line = diagnoses.getAllByRole('status')[0]!
+    expect(line.textContent).toBe('')
+    fireEvent.click(diagnoses.getByRole('button', { name: 'Change this diagnosis' }))
+    const row = within(diagnoses.getByText('Malaria (fictional)').closest('li') as HTMLElement)
+    fireEvent.change(row.getByLabelText(labelled('Verification')), { target: { value: 'confirmed' } })
+    fireEvent.change(row.getByLabelText(labelled('Reason for change')), { target: { value: 'Smear positive' } })
+    const update = row.getByRole('button', { name: 'Update diagnosis' })
+    act(() => update.focus())
+    fireEvent.click(update)
+    await waitFor(() => expect(line.textContent).toBe('Diagnosis updated.'))
+    // Once: not at the top of the page too.
+    expect(screen.getAllByText('Diagnosis updated.')).toHaveLength(1)
+    expect(document.activeElement).toBe(title())
+  })
+
   it('says when there are none, in today’s words', async () => {
     records.diagnoses = []
     await openEncounter()

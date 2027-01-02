@@ -9,7 +9,7 @@ import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../../departments/parts/access'
 import { DeptNotice } from '../../departments/parts/DeptNotice'
 import { DeptPage, DeptSection, DeptUnavailable } from '../../departments/parts/DeptPage'
-import { birthDateText } from '../../departments/parts/format'
+import { birthDateText, countText } from '../../departments/parts/format'
 import { bornText, healthIdEnding, lagosToday, sexText } from '../../departments/waiting/waitingRules'
 import { routeStatus } from '../consult/orders/Routing'
 import { routeToSay } from '../../../staff/orderRoutes'
@@ -66,6 +66,9 @@ type Problem = { readonly text: string; readonly retry: boolean }
 const cancelled = (caught: unknown) => isHidApiError(caught) && caught.code === 'REQUEST_CANCELLED'
 const isCursorRefusal = (caught: unknown) => isHidApiError(caught) && caught.code === 'INVALID_CURSOR'
 
+const LOOK_BACK_ID = 'my-orders-look-back'
+const orderHeading = (index: number) => `my-order-${index}`
+
 function MyOrdersDesk({ facilityId, facilityName, lab, prescriptions }: {
   readonly facilityId: string; readonly facilityName: string; readonly lab: boolean; readonly prescriptions: boolean
 }) {
@@ -77,6 +80,8 @@ function MyOrdersDesk({ facilityId, facilityName, lab, prescriptions }: {
   const [problem, setProblem] = useState<Problem | null>(null)
   const [moreProblem, setMoreProblem] = useState('')
   const [notice, setNotice] = useState('')
+  /** How many orders were shown before "Load more" added some. */
+  const [before, setBefore] = useState(0)
   const [lookBack, setLookBack] = useState<{ readonly value: string; readonly problem: string } | null>(null)
   const sequence = useRef(0)
   /** The day of the last list the backend answered (null for its 90 days), to go back to when a later day is refused. */
@@ -89,7 +94,7 @@ function MyOrdersDesk({ facilityId, facilityName, lab, prescriptions }: {
    */
   const loadFirst = useCallback(async (wanted: Filters, { restarted = false, keep = false }: { restarted?: boolean; keep?: boolean } = {}) => {
     const run = ++sequence.current
-    setLoading('first'); setProblem(null); setMoreProblem('')
+    setLoading('first'); setProblem(null); setMoreProblem(''); setBefore(0)
     if (!keep) setList(null)
     if (!restarted) setNotice('')
     try {
@@ -138,6 +143,9 @@ function MyOrdersDesk({ facilityId, facilityName, lab, prescriptions }: {
         items: [...previous.items, ...page.items.filter(item => !previous.items.some(shown => shown.kind === item.kind && shown.orderId === item.orderId))],
       } : page)
       setLoading(null)
+      // On to the first one added; the button goes after the last page.
+      setBefore(list.items.length)
+      focus([orderHeading(list.items.length), 'my-orders-title'])
     } catch (caught) {
       if (run !== sequence.current || cancelled(caught)) return
       setLoading(null)
@@ -162,6 +170,7 @@ function MyOrdersDesk({ facilityId, facilityName, lab, prescriptions }: {
     if (said) { setLookBack({ ...lookBack, problem: said }); focus('my-orders-since'); return }
     setLookBack(null)
     change({ since: lookBack.value })
+    focus(LOOK_BACK_ID)
   }
 
   const today = lagosToday()
@@ -186,7 +195,7 @@ function MyOrdersDesk({ facilityId, facilityName, lab, prescriptions }: {
         <div className="hid-ehr-mine-coverage">
           <p className="hid-ehr-mine-muted">{coverageText(filters.openOnly, filters.since, list?.since ?? '')}</p>
           {filters.openOnly ? null : lookBack ? null : (
-            <EhrButton size="sm" variant="secondary" onClick={() => { setLookBack({ value: filters.since ?? '', problem: '' }); focus('my-orders-since') }}>
+            <EhrButton size="sm" variant="secondary" id={LOOK_BACK_ID} onClick={() => { setLookBack({ value: filters.since ?? '', problem: '' }); focus('my-orders-since') }}>
               Look further back
             </EhrButton>
           )}
@@ -199,7 +208,7 @@ function MyOrdersDesk({ facilityId, facilityName, lab, prescriptions }: {
                 onChange={event => setLookBack({ value: event.target.value, problem: '' })} />
             </EhrField>
             <div className="hid-ehr-dept-form-actions">
-              <EhrButton type="button" variant="quiet" onClick={() => setLookBack(null)}>Cancel</EhrButton>
+              <EhrButton type="button" variant="quiet" onClick={() => { setLookBack(null); focus(LOOK_BACK_ID) }}>Cancel</EhrButton>
               <EhrButton type="submit">Show orders</EhrButton>
             </div>
           </form>
@@ -213,7 +222,10 @@ function MyOrdersDesk({ facilityId, facilityName, lab, prescriptions }: {
           </DeptNotice>
         ) : null}
         {loading === 'first' && list === null ? <p className="hid-ehr-state-message" role="status">Loading your orders…</p> : null}
-        {list !== null && items.length === 0 && !list.nextCursor ? <EhrEmptyState title={empty.title} message={empty.message} /> : null}
+        {/* Both always there, so that what a read gives is said. */}
+        <div role="status">{list !== null && items.length === 0 && !list.nextCursor ? <EhrEmptyState title={empty.title} message={empty.message} /> : null}</div>
+        <p role="status" className="hid-ehr-sr-only">{items.length === 0 || loading === 'first' || problem ? '' : before > 0 && items.length > before ? `${items.length - before} more, ${items.length} shown.`
+          : `${countText(items.length, 'order')} shown.`}</p>
         {hidden ? <p className="hid-ehr-mine-hidden">{hidden}</p> : null}
 
         {items.length > 0 ? (
@@ -242,7 +254,7 @@ function OrderCard({ order, index, laboratory }: { readonly order: MyOrder; read
   const { activePatient } = useStaff()
   const openPatient = activePatient?.purpose === 'direct-care' ? activePatient.lookup.patient.patientId : null
   // By its place in the list: the order's and patient's ids stay out of the page's markup.
-  const headingId = `my-order-${index}`
+  const headingId = orderHeading(index)
   const name = patientName(order)
   const what = orderWord(order.kind)
   const progress = progressWords(order, undefined, laboratory)
@@ -256,7 +268,7 @@ function OrderCard({ order, index, laboratory }: { readonly order: MyOrder; read
     <li className="hid-ehr-mine-card" aria-labelledby={headingId}>
       <div className="hid-ehr-mine-main">
         <p className="hid-ehr-mine-kind">{kindWord(order.kind)}</p>
-        <h3 id={headingId} className="hid-ehr-mine-name">{orderName(order)}</h3>
+        <h3 id={headingId} tabIndex={-1} className="hid-ehr-mine-name">{orderName(order)}</h3>
         <div className="hid-ehr-mine-badges">
           <EhrBadge tone={STATUS_TONES[order.status] ?? 'neutral'}>{statusText(order)}</EhrBadge>
           {priority ? <EhrBadge tone={order.priority === 'routine' ? 'neutral' : 'caution'}>{priority}</EhrBadge> : null}

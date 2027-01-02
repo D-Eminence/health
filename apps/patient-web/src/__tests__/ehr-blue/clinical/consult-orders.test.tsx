@@ -5006,12 +5006,21 @@ describe('Live, View released results: a released result as classic’s Revision
     expect(text).toContain('Entered 11 Nov 2026, 13:31 · verified')
   })
 
-  it.each([['abnormal', 'abnormal'], ['high', 'high'], ['low', 'low'], ['critical_candidate', 'critical candidate'], ['normal', 'normal'], ['unknown', 'unknown']])(
+  it.each([['abnormal', 'abnormal'], ['high', 'high'], ['low', 'low'], ['critical_candidate', 'Possibly critical'], ['normal', 'normal'], ['unknown', 'unknown']])(
     'writes the %s flag after the value in Lab’s words, as classic’s line (labRevisions.tsx:47)', async (flag, words) => {
       await view(released(revision(flag)))
       const value = screen.getByText(`Plasmodium falciparum seen (++) · ${words}`)
       expect(value.querySelector('svg')).toBeNull()
     })
+
+  it.each([
+    ['one', () => released(revision('normal')), '1 released result for Malaria parasites, blood film.'],
+    ['one that may be critical', () => released(revision('critical_candidate')), '1 released result for Malaria parasites, blood film. Possibly critical.'],
+    ['several', () => released(revision('normal'), revision('critical_candidate'), revision('high')), '3 released results for Malaria parasites, blood film. Possibly critical: 1.'],
+  ])('says what came once the results are read: %s (walk, 46)', async (_what, answer, words) => {
+    await view(answer())
+    await waitFor(() => expect(screen.getAllByRole('status').map(line => line.textContent)).toContain(words))
+  })
 
   it('says a revision was checked by the same scientist who entered it, with their reason where Lab sends one (owner decision 33.3)', async () => {
     await view(released(
@@ -5491,7 +5500,7 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
     const TAKEN_BACK = labAnswer({ status: 'entered_in_error', verificationStatus: 'entered_in_error', currentReleasedVersion: null, revisions: [],
       withdrawal: { at: AT_1040, reason: 'other_person', releasedAt: AT_1040, wasCritical: true } })
     const CRITICAL_GONE = 'A critical result was withdrawn: it was not this patient’s. Look again at anything done because of it.'
-    const VALUE = /7\.1|g\/dL|critical candidate/
+    const VALUE = /7\.1|g\/dL|possibly critical/i
     const BELOW = 'Read when and why below, under “Released results”.'
     /** The notice above both cards, which a phone shows first: its lines, or null. */
     const notice = () => {
