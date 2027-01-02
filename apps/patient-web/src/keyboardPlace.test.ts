@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isLent, keepKeyboardPlace } from './keyboardPlace'
-import { focusLost } from './pageFocus'
+import { focusLost, waitingHere } from './pageFocus'
 
 /** jsdom lays nothing out: here everything is shown that is in the page, and stands on the screen unless a test says otherwise. */
 const at = (id: string) => document.getElementById(id)!
@@ -407,6 +407,16 @@ it('leaves the keyboard alone where the person clicked beside everything', async
   page('<h1 id="h1">Home</h1><button id="a">A</button>'); at('a').focus(); at('a').blur()
   at('page').insertAdjacentHTML('beforeend', '<p>New</p>'); await settled()
   expect(has()).toBe('nothing')
+})
+
+it('tells a page whether somebody still waits where they pressed, or has gone on', async () => {
+  page('<h1 id="h1">Orders</h1><button id="more">Load more</button><input id="search">')
+  press('more'); const here = waitingHere(); expect(here()).toBe(true)
+  at('search').focus(); expect(here()).toBe(false)
+  at('search').blur(); expect(here()).toBe(true)
+  press('more'); const gone = waitingHere(); at('more').remove(); await settled()
+  expect([has(), gone()]).toEqual(['h1', true])
+  key('Tab'); expect(gone()).toBe(false)
 })
 
 it('moves no screen for somebody with a mouse or a finger', async () => {

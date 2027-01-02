@@ -80,7 +80,7 @@ export const ABOUT_PAGE = {
   paragraphs: [
     'Healthcare information is usually organised around the institution that holds it. A patient seen at three facilities becomes three records, and the clinician in front of them sees only the part their own system holds.',
     'Health ID inverts that. The identity belongs to the patient, and facilities work against it. Registration, clinical records, investigations, prescriptions and outreach registration all contribute to one connected history.',
-    'We work with hospitals, clinics, diagnostic centres, pharmacies and public health programmes. Facilities with existing software keep it and connect through Health ID API; facilities on paper start with Health ID Migrate.',
+    'We work with hospitals, clinics, diagnostic centres, pharmacies and public health programmes. Facilities with existing software will be able to keep it and connect through Health ID API, which is coming soon; facilities on paper start with Health ID Migrate.',
   ],
   principles: [
     { title: 'Identity is separate from access', body: 'A Health ID identifies a patient. It does not, by itself, open their medical history.' },
@@ -114,7 +114,7 @@ export const DOCUMENTATION_PAGE = {
     },
     {
       title: 'Integration reference',
-      body: 'Facilities and vendors integrating through Health ID API receive the interface reference as part of the integration.',
+      body: 'Health ID API is coming soon. Facilities and vendors can request access, and receive the interface reference when they can connect.',
     },
   ],
   cta: 'Ask about documentation',

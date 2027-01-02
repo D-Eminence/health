@@ -581,6 +581,21 @@ describe('Ask the patient for access (once New external record access)', () => {
     expect(await screen.findByText(SENT)).toBeTruthy()
   })
 
+  // The side drawer asks before it closes with something typed in it (frame/typedIn.tsx).
+  it('says that what stands in the form isn’t lost any more, once it is sent and not before', async () => {
+    const kept = vi.fn(); document.addEventListener('hid:form-kept', kept)
+    api.requestAccess.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(request())
+    open('/new')
+    fireEvent.change(screen.getByLabelText(labelled('Health ID')), { target: { value: 'hid-zdemaaa2' } })
+    fireEvent.change(screen.getByLabelText(REASON), { target: { value: 'Follow-up consultation' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: SEND })) })
+    expect(kept).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: SEND })) })
+    expect(await screen.findByText(SENT)).toBeTruthy()
+    expect(kept).toHaveBeenCalledTimes(1)
+    document.removeEventListener('hid:form-kept', kept)
+  })
+
   it('says in today’s words that the role can’t send access requests, naming no permission, and offers no submit', () => {
     staff.permissions = ['identity.patient.read']
     open('/new')

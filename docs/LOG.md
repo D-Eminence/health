@@ -4857,6 +4857,48 @@ coordinator's points on health#460.
 - **Order:** any. Real facilities see none of it.
 - **Code:** `laboratory/WrongPerson.tsx`, `WithdrawResult.tsx`, `NeedsDoctor.tsx`. **Tests:** `WrongPerson.test.tsx`, `NeedsDoctor.test.tsx`, `LabWithdraw.test.tsx`.
 
+## 2027-01-02: the API page says "Request access"
+
+- **The Health ID API isn't open yet,** so the website no longer says that software can connect today: "Coming soon" stands wherever the API is named, and its
+  page, the navigation there and its price ask for "Request access" (owner's decision).
+- **"Request access" opens the same request form** with the API chosen and its own words. It promises no demo.
+- **When the API opens:** put the words back in `apps/public-web/content/` and `API_REQUEST_CTA` in `content/site.ts`.
+- **Code:** `apps/public-web`: `content/*`, `app/products/[slug]/page.tsx`, `DemoDialog.tsx`, `SiteNav.tsx`, `Pricing.tsx`. **Tests:** `DemoDialog.test.tsx`,
+  `OutreachSignUpAction.test.tsx`, `Pricing.test.tsx`.
+
+## 2027-01-02: a child's vital signs are marked by limits for their age
+
+- **High, Low and Critical go by the patient's age when the reading was taken,** from birth to the 18th birthday: breathing, pulse, blood pressure,
+  temperature and SpO₂. The clinical lead agreed to the chart. Until now only the temperature and SpO₂ were marked for a child, at an adult's limits.
+- **What staff will notice most:** a child's temperature is High from 37.5 °C and Low below 36.0 °C. It was 38.0 and 35.5 °C.
+- **The page says it:** "High, Low and Critical go by limits for a child's age, not an adult's. Low diastolic pressure isn't marked, nor high blood pressure
+  under 1 year, and the BMI isn't worked out." Help and the page's guide say that the marks go by the age, and that the page says which values of a child have none.
+- **An estimated age under 2 years** is too rough for these limits: only temperature (38.0 and 35.5 °C) and SpO₂ are marked, and the page says so.
+  Its years are counted by the calendar, as before: someone put down as 1 is 2 from January on.
+- **No date of birth:** the sentence no longer says that the temperature's marks hold for a child too, as a child's limits are others now. SpO₂'s are the same.
+- **A reading timed before the date of birth,** as from a computer whose clock is a day behind, goes by today's age and has its marks.
+- **Unchanged:** an adult's marks, and those of a patient whose age isn't known. Nothing that is saved changes: the marks are worked out as the page is shown.
+  Outreach health checks have their own limits, which stay.
+- **Every limit was compared with the signed chart by a script,** for each measure and each month of age: all equal.
+- **Code:** `triage/childRanges.ts` (`CHILD_RANGES_SIGNED`; null switches it off again). **Tests:** `vital-ranges.test.ts`, `vital-ranges-by-age.test.tsx`,
+  `triage.test.tsx`, `consult-vitals.test.tsx`, `chart-summary.test.tsx`, `HelpPage.test.tsx`.
+- **Order:** any.
+
+## 2027-01-02: a side drawer with something typed in it asks before it closes
+
+- **One press of Escape closed the drawer and took a whole consultation note away.** Now the drawer asks "Close without saving?", with "Keep writing" and
+  "Close without saving": on Escape, Close, a press beside it, the browser's Back and a link in it. Each answer is for that time alone.
+- **It closes at once as before** with nothing typed, after a save or once an access request is sent, when what was typed was taken out again, and where the
+  drawer only finds a patient. A word added by a button, a tick, an item chosen for stock or a paper prescription and a date typed in part (where the browser
+  tells of it) count as typed; a search box doesn't.
+- **While it is being saved or sent** it asks too, also where nothing was typed: it may still go through, so check before doing it again. Once the answer is
+  there, the question goes by itself. What is typed while a request is being sent still counts afterwards.
+- **Not in it:** the same forms opened as a page of their own (by their address or after a refresh) don't ask yet when they are left, and a refresh or a closed
+  tab doesn't ask either. Nor does what is typed while a form is being saved that closes once it is saved, or the buttons inside a record that put one form in the place of another.
+- **Code:** `ehr-blue/frame/typedIn.tsx` (new), `routeDrawer.tsx`, `departments/parts/askBeforeLeaving.ts`, `RequestAccess.tsx`, `ReceiveStock.tsx`,
+  `PaperPrescription.tsx`. **Tests:** `frame/DrawerAsksFirst.test.tsx` (new), `consent.test.tsx`, `PharmacyCounterBilling.test.tsx`.
+- **Order:** any. Nothing is sent or kept that wasn't before.
+
 ## 2027-01-02: the whole site by keyboard and by ear, part 1: what every page shares
 
 A walk through the site as somebody who can't use a mouse or can't see the screen: sign-up, sign-in, the card, sharing, booking, the front desk, the
