@@ -4884,6 +4884,21 @@ coordinator's points on health#460.
   `triage.test.tsx`, `consult-vitals.test.tsx`, `chart-summary.test.tsx`, `HelpPage.test.tsx`.
 - **Order:** any.
 
+## 2027-01-02: a side drawer with something typed in it asks before it closes
+
+- **One press of Escape closed the drawer and took a whole consultation note away.** Now the drawer asks "Close without saving?", with "Keep writing" and
+  "Close without saving": on Escape, Close, a press beside it, the browser's Back and a link in it. Each answer is for that time alone.
+- **It closes at once as before** with nothing typed, after a save or once an access request is sent, when what was typed was taken out again, and where the
+  drawer only finds a patient. A word added by a button, a tick, an item chosen for stock or a paper prescription and a date typed in part (where the browser
+  tells of it) count as typed; a search box doesn't.
+- **While it is being saved or sent** it asks too, also where nothing was typed: it may still go through, so check before doing it again. Once the answer is
+  there, the question goes by itself. What is typed while a request is being sent still counts afterwards.
+- **Not in it:** the same forms opened as a page of their own (by their address or after a refresh) don't ask yet when they are left, and a refresh or a closed
+  tab doesn't ask either. Nor does what is typed while a form is being saved that closes once it is saved, or the buttons inside a record that put one form in the place of another.
+- **Code:** `ehr-blue/frame/typedIn.tsx` (new), `routeDrawer.tsx`, `departments/parts/askBeforeLeaving.ts`, `RequestAccess.tsx`, `ReceiveStock.tsx`,
+  `PaperPrescription.tsx`. **Tests:** `frame/DrawerAsksFirst.test.tsx` (new), `consent.test.tsx`, `PharmacyCounterBilling.test.tsx`.
+- **Order:** any. Nothing is sent or kept that wasn't before.
+
 ## 2027-01-02: the staff's record chat can cite an allergy saved in the chart
 
 - The page refused an answer that cites a kind of record it doesn't know. It now takes the kind `allergy` and writes "Allergy in the chart" beside it. A kind
