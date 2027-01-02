@@ -4974,3 +4974,10 @@ From the same walk as parts 1 and 2. What was wrong on single pages:
   `EmergencySearch`, `Appointments`, `AppointmentDetail`, `NewAppointment`, `WaitingList`, `InPersonCheck`, `BlueFrame`, `BlueSignIn`, `pausedWords.ts` (new). **Tests:**
   beside each.
 - **Order:** any. Nothing is sent or kept that wasn't before.
+
+## 2027-01-02: the staff record chat says the allergies come with every answer
+
+- hid-system#515 is live: the server now writes the allergies saved in the chart under every answer of the staff record chat, and says so itself where the list is
+  empty. Under "Which records can I ask about?" the longer sentence of 1 January is shortened to "Every answer ends with the allergies saved in the chart."
+- **Code:** `routes/StagingChat.tsx`. **Tests:** `StagingChat`.
+- **Order:** after hid-system#515, which is live. Before it the sentence would say more than the answers held. Nothing else changes.
