@@ -203,7 +203,7 @@ export function IncomingOrders({ service, facilityId, facilityName, membershipId
         shows one patient’s orders: press Refresh incoming, or Show all.</p>}
     </form>
     <div role="status">{notice && <p className="staff-success">{notice}</p>}{loading && !answer && <p className="staff-muted">Loading incoming orders…</p>}</div>
-    {ended && <WrongPatientEnded id={`${service}-wrong-patient-ended`} ending={ended} onClose={() => { setEnded(null); focus(titleId, true) }} />}
+    {ended && <WrongPatientEnded id={`${service}-wrong-patient-ended`} ending={ended} onClose={() => setEnded(null)} />}
     {accepted && <AcceptedPanel key={accepted.result.route.id} service={service} facilityId={facilityId} title={accepted.title}
       reference={accepted.reference} ordering={accepted.ordering} acceptedWith={accepted.acceptedWith} result={accepted.result}
       cannotCompleteBeside={cannotCompleteBeside} onClose={() => { setAccepted(null); focus(titleId, true) }} onChanged={onAccepted}
