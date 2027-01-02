@@ -19,7 +19,7 @@ export const ButtonR = Button as (props: ComponentProps<typeof Button> & { ref?:
 
 /** A short line of help under a heading or a form. */
 export function Hint({ id, children, className }: { id?: string; children: ReactNode; className?: string }) {
-  return <p id={id} className={cx('m-0 text-[13px] text-ink-3', className)}>{children}</p>
+  return <p id={id} className={cx('m-0 text-[0.8125rem] text-ink-3', className)}>{children}</p>
 }
 
 /** What went wrong, said where it happened. An alert only where focus could not move to it (`alert`). */

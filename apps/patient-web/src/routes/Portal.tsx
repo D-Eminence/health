@@ -197,7 +197,7 @@ function ImportedHealthCard({ profile }: { profile: ImportedHealthProfile }) {
   return <ProfileSection id="hid1-health-details" title="From your old Health ID account" state="Read only">
     <Hint>{profile.updatedAt ? `Last updated ${date(profile.updatedAt)}. ` : ''}{SAY.readOnly}</Hint>
     <dl className="m-0 divide-y divide-line">{IMPORTED_HEALTH_FIELDS.filter(field => profile.content[field]).map(field =>
-      <div key={field} className="py-3"><dt className="text-[13px] text-ink-3">{HEALTH_LABELS[field]}</dt>
+      <div key={field} className="py-3"><dt className="text-[0.8125rem] text-ink-3">{HEALTH_LABELS[field]}</dt>
         <dd className="m-0 mt-0.5 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{profile.content[field]}</dd></div>)}</dl>
   </ProfileSection>
 }
@@ -274,7 +274,7 @@ export function ProfilePage() {
               {/* In words, and one wording for every detail not there. */}
               {([['Full name', shown.fullName], ['Date of birth', shown.dateOfBirth ? date(shown.dateOfBirth) : 'Not given'], ['Gender', genderLabel(shown.gender)],
                 ['State', shown.state || 'Not given'], ['Country', countryLabel(shown.country)]] as const).map(([term, value]) =>
-                <div key={term} className={term === 'Full name' ? 'col-span-2' : undefined}><dt className="text-[13px] text-ink-3">{term}</dt>
+                <div key={term} className={term === 'Full name' ? 'col-span-2' : undefined}><dt className="text-[0.8125rem] text-ink-3">{term}</dt>
                   <dd className="m-0 mt-0.5 text-sm font-medium [overflow-wrap:anywhere] text-ink">{value}</dd></div>)}
             </dl>
             <ContactDetails profile={shown} onChanged={profile.reload} />
@@ -353,7 +353,7 @@ function Truncated({ data, section }: { data: PatientRecords; section: RecordSec
   const sent = (data[section] as unknown[] | undefined)?.length ?? 0
   const cut = data.truncated?.[section] ?? (data.truncated === undefined && Number.isInteger(limit) && limit > 0 && sent >= limit)
   if (cut !== true) return null
-  return <p className="m-0 text-[13px] text-ink-3">{limit
+  return <p className="m-0 text-[0.8125rem] text-ink-3">{limit
     ? `Showing your ${limit} most recent ${SECTION_NAMES[section]}; older ones are not shown.`
     : `Showing only your most recent ${SECTION_NAMES[section]}; older ones are not shown.`}</p>
 }
@@ -417,8 +417,8 @@ function RecordRow({ record, onOpen }: { record: OpenRecord; onOpen: (record: Op
     className="flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-5 py-3.5 text-left font-[inherit] hover:bg-subtle">
     <span className="min-w-0 flex-1">
       <span className="block text-sm font-medium [overflow-wrap:anywhere] text-ink">{record.title}</span>
-      {record.meta && <span className="mt-0.5 block text-[13px] [overflow-wrap:anywhere] text-ink-3">{record.meta}</span>}
-      {record.detail && <span className="mt-1.5 line-clamp-2 block text-[13px] leading-relaxed [overflow-wrap:anywhere] text-ink-2">{record.detail}</span>}
+      {record.meta && <span className="mt-0.5 block text-[0.8125rem] [overflow-wrap:anywhere] text-ink-3">{record.meta}</span>}
+      {record.detail && <span className="mt-1.5 line-clamp-2 block text-[0.8125rem] leading-relaxed [overflow-wrap:anywhere] text-ink-2">{record.detail}</span>}
       {/* The day is in the heading above; said in the name too, so two alike can be told apart (RN-17). */}
       {record.when && <ItemName>, {date(record.when)}</ItemName>}
     </span>
@@ -438,8 +438,8 @@ function SectionCard<S extends RecordSection>({ data, section, none, query, row,
   return <Card id={`records-${section}`}>
     <CardHeader as="h2" title={ui.title} icon={ui.icon} iconTone="brand"
       description={query.trim() && all.length > 0 ? `${shown.length} of ${all.length} match` : undefined} />
-    {all.length === 0 ? <p className="m-0 px-5 pb-5 text-[13px] text-ink-3">{emptyText(data, section, none)}</p>
-      : shown.length === 0 ? (quietNoMatch ? null : <p className="m-0 px-5 pb-5 text-[13px] text-ink-3">None match your search.</p>)
+    {all.length === 0 ? <p className="m-0 px-5 pb-5 text-[0.8125rem] text-ink-3">{emptyText(data, section, none)}</p>
+      : shown.length === 0 ? (quietNoMatch ? null : <p className="m-0 px-5 pb-5 text-[0.8125rem] text-ink-3">None match your search.</p>)
       : groupByDay(shown, DATED[section]).map(group => <div key={group.day ?? 'undated'} className="border-t border-line">
         <h3 className="m-0 bg-subtle px-5 py-2 text-overline text-ink-3">{group.label}</h3>
         <ul className="m-0 list-none divide-y divide-line p-0">{group.items.map(row)}</ul></div>)}
@@ -496,7 +496,7 @@ function OwnNotes({ id, title, notes }: { id: string; title: string; notes: stri
   const start = notesStart(notes)
   const textId = `own-record-notes-${id}`
   return <div className="flex flex-col items-start gap-1">
-    <p id={textId} className="m-0 whitespace-pre-wrap text-[13px] leading-relaxed [overflow-wrap:anywhere] text-ink-2">{start && !open ? start : notes}</p>
+    <p id={textId} className="m-0 whitespace-pre-wrap text-[0.8125rem] leading-relaxed [overflow-wrap:anywhere] text-ink-2">{start && !open ? start : notes}</p>
     {start && <Button size="sm" variant="ghost" aria-expanded={open} aria-controls={textId} onClick={() => setOpen(value => !value)}>
       {open ? 'Show less' : 'Show all'} <ItemName>notes for {title}</ItemName></Button>}
   </div>
@@ -588,7 +588,7 @@ function OwnRecords({ entries, matches, searching, shown, loading, reload, pageH
         return <li key={entry.id} className="flex flex-col gap-3 px-5 py-4">
           <div className="min-w-0">
             <h3 className="m-0 text-sm font-medium [overflow-wrap:anywhere] text-ink">{entry.title}</h3>
-            <p className="m-0 mt-0.5 text-[13px] [overflow-wrap:anywhere] text-ink-3">{[OWN_KINDS[entry.kind], entry.facilityName, day].filter(Boolean).join(' · ')}</p>
+            <p className="m-0 mt-0.5 text-[0.8125rem] [overflow-wrap:anywhere] text-ink-3">{[OWN_KINDS[entry.kind], entry.facilityName, day].filter(Boolean).join(' · ')}</p>
           </div>
           {entry.notes && <OwnNotes id={entry.id} title={entry.title} notes={entry.notes} />}
           {entry.documents.length > 0 && <ul aria-label={`Photos and files for ${entry.title}`} className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -597,8 +597,8 @@ function OwnRecords({ entries, matches, searching, shown, loading, reload, pageH
               const FileIcon = file.mediaType === 'application/pdf' ? FileText : FileImage
               return <li key={file.id} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg bg-subtle px-3 py-2">
                 <FileIcon className="size-4 shrink-0 text-ink-3" aria-hidden />
-                <span className="min-w-0 text-[13px] font-medium [overflow-wrap:anywhere] text-ink">{file.fileName}</span>
-                <span className="text-[12px] text-ink-3">{[fileTypeLabel(file.mediaType), bytes(file.sizeBytes)].filter(Boolean).join(' · ')}</span>
+                <span className="min-w-0 text-[0.8125rem] font-medium [overflow-wrap:anywhere] text-ink">{file.fileName}</span>
+                <span className="text-[0.75rem] text-ink-3">{[fileTypeLabel(file.mediaType), bytes(file.sizeBytes)].filter(Boolean).join(' · ')}</span>
                 {scan && <Badge size="sm" tone={scan === FILE_NOT_ADDED ? 'warn' : 'neutral'}>{scan}</Badge>}
               </li>
             })}
@@ -702,7 +702,7 @@ export function RecordsPage() {
         <Input ref={searchField} type="search" icon={Search} autoComplete="off" maxLength={200} value={query} onChange={event => setQuery(event.target.value)}
           placeholder="Search by date, type or words" aria-label="Search your records" aria-describedby="record-search-status" />
         {/* Mounted with the field, so each new count is announced. */}
-        <p id="record-search-status" role="status" className="m-0 mt-1.5 text-[12px] text-ink-3 empty:hidden">{searching
+        <p id="record-search-status" role="status" className="m-0 mt-1.5 text-[0.75rem] text-ink-3 empty:hidden">{searching
           ? `${matched === 0 ? 'No records match' : matched === 1 ? '1 record matches' : `${matched} records match`} your search.` : ''}</p>
       </div>
       {sectionsShown().length > 1 && <FilterTabs label="Record type" value={tab} onChange={setTab}
@@ -731,7 +731,7 @@ export function RecordsPage() {
         action={searching ? <div className="flex flex-wrap gap-2">{elsewhere > 0 && <Button variant="primary" onClick={() => { setTab('all'); searchField.current?.focus() }}>Show all record types</Button>}
           <Button onClick={clearSearch}>Clear search</Button></div>
           : ownServed !== true ? undefined : <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add a record</Button>} />}
-      <p className="m-0 flex items-center gap-1.5 text-[12px] text-ink-3"><Lock className="size-3.5" aria-hidden />Only you can see this page. {SAY.everyViewRecorded}</p>
+      <p className="m-0 flex items-center gap-1.5 text-[0.75rem] text-ink-3"><Lock className="size-3.5" aria-hidden />Only you can see this page. {SAY.everyViewRecorded}</p>
     </>}
     <AddRecordDrawer open={adding} onClose={() => setAdding(false)} onSaved={() => void records.reload()} />
     {/* One record, in full, without losing the place in the list. */}
@@ -740,10 +740,10 @@ export function RecordsPage() {
       description={opened ? [SECTION_UI[opened.section].title.replace(/s$/, ''), opened.when ? date(opened.when) : null].filter(Boolean).join(' · ') : undefined}
       footer={<Button onClick={() => setOpened(null)}>Close</Button>}>
       {opened && <div className="flex flex-col gap-4">
-        {opened.meta && <p className="m-0 text-[13px] text-ink-2">{opened.meta}</p>}
+        {opened.meta && <p className="m-0 text-[0.8125rem] text-ink-2">{opened.meta}</p>}
         {opened.detail ? <p className={cx('m-0 rounded-xl bg-subtle px-4 py-3 text-sm leading-relaxed [overflow-wrap:anywhere] text-ink ring-1 ring-line', opened.multiline && 'whitespace-pre-wrap')}>{opened.detail}</p>
-          : <p className="m-0 text-[13px] text-ink-3">Nothing more was written for this record.</p>}
-        {opened.extra && <p className="m-0 text-[12px] text-ink-3">{opened.extra}</p>}
+          : <p className="m-0 text-[0.8125rem] text-ink-3">Nothing more was written for this record.</p>}
+        {opened.extra && <p className="m-0 text-[0.75rem] text-ink-3">{opened.extra}</p>}
       </div>}
     </Drawer>
   </div>
@@ -923,9 +923,9 @@ export function AccessPage() {
                 {/* The status is said once: the Review button while it waits, the badge after. Who asked (by name and role
                     where Identity sends them, hid-system 0128; else "A staff member"), what for and why. An Access PIN
                     request carries Identity's own words, not a reason anyone gave: it says the PIN instead. */}
-                <span className="block text-[13px] text-ink-2">{pin ? `${who} used your Access PIN to ${askedTo(item.scope)}` : pending ? `${who} wants to ${askedTo(item.scope)}${forHowLong(item.requestedDurationMinutes)}`
+                <span className="block text-[0.8125rem] text-ink-2">{pin ? `${who} used your Access PIN to ${askedTo(item.scope)}` : pending ? `${who} wants to ${askedTo(item.scope)}${forHowLong(item.requestedDurationMinutes)}`
                   : `${who} asked to ${askedTo(item.scope)}`} · {timeAgo(item.requestedAt)}</span>{' '}
-                {!pin && item.reason?.trim() && <span className="block line-clamp-2 text-[13px] [overflow-wrap:anywhere] text-ink-3">Reason given: “{item.reason.trim()}”</span>}
+                {!pin && item.reason?.trim() && <span className="block line-clamp-2 text-[0.8125rem] [overflow-wrap:anywhere] text-ink-3">Reason given: “{item.reason.trim()}”</span>}
               </span>{' '}
               {pending ? <span className={buttonClass({ variant: 'primary', size: 'sm', className: 'ml-auto' })}>Review</span>
                 : <Badge tone={statusTone(item.status)} size="sm">{patientAccessStatusLabel(item.status)}</Badge>}{' '}
@@ -950,8 +950,8 @@ export function AccessPage() {
           // One heading per facility, so the same facility is named once over its rows (hid-system lists each access).
           : groupByFacility(history.data.items).map(group => <div key={group.facility} className="border-t border-line">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 bg-subtle px-5 py-2">
-            <h3 className="m-0 text-[13px] font-semibold [overflow-wrap:anywhere] text-ink">{group.facility}</h3>
-            <p className="m-0 text-[12px] text-ink-3">{groupCounts(group)}</p>
+            <h3 className="m-0 text-[0.8125rem] font-semibold [overflow-wrap:anywhere] text-ink">{group.facility}</h3>
+            <p className="m-0 text-[0.75rem] text-ink-3">{groupCounts(group)}</p>
           </div>
           <ul className="m-0 list-none divide-y divide-line border-t border-line p-0">
           {/* On a phone the status and End access go under the words, which keep the row's width. */}
@@ -961,16 +961,16 @@ export function AccessPage() {
               {/* Under its facility's heading: the staff member, by name only where the list gives one (a share). */}
               <p className="m-0 text-sm font-semibold [overflow-wrap:anywhere] text-ink">{holder(item)}</p>
               {/* What they can do, when it runs (with the time), and the reason they gave: what tells rows apart. */}
-              <p className="m-0 mt-0.5 text-[13px] text-ink-2">{item.breakGlass ? WORDS.emergencyAccess : sharedAs(item) ?? (byAccessPin(item.reason) ? `${accessLevelLabel(item.scope)} · With your Access PIN` : accessLevelLabel(item.scope))}</p>
-              <p className="m-0 mt-0.5 text-[13px] text-ink-3">From <Nowrap>{dayAndTime(item.startsAt)}</Nowrap>{endedEarly(item) ? ' · ended before ' : ' until '}<Nowrap>{dayAndTime(item.expiresAt)}</Nowrap></p>
-              {theirReason(item) && <p className="m-0 mt-0.5 line-clamp-3 text-[13px] [overflow-wrap:anywhere] text-ink-3">Reason given: “{theirReason(item)}”</p>}
+              <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-2">{item.breakGlass ? WORDS.emergencyAccess : sharedAs(item) ?? (byAccessPin(item.reason) ? `${accessLevelLabel(item.scope)} · With your Access PIN` : accessLevelLabel(item.scope))}</p>
+              <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-3">From <Nowrap>{dayAndTime(item.startsAt)}</Nowrap>{endedEarly(item) ? ' · ended before ' : ' until '}<Nowrap>{dayAndTime(item.expiresAt)}</Nowrap></p>
+              {theirReason(item) && <p className="m-0 mt-0.5 line-clamp-3 text-[0.8125rem] [overflow-wrap:anywhere] text-ink-3">Reason given: “{theirReason(item)}”</p>}
               {item.breakGlass && (item.status === 'active'
-                ? <div className="mt-2 flex flex-col gap-1 text-[13px] text-ink-2">
+                ? <div className="mt-2 flex flex-col gap-1 text-[0.8125rem] text-ink-2">
                   <p className="m-0">Used in an emergency. It ends by itself on {dateTime(item.expiresAt)}, and you can’t end it here.</p>
                   <UnexpectedAccess />
                 </div>
-                : <p className="m-0 mt-2 text-[13px] text-ink-2">Used in an emergency. It ends by itself, and you can’t end it here.</p>)}
-              {item.status === 'active' && !item.breakGlass && item.patientRevocable === false && <div className="mt-2 flex flex-col gap-1 text-[13px] text-ink-2">
+                : <p className="m-0 mt-2 text-[0.8125rem] text-ink-2">Used in an emergency. It ends by itself, and you can’t end it here.</p>)}
+              {item.status === 'active' && !item.breakGlass && item.patientRevocable === false && <div className="mt-2 flex flex-col gap-1 text-[0.8125rem] text-ink-2">
                 <p className="m-0">Given by {item.facilityName}. It ends by itself on {date(item.expiresAt)}, and you can’t end it here.</p>
                 <UnexpectedAccess />
               </div>}
@@ -1004,17 +1004,17 @@ export function AccessPage() {
         {signInFor === open.accessRequestId && <Alert intent="error" size="sm">{SAY.signInAgain}
           <div className="mt-2"><SignInAgainButton back="/access" id={`sign-in-again-${open.accessRequestId}`} /></div></Alert>}
         {open.reason && !byAccessPin(open.reason) && <blockquote className="m-0 rounded-xl bg-subtle px-4 py-3 text-sm [overflow-wrap:anywhere] text-ink ring-1 ring-line">“{open.reason}”</blockquote>}
-        <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 text-[13px]">
+        <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 text-[0.8125rem]">
           {requesterKnown(open) && <div className="col-span-2"><dt className="text-ink-3">Asked by</dt><dd className="m-0 mt-0.5 font-medium [overflow-wrap:anywhere] text-ink">{requester(open)}</dd></div>}
           <div><dt className="text-ink-3">Access asked for</dt><dd className="m-0 mt-0.5 font-medium text-ink">{accessLevelLabel(open.scope)}</dd></div>
           <div><dt className="text-ink-3">For</dt><dd className="m-0 mt-0.5 font-medium text-ink">{forHowLong(open.requestedDurationMinutes).replace(/^ for /, '') || 'Not stated'}</dd></div>
           {open.status.toLowerCase() !== 'pending' && <div><dt className="text-ink-3">Status</dt><dd className="m-0 mt-0.5"><Badge tone={statusTone(open.status)} size="sm">{patientAccessStatusLabel(open.status)}</Badge></dd></div>}
         </dl>
-        {open.status.toLowerCase() === 'pending' && !denying && <p className="m-0 flex gap-2 text-[13px] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />{SAY.everyViewRecorded} You can end access at any time.</p>}
+        {open.status.toLowerCase() === 'pending' && !denying && <p className="m-0 flex gap-2 text-[0.8125rem] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />{SAY.everyViewRecorded} You can end access at any time.</p>}
         {/* The paper records rule (records processing, 0104): the OK also covers bringing in paper records while the
             access lasts; a records-processing request (hid-system #229) says what its own grant allows instead. Said only to an
             adult, as under-18s are refused paper records; not said while the age is unknown. */}
-        {open.status.toLowerCase() === 'pending' && !denying && adult && <p className="m-0 text-[13px] text-ink-3">{paperRecordsLineForRequest(open)}</p>}
+        {open.status.toLowerCase() === 'pending' && !denying && adult && <p className="m-0 text-[0.8125rem] text-ink-3">{paperRecordsLineForRequest(open)}</p>}
         {denying && <form id="deny-form" className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); confirmDenial(open.accessRequestId) }}>
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
             <legend className="mb-1 p-0 text-sm font-medium text-ink">Why are you saying no? <span className="font-normal text-ink-3">They see this.</span></legend>
@@ -1040,7 +1040,7 @@ export function AccessPage() {
       footer={ending && <><Button disabled={revokeBusy} onClick={() => { const id = revoking; setRevoking(null); setRevokeReason(''); if (id) focusAfter(byId(`revoke-${id}`)) }}>Cancel</Button>
         <Button variant="destructive" type="submit" form="revoke-form" loading={revokeBusy} disabled={revokeBusy || history.loading || revokeReason.trim().length < 3}>{WORDS.endAccess}</Button></>}>
       {ending && <div className="flex flex-col gap-5">
-        <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 text-[13px]">
+        <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 text-[0.8125rem]">
           <div><dt className="text-ink-3">Access</dt><dd className="m-0 mt-0.5 font-medium text-ink">{accessLevelLabel(ending.scope)}</dd></div>
           {purposeLabel(ending.purpose) && <div><dt className="text-ink-3">Purpose</dt><dd className="m-0 mt-0.5 font-medium text-ink">{purposeLabel(ending.purpose)}</dd></div>}
           {/* The same times and reason as its row, so the patient ends the access they chose. */}
@@ -1087,7 +1087,7 @@ function UnexpectedAccess() {
 function AccessHeading({ headingRef, icon: I, title, hint }: { headingRef: RefObject<HTMLHeadingElement | null>; icon: Icon; title: string; hint?: string }) {
   return <div className="flex items-center gap-3 px-5 py-4">
     <IconChip icon={I} tone="brand" />
-    <div className="min-w-0"><h2 ref={headingRef} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">{title}</h2>{hint && <p className="m-0 text-[13px] text-ink-3">{hint}</p>}</div>
+    <div className="min-w-0"><h2 ref={headingRef} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">{title}</h2>{hint && <p className="m-0 text-[0.8125rem] text-ink-3">{hint}</p>}</div>
   </div>
 }
 
@@ -1136,7 +1136,7 @@ export function NotificationsPage() {
             {!item.readAt && <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-brand-fill ring-2 ring-surface" aria-hidden />}</span>
           <div className="min-w-0 flex-[1_1_12rem]">
             <p className={cx('m-0 text-sm break-words text-ink', !item.readAt && 'font-semibold')}>{notificationTitle(item)}</p>
-            <p className="m-0 mt-0.5 text-[13px] text-ink-3">{[item.resourceType && NOTIFICATION_SUBJECTS[item.resourceType], timeAgo(item.createdAt)].filter(Boolean).join(' · ')}<span className="sr-only">{item.readAt ? ', read' : ', unread'}</span></p>
+            <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-3">{[item.resourceType && NOTIFICATION_SUBJECTS[item.resourceType], timeAgo(item.createdAt)].filter(Boolean).join(' · ')}<span className="sr-only">{item.readAt ? ', read' : ', unread'}</span></p>
           </div>
           {(() => {
             const action = notificationAction(item)
@@ -1150,7 +1150,7 @@ export function NotificationsPage() {
         </li>)}
       </ul>
         {/* The list holds the newest only (RN-11): Identity sends at most NOTIFICATIONS_LIMIT. */}
-        {items.length >= NOTIFICATIONS_LIMIT && <p className="m-0 border-t border-line px-4 py-3 text-[13px] text-ink-3 sm:px-5">
+        {items.length >= NOTIFICATIONS_LIMIT && <p className="m-0 border-t border-line px-4 py-3 text-[0.8125rem] text-ink-3 sm:px-5">
           Showing your {NOTIFICATIONS_LIMIT} most recent notifications. Older ones aren’t shown here.</p>}
       </Card>)}
     <p role="status" className="patient-visually-hidden">{said}</p>
@@ -1197,7 +1197,7 @@ function ImportedNotificationsCard() {
     action={<button ref={retryFocus.button} type="button" onClick={() => { setRetried(true); retryFocus.retry(first.reload) }} className={buttonClass({ size: 'sm' })}>
       <RotateCcw className="size-3.5" aria-hidden />Try again</button>}>{first.error}</Alert>
   if (first.error === null && items.length === 0) return retried && first.data !== null
-    ? <p ref={noneLine} tabIndex={-1} role="status" className="m-0 text-[13px] text-ink-3">No notifications from an old account.</p> : null
+    ? <p ref={noneLine} tabIndex={-1} role="status" className="m-0 text-[0.8125rem] text-ink-3">No notifications from an old account.</p> : null
   // A full page may have more after it.
   const more = !olderEnd && (older.length > 0 ? older.length % IMPORTED_NOTIFICATIONS_PAGE === 0
     : (first.data?.length ?? 0) === IMPORTED_NOTIFICATIONS_PAGE)
@@ -1245,8 +1245,8 @@ function ImportedNotificationsCard() {
       className={cx('flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-brand sm:px-5', !item.readAt && 'bg-brand-soft/40')}>
       <div className="min-w-0 flex-[1_1_12rem]">
         <p className={cx('m-0 text-sm [overflow-wrap:anywhere] text-ink', !item.readAt && 'font-semibold')}>{item.title || 'A notification from your old account'}</p>
-        {item.message && <p className="m-0 mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-2">{item.message}</p>}
-        <p className="m-0 mt-0.5 text-[13px] text-ink-3">{dateTime(item.createdAt)}<span className="sr-only">{item.readAt ? ', read' : ', unread'}</span></p>
+        {item.message && <p className="m-0 mt-1 text-[0.8125rem] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-2">{item.message}</p>}
+        <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-3">{dateTime(item.createdAt)}<span className="sr-only">{item.readAt ? ', read' : ', unread'}</span></p>
       </div>
       {!item.readAt && <Button id={`mark-imported-read-${item.id}`} size="sm" variant="ghost" className="ml-auto" {...busyProps(working === item.id)} onClick={() => void markRead(item.id)}>
         {working === item.id ? 'Marking…' : 'Mark as read'}<ItemName>: {item.title || 'a notification from your old account'}, {dateTime(item.createdAt)}</ItemName></Button>}
@@ -1338,7 +1338,7 @@ function AccessPinSettings({ profile, loading, onChanged }: {
   return <div id="access-pin" className="flex flex-col gap-3 border-t border-line pt-4">
     {/* The heading is the part's own child: a link to /profile#access-pin takes focus to it (sectionFocus.ts). */}
     <h3 ref={pinHeading} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Access PIN</h3>
-    <p className="m-0 flex flex-wrap items-center gap-2 text-[13px] text-ink-3" aria-busy={loading || undefined}>
+    <p className="m-0 flex flex-wrap items-center gap-2 text-[0.8125rem] text-ink-3" aria-busy={loading || undefined}>
       <Badge size="sm" tone={profile.accessPinConfigured ? 'success' : 'neutral'}>{profile.accessPinConfigured ? 'Set' : 'Not set'}</Badge>
       {/* The paper records part only to an adult (under-18s are refused paper records). */}
       {isAdult(profile.dateOfBirth) ? PIN_COVERS : PIN_ALLOWS}</p>

@@ -415,7 +415,7 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
         <fieldset className="m-0 border-0 p-0">
           <legend className="sr-only">Kind of record</legend>
           <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-tray p-1.5">
-            {KINDS.map(k => <label key={k.value} className={cx('flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl px-2 py-3 text-center text-[12px] font-medium ring-1 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand',
+            {KINDS.map(k => <label key={k.value} className={cx('flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl px-2 py-3 text-center text-[0.75rem] font-medium ring-1 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand',
               kind === k.value ? 'bg-surface text-brand-ink ring-brand shadow-[var(--shadow-xs)]' : 'bg-surface/60 text-ink-2 ring-transparent hover:bg-surface',
               locked && 'cursor-not-allowed', locked && kind !== k.value && 'opacity-60')}>
               <input type="radio" name="own-record-kind" value={k.value} checked={kind === k.value} disabled={locked} onChange={() => setKind(k.value)} className="sr-only" />
@@ -443,34 +443,34 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
         {filesOffered && <div id="own-record-photos" aria-busy={preparing || undefined}>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => camera.current?.click()} disabled={files.length >= MAX_FILES || busy || locked || preparing}
-              className="flex h-20 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface text-[13px] font-medium text-ink hover:border-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-50">
+              className="flex h-20 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface text-[0.8125rem] font-medium text-ink hover:border-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-50">
               <Camera className="size-5 text-brand" aria-hidden />Take a photo</button>
             <button ref={uploadButton} type="button" onClick={() => upload.current?.click()} disabled={files.length >= MAX_FILES || busy || locked || preparing}
-              className="flex h-20 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface text-[13px] font-medium text-ink hover:border-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-50">
+              className="flex h-20 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface text-[0.8125rem] font-medium text-ink hover:border-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-50">
               <Upload className="size-5 text-brand" aria-hidden />Upload a file</button>
           </div>
           <input ref={camera} type="file" accept={CAMERA_TYPES} capture="environment" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={e => { void add(e.target.files); e.target.value = '' }} />
           <input ref={upload} type="file" accept={UPLOAD_TYPES} multiple className="sr-only" tabIndex={-1} aria-hidden="true" onChange={e => { void add(e.target.files); e.target.value = '' }} />
-          <p className="m-0 mt-1.5 text-[12px] text-ink-3">Up to {MAX_FILES} photos (JPEG or PNG) or PDFs, 10 MB each, and {DAILY_FILES} a day. A photo of a result slip or prescription works well. Where a photo was taken and the camera’s details are removed before it’s sent.</p>
-          {problem && <p role="alert" className="m-0 mt-2 text-[13px] font-medium text-danger-ink">{problem}</p>}
+          <p className="m-0 mt-1.5 text-[0.75rem] text-ink-3">Up to {MAX_FILES} photos (JPEG or PNG) or PDFs, 10 MB each, and {DAILY_FILES} a day. A photo of a result slip or prescription works well. Where a photo was taken and the camera’s details are removed before it’s sent.</p>
+          {problem && <p role="alert" className="m-0 mt-2 text-[0.8125rem] font-medium text-danger-ink">{problem}</p>}
           <p role="status" className="sr-only">{filesSaid}</p>
           {files.length > 0 && <ul ref={pickedList} className="m-0 mt-3 grid list-none grid-cols-1 gap-2 p-0">
             {files.map(item => <li key={item.id} className="flex items-center gap-3 rounded-xl bg-surface p-2 ring-1 ring-line">
               {item.preview ? <img src={item.preview} alt="" className="size-12 shrink-0 rounded-lg object-cover" />
                 : <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger-ink"><FileText className="size-5" aria-hidden /></span>}
-              <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium text-ink">{item.file.name}</span>
-                <span className={cx('block text-[12px]', sending[item.id] === 'failed' || sending[item.id] === 'limited' || sending[item.id] === 'refused' ? 'font-medium text-danger-ink' : 'text-ink-3')}>
+              <span className="min-w-0 flex-1"><span className="block truncate text-[0.8125rem] font-medium text-ink">{item.file.name}</span>
+                <span className={cx('block text-[0.75rem]', sending[item.id] === 'failed' || sending[item.id] === 'limited' || sending[item.id] === 'refused' ? 'font-medium text-danger-ink' : 'text-ink-3')}>
                   {[size(item.file.size), progress(item.id)].filter(Boolean).join(' · ')}</span></span>
               {!busy && !locked && !preparing && <button type="button" onClick={() => remove(item.id)} aria-label={`Remove ${item.file.name}`} className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-3 hover:bg-danger-soft hover:text-danger-ink sm:size-9"><Trash2 className="size-4" aria-hidden /></button>}
             </li>)}
           </ul>}
-          {files.length === 0 && <div aria-hidden="true" className="mt-3 flex items-center gap-2 text-[12px] text-ink-3"><ImagePlus className="size-4" />No photos yet</div>}
+          {files.length === 0 && <div aria-hidden="true" className="mt-3 flex items-center gap-2 text-[0.75rem] text-ink-3"><ImagePlus className="size-4" />No photos yet</div>}
         </div>}
         <Field label="Anything else to note?" htmlFor="own-record-notes" optional>
           <Textarea id="own-record-notes" rows={3} maxLength={2000} value={notes} readOnly={locked} className={lockedLook} onChange={e => setNotes(e.target.value)} placeholder="Dose, results, what the doctor said" />
         </Field>
       </Step>
-      <p className="m-0 flex gap-2 text-[12px] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />Marked “added by you”, so a clinician knows it came from you. Shared only when you share your records.</p>
+      <p className="m-0 flex gap-2 text-[0.75rem] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />Marked “added by you”, so a clinician knows it came from you. Shared only when you share your records.</p>
       {notSaved && <Alert intent="warning" size="sm" title={notSaved.title}>{notSaved.message}</Alert>}
       {/* Today's limit says itself that the record is saved, so it isn't said twice. */}
       {locked && !busy && notUploaded > 0 && <Alert intent="warning" size="sm" title="Not everything uploaded">

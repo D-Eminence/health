@@ -485,7 +485,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   }
   const otherLine = (field: keyof Draft) => {
     const text = other(field)
-    return text && <p id={`health-${field}-elsewhere`} className="m-0 text-[13px] [overflow-wrap:anywhere] whitespace-pre-wrap text-ink">{text}</p>
+    return text && <p id={`health-${field}-elsewhere`} className="m-0 text-[0.8125rem] [overflow-wrap:anywhere] whitespace-pre-wrap text-ink">{text}</p>
   }
   const otherId = (field: keyof Draft) => other(field) && `health-${field}-elsewhere`
   // What stands at Save. Once nothing is left to save, nothing asks to save again.
@@ -529,7 +529,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
         const uncut = whole !== null || draft[field].length > HEALTH_TEXT_LIMIT
         return <Field key={field} label={HEALTH_LABELS[field]} htmlFor={`health-${field}`} hintId={`health-${field}-hint`}
           hint={`${TEXT_HINTS[field]} ${LIMIT_HINT}`}>
-          {whole && <p id={`health-${field}-old`} className="m-0 text-[13px] text-ink">Your old Health ID {words.more}. All of it is shown below. <strong>{words.again}</strong></p>}
+          {whole && <p id={`health-${field}-old`} className="m-0 text-[0.8125rem] text-ink">Your old Health ID {words.more}. All of it is shown below. <strong>{words.again}</strong></p>}
           {/* The old text stands under this box, to copy from: a paste is not cut without a word there, but said to be too long. */}
           <Textarea id={`health-${field}`} rows={3} maxLength={uncut ? undefined : HEALTH_TEXT_LIMIT} value={draft[field]} readOnly={busy}
             onChange={event => set(field, uncut ? multiLine(event.target.value) : multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
@@ -537,9 +537,9 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
             aria-describedby={describedBy(otherId(field), `health-${field}-hint`, whole && `health-${field}-old`, over && `health-${field}-over`, tooLong === field && error && 'health-error',
               field === 'allergies' && error === NEEDS_TICK && 'health-error')} />
           {otherLine(field)}
-          {over && <p id={`health-${field}-over`} className="m-0 text-[13px] font-medium text-danger-ink">
+          {over && <p id={`health-${field}-over`} className="m-0 text-[0.8125rem] font-medium text-danger-ink">
             {`This has ${length.toLocaleString('en-NG')} characters. Up to ${HEALTH_TEXT_LIMIT.toLocaleString('en-NG')} can be saved.`}</p>}
-          {whole && <div className="flex flex-col gap-2 rounded-md p-3 text-[13px] text-ink ring-1 ring-line">
+          {whole && <div className="flex flex-col gap-2 rounded-md p-3 text-[0.8125rem] text-ink ring-1 ring-line">
             {/* All of it, however long: in a box that scrolls its end would be easy to miss. */}
             <section aria-label={`${HEALTH_LABELS[field]} on your old Health ID`} className="rounded-sm bg-subtle p-2 break-words whitespace-pre-wrap">{whole}</section>
             <p className="m-0">{words.after}</p>

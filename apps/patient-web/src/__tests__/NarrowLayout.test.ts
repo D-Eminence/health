@@ -13,6 +13,15 @@ import { parse, valueAt } from './cssRules'
  */
 
 // A path, not a URL: jsdom replaces the global URL class, which Node's file API refuses.
+/**
+ * The room a rule keeps, in pixels at the browser's usual text size. These lengths are written in rem so that they grow
+ * with that setting, as the menu and the buttons they clear do; the numbers below are what they are at the usual one.
+ */
+function roomInPixels(value: string): number {
+  const rem = /(\d+(?:\.\d+)?)rem/.exec(value)
+  return rem ? Number(rem[1]) * 16 : Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec(value)?.[1] ?? '0')
+}
+
 const here = dirname(fileURLToPath(import.meta.url))
 const portalCss = readFileSync(resolve(here, '../index.css'), 'utf8')
 const staffCss = readFileSync(resolve(here, '../staff/style.css'), 'utf8')
@@ -58,7 +67,7 @@ describe('narrow screens', () => {
   it('keeps the desk code on one line within a phone\'s width', () => {
     // 10 characters and a space in a fixed-width face: 7vw keeps them inside the card at 320px, 28px at most.
     expect(valueAt(portalCss, '.patient-enroll-option .patient-desk-code', 'white-space', PHONE)).toBe('nowrap')
-    expect(valueAt(portalCss, '.patient-enroll-option .patient-desk-code', 'font-size', PHONE)).toBe('clamp(22px, 7vw, 28px)')
+    expect(valueAt(portalCss, '.patient-enroll-option .patient-desk-code', 'font-size', PHONE)).toBe('clamp(1.375rem, 7vw, 1.75rem)')
   })
 
   it.each([PHONE, 390])('lets the six code boxes shrink inside a narrow card at %ipx', width => {
@@ -104,7 +113,7 @@ describe('keyboard focus under the sticky headers', () => {
     // The shell's bottom menu on phones (kasuwa AppShell, below 1024px): 64px measured at 360px, with the raised ➕
     // above it. A focused "Save contact" 10px from the bottom edge sat wholly under it (WCAG 2.4.11).
     const padding = valueAt(portalCss, 'html', 'scroll-padding-bottom', width) ?? ''
-    expect(Number.parseFloat(/(\d+)px/.exec(padding)?.[1] ?? '0')).toBeGreaterThanOrEqual(72)
+    expect(roomInPixels(padding)).toBeGreaterThanOrEqual(72)
     expect(padding).toContain('env(safe-area-inset-bottom)')
   })
 
@@ -113,13 +122,13 @@ describe('keyboard focus under the sticky headers', () => {
     // tall, so its top is 124px from the bottom), a focused button at the right of the page scrolled to 88px from the
     // bottom ended under it; the launcher steps aside only for a field being typed in.
     const padding = valueAt(portalCss, 'html', 'scroll-padding-bottom', width) ?? ''
-    expect(Number.parseFloat(/(\d+)px/.exec(padding)?.[1] ?? '0')).toBeGreaterThanOrEqual(124 + 8)
+    expect(roomInPixels(padding)).toBeGreaterThanOrEqual(124 + 8)
   })
 
   it('scrolls a focused control clear of the two buttons Share your records holds above the bottom menu', () => {
     // Measured at 320 to 390px: 133px for the buttons, one above the other, on the menu's 64px.
     const padding = valueAt(portalCss, ':root:has([data-held-over-menu])', 'scroll-padding-bottom', 390) ?? ''
-    expect(Number.parseFloat(/(\d+)px/.exec(padding)?.[1] ?? '0')).toBeGreaterThanOrEqual(133 + 64 + 8)
+    expect(roomInPixels(padding)).toBeGreaterThanOrEqual(133 + 64 + 8)
     expect(padding).toContain('env(safe-area-inset-bottom)')
     expect(valueAt(portalCss, ':root:has([data-held-over-menu])', 'scroll-padding-bottom', DESKTOP)).toBeUndefined()
   })
@@ -183,7 +192,7 @@ describe('a form\'s buttons on a phone', () => {
   it('sits on top of the bottom menu where the menu shows, and at the foot of the screen where there is none', () => {
     expect(valueAt(portalCss, STICKY, 'bottom', PHONE)).toBe('0')
     expect(valueAt(portalCss, STICKY, 'padding', PHONE)).toContain('env(safe-area-inset-bottom)')
-    expect(valueAt(portalCss, WITH_MENU, 'bottom', PHONE)).toBe('calc(64px + env(safe-area-inset-bottom))')
+    expect(valueAt(portalCss, WITH_MENU, 'bottom', PHONE)).toBe('calc(4rem + env(safe-area-inset-bottom))')
   })
 
   it('has the screen to itself in a form that offers its own way out: the bottom menu steps aside, the bar goes to the foot', () => {

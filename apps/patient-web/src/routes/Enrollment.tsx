@@ -920,7 +920,7 @@ export function Enrollment() {
   // Google's own step: on the NIN step, the chosen path's start is also where the step's focus goes (useStepFocus).
   const googleSection = <section className="flex flex-col gap-3" aria-label="Google enrollment">
     <span ref={element => { googleHeading.current = element; if (element && stage === 'nin') stepFocus.target(element) }} tabIndex={-1} className="text-title-3 text-ink outline-none">{googleRequired ? 'Reconnect Google' : 'Continue with Google'}</span>
-    {stage === 'nin' && <p className="m-0 text-[13px] text-ink-3">You’ll still verify your NIN after Google, unless that Google account already has a Health ID.</p>}
+    {stage === 'nin' && <p className="m-0 text-[0.8125rem] text-ink-3">You’ll still verify your NIN after Google, unless that Google account already has a Health ID.</p>}
     {accountExists && <ExistingAccountAlert account={accountExists} />}
     <Turnstile action="patient-login" onTokenChange={setGoogleTurnstileToken} resetKey={googleResetKey} />
     <GoogleButton text="signup_with" disabled={busy || !googleTurnstileToken} onCredential={onGoogle}
@@ -938,7 +938,7 @@ export function Enrollment() {
       {checking || (signOutRequired && sessionUnread) ? <LoadingRows rows={1} label="Checking for an enrollment in progress" /> : null}
       {checkError && <Alert intent="error" action={<button ref={checkRetry} type="button" className={buttonClass({ size: 'sm' })} onClick={() => { retriedCheck.current = true; setCheckKey(value => value + 1) }}>Try again</button>}>
         We couldn’t check for a sign-up in progress. Try again before starting.</Alert>}
-      {signOutRequired && !sessionUnread && <div ref={signOutNote} tabIndex={-1} role="group" aria-labelledby="enroll-sign-out" className="flex flex-col gap-2 rounded-lg border border-notice-line bg-notice p-4 text-[13.5px] text-ink outline-none [&_a]:font-medium [&_a]:text-brand-ink [&_p]:m-0">
+      {signOutRequired && !sessionUnread && <div ref={signOutNote} tabIndex={-1} role="group" aria-labelledby="enroll-sign-out" className="flex flex-col gap-2 rounded-lg border border-notice-line bg-notice p-4 text-[0.84375rem] text-ink outline-none [&_a]:font-medium [&_a]:text-brand-ink [&_p]:m-0">
         {/* app. is for patients only (owner, 2 Nov 2026): neither note names a staff site or links to one. */}
         {otherPortalSession ? <>
           <p id="enroll-sign-out" className="font-medium" role={signOutAlert ? 'alert' : undefined}>Another Health ID account is signed in on this browser. Sign it out where it was used, then press Check again.</p>
@@ -956,14 +956,14 @@ export function Enrollment() {
       {/* Kept mounted, so a notice set with a step change is a change of a live region, not a new one. */}
       <div role="status" className="empty:hidden">{notice && <Alert intent="success" size="sm" live={false} id="enroll-notice">{notice}</Alert>}</div>
       {/* Not at a NIN step that offers no start, where Google is not offered either. */}
-      {googleRequired && !googlePending && startOffered && <p role="status" className="m-0 text-[13px] font-medium text-danger-ink">Reconnect the Google account used to start this enrollment.</p>}
+      {googleRequired && !googlePending && startOffered && <p role="status" className="m-0 text-[0.8125rem] font-medium text-danger-ink">Reconnect the Google account used to start this enrollment.</p>}
       {ready && stage === 'nin' && registration === 'unknown' && <Alert intent="error" action={<button ref={retryInPlaceOfNin} type="button" className={buttonClass({ size: 'sm' })} onClick={() => { retriedCheck.current = true; setCheckKey(value => value + 1) }}>Try again</button>}>
         We couldn’t check whether new sign-ups are open. Try again before starting.</Alert>}
       {closed && <RegistrationClosed focusTarget={stepFocus.target} />}
       {/* Google first, where it is offered: on the NIN step it is a path of its own, opened by its button. */}
       {import.meta.env.VITE_HID_GOOGLE_CLIENT_ID && googleOffered && stage === 'nin' && !googleChosen && <section className="flex flex-col gap-3" aria-label="Google enrollment">
         <Button size="lg" block disabled={busy} onClick={chooseGoogle}>{googleRequired ? 'Reconnect Google' : 'Continue with Google'}</Button>
-        <p className="m-0 flex items-center gap-3 text-[13px] text-ink-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or use your NIN</p>
+        <p className="m-0 flex items-center gap-3 text-[0.8125rem] text-ink-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or use your NIN</p>
       </section>}
       {import.meta.env.VITE_HID_GOOGLE_CLIENT_ID && googleOffered && stage === 'nin' && googleChosen && googleSection}
       {ready && stage === 'nin' && registration === 'open' && !googleChosen && <NinStep {...stepProps} nin={nin} onNin={value => { setNin(value); ninHold.hold(null); putRight(null, /^\d{11}$/.test(value)) }} onSubmit={event => void submitNin(event)}
@@ -1006,7 +1006,7 @@ export function Enrollment() {
         && <Button variant="link" className="self-start" disabled={busy} onClick={() => { clearError(); forgetRegistration(); setSignupRestarted(true) }}>Start a new sign-up</Button>}
       {ready && stage === 'complete' && <Complete focusTarget={stepFocus.target} hidCode={hidCode} signedIn={signedInHere} onProceed={proceedToProfile} />}
       {import.meta.env.VITE_HID_GOOGLE_CLIENT_ID && googleOffered && stage !== 'nin' && googleSection}
-      {googlePending && !checkError && startOffered && stage !== 'complete' && <p role="status" className="m-0 text-[13px] text-ink-3">Google confirmed your account for this sign-up.</p>}
+      {googlePending && !checkError && startOffered && stage !== 'complete' && <p role="status" className="m-0 text-[0.8125rem] text-ink-3">Google confirmed your account for this sign-up.</p>}
       {stage !== 'complete' && <p className="m-0 text-center text-sm text-ink-2">Already have a Health ID? <Link to="/sign-in" className="font-medium text-brand-ink">Sign in</Link></p>}
     </div>
   </AuthLayout>

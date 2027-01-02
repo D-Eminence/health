@@ -118,7 +118,7 @@ export function SharedCardView({ card, sharedBy, recipient, share, records, reco
     <header className="sticky top-0 z-20 border-b border-line bg-surface/90 backdrop-blur">
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4">
         <img src={logoSrc} alt="Health ID" className="h-6 w-auto" />
-        <span className="inline-flex items-center gap-1.5 truncate text-[12px] text-ink-3"><Mail className="size-3.5 shrink-0" aria-hidden />Opened by {recipient}</span>
+        <span className="inline-flex items-center gap-1.5 truncate text-[0.75rem] text-ink-3"><Mail className="size-3.5 shrink-0" aria-hidden />Opened by {recipient}</span>
       </div>
     </header>
     {banner}
@@ -127,7 +127,7 @@ export function SharedCardView({ card, sharedBy, recipient, share, records, reco
         <Face card={card} />
         <dl className="m-0 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-line ring-1 ring-line">
           {facts.map(([label, value, Ico]) =>
-            <div key={label} className="bg-surface px-4 py-3"><dt className="flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-ink-3 uppercase"><Ico className="size-3.5" aria-hidden />{label}</dt>
+            <div key={label} className="bg-surface px-4 py-3"><dt className="flex items-center gap-1.5 text-[0.6875rem] font-medium tracking-wide text-ink-3 uppercase"><Ico className="size-3.5" aria-hidden />{label}</dt>
               <dd className="m-0 mt-1 truncate text-sm font-medium text-ink">{value}</dd></div>)}
         </dl>
       </div>
@@ -139,12 +139,12 @@ export function SharedCardView({ card, sharedBy, recipient, share, records, reco
             <CardHeader as="h2" title={s.title} icon={s.icon} iconTone="brand" description={`${s.rows.length}`} />
             <ul className="m-0 list-none divide-y divide-line p-0">{s.rows.map(r => <li key={r.id} className="px-5 py-3.5">
               <p className="m-0 text-sm font-medium text-ink">{r.title}</p>
-              {r.meta && <p className="m-0 mt-0.5 text-[13px] text-ink-3">{r.meta}</p>}
-              {r.detail && <p className="m-0 mt-1.5 text-[13px] leading-relaxed whitespace-pre-wrap text-ink-2">{r.detail}</p>}
+              {r.meta && <p className="m-0 mt-0.5 text-[0.8125rem] text-ink-3">{r.meta}</p>}
+              {r.detail && <p className="m-0 mt-1.5 text-[0.8125rem] leading-relaxed whitespace-pre-wrap text-ink-2">{r.detail}</p>}
             </li>)}</ul>
           </Card>)}
         {/* The address the link was sent to, on the page itself: a printout or screenshot says whose it was. */}
-        <p className="m-0 flex items-center gap-1.5 text-[12px] text-ink-3"><Lock className="size-3.5" aria-hidden />Read-only. Opened by {recipient}. {card.name.split(' ')[0]} can see each time this page is opened.</p>
+        <p className="m-0 flex items-center gap-1.5 text-[0.75rem] text-ink-3"><Lock className="size-3.5" aria-hidden />Read-only. Opened by {recipient}. {card.name.split(' ')[0]} can see each time this page is opened.</p>
       </div>
     </main>
   </ScreenLayers></div>
@@ -208,13 +208,13 @@ export function CardPreview() {
     <h1 className="m-0 text-title-2 text-ink">Preview of your card</h1>
     <LoadProblem what="your card" error={profile.error} buttonRef={profileRetry.button} onRetry={() => profileRetry.retry(profile.reload)}
       name={<ItemName>loading your card</ItemName>} />
-    <p className="m-0 text-[13px]">{BACK}</p></div></main>
+    <p className="m-0 text-[0.8125rem]">{BACK}</p></div></main>
   if (!card) return <main className="p-6 text-sm text-ink-3"><p role="status" className="m-0">Loading your card…</p></main>
   return <SharedCardView card={card} sharedBy={card.name} recipient="the provider you share with" share={share}
     records={records.data && !records.error ? records.data : null}
     recordsProblem={records.error && !records.loading ? <LoadProblem what="your records" error={records.error} buttonRef={recordsRetry.button}
       onRetry={() => recordsRetry.retry(records.reload)} name={<ItemName>loading your records</ItemName>} /> : undefined}
-    banner={<div className="border-b border-brand-line bg-brand-soft"><div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[13px] text-brand-ink">
+    banner={<div className="border-b border-brand-line bg-brand-soft"><div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[0.8125rem] text-brand-ink">
       <span><strong className="font-semibold">Preview.</strong> This is what a provider sees when they open the card you share.</span>
       {BACK}</div></div>} />
 }

@@ -72,7 +72,7 @@ export function CloseRegistration({ facilityId, registration, whose, ninTaken = 
   return <>
     {button(() => { setProblem(lost.current ? CLOSE_UNKNOWN : ''); setInvalid(false); setOpen(true) })}
     <ConfirmSheet open={open} onClose={cancel} title="Close this registration?" confirmLabel="Close registration" destructive busy={busy}
-      subject={<p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{whose || `Registration ID ${registration.caseId}`}</p>}
+      subject={<p className="m-0 text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">{whose || `Registration ID ${registration.caseId}`}</p>}
       effect={<span id={`${id}-effect`}>{ninTaken ? `No Health ID will be made. This can’t be undone. Then check their NIN again, ${AS_ON_THEIR_HEALTH_ID}, to find them.`
         : 'No Health ID will be made. The NIN can be registered again. This can’t be undone.'}</span>} onConfirm={() => void close()}>
       <Field label="Why (for the record)" htmlFor={`${id}-why`} hint="8 to 500 characters." hintId={`${id}-hint`}

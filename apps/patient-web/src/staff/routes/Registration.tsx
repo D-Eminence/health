@@ -251,7 +251,7 @@ export function Registration() {
   return <FormPage title="Register a patient" description="Check their NIN, then give them a Health ID or link them to the one they already have.">
     {/* Rarely needed: continuing a registration from its ID, as a small disclosure under the heading. */}
     <details className="group -mt-3 self-start [&[open]]:w-full" open={caseProblems.error('registration-case-id') ? true : undefined}>
-      <summary className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-[13px] font-medium text-brand-ink sm:min-h-0"><History className="size-4" aria-hidden />Continue a registration</summary>
+      <summary className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-[0.8125rem] font-medium text-brand-ink sm:min-h-0"><History className="size-4" aria-hidden />Continue a registration</summary>
       <form className="staff-form mt-2 rounded-xl bg-surface p-4 ring-1 ring-line" onSubmit={event => { event.preventDefault(); if (!caseLoading && !busy) void loadCase(caseIdInput) }}>
         <Field label="Registration ID" htmlFor="registration-case-id" hint="Shown on the registration when it was started." error={caseProblems.error('registration-case-id')} required><Input {...caseProblems.control('registration-case-id')} id="registration-case-id" value={caseIdInput} onChange={event => setCaseIdInput(event.target.value)} autoComplete="off" required /></Field>
         <FormActions sticky={false}><KButton type="submit" aria-disabled={caseLoading || busy || undefined} className={BUSY}>{caseLoading ? 'Opening…' : 'Open'}</KButton></FormActions>
@@ -259,7 +259,7 @@ export function Registration() {
     </details>
     {/* Only when NIN checks are not working: a working service needs no card. */}
     {capabilityError ? <Alert intent="error" title="Can’t check NINs right now" action={<KButton size="sm" aria-disabled={capabilityLoading || undefined} className={UNAVAILABLE} onClick={() => { if (!capabilityLoading) void refreshCapabilities() }}>{capabilityLoading ? 'Checking…' : 'Try again'}</KButton>}>{capabilityError}</Alert>
-      : !capabilities ? <p className="m-0 text-[13px] text-ink-3" role="status">Checking NIN checks are working…</p>
+      : !capabilities ? <p className="m-0 text-[0.8125rem] text-ink-3" role="status">Checking NIN checks are working…</p>
       : !capabilities.nin.enabled ? <Alert intent="warning" title="NIN checks are off at this facility" action={<KButton size="sm" aria-disabled={capabilityLoading || undefined} className={UNAVAILABLE} onClick={() => { if (!capabilityLoading) void refreshCapabilities() }}>{capabilityLoading ? 'Checking…' : 'Check again'}</KButton>}>New registrations can’t start until they’re back on.</Alert> : null}
 
         {capabilities?.nin.enabled && !registration && <KCard>
@@ -299,10 +299,10 @@ export function Registration() {
           </div>
           <div className="flex flex-col gap-4 p-5">
             {/* The ID that continues this registration later ("Continue a registration" asks for it). */}
-            <p className="m-0 text-[12px] text-ink-3">Registration ID <span className="break-all font-mono text-ink-2">{registration.caseId}</span></p>
+            <p className="m-0 text-[0.75rem] text-ink-3">Registration ID <span className="break-all font-mono text-ink-2">{registration.caseId}</span></p>
             {hid && <div className="flex items-center gap-3 rounded-xl bg-success-soft/60 px-4 py-3 ring-1 ring-line">
               <CircleCheck className="size-5 shrink-0 text-success-ink" aria-hidden />
-              <div className="min-w-0 flex-1"><p className="m-0 text-[12px] text-ink-3">Health ID</p><p className="m-0 text-base font-semibold tracking-[.06em] text-ink">{hid}</p></div>
+              <div className="min-w-0 flex-1"><p className="m-0 text-[0.75rem] text-ink-3">Health ID</p><p className="m-0 text-base font-semibold tracking-[.06em] text-ink">{hid}</p></div>
             </div>}
 
             {registration.status === 'review_required' && <>
@@ -310,7 +310,7 @@ export function Registration() {
                 : registration.candidates?.length && !linkable.length ? NOBODY_TO_LINK
                   : 'This person may already be on Health ID. Pick the right one to link them.'}</p>
               {registration.candidates?.length ? <ul className="m-0 list-none divide-y divide-line rounded-xl p-0 ring-1 ring-line">{registration.candidates.map(candidate => <li key={candidate.patientId} className="px-4 py-3">
-                <p className="m-0 text-sm font-medium text-ink">{candidate.fullName}</p><p className="m-0 text-[12px] text-ink-3">Born {candidate.dateOfBirth ?? 'unknown'}{canBeLinked(candidate) ? '' : ` · ${NO_LONGER_ACTIVE}`}</p></li>)}</ul>
+                <p className="m-0 text-sm font-medium text-ink">{candidate.fullName}</p><p className="m-0 text-[0.75rem] text-ink-3">Born {candidate.dateOfBirth ?? 'unknown'}{canBeLinked(candidate) ? '' : ` · ${NO_LONGER_ACTIVE}`}</p></li>)}</ul>
                 : hidden ? null : <Alert intent="warning" title="Can’t show the matches">Refresh to try again.</Alert>}
               {canApprove && !taken && linkable.length > 0 && <form className="staff-form" onSubmit={event => void review(event, 'link')}><Field label="Which person is it?" htmlFor="registration-candidate" error={reviewProblems.error('registration-candidate')} required><Select {...reviewProblems.control('registration-candidate')} id="registration-candidate" name="patientId" required><option value="">Choose</option>{linkable.map(candidate => <option value={candidate.patientId} key={candidate.patientId}>{candidate.fullName} · {candidate.dateOfBirth ?? 'date unknown'}</option>)}</Select></Field><Field label="Why (for the record)" htmlFor="registration-link-reason" error={reviewProblems.error('registration-link-reason')} required><Textarea {...reviewProblems.control('registration-link-reason')} id="registration-link-reason" name="reason" minLength={8} maxLength={500} required /></Field><FormActions sticky={false}><KButton type="submit" variant="primary" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Saving…' : 'Link to this person'}</KButton></FormActions></form>}
             </>}
@@ -336,13 +336,13 @@ export function Registration() {
 
             {done && canApprove && !enrollment && <details className="rounded-xl ring-1 ring-line [&[open]>summary]:border-b [&[open]>summary]:border-line">
               <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-ink">No phone or app? Create their account <span className="font-normal text-ink-3">· optional</span></summary>
-              <form className="staff-form p-4" onSubmit={event => void enroll(event)}><p className="m-0 text-[13px] text-ink-3">They get an email to set a password. Use their own email, not yours.</p><Field label="Their email" htmlFor="registration-email" error={enrollProblems.error('registration-email')} required><Input {...enrollProblems.control('registration-email')} id="registration-email" name="email" type="email" maxLength={254} autoComplete="off" required /></Field><Field label="Why (for the record)" htmlFor="registration-enroll-reason" error={enrollProblems.error('registration-enroll-reason')} required><Textarea {...enrollProblems.control('registration-enroll-reason')} id="registration-enroll-reason" name="reason" minLength={8} maxLength={500} required /></Field><FormActions sticky={false}><KButton type="submit" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Creating…' : 'Create account'}</KButton></FormActions></form>
+              <form className="staff-form p-4" onSubmit={event => void enroll(event)}><p className="m-0 text-[0.8125rem] text-ink-3">They get an email to set a password. Use their own email, not yours.</p><Field label="Their email" htmlFor="registration-email" error={enrollProblems.error('registration-email')} required><Input {...enrollProblems.control('registration-email')} id="registration-email" name="email" type="email" maxLength={254} autoComplete="off" required /></Field><Field label="Why (for the record)" htmlFor="registration-enroll-reason" error={enrollProblems.error('registration-enroll-reason')} required><Textarea {...enrollProblems.control('registration-enroll-reason')} id="registration-enroll-reason" name="reason" minLength={8} maxLength={500} required /></Field><FormActions sticky={false}><KButton type="submit" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Creating…' : 'Create account'}</KButton></FormActions></form>
             </details>}
-            {enrollment && <p className="m-0 text-[13px] text-success-ink">Account created for {enrollment.hid}. They’ll get an email to finish.</p>}
+            {enrollment && <p className="m-0 text-[0.8125rem] text-success-ink">Account created for {enrollment.hid}. They’ll get an email to finish.</p>}
           </div>
         </KCard>}
         {error && <div id="registration-error" tabIndex={-1} className="outline-none"><Alert intent="error" title="That didn’t work">{error}</Alert></div>}
         {/* Mounted throughout, so what a step says is announced. */}
-        <div id="registration-status" role="status" className="empty:hidden">{message && <p className="m-0 text-[13px] text-ink-2">{message}</p>}</div>
+        <div id="registration-status" role="status" className="empty:hidden">{message && <p className="m-0 text-[0.8125rem] text-ink-2">{message}</p>}</div>
   </FormPage>
 }

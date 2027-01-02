@@ -34,6 +34,6 @@ export function SignInAgain({ at }: { at: string }) {
   }
   return <div className="flex flex-col items-start gap-1.5">
     <Button size="sm" loading={busy} onClick={() => void go()}>{busy ? 'Signing out…' : 'Sign in again'}</Button>
-    {problem && <p role="alert" className="m-0 text-[13px] text-danger-ink">{problem}</p>}
+    {problem && <p role="alert" className="m-0 text-[0.8125rem] text-danger-ink">{problem}</p>}
   </div>
 }

@@ -167,25 +167,25 @@ export function AccessLogCard() {
   return <Card aria-busy={(first.loading && first.data !== null) || undefined} aria-labelledby="access-log-heading">
     <div className="border-b border-line px-5 py-4">
       <h2 ref={heading} id="access-log-heading" tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Who viewed or changed your records</h2>
-      <p className="m-0 text-[13px] text-ink-3">Newest first.</p>
+      <p className="m-0 text-[0.8125rem] text-ink-3">Newest first.</p>
     </div>
     {first.loading && first.data === null && <LoadingRows rows={3} label="Loading activity" />}
     {first.error && <div className="p-5"><LoadProblem what="activity" error={first.error} buttonRef={retryFocus.button} onRetry={() => retryFocus.retry(first.reload)} /></div>}
-    {page && !first.error && (events.length === 0 ? next ? <p className="m-0 px-5 py-6 text-[13px] text-ink-3">Nothing recent. Tap Show more to look further back.</p>
+    {page && !first.error && (events.length === 0 ? next ? <p className="m-0 px-5 py-6 text-[0.8125rem] text-ink-3">Nothing recent. Tap Show more to look further back.</p>
       : <NoActivity />
       : <ul ref={list} className="m-0 list-none divide-y divide-line p-0">{events.map(event => <li key={event.id} tabIndex={-1} className="flex items-start gap-3 px-5 py-3.5 outline-none focus-visible:bg-subtle">
         <div className="min-w-0 flex-1">
           {eventSentence(event) ? <p className="m-0 text-sm font-medium [overflow-wrap:anywhere] text-ink">{eventSentence(event)}</p> : <>
             <p className="m-0 text-sm font-medium [overflow-wrap:anywhere] text-ink">{accessLogActor(event)}</p>
-            <p className="m-0 text-[13px] text-ink-3">{WHAT[event.action]}</p></>}
-          {event.action === 'emergency_access' && <p className="m-0 mt-1 text-[13px] text-ink-2">Don’t recognise this? <a href={supportHref()}
+            <p className="m-0 text-[0.8125rem] text-ink-3">{WHAT[event.action]}</p></>}
+          {event.action === 'emergency_access' && <p className="m-0 mt-1 text-[0.8125rem] text-ink-2">Don’t recognise this? <a href={supportHref()}
             className="font-medium text-brand-ink">Contact Health ID support</a>.</p>}
         </div>
-        <time dateTime={event.at} className="shrink-0 text-[12px] text-ink-3">{when(event.at)}</time>
+        <time dateTime={event.at} className="shrink-0 text-[0.75rem] text-ink-3">{when(event.at)}</time>
       </li>)}</ul>)}
     {(moreError || moreNote || (page && !first.error && next)) && <div className="flex flex-col items-start gap-2 border-t border-line px-5 py-3">
       {moreError && <Problem>{moreError}</Problem>}
-      <div role="status" className="empty:hidden">{moreNote && <p className="m-0 text-[13px] text-ink-3">{moreNote}</p>}</div>
+      <div role="status" className="empty:hidden">{moreNote && <p className="m-0 text-[0.8125rem] text-ink-3">{moreNote}</p>}</div>
       {page && !first.error && next && <Button id="access-log-more" size="sm" loading={loadingMore}
         disabled={loadingMore || first.loading} onClick={() => void showMore()}>{loadingMore ? 'Loading…' : 'Show more'}</Button>}
     </div>}

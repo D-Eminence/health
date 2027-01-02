@@ -36,7 +36,7 @@ export function Step({ n, title, hint, children, done, bodyClassName, as: Headin
 }) {
   return <Card>
     <div className="flex items-center gap-3 border-b border-line px-4 py-3.5 sm:px-5">
-      <span aria-hidden="true" className={cx('inline-flex size-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold text-white', done ? 'bg-success' : 'bg-brand-fill')}>{n}</span>
+      <span aria-hidden="true" className={cx('inline-flex size-7 shrink-0 items-center justify-center rounded-full text-[0.8125rem] font-semibold text-white', done ? 'bg-success' : 'bg-brand-fill')}>{n}</span>
       <div className="min-w-0"><Heading className="m-0 text-title-3 break-words text-ink">{title}</Heading>{hint ? <p className="m-0 text-caption text-ink-3">{hint}</p> : null}</div>
     </div>
     <div className={cx('flex min-w-0 flex-col gap-4 p-4 sm:p-5', bodyClassName)}>{children}</div>
@@ -166,7 +166,7 @@ export function PatientBanner({ name, hid, dateOfBirth, sex, status, sticky = fa
   const initials = name.split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase()
   return <section aria-label={`Patient: ${name}`} className={cx('flex flex-wrap items-center gap-3 rounded-2xl bg-surface ring-1 ring-line',
     compact ? 'px-3 py-2' : 'px-4 py-3', sticky && 'sticky top-16 z-[var(--z-sticky)] lg:top-20')}>
-    <span aria-hidden="true" className={cx('inline-flex shrink-0 items-center justify-center rounded-full bg-brand-soft font-semibold text-brand-ink', compact ? 'size-8 text-[12px]' : 'size-10 text-sm')}>{initials}</span>
+    <span aria-hidden="true" className={cx('inline-flex shrink-0 items-center justify-center rounded-full bg-brand-soft font-semibold text-brand-ink', compact ? 'size-8 text-[0.75rem]' : 'size-10 text-sm')}>{initials}</span>
     <div className="min-w-0 flex-[1_1_12rem]">
       <p className="m-0 break-words text-title-3 text-ink">{name}</p>
       <p className="m-0 text-caption text-ink-2">
@@ -194,7 +194,7 @@ const FLAG: Record<FlagLevel, { text: string; icon: Icon; tone: string }> = {
  */
 export function Flag({ level, text }: { level: FlagLevel; text?: string }) {
   const f = FLAG[level]
-  return <span className={cx('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold', f.tone)}><f.icon className="size-3" aria-hidden />{text ?? f.text}</span>
+  return <span className={cx('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[0.6875rem] font-semibold', f.tone)}><f.icon className="size-3" aria-hidden />{text ?? f.text}</span>
 }
 
 /**

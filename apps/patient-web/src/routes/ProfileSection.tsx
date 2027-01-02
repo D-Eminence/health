@@ -52,7 +52,7 @@ export function ProfileSection({ id, title, state, className, busy, headingRef, 
         <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
           <span className={cx('min-w-0 text-title-3 [overflow-wrap:anywhere]', tone === 'danger' ? 'text-danger-ink' : 'text-ink')}>{title}</span>
           {/* Read as the button's description, so the heading is named by its title alone. */}
-          {state && <span id={`${id}-state`} className="text-[13px] font-normal text-ink-3" aria-hidden="true">{state}</span>}
+          {state && <span id={`${id}-state`} className="text-[0.8125rem] font-normal text-ink-3" aria-hidden="true">{state}</span>}
         </span>
         <ChevronDown aria-hidden="true" className={cx('size-5 shrink-0 text-ink-3 transition-transform', open && 'rotate-180')} />
       </button>

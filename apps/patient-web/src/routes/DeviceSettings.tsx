@@ -230,12 +230,12 @@ export function DeviceNotificationsCard() {
     <div className="flex items-start gap-4">
       <div className="min-w-0 flex-1">
         <h3 ref={heading} tabIndex={-1} id="device-notifications-heading" className="m-0 text-title-3 text-ink outline-none">Notifications on this device</h3>
-        {state && <p id="device-notifications-state" className="m-0 mt-1 text-[13px] text-ink-3">{stateText(state)}</p>}
+        {state && <p id="device-notifications-state" className="m-0 mt-1 text-[0.8125rem] text-ink-3">{stateText(state)}</p>}
       </div>
       {withSwitch && <button ref={control} type="button" role="switch" aria-checked={on}
         aria-labelledby="device-notifications-heading" aria-describedby="device-notifications-state device-notifications-sign-out"
         aria-busy={busy || undefined} disabled={busy || state === 'denied'} onClick={() => void toggle()}
-        className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-[13px] font-medium text-ink-2 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]">
+        className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-[0.8125rem] font-medium text-ink-2 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]">
         <span aria-hidden="true">{on ? 'On' : 'Off'}</span>
         <span aria-hidden="true" className={cx('relative inline-flex h-6 w-11 items-center rounded-full transition-colors', on ? 'bg-brand-fill' : 'bg-line-strong')}>
           <span className={cx('inline-block size-5 rounded-full bg-white shadow-[var(--shadow-xs)] transition-transform', on ? 'translate-x-[22px]' : 'translate-x-0.5')} /></span>
@@ -247,9 +247,9 @@ export function DeviceNotificationsCard() {
     {browserUnread && <LoadProblem what="this setting" error="Health ID couldn’t read this browser’s notification setting. Please try again."
       buttonRef={retryFocus.button} name={<ItemName>loading notifications on this device</ItemName>}
       onRetry={() => { setDeviceUnread(false); retryFocus.retry(() => readAgain.current()) }} />}
-    {notOffered && <p className="m-0 text-[13px] text-ink-3">Health ID can’t send notifications to this device right now.</p>}
+    {notOffered && <p className="m-0 text-[0.8125rem] text-ink-3">Health ID can’t send notifications to this device right now.</p>}
     {!ready && !server.error && !notOffered && !browserUnread && <div className="-mx-5"><LoadingRows rows={1} label="Loading this setting" /></div>}
-    {withSwitch && <p id="device-notifications-sign-out" className="m-0 text-[12px] text-ink-3">Signing out turns this off.</p>}
+    {withSwitch && <p id="device-notifications-sign-out" className="m-0 text-[0.75rem] text-ink-3">Signing out turns this off.</p>}
     {error && <Alert intent="error" size="sm">{error}</Alert>}
     <div role="status" className="empty:hidden">{notice && <Alert intent="success" size="sm" live={false}>{notice}</Alert>}</div>
   </Card>
@@ -277,8 +277,8 @@ export function InstallAppCard({ afterward }: { afterward: RefObject<HTMLElement
   return <Card data-setting="" aria-labelledby="install-app-heading" className="flex flex-col gap-3 p-5">
     <h3 id="install-app-heading" className="m-0 text-title-3 text-ink">Install the Health ID app</h3>
     {offer ? <>
-      <p className="m-0 text-[13px] text-ink-3">Open Health ID like an app on this device.</p>
+      <p className="m-0 text-[0.8125rem] text-ink-3">Open Health ID like an app on this device.</p>
       <Button className="self-start" disabled={busy} onClick={() => void install()}>Install Health ID</Button>
-    </> : <p className="m-0 text-[13px] text-ink-3">Tap the Share button, then Add to Home Screen.</p>}
+    </> : <p className="m-0 text-[0.8125rem] text-ink-3">Tap the Share button, then Add to Home Screen.</p>}
   </Card>
 }

@@ -21,8 +21,8 @@ export function FacilityList({ api, titleLevel = 'h3' }: { api: PatientApi; titl
   const loaded = useRef<HTMLHeadingElement>(null)
   const retryFocus = useRetryFocus(loaded)
   const Title = titleLevel
-  if (list.loading && !list.data) return <p role="status" className="m-0 text-[13px] text-ink-3">Loading participating facilities…</p>
-  if (list.error || !list.data) return <div className="flex flex-col items-start gap-2 rounded-lg border border-notice-line bg-notice p-3 text-[13.5px] text-danger-ink [&_p]:m-0" role="alert">
+  if (list.loading && !list.data) return <p role="status" className="m-0 text-[0.8125rem] text-ink-3">Loading participating facilities…</p>
+  if (list.error || !list.data) return <div className="flex flex-col items-start gap-2 rounded-lg border border-notice-line bg-notice p-3 text-[0.84375rem] text-danger-ink [&_p]:m-0" role="alert">
     <p>We could not load the list of participating facilities. Try again.</p>
     <button ref={retryFocus.button} type="button" className={buttonClass({ size: 'lg', block: true })} onClick={() => retryFocus.retry(list.reload)}>Try again</button>
   </div>

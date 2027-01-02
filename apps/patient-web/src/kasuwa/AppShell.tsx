@@ -197,7 +197,7 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
   // change is heard; empty otherwise, and no status element of the page's while idle.
   const signingOutSaid = <span aria-live="polite" className="sr-only" data-shell-announcement="">{signingOut ? 'Signing out…' : ''}</span>
 
-  const badge = (count: number) => <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-[11px] font-semibold text-surface tabular" aria-label={`${count} new`}>{count}</span>
+  const badge = (count: number) => <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-[0.6875rem] font-semibold text-surface tabular" aria-label={`${count} new`}>{count}</span>
 
   const navLink = (item: NavItem) => (
     <NavLink to={item.to} state={MENU_STATE} end={item.end} title={rail ? item.label : undefined}
@@ -244,9 +244,9 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
         return <div key={group.title ?? i} className={cx(i > 0 && 'mt-2 border-t border-line pt-2')}>
           {group.title && !rail && (group.collapsible
             ? <button type="button" aria-expanded={open} onClick={() => setFolded(f => ({ ...f, [group.title!]: open }))}
-                className="flex h-8 w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-3 text-left text-[12px] font-medium text-ink-3 hover:text-ink">
+                className="flex h-8 w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-3 text-left text-[0.75rem] font-medium text-ink-3 hover:text-ink">
                 {group.title}<ChevronRight className={cx('size-3.5 transition-transform', open && 'rotate-90')} aria-hidden /></button>
-            : <p className="m-0 flex h-8 items-center px-3 text-[12px] font-medium text-ink-3">{group.title}</p>)}
+            : <p className="m-0 flex h-8 items-center px-3 text-[0.75rem] font-medium text-ink-3">{group.title}</p>)}
           {open && <ul className="m-0 list-none space-y-0.5 p-0">{group.items.map(item => <li key={item.to}>{navLink(item)}</li>)}</ul>}
         </div> })}
     </nav>
@@ -258,7 +258,7 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
           {rail ? null : <>
             {person.avatar ?? <Avatar name={person.name} size="sm" />}
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] font-medium text-ink">{person.name}</span>
+              <span className="block truncate text-[0.8125rem] font-medium text-ink">{person.name}</span>
               <span className="block truncate text-xs text-ink-3" aria-hidden={signingOut || undefined}>{signingOut ? 'Signing out…' : person.detail}</span>
             </span>
           </>}
@@ -278,19 +278,19 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
     </div>
   </div>
 
-  // The names may go on to a second line, and what stands around them keeps its size (px): with enlarged text they have the room.
-  const row = 'flex min-h-14 items-center gap-[14px] px-[16px] py-2.5 text-[15px] font-medium text-ink no-underline hover:bg-hover'
+  // The names may go on to a second line, and the gaps and padding around them keep their size in pixels: with enlarged text they have the room.
+  const row = 'flex min-h-14 items-center gap-[14px] px-[16px] py-2.5 text-[0.9375rem] font-medium text-ink no-underline hover:bg-hover'
   const menuPage = <div data-hid-menu-page className="mx-auto flex max-w-xl flex-col gap-5 pb-4">
     <div className="flex items-center justify-between"><h1 ref={menuHeading} tabIndex={-1} className="m-0 text-title-1 text-ink outline-none">Menu</h1>
       <button type="button" onClick={closeMenu} aria-label="Close menu" className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-2 ring-1 ring-line-control ring-inset"><X className="size-5" /></button></div>
     <div className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
       <div className="flex items-center gap-[14px] px-[16px] py-4">{switcher.avatar ?? <Avatar name={switcher.name} />}
-        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><p className="m-0 text-[16px] font-semibold text-ink">{switcher.name}</p><p className="m-0 text-[13px] text-ink-3">{switcher.subtitle}</p></div></div>
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><p className="m-0 text-[1rem] font-semibold text-ink">{switcher.name}</p><p className="m-0 text-[0.8125rem] text-ink-3">{switcher.subtitle}</p></div></div>
       {switcher.menu && <div className="border-t border-line p-1.5">{switcher.menu(() => undefined)}</div>}
     </div>
     {switcher.problem}
     {nav.map((group, i) => <div key={group.title ?? i}>
-      {group.title && <p className="m-0 px-1 pb-2 text-[13px] font-medium text-ink-3">{group.title}</p>}
+      {group.title && <p className="m-0 px-1 pb-2 text-[0.8125rem] font-medium text-ink-3">{group.title}</p>}
       <ul className="m-0 list-none divide-y divide-line overflow-hidden rounded-2xl bg-surface p-0 ring-1 ring-line">
         {group.items.map(item => <li key={item.to}><Link to={item.to} state={MENU_STATE} className={row}>
           <span className="inline-flex size-[36px] shrink-0 items-center justify-center rounded-lg bg-tray text-ink-2"><item.icon className="size-[18px]" aria-hidden /></span>
@@ -302,21 +302,21 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
     <ThemeSwitch />
     <div className="flex flex-wrap items-center gap-[12px] rounded-2xl bg-surface px-[16px] py-3 ring-1 ring-line">
       {person.avatar ?? <Avatar name={person.name} size="sm" />}
-      <span className="min-w-0 flex-[1_1_4.5rem] [overflow-wrap:anywhere]"><span className="block text-[15px] font-medium text-ink">{person.name}</span><span className="block text-[13px] text-ink-3">{person.detail}</span></span>
+      <span className="min-w-0 flex-[1_1_4.5rem] [overflow-wrap:anywhere]"><span className="block text-[0.9375rem] font-medium text-ink">{person.name}</span><span className="block text-[0.8125rem] text-ink-3">{person.detail}</span></span>
       {/* Busy while it runs, and still holding focus (aria-disabled: a disabled button drops focus to the page). */}
       <button type="button" onClick={() => { if (!signingOut) onSignOut() }} aria-disabled={signingOut || undefined} aria-busy={signingOut || undefined}
-        className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border-0 bg-transparent px-3.5 text-[14px] font-medium text-danger-ink ring-1 ring-line ring-inset hover:bg-danger-soft aria-disabled:cursor-default aria-disabled:opacity-60"><LogOut className="size-4" aria-hidden />{signingOut ? 'Signing out…' : 'Sign out'}</button>
+        className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border-0 bg-transparent px-3.5 text-[0.875rem] font-medium text-danger-ink ring-1 ring-line ring-inset hover:bg-danger-soft aria-disabled:cursor-default aria-disabled:opacity-60"><LogOut className="size-4" aria-hidden />{signingOut ? 'Signing out…' : 'Sign out'}</button>
       {signingOutSaid}
     </div>
-    {signOutProblem ? <div role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 text-[14px] text-danger-ink ring-1 ring-line"><p className="m-0 font-semibold">Couldn’t sign out</p><p className="m-0">{signOutProblem}</p></div> : null}
+    {signOutProblem ? <div role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 text-[0.875rem] text-danger-ink ring-1 ring-line"><p className="m-0 font-semibold">Couldn’t sign out</p><p className="m-0">{signOutProblem}</p></div> : null}
   </div>
 
-  const tabCls = (on: boolean) => cx('flex min-h-14 flex-col items-center justify-end gap-0.5 pt-2 pb-1.5 text-[12px] font-medium no-underline', on ? 'text-ink' : 'text-ink-3')
+  const tabCls = (on: boolean) => cx('flex min-h-14 flex-col items-center justify-end gap-0.5 pt-2 pb-1.5 text-[0.75rem] font-medium no-underline', on ? 'text-ink' : 'text-ink-3')
   const tabInner = (item: Pick<NavItem, 'icon' | 'label' | 'badge'>, on: boolean) => <>
     <span className={cx('relative inline-flex h-7 w-12 items-center justify-center rounded-full transition-colors', on && 'bg-hover')}>
       <item.icon className="size-5" aria-hidden strokeWidth={on ? 2.2 : 1.8} />
-      {item.badge ? <span className="absolute -top-1 right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger-fill px-1 text-[10px] font-semibold text-white ring-2 ring-surface">{item.badge}</span> : null}
-    </span>{item.label}</>
+      {item.badge ? <span className="absolute -top-1 right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger-fill px-1 text-[0.625rem] font-semibold text-white ring-2 ring-surface">{item.badge}</span> : null}
+    </span><span className="w-full truncate px-0.5 text-center max-[16rem]:sr-only">{item.label}</span></>
   const sidebarWidth = rail ? 'w-[76px]' : 'w-[264px]'
 
   // The page is a style container: its dialogs and drawers are drawn beside it, at the end of the shell.
@@ -333,9 +333,9 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
         <ul className="m-0 flex list-none flex-col p-0">{create.items.map(c => <li key={c.label}>
           <Link to={c.to} onClick={() => { chose.current = true; setCreating(false) }} className="flex min-h-14 items-center gap-3.5 rounded-2xl px-3 py-2.5 no-underline hover:bg-hover">
             <span className={cx('inline-flex size-10 shrink-0 items-center justify-center rounded-xl', c.main ? 'bg-brand-fill text-white' : 'bg-brand-soft text-brand-ink')}><c.icon className="size-5" aria-hidden /></span>
-            <span className="min-w-0"><span className="block text-[15px] font-semibold text-ink">{c.label}</span><span className="block text-[13px] text-ink-3">{c.hint}</span></span>
+            <span className="min-w-0"><span className="block text-[0.9375rem] font-semibold text-ink">{c.label}</span><span className="block text-[0.8125rem] text-ink-3">{c.hint}</span></span>
           </Link></li>)}</ul>
-        <button type="button" onClick={() => setCreating(false)} className="mt-1 flex h-12 w-full cursor-pointer items-center justify-center rounded-2xl border-0 bg-transparent text-[15px] font-medium text-ink-2 ring-1 ring-line ring-inset">Cancel</button>
+        <button type="button" onClick={() => setCreating(false)} className="mt-1 flex h-12 w-full cursor-pointer items-center justify-center rounded-2xl border-0 bg-transparent text-[0.9375rem] font-medium text-ink-2 ring-1 ring-line ring-inset">Cancel</button>
       </div>
     </div>}
     <div className={cx('transition-[padding] duration-200 print:pl-0!', rail ? 'lg:pl-[76px]' : 'lg:pl-[264px]')}>

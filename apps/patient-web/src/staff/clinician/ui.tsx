@@ -50,7 +50,7 @@ export function TextButton({ className, ...props }: ButtonHTMLAttributes<HTMLBut
 
 /** A refusal said as it appears. A new `id` for each refusal makes the same words new again. */
 export function StepError({ error }: { error: { id: number; message: string } | null }) {
-  return error ? <p key={error.id} role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{error.message}</p> : null
+  return error ? <p key={error.id} role="alert" className="m-0 text-[0.8125rem] font-medium text-danger-ink">{error.message}</p> : null
 }
 
 let refusals = 0
