@@ -141,7 +141,7 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
         <input ref={picker} type="file" accept="image/jpeg,image/png" className="sr-only" disabled={busy !== null}
           aria-label={photo.url ? 'Change the photo on your card' : 'Add a photo to your card'} onChange={event => void choose(event)} />
       </label> : undefined} face={face} />}
-    <Button size="sm" variant="ghost" icon={back ? RotateCcw : QrIcon} className="self-center" aria-pressed={back}
+    <Button size="sm" variant="ghost" icon={back ? RotateCcw : QrIcon} className="self-center"
       onClick={() => setBack(value => !value)}>{back ? 'Show the front' : 'Show QR code'}</Button>
 
     {/* Under the card, where it has room and covers nothing: the advice to copy the Health ID by hand (R2-HCS-23). */}

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Modal } from '../../kasuwa/interactive'
-import { ConfirmSheet } from '../../kasuwa/parts'
+import { ConfirmSheet, PageState, Step } from '../../kasuwa/parts'
 import { ToastProvider, useToast } from '../../kasuwa/toast'
 
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -44,5 +44,78 @@ describe('a notice', () => {
     expect(screen.getByText('Couldn’t save. Try again.')).toBeTruthy()
     act(() => { close.blur(); vi.advanceTimersByTime(60_000) })
     expect(screen.queryByText('Couldn’t save. Try again.')).toBeNull()
+  })
+})
+
+describe('going offline and back online', () => {
+  const go = (to: 'offline' | 'online') => act(() => { window.dispatchEvent(new Event(to)) })
+
+  it('is said, unless the pages say it themselves', () => {
+    const { rerender } = render(<ToastProvider>A page</ToastProvider>)
+    go('offline')
+    expect(screen.getByText('You’re offline')).toBeTruthy()
+    go('online')
+    expect(screen.queryByText('You’re offline')).toBeNull()
+    expect(screen.getByText('Back online')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    rerender(<ToastProvider connection={false}>A page</ToastProvider>)
+    go('offline'); go('online')
+    expect(screen.queryByText(/offline|online/)).toBeNull()
+  })
+})
+
+describe('what a search or a tab found', () => {
+  const list = (asked: string, words: string | null, patch: Partial<Parameters<typeof PageState>[0]> = {}) =>
+    <PageState loading={words === null} error={null} hasData={words !== null} what="the sales" empty={null} found={{ asked, words }} {...patch}><ul /></PageState>
+  const line = () => screen.getByRole('status', { hidden: false })
+  const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
+  beforeEach(() => { vi.useFakeTimers() })
+
+  it('is not said as the page opens, nor as the same list is read again', () => {
+    const { rerender } = render(list('all:', '3 sales'))
+    wait(5000)
+    expect(line().textContent).toBe('')
+    rerender(list('all:', '4 sales'))
+    wait(5000)
+    expect(line().textContent).toBe('')
+  })
+
+  it('is said once the typing stops and it is read: never for each letter', () => {
+    const { rerender } = render(list('all:', '3 sales'))
+    const same = line()
+    rerender(list('all:a', '2 sales')); wait(300)
+    rerender(list('all:ad', null)); wait(2000)
+    expect(same.textContent).toBe('')
+    rerender(list('all:ad', '1 sale')); wait(500)
+    expect(same.textContent).toBe('')
+    wait(200)
+    expect(line()).toBe(same)
+    expect(same.textContent).toBe('1 sale')
+    rerender(list('all:ada', '1 sale'))
+    expect(same.textContent).toBe('')
+    wait(700)
+    expect(same.textContent).toBe('1 sale')
+  })
+
+  it('says the empty words where nothing was found, and leaves a failure to its own alert', () => {
+    const { rerender } = render(list('all:', '3 sales'))
+    rerender(list('all:z', '0 sales', { empty: { title: 'No sale matches that' } })); wait(700)
+    expect(line().textContent).toBe('No sale matches that')
+    rerender(list('all:zz', null, { loading: false, error: 'Check your connection.' })); wait(700)
+    expect(line().textContent).toBe('')
+    expect(screen.getByRole('alert').textContent).toContain('Check your connection.')
+  })
+
+  it('has no line on a list without a search', () => {
+    render(list('', null, { found: undefined, loading: false, hasData: true }))
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+})
+
+describe('a form’s step', () => {
+  it('is a heading of the level its page needs: straight under the title, the second', () => {
+    render(<><Step n={1} title="Bank">1</Step><Step as="h2" n={2} title="Tills">2</Step></>)
+    expect(screen.getByRole('heading', { level: 3, name: 'Bank' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: 'Tills' })).toBeTruthy()
   })
 })

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FilePlus2, FolderHeart, HeartPulse, House, ShieldCheck, UserRound } from 'lucide-react'
@@ -249,6 +249,17 @@ describe('the Menu page on a phone', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close menu' }))
     expect(where()).toBe('/records')
     expect(screen.getByRole('heading', { level: 1, name: 'Records' })).toBeTruthy()
+  })
+
+  // jsdom lays nothing out: measured in Chromium and WebKit at 320px with the text at 200%, where the names had 32px.
+  it('cuts no name short: with enlarged text the words go on to the next line', () => {
+    renderShell('/records#menu')
+    const page = document.querySelector('[data-hid-menu-page]')!
+    for (const words of ['Ada Obi', 'Patient portal', 'Records', 'Profile', 'ada.obi@example.test']) {
+      const shown = within(page as HTMLElement).getAllByText(words)
+      expect(shown.length).toBeGreaterThan(0)
+      for (const element of shown) expect(element.closest('.truncate'), words).toBeNull()
+    }
   })
 
   it('moves focus to the page heading when Close takes the Menu page away', () => {

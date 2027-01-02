@@ -7,6 +7,7 @@ import { AppErrorBoundary } from './AppErrorBoundary'
 import { listenForBack } from './browserBack'
 import { rootErrorOptions, startPortalErrorReporting } from './errorReporting'
 import { keepFocusInView } from './focusInView'
+import { keepFocusUncovered } from './focusUncovered'
 import { keepKeyboardPlace } from './keyboardPlace'
 import { listenForInstallPrompt } from './installPrompt'
 import { keepTypedNumbers } from './numberBoxes'
@@ -49,6 +50,9 @@ keepFocusInView(window)
 
 // The keyboard is never left on nothing when a control goes away or is switched off (keyboardPlace.ts).
 keepKeyboardPlace(window)
+
+// What has the keyboard is never under a form's held buttons or the patient's name (focusUncovered.ts).
+keepFocusUncovered(window)
 
 createRoot(container, rootErrorOptions(errorReporter)).render(
   <StrictMode>

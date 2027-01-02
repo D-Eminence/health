@@ -5035,21 +5035,185 @@ From the same walk as parts 1 and 2. What was wrong on single pages:
   `staff/focus.ts`. **Tests:** beside each.
 - **Order:** any. Nothing is sent or kept that wasn't before.
 
-## 2027-01-02: at a large text size the words stay inside their buttons
+## 2027-01-02: Health information asks before an old allergy is taken out
 
-The first of the two larger points from the walk (the coordinator's list, item 11). It is about the text size a person sets in their
-own browser, not page zoom, which has always worked. At the normal setting nothing looks different.
+From the owner's answer of 2 January (Q381).
 
-- **A button's words wrap, and the button grows with them** (`kasuwa/ui.tsx`): no fixed height any more, a least height instead with a
-  little room above and below, and the words centred. Before, at 150% and 200% they ran out of the button and over the next one.
-- **Two buttons in a fixed row of two** (the invitation's "Decline" and "Confirm and share") stand one above the other when there is no
-  room for two, and **the card's links** ("Share records", "View profile") wrap the same way.
-- **Measured in Chromium and in Safari's engine,** at 320 and 390 px with the browser's text at 150% and 200%, on Home, the profile,
-  the records, sharing, appointments and the card: "View profile" ran 17 px past the right edge at 320 px and 150%, 129 px at 200%,
-  and 59 px at 390 px and 200%; it now stays inside on all of them. Home was 129 px wider than a 320 px screen at 200% and is 5 px
-  wider now; the other pages were 59 px wider and are 5 px. On the invitation, the words of both buttons ran out of them by 7 and
-  12 px at 320 px and 200%, and now don't.
-- **Left for later:** those last 5 px are the row of names at the foot of a phone ("Home", "Records", "Access", "Menu"), whose words
-  are cut at a large size; and most text is still set in pixels, so it doesn't grow at all. Both belong to the next piece.
-- **Code:** `kasuwa/ui.tsx`, `routes/ShareInvitations.tsx`, `routes/HealthIdCard.tsx`. **Tests:** the whole patient suite (16,047) passes.
+- **Who it is for:** a patient with details from their old Health ID account who hasn't saved Health information yet. The form starts from the old answers, and the
+  first save ends the old list.
+- **What changes:** where the old answer names an allergy and the box is empty at the save, the page asks "Save that you have none?" and shows what the old list
+  says. "Yes, I have none" saves; "Go back" goes to the box. Until now it asked that only for an old answer too long for the box.
+- **Not asked** where anything else stands in the box, where the old answer says that there is none ("None", "NKDA" and the like), or once Health information was saved.
+- **The question is read out as it opens,** with the old answer and what the save does. The page asks of as much as the Health ID card shows as an allergy.
+- **Code:** `routes/HealthInformation.tsx`. **Tests:** `CardHealthDetails`, `HealthInformation`.
+- **Order:** any. Nothing else is sent or kept than before.
+
+## 2027-01-02: under 18, who hears a private result on the phone
+
+- **"Call", for somebody under 18 whose test is known to be private** (by its name, by what the result says, or by the server): the parent or guardian hears
+  that one of the tests needs a doctor now, to take the child to the nearest hospital emergency department, and that the doctor there can call the
+  laboratory. A young person who came alone hears the same about "your tests". The page shows no value then, asks for no "Said the result" and no "They read
+  it back", and says to staff "Don’t say the test or the result.", by phone and in person. The value goes to the doctor on the paper alone, by phone too, and is
+  read back. A hospital's doctor who rings may hear the test's name, not the value. An everyday test, or one the page only doesn't know, is called about as before.
+  While its result is on its way, or can't be read, the adult hears only to go to the hospital. Somebody of an age nobody knows who came without an adult counts as
+  under 18.
+- **The server's word comes first.** It will send `valueFor` with each call and each test: `them`, `in_person` or `doctor`. Until then the page decides by its own
+  reading, and by what the request says of the test. If the server wants the result said all the same, the page says that the call can't be saved here yet, and
+  still not to say the result. If the server refuses a result that was said, the page says so, takes the result away at once and keeps it away, a newer version of
+  the same test included, and has them look again. Several tests are one call: what is kept of one of them is kept of all.
+- **While the result can't be read the call can still be saved,** as one where nothing of it was said. Where the server asks for it to be said all the same,
+  what the page says about that goes as soon as the result is there and is for them.
+- **The doctor on the paper isn't offered where the patient, or the adult, said that they aren't to be told.** That holds at any age.
+- **Before the sample is taken,** a new request for somebody under 18 names such tests above the questions, with what to say first: "This result goes to the
+  doctor who asked for it, not to you." Without a paper, or where the doctor may not be told: "Ask the clinical lead." Where another sentence is said
+  because of an answer, they are asked again whether they agree.
+- **A genotype with something between its letters** ("O positive, A S", "A - S") is known as one, where the line ends after it, or a mark, or a word in small
+  letters, with or without a capital ("A S repeat sample", "A S Repeat"): "Bottle A S. aureus", "A S T 450", a row of "S S R S"
+  and "S. C Reactive protein" are none. Three more everyday names, also as "&", "FBC" and in the singular: "Blood group and Rhesus", "Full blood count with
+  differential", "Blood film for malaria parasites".
+- **Code:** `laboratory/calls.ts` (`valueFor`, `toHospital`), `CallPage.tsx`, `personFields.tsx`, `walkInForm.ts`, `asFile.ts`, `handOver.ts`, `stage.ts` (`isChild`),
+  `staff/labWalkIns.ts`, the stand-in server. **Tests:** `LabCalls`, `NewRequest`, `GiveResult`.
+- **Order:** any. Only the demo laboratories have these pages today. The words for calls wait for the clinical lead.
+
+## 2027-01-02: the whole site by keyboard and by ear: the front desk and the clinician's pages
+
+From the same walk as parts 1 and 2. What was wrong on single pages:
+
+- **The keyboard lands where the next step is.** After a Health ID that isn't found, has no access or couldn't be read, on that answer; after "Show more" and
+  "Load more", on the first one added; after "Cancel" in a form that opens in place, on the button that opened it; after a saved diagnosis, a corrected vital
+  sign or a marked allergy, beside what is said about it. Whoever went on to another box meanwhile stays there, the page doesn't move, and the answer is said.
+- **What a list gives is said:** how many appointments, orders, requests or patients were found, also none. It is said once the typing pauses, not at each letter.
+- **A refusal stands where the button was pressed:** closing an access request, checking somebody in from the waiting list, the statements of an in-person check.
+  Before, it was at the top of the page, often out of sight.
+- **Vital signs:** a box's mark (High, Critical and so on) is tied to its box and said when the box is left, once.
+- **Results:** a line says what came ("2 released results for … Possibly critical: 1."). On the screen "critical candidate" is now "Possibly critical", as on the
+  laboratory's pages and on paper.
+- **Waiting list:** the buttons on a patient's card name the patient.
+- **Facility menu, top search and sign-in:** the question "Switch to …?" and a refused switch get the keyboard; the search says how many pages it found; after a
+  refused password the keyboard is in the password box.
+- **Large text:** the Health ID box keeps room for its letters; the button goes under it.
+- **Code:** `PatientsWorkspace`, `NameSearch`, `AllergiesCard`, `OrderedByMe`, `Results`, `Diagnoses`, `Vitals`, `VitalsForm`, `ConsentWorkspace`,
+  `EmergencySearch`, `Appointments`, `AppointmentDetail`, `NewAppointment`, `WaitingList`, `InPersonCheck`, `BlueFrame`, `BlueSignIn`, `pausedWords.ts` (new). **Tests:**
+  beside each.
+- **Order:** any. Nothing is sent or kept that wasn't before.
+
+## 2027-01-02: the whole site by keyboard and by ear: sign-in, sign-up and the patient's pages
+
+From the same walk as parts 1 and 2. What was wrong on single pages:
+
+- **Sign-in, sign-up and reset:** the card stays inside the screen on small phones and with large text. In the list of hospitals, the one the arrow keys are on is
+  brought into view.
+- **Sign-up with a NIN:** a NIN that is too short, a missing birth date or gender, a short password, a contact already used and a wrong code are said once, right under
+  the field. What was missing or too short goes as soon as it is put right, and "Sign up without a NIN", once offered, stays meanwhile. The button is no longer off
+  without a word.
+- **Codes:** a wrong code is read with each of the six boxes, and the sign-up says when a new code can be asked for.
+- **Reset (patients, staff, admin):** a short new password sent with Enter is said at once, also after another one was refused.
+- **My appointments:** "Show more" by keyboard goes on to the first new appointment; by finger or mouse the page stays where the person reads. How many came is said.
+- **Share your records:** what has the keyboard is never under the held buttons; with large text or on a low screen they go by with the page.
+- **Record chat:** after Send, "Ask again" and "Try loading it again" by keyboard the focus goes on to the question box, unless the person went on to something else. The
+  source panel keeps the keyboard, closes with Escape, and leaves the keys to a dialog open over it.
+- **Add a record:** which file was added or removed is said, and how many are left. After "Remove" the keyboard goes to the next file, or to "Upload a file".
+- **Phone menu and buttons:** with large text, names, the email and the words on buttons go on to the next line instead of being cut. At 320 px the person's card in the
+  menu is taller for the same reason.
+- **Names:** the Health ID card's button says what it shows next, without "pressed"; the logo's link and the staff bell hold the words that are shown; the tab of My
+  appointments has its own name.
+- **Code:** `Enrollment`, `enrollment/` (`NinStep`, `PasswordStep`, `ContactStep`, `ContactCodeStep`, `HolderCodeStep`, `HospitalPicker`, `Signup`), `Recovery`,
+  `WorkEmailRecovery`, `MyAppointments`, `ShareRecords`, `PatientRecordChat`, `ChatSourceDrawer`, `AddRecord`, `HealthIdCard`, `AppShell`, `ui.tsx`, `actionFocus.ts`,
+  `authLayout.css`, `index.css`. **Tests:** beside each.
+- **Order:** any. Nothing is sent or kept that wasn't before.
+
+## 2027-01-02: the keyboard keeps its place on lists
+
+Follows the keyboard helper of 2 January (#532).
+
+- **A list that one key changes doesn't get the keyboard back where a key was pressed while it was away.** The keyboard goes on the heading above instead. On
+  the way back, that key would have chosen another answer, and a value that fits both units could be saved with the wrong one. Such a list is a `select`, a
+  radio button, a range, and by role a listbox, option, spinbutton, radio, tab, slider, switch or menuitemradio. A box that is typed into is none of them, and
+  nor is a combobox. Only a key that could choose an answer counts: Escape, F5 and the like cost nobody their place.
+- **A key that comes within half a second** after the keyboard was put back on such a list does nothing, as Enter already did. A key held down after that is
+  somebody walking the list, and it works as always.
+- **Unchanged:** a button, a box and anything else keep the keyboard as before, and what is typed in a box is seen.
+- **Code:** `keyboardPlace.ts`. **Tests:** `keyboardPlace.test.ts`.
+- **Order:** any. Nothing is sent or kept.
+
+## 2027-01-02: the whole site by keyboard and by ear: the cash desk, the pharmacy and the laboratory's lists
+
+From the same walk as parts 1 and 2. What was wrong on single pages:
+
+- **Staff pages:** short notes such as "Payment setup saved", "Price saved", "Payment cancelled" and "Handed over" are shown and read out. What the page or the drawer
+  says already isn't said a second time.
+- **Payments:** each bill's buttons carry the bill's name and number for a screen reader ("Open bill: Ada Okafor, B-000412"); nothing changes to the eye. After a payment
+  is cancelled the keyboard goes on from "On this bill"; while the question is open it stays inside it, also when the save is refused or its answer is lost.
+- **Take payment, Payment setup, End of day:** the ways to pay, where people pay, who closes the day and the tills are one Tab stop each, and the arrow keys, Home and End
+  move the choice. A wrong amount when a till is opened takes the keyboard to its box.
+- **Payment setup:** a save that can't go takes the keyboard to the first wrong part. Once saved it goes to the page's title, but whoever typed or pressed something
+  meanwhile stays there and keeps what they entered. An HMO or till added, taken off or already in the list is said. The steps are headings under the page's title.
+- **Searches** on Sales, Stock, Products and prices, Payments, Prescriptions, Sell, the laboratory's Results and its Work list say how many were found, or that nothing
+  matches, a moment after the typing ends.
+- **Sell:** Enter answers a search in the same words, and once. "See basket" takes the keyboard to the basket.
+- **Prescriptions:** going back from one puts the keyboard on its card. Cards are named by what is read on them. A sale handed over goes on from the sale's title.
+- **Code:** `EhrBlueApp`; `commerce/` (`BillActions`, `EndOfDay`, `PaymentSetup`, `Payments`, `PriceList`, `TakePayment`); `laboratory/` (`Laboratory`, `Results`);
+  `pharmacy/` (`Pharmacy`, `PharmacyQueue`, `Sales`, `Sell`, `Stock`, `saleAfter`, `walkIn`); `kasuwa/` (`interactive`, `parts`, `toast`, `useRadioKeys`);
+  `staff/focus.ts`. **Tests:** beside each.
+- **Order:** any. Nothing is sent or kept that wasn't before.
+
+## 2027-01-02: Health information asks before an old allergy is taken out
+
+From the owner's answer of 2 January (Q381).
+
+- **Who it is for:** a patient with details from their old Health ID account who hasn't saved Health information yet. The form starts from the old answers, and the
+  first save ends the old list.
+- **What changes:** where the old answer names an allergy and the box is empty at the save, the page asks "Save that you have none?" and shows what the old list
+  says. "Yes, I have none" saves; "Go back" goes to the box. Until now it asked that only for an old answer too long for the box.
+- **Not asked** where anything else stands in the box, where the old answer says that there is none ("None", "NKDA" and the like), or once Health information was saved.
+- **The question is read out as it opens,** with the old answer and what the save does. The page asks of as much as the Health ID card shows as an allergy.
+- **Code:** `routes/HealthInformation.tsx`. **Tests:** `CardHealthDetails`, `HealthInformation`.
+- **Order:** any. Nothing else is sent or kept than before.
+
+## 2027-01-02: under 18, who hears a private result on the phone
+
+- **"Call", for somebody under 18 whose test is known to be private** (by its name, by what the result says, or by the server): the parent or guardian hears
+  that one of the tests needs a doctor now, to take the child to the nearest hospital emergency department, and that the doctor there can call the
+  laboratory. A young person who came alone hears the same about "your tests". The page shows no value then, asks for no "Said the result" and no "They read
+  it back", and says to staff "Don’t say the test or the result.", by phone and in person. The value goes to the doctor on the paper alone, by phone too, and is
+  read back. A hospital's doctor who rings may hear the test's name, not the value. An everyday test, or one the page only doesn't know, is called about as before.
+  While its result is on its way, or can't be read, the adult hears only to go to the hospital. Somebody of an age nobody knows who came without an adult counts as
+  under 18.
+- **The server's word comes first.** It will send `valueFor` with each call and each test: `them`, `in_person` or `doctor`. Until then the page decides by its own
+  reading, and by what the request says of the test. If the server wants the result said all the same, the page says that the call can't be saved here yet, and
+  still not to say the result. If the server refuses a result that was said, the page says so, takes the result away at once and keeps it away, a newer version of
+  the same test included, and has them look again. Several tests are one call: what is kept of one of them is kept of all.
+- **While the result can't be read the call can still be saved,** as one where nothing of it was said. Where the server asks for it to be said all the same,
+  what the page says about that goes as soon as the result is there and is for them.
+- **The doctor on the paper isn't offered where the patient, or the adult, said that they aren't to be told.** That holds at any age.
+- **Before the sample is taken,** a new request for somebody under 18 names such tests above the questions, with what to say first: "This result goes to the
+  doctor who asked for it, not to you." Without a paper, or where the doctor may not be told: "Ask the clinical lead." Where another sentence is said
+  because of an answer, they are asked again whether they agree.
+- **A genotype with something between its letters** ("O positive, A S", "A - S") is known as one, where the line ends after it, or a mark, or a word in small
+  letters, with or without a capital ("A S repeat sample", "A S Repeat"): "Bottle A S. aureus", "A S T 450", a row of "S S R S"
+  and "S. C Reactive protein" are none. Three more everyday names, also as "&", "FBC" and in the singular: "Blood group and Rhesus", "Full blood count with
+  differential", "Blood film for malaria parasites".
+- **Code:** `laboratory/calls.ts` (`valueFor`, `toHospital`), `CallPage.tsx`, `personFields.tsx`, `walkInForm.ts`, `asFile.ts`, `handOver.ts`, `stage.ts` (`isChild`),
+  `staff/labWalkIns.ts`, the stand-in server. **Tests:** `LabCalls`, `NewRequest`, `GiveResult`.
+- **Order:** any. Only the demo laboratories have these pages today. The words for calls wait for the clinical lead.
+
+## 2027-01-02: the whole site by keyboard and by ear, part 2: nothing covers the box
+
+The second part of the walk (after #532). What has the keyboard is never left under a held bar, and the page moves only where
+that helps.
+
+- **Nothing that has the keyboard stays under a bar** (`focusUncovered.ts`): after the browser has scrolled, the page looks at
+  what really lies over the two ends of the control and moves by as much, inside a drawer by its own body. On the triage and
+  consultation drawers, counted stop by stop at 320 and 390 px, at the usual text size and at twice it, in Chromium and in
+  Safari's engine: up to 22 of 52 stops were partly hidden, and none is now.
+- **Large text on a phone held upright** (`index.css`, `@media (max-width: 17.4em)`): the held bars would take two thirds of the
+  screen, so a form's buttons and the patient's name go by with the page, and a drawer scrolls as a whole, its title and buttons
+  too. The rule goes by width, which a phone's keyboard doesn't change: 557 px at twice the usual text, 418 px at one and a half
+  times, 278 px at the usual size, so it never switches on at an everyday text size.
+- **The page doesn't move for nothing:** not for a control in the held bar itself, not under a mouse pressed in a half visible
+  box, and not when somebody comes back to the window. A box pressed with a finger still comes out from under the keyboard.
+- **Known limits:** a phone on its side isn't helped; typing doesn't bring a box out (only moving the keyboard there does);
+  a 412 px phone at one and a half times the text, with its keyboard up, shows about half of a box.
+- **Code:** `focusUncovered.ts`, `index.css`, `kasuwa/interactive.tsx`. **Tests:** `focusUncovered.test.ts` (36),
+  `NarrowLayout.test.ts`, `DialogFocus.test.tsx`.
 - **Order:** any. Nothing is sent or kept.

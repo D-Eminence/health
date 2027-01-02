@@ -20,6 +20,7 @@ import { billReadSince, hasLanded, unansweredOn } from '../commerce/unanswered'
 import { newerBill } from '../commerce/useBillRead'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
+import { countText } from '../parts/format'
 import { ItemCover, PaymentStep, usePaymentSettings } from './pointOfCare'
 import { Breakable } from './PharmacyQueue'
 import { drugFormFromCatalogue, summaryOf } from './pocFields'
@@ -101,6 +102,9 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
   const search = useSellSearch(facilityId, query, permissions.includes('pharmacy.stock.read'))
   const [said, setSaid] = useState('')
   const enterFor = useRef<string | null>(null)
+  /** The search that Enter has answered: what it found is not said a second time. */
+  const [answered, setAnswered] = useState<string | null>(null)
+  const nothingHere = search.q ? `Nothing called “${search.q}”` : 'Nothing on the price list yet'
   const [lines, setLines] = useState<Line[]>([])
   const [customer, setCustomer] = useState<Customer>(NO_CUSTOMER)
   const [customerOpen, setCustomerOpen] = useState<'none' | 'details' | 'hid'>('none')
@@ -167,7 +171,14 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
   function enterExact(text: string) {
     enterFor.current = null
     const match = exactMatch(search.list, text)
-    if (!match) { setSaid(search.list.length ? `${search.list.length} found. Tap the one you want.` : 'Nothing found.'); return }
+    if (!match) {
+      // A list that couldn't be read says so itself.
+      const words = search.list.length ? `${countText(search.list.length, 'item')}. Tap the one you want.` : search.error ? '' : nothingHere
+      // The same words again would change nothing here, so then the search says them.
+      setAnswered(words === said ? null : search.q)
+      setSaid(words)
+      return
+    }
     pick(match)
     setQuery('')
   }
@@ -273,14 +284,16 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
           <Search className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-ink-3" aria-hidden />
           <Input id={SEARCH_ID} type="search" value={query} autoComplete="off" spellCheck={false} enterKeyHint="go"
             placeholder="Search or scan a drug" className="h-14 text-[17px]" style={{ paddingLeft: '3rem' }}
-            onChange={event => setQuery(event.target.value)} onKeyDown={onSearchKey} />
+            onChange={event => { setQuery(event.target.value); setAnswered(null) }} onKeyDown={onSearchKey} />
         </div>
         <div role="status" aria-live="polite" className="sr-only">{said}</div>
         <PageState loading={search.status === 'loading'} error={search.status === 'error' && search.list.length === 0 ? search.error : null}
           hasData={search.list.length > 0} onRetry={search.reload} what="the price list" rows={4}
+          // Nothing of the whole list: Enter adds an item and empties the box, and that is said already.
+          found={{ asked: search.q, words: search.status === 'ready' && search.q !== answered ? search.q ? countText(search.list.length, 'item') : '' : null }}
           empty={search.status !== 'loading' && search.list.length === 0 ? (search.q
-            ? { icon: Search, title: `Nothing called “${search.q}”`, description: 'Check the spelling, or try the generic name.' }
-            : { icon: ShoppingBag, title: 'Nothing on the price list yet', description: 'Add drugs and prices in Products & prices.' }) : null}>
+            ? { icon: Search, title: nothingHere, description: 'Check the spelling, or try the generic name.' }
+            : { icon: ShoppingBag, title: nothingHere, description: 'Add drugs and prices in Products & prices.' }) : null}>
           <ul aria-label="Results" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3 p-0">
             {search.list.map(entry => <PickCard key={entry.item.id} entry={entry} blockedWhy={null}
               chosen={lines.find(line => line.item.id === entry.item.id)?.quantity ?? 0} onPick={() => pick(entry)} />)}
@@ -290,7 +303,7 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
 
       <aside aria-labelledby={BASKET_ID} className="flex min-w-0 flex-col gap-3 @4xl:sticky @4xl:top-20">
         <Card>
-          <CardHeader as="h2" titleId={BASKET_ID} title="Basket" icon={ShoppingBag}
+          <CardHeader as="h2" title={<span id={BASKET_ID} tabIndex={-1} className="outline-none">Basket</span>} icon={ShoppingBag}
             actions={lines.length ? <span className="text-[13px] text-ink-3 tabular">{count} {count === 1 ? 'item' : 'items'}</span> : undefined} />
           {lines.length === 0
             ? <p className="m-0 px-5 py-6 text-[15px] text-ink-2">Tap a drug to add it.</p>
@@ -320,7 +333,12 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
     {/* Until there is room for the basket beside the results: the total and the one main action stay at the bottom, in thumb
         reach (above the phone's quick menu), and "See basket" goes to the full basket. */}
     {count > 0 ? <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-[var(--z-sticky)] flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-surface px-3 py-2.5 shadow-[var(--shadow-dialog)] ring-1 ring-line lg:bottom-4 @4xl:hidden">
-      <a href={`#${BASKET_ID}`} onClick={event => { event.preventDefault(); document.getElementById(BASKET_ID)?.scrollIntoView({ block: 'start' }) }}
+      <a href={`#${BASKET_ID}`} onClick={event => {
+        event.preventDefault()
+        const title = document.getElementById(BASKET_ID)
+        title?.focus({ preventScroll: true })
+        title?.scrollIntoView({ block: 'start' })
+      }}
         className="inline-flex min-h-11 shrink-0 flex-col justify-center text-[13px] text-ink-2 no-underline">
         <span className="font-semibold text-ink tabular">{count} {count === 1 ? 'item' : 'items'}</span><span className="underline">See basket</span></a>
       {primary('bar')}

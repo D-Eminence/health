@@ -143,7 +143,7 @@ export function NotificationsButton() {
   return <>
     <EhrButton variant="secondary" icon={<EhrIcon name="bell" />} onClick={() => { setOpen(true); reload() }}
       aria-label={pending > 0 ? `Notifications, ${pending} waiting` : 'Notifications'}>
-      <span className="hid-ehr-blue-label">Notifications</span>{pending > 0 ? <span className="hid-ehr-blue-count" aria-hidden="true">{pending}</span> : null}
+      <span className="hid-ehr-blue-label">Notifications</span>{' '}{pending > 0 ? <span className="hid-ehr-blue-count" aria-hidden="true">{pending}</span> : null}
     </EhrButton>
     <Drawer open={open} title="Notifications" onClose={() => setOpen(false)}>
       <div className="flex flex-col gap-5">

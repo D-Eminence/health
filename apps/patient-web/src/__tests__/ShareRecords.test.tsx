@@ -126,6 +126,30 @@ describe('the share flow', () => {
     expect(screen.queryByRole('link', { name: /Preview what they see/ })).toBeNull()
   })
 
+  // Measured at 390x844, 390x664, 360x640 and 320px with the text at 200%, in Chromium and WebKit: what had the focus lay
+  // under the buttons held at the foot of the screen. jsdom lays nothing out.
+  it('brings the whole of what has the keyboard out from under the buttons held at the foot of a phone', async () => {
+    const brought: unknown[] = []
+    const before = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element, how) { brought.push([this, how]) }
+    try {
+      sharePage(path => path === '/identity/me/share-providers/search' ? json({ items: providers }) : problem(404, 'NOT_FOUND', path))
+      await screen.findByRole('heading', { name: 'Who do you want to share with?' })
+      type('Name of the clinician or facility', 'lagos')
+      await press(screen.getByRole('button', { name: 'Search' }))
+      const radio = await screen.findByLabelText(/Dr Ada Obi/)
+      brought.length = 0
+      radio.focus()
+      // The radio itself is out of sight: its whole tile comes into view.
+      await waitFor(() => expect(brought).toContainEqual([radio.closest('label'), { block: 'nearest' }]))
+      const bar = screen.getByRole('button', { name: 'Continue' }).closest('[data-form-actions]')!
+      // The page keeps room for them (index.css), and with enlarged text they aren't held at all.
+      expect(bar.hasAttribute('data-held-over-menu')).toBe(true)
+      expect(bar.className.split(' ')).toContain('[@media(min-height:32em)]:@min-[17rem]:max-sm:sticky')
+      expect(bar.className.split(' ')).not.toContain('max-sm:sticky')
+    } finally { Element.prototype.scrollIntoView = before }
+  })
+
   // Health ID says whether an email goes out: not where the provider's address isn't verified, and a repeated request sends
   // none itself (null). An identity-api from before it says nothing.
   it.each([

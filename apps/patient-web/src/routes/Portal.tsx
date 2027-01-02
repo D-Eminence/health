@@ -163,7 +163,7 @@ function PatientChrome({ api, signingOut, onSignOut, children }: { api: ReturnTy
     { title: 'Account', items: [{ to: '/profile', label: 'Profile', icon: UserRound }] },
   ]
   return <AppShell
-    brand={<NavLink to="/" aria-label="Health ID home" className="inline-flex items-center gap-2.5 no-underline"><BrandLogo className="h-7 w-auto" /><Badge tone="brand" size="sm">Patient</Badge></NavLink>}
+    brand={<NavLink to="/" aria-label="Health ID Patient, home" className="inline-flex items-center gap-2.5 no-underline"><BrandLogo className="h-7 w-auto" /><Badge tone="brand" size="sm">Patient</Badge></NavLink>}
     switcher={{ name, subtitle: shown?.hid ? `Health ID · ${shown.hid}` : 'Patient portal', avatar,
       menu: close => <ul className="m-0 list-none p-0">
         <li><Link to="/profile" onClick={close} className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-ink no-underline hover:bg-hover"><UserRound className="size-4 text-ink-3" aria-hidden />Your profile</Link></li>

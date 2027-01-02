@@ -801,6 +801,10 @@
   :root:has(form [data-form-actions='sticky'] > :nth-child(2)) { scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
   :root:has([data-form-actions='sticky'] [data-save-result]:not(:empty)) { scroll-padding-bottom: calc(276px + env(safe-area-inset-bottom)); }
 }
+/* Share your records: two buttons, one above the other, held above the bottom menu (133 + 64px). */
+@media (max-width: 639px) and (min-height: 32em) {
+  :root:has([data-held-over-menu]) { scroll-padding-bottom: calc(213px + env(safe-area-inset-bottom)); }
+}
 @media (pointer: coarse) and (max-height: 500px) and (min-width: 560px) {
   :root { scroll-padding-top: 8px; scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   :root:has([data-form-actions='sticky'] [data-save-result]:not(:empty)) { scroll-padding-bottom: calc(164px + env(safe-area-inset-bottom)); }
@@ -844,6 +848,19 @@
 input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
 input[type='number']::-webkit-inner-spin-button,
 input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }
+
+/* Large text on a phone held upright (the browser's own text size, or the page zoomed in: the em of a media query grows with
+   both). Held bars would take two thirds of the screen and more, so a form's buttons and the patient's name go by with the page,
+   and a drawer or dialog scrolls as a whole, its title and its buttons too. 17.4em is 557px at twice the usual text, every phone;
+   418px at one and a half times, the common widths up to 412px (on a wider one the bars leave room enough); and 278px at the usual
+   size, narrower than any phone. It asks for the width, which a phone's keyboard doesn't change. A phone on its side isn't helped. */
+@media (max-width: 17.4em) {
+  [data-form-actions='sticky'],
+  .hid-ehr .hid-ehr-clinical-form-footer-sticky,
+  section.sticky { position: static !important; }
+  .hid-drawer, .hid-dialog { overflow-y: auto; }
+  .hid-drawer > *, .hid-dialog > * { flex: none; overflow: visible; }
+}
 
 /* Windows high contrast and the like ("forced colours") paint no shadows and no grounds of ours. Our edges, focus rings and
    "this one is chosen" are made of those, so there they are drawn with what the system keeps: outlines and its own colours. */

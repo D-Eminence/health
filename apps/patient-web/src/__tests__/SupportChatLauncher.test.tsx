@@ -160,6 +160,7 @@ describe('the Support chat launcher on a phone', () => {
     }
     // Share's steps end in their own bar, inside the card (16px in from the screen's edge).
     // On the footer's own line: its classes hold "[&>*]", so the match cannot stop at ">".
+    // (Held only where the page has room for them in the person's own text size: [@media…]:@min-…:max-sm:sticky.)
     expect(shareSource).toMatch(/data-form-actions=""[^\n]*max-sm:sticky[^\n]*max-sm:\[:root:has\(\.hid-chat-launcher\)_&\]:pr-\[60px\]/)
   })
 

@@ -24,6 +24,7 @@ import { useBillRead } from '../commerce/useBillRead'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
+import { countText } from '../parts/format'
 import { useAskBeforeNext } from './newHealthId'
 import { GiveHealthId, SALE_CHANGED, SALE_MOVED } from './saleAfter'
 import { useNotPrinted } from '../../../print/notPrinted'
@@ -124,7 +125,7 @@ function SalesList({ when, onWhen, query, onQuery }: {
       action={<Button size="sm" onClick={read.reload}>Try again</Button>}>{read.error}</Alert> : null}
     {read.status === 'off' ? <NotSwitchedOn message={BILLING_OFF} /> : null}
     <PageState loading={read.status === 'loading' && bills.length === 0} error={bills.length ? null : read.error} hasData={bills.length > 0} onRetry={read.reload}
-      what="sales" rows={4} empty={read.status !== 'loading' && read.status !== 'off' && bills.length === 0 ? (q
+      what="sales" rows={4} found={{ asked: `${when}:${q}`, words: read.status === 'ready' ? `${countText(bills.length, 'sale')}${more ? ' shown' : ''}` : null }} empty={read.status !== 'loading' && read.status !== 'off' && bills.length === 0 ? (q
         ? { icon: Search, title: 'No sale matches that', description: 'Try the bill number as on the slip (B-000412), or part of the name.' }
         : { icon: ReceiptText, title: when === 'today' ? 'No sales yet today' : 'No sales yet', description: 'Sales from the counter and prescriptions show here.' }) : null}>
       <ul aria-label="Sales" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
@@ -212,7 +213,7 @@ function SaleRecord({ billId }: { readonly billId: string }) {
     const key = keyFor(String(bill.version))
     setHanding(handLost ? { ...handing, busy: true } : { busy: true, error: '', lost: null })
     const result = await commerce.handOverSale(facilityId, bill.id, key, bill.version)
-    if (result.ok) { read.replace(result.data.bill); setHanding({ busy: false, error: '', lost: null }); toast.success({ title: 'Handed over', message: `Bill ${bill.number}` }); return }
+    if (result.ok) { read.replace(result.data.bill); setHanding({ busy: false, error: '', lost: null }); toast.success({ title: 'Handed over', message: `Bill ${bill.number}` }); focus('sale-title', true); return }
     if (stillUnsure(key, result)) {
       // It may be recorded: the sale, read again, says. Changed since, but not handed over, it is a new request.
       const now = await readAgain()
