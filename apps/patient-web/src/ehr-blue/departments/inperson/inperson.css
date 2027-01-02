@@ -51,7 +51,7 @@
   border-radius: 999px;
   background: var(--ehr-brand-dark);
   color: var(--ehr-surface);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -60,7 +60,7 @@
   margin: 2px 0 0;
   padding: 0;
   color: var(--ehr-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hid-ehr .hid-ehr-dept-inperson-group > legend.hid-ehr-dept-inperson-note {
@@ -72,7 +72,7 @@
   margin: 0 0 12px;
   padding: 0;
   color: var(--ehr-ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -91,7 +91,7 @@
   min-height: 40px;
   padding: 9px 0;
   color: var(--ehr-ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 400;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -133,7 +133,7 @@
 
 .hid-ehr .hid-ehr-dept-inperson-detail {
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .hid-ehr .hid-ehr-dept-inperson-result {

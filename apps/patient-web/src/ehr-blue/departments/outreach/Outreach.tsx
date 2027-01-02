@@ -943,7 +943,7 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
                         className="flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-5 py-3.5 text-left text-ink hover:bg-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]">
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="font-semibold break-words">{campaign.name}</span>
-                          <span className="text-[13px] text-ink-3">{servicesText(campaign.services)} · starts {dateText(campaign.startsAt)}</span>
+                          <span className="text-[0.8125rem] text-ink-3">{servicesText(campaign.services)} · starts {dateText(campaign.startsAt)}</span>
                         </span>
                         <Badge size="sm" className="shrink-0" tone={campaign.status === 'active' ? 'success' : 'neutral'}>{campaignStatusLabel(campaign.status)}</Badge>
                         <ChevronRight className="size-4 shrink-0 text-ink-3" aria-hidden />
@@ -978,7 +978,7 @@ function SectionSwitcher({ sections, section, onSection }: {
         {sections.map(item => (
           <li key={item} className="min-w-0">
             <button type="button" id={`outreach-section-${item}`} aria-pressed={item === section} onClick={() => onSection(item)}
-              className={cx('min-h-12 w-full cursor-pointer rounded-lg border-0 px-2 text-[15px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]',
+              className={cx('min-h-12 w-full cursor-pointer rounded-lg border-0 px-2 py-2 text-[0.9375rem] leading-tight font-medium [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]',
                 item === section ? 'bg-surface text-ink shadow-sm' : 'bg-transparent text-ink-2 hover:text-ink')}>
               {SECTION_LABEL[item]}
             </button>

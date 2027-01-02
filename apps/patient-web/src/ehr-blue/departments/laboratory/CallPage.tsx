@@ -315,7 +315,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
 
   const error = (box: Box) => problem?.box === box ? problem.text : undefined
   const tick = (box: 'repeated' | 'identity' | 'said' | 'readBack', label: string) => <div className="flex flex-col gap-1">
-    {error(box) ? <p id={`lab-call-${box}-wrong`} className="m-0 text-[14px] font-medium text-danger-ink">{error(box)}</p> : null}
+    {error(box) ? <p id={`lab-call-${box}-wrong`} className="m-0 text-[0.875rem] font-medium text-danger-ink">{error(box)}</p> : null}
     <Tick id={`lab-call-${box}`} on={draft[box]} describedBy={error(box) ? `lab-call-${box}-wrong` : undefined} onTick={on => set({ [box]: on })}>{label}</Tick>
   </div>
   const tests = group?.calls.map(({ testName }) => testName).join(', ') ?? ''
@@ -343,10 +343,10 @@ function OneCall({ facilityId, workItemId, about, early }: {
     {read.error ? <Alert intent="error" title="Couldn’t load the calls" action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>{read.error}</Alert> : null}
     {request.error ? <Alert intent="error" title="Couldn’t load this request" action={<Button size="sm" icon={RotateCcw} onClick={request.reload}>Try again</Button>}>{request.error}</Alert> : null}
     {read.status === 'off' ? <Alert intent="warning">Calls can’t be opened here yet.</Alert> : null}
-    {read.status === 'loading' && !read.data ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
-    <div role="status" aria-live="polite">{did === 'over' && first ? <p className="m-0 text-[15px] font-semibold text-ink">There is a new call about this patient.</p>
-      : said ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{said}</p>
-        : closed && first ? <p className="m-0 text-[15px] font-semibold text-ink">{closed}: no call is needed any more.{refused?.text === ONE_CLOSED && callable ? ' Look at what is left, then save again.' : ''}</p> : null}</div>
+    {read.status === 'loading' && !read.data ? <p role="status" className="m-0 text-[0.875rem] text-ink-3">Loading…</p> : null}
+    <div role="status" aria-live="polite">{did === 'over' && first ? <p className="m-0 text-[0.9375rem] font-semibold text-ink">There is a new call about this patient.</p>
+      : said ? <p className="m-0 inline-flex items-center gap-2 text-[0.9375rem] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{said}</p>
+        : closed && first ? <p className="m-0 text-[0.9375rem] font-semibold text-ink">{closed}: no call is needed any more.{refused?.text === ONE_CLOSED && callable ? ' Look at what is left, then save again.' : ''}</p> : null}</div>
     {first ? <Alert intent={first.about === 'critical' ? 'error' : 'warning'} live={false} title={first.state === 'check_first' ? 'Critical, and not checked yet.' : callText(first, step === 'settle')}>
       {[due?.text, tried, first.carriedOnBy ? `${first.carriedOnBy} goes on with this.` : null, first.warned ? 'The patient was warned.' : null].filter(Boolean).join(' ')}</Alert>
       : read.data && !refusal && !said ? <Alert intent="info" live={had}>{more.length > 0 ? NOT_NEEDED : nothing}</Alert> : null}
@@ -355,7 +355,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
     {swap && shown ? <Alert intent="warning">It may be someone else’s sample. Warn them without the value.</Alert> : null}
 
     {first && !callable ? <Card><div className="flex flex-col items-start gap-4 p-5">
-      <p className="m-0 text-[15px] text-ink-2">{swap && first.warned ? 'The patient was warned. Say no value until it is clear whose sample it is.'
+      <p className="m-0 text-[0.9375rem] text-ink-2">{swap && first.warned ? 'The patient was warned. Say no value until it is clear whose sample it is.'
         : step === 'check' && first.warned ? 'Check the result as soon as you can, then make the full call.' : step === 'check' ? 'Check the result first.'
           : step === 'settle' ? 'Settle first whose sample it is.' : step === 'release' ? 'Release the result first, then call.'
             : first.about !== 'critical' ? 'There is something else to tell the patient now.' : 'The result is checked: make the full call.'}{warnFrom ? ` A warning is possible from ${formatTimeOrDateTime(warnFrom, now)}.` : ''}{step === 'settle' && !settles ? ` ${ASK_WHO_SETTLES}` : ''}</p>
@@ -371,30 +371,30 @@ function OneCall({ facilityId, workItemId, about, early }: {
       <Card>
         <fieldset aria-describedby={error('who') ? 'lab-call-who-wrong' : undefined} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-5">
           <legend className="float-left mb-1 w-full p-0 text-title-3 text-ink">Whom do you call?</legend>
-          {error('who') ? <p id="lab-call-who-wrong" className="m-0 text-[14px] font-medium text-danger-ink">{error('who')}</p> : null}
+          {error('who') ? <p id="lab-call-who-wrong" className="m-0 text-[0.875rem] font-medium text-danger-ink">{error('who')}</p> : null}
           {people.map(of => <WhoRow key={of.key} group={names} who={of} chosen={draft.who === of.key} describedBy={error('who') ? 'lab-call-who-wrong' : undefined}
             onChoose={() => set({ who: of.key, ...(of.person === 'hospital_doctor' ? { how: 'phone' } : {}), came: '', identity: false, said: false, readBack: false, contacting: '' })} />)}
         </fieldset>
         {who && who.person !== 'hospital_doctor' ? <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line p-5">
-          <span aria-hidden="true" className="text-[15px] text-ink">How</span>
+          <span aria-hidden="true" className="text-[0.9375rem] text-ink">How</span>
           <Segmented ariaLabel="How" value={draft.how} onChange={how => set({ how, came: '' })} options={[{ value: 'phone', label: 'By phone' }, { value: 'in_person', label: 'In person' }, { value: 'message', label: 'A message' }]} />
         </div> : null}
       </Card>
 
-      {who && draft.how === 'message' ? <Card><p className="m-0 p-5 text-[15px] text-ink">Write only that they should call the laboratory. Write no test and no result.</p></Card> : null}
-      {talks && passesOn(who.person) ? <Card><p className="m-0 p-5 text-[15px] text-ink">Ask only that the patient calls the laboratory. Say no test and no result.</p></Card> : null}
-      {talks && !passesOn(who.person) && !details ? <Card><p role="status" className="m-0 p-5 text-[15px] text-ink">{request.status === 'loading' ? 'Loading who they are…' : 'Who is speaking can’t be checked until the request is loaded.'} Say nothing yet.</p></Card> : null}
+      {who && draft.how === 'message' ? <Card><p className="m-0 p-5 text-[0.9375rem] text-ink">Write only that they should call the laboratory. Write no test and no result.</p></Card> : null}
+      {talks && passesOn(who.person) ? <Card><p className="m-0 p-5 text-[0.9375rem] text-ink">Ask only that the patient calls the laboratory. Say no test and no result.</p></Card> : null}
+      {talks && !passesOn(who.person) && !details ? <Card><p role="status" className="m-0 p-5 text-[0.9375rem] text-ink">{request.status === 'loading' ? 'Loading who they are…' : 'Who is speaking can’t be checked until the request is loaded.'} Say nothing yet.</p></Card> : null}
       {talks && !passesOn(who.person) && details ? <Card>
         <CardHeader as="h2" title={draft.how === 'in_person' ? 'What you say' : 'On the phone'} />
         <ol className="m-0 flex list-none flex-col gap-5 p-5">
           <Part title={isDoctor(who.person) ? 'Ask who is speaking, and which patient it is about.' : who.person === 'guardian' ? 'Ask who is speaking. They say the child’s name too.' : 'Ask who is speaking.'}>
-            <p className="m-0 text-[15px] text-ink-2">The name and the {birth} must match: <strong className="font-semibold text-ink">{[first.name, born].filter(Boolean).join(', ')}</strong>. Until then, say nothing.</p>
+            <p className="m-0 text-[0.9375rem] text-ink-2">The name and the {birth} must match: <strong className="font-semibold text-ink">{[first.name, born].filter(Boolean).join(', ')}</strong>. Until then, say nothing.</p>
             {tick('identity', isDoctor(who.person) ? `Said who they are, and the patient’s name and ${birth}` : who.person === 'guardian' ? `Said the child’s name and ${birth}` : `Said name and ${birth}`)}
           </Part>
           <Part title="Then say:">
-            {hears !== 'them' && !call.kept && draft.how === 'in_person' ? <p className="m-0 text-[15px] font-medium text-ink">Talk in private first.</p> : null}
-            {say.map(sentence => <p key={sentence} className="m-0 border-l-2 border-line-strong pl-3 text-[16px] text-ink">{sentence}</p>)}
-            {call.quiet ? <p className="m-0 text-[15px] font-medium text-danger-ink">{call.kept ? who.person === 'hospital_doctor' ? 'You may name the test. Don’t say the value.' : 'Don’t say the test or the result.'
+            {hears !== 'them' && !call.kept && draft.how === 'in_person' ? <p className="m-0 text-[0.9375rem] font-medium text-ink">Talk in private first.</p> : null}
+            {say.map(sentence => <p key={sentence} className="m-0 border-l-2 border-line-strong pl-3 text-[1rem] text-ink">{sentence}</p>)}
+            {call.quiet ? <p className="m-0 text-[0.9375rem] font-medium text-danger-ink">{call.kept ? who.person === 'hospital_doctor' ? 'You may name the test. Don’t say the value.' : 'Don’t say the test or the result.'
               : hears === 'in_person' && draft.how !== 'in_person' ? 'Don’t say the test or the result by phone.' : 'Don’t say the value.'}</p>
               : first.about === 'critical' ? <>
                 {group.calls.map(of => <CallValue key={valueOf(of)} facilityId={facilityId} call={of} watched={isWatched(of, shows.request)}
@@ -404,11 +404,11 @@ function OneCall({ facilityId, workItemId, about, early }: {
           </Part>
           {who.person === 'outside_doctor' ? <Part title="Ask the doctor:">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-              <span aria-hidden="true" className="text-[15px] text-ink">Are you contacting the patient now?</span>
+              <span aria-hidden="true" className="text-[0.9375rem] text-ink">Are you contacting the patient now?</span>
               <Segmented id="lab-call-contacting" ariaLabel="Are you contacting the patient now?" errorId={error('contacting') ? 'lab-call-contacting-wrong' : undefined} value={draft.contacting} onChange={contacting => set({ contacting })}
                 options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
             </div>
-            {error('contacting') ? <p id="lab-call-contacting-wrong" className="m-0 text-[14px] font-medium text-danger-ink">{error('contacting')}</p> : null}
+            {error('contacting') ? <p id="lab-call-contacting-wrong" className="m-0 text-[0.875rem] font-medium text-danger-ink">{error('contacting')}</p> : null}
           </Part> : null}
         </ol>
       </Card> : null}
@@ -417,13 +417,13 @@ function OneCall({ facilityId, workItemId, about, early }: {
         <div className="flex flex-col gap-4 p-5">
           {draft.how === 'phone' ? <div className="flex flex-col gap-1.5">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-              <span aria-hidden="true" className="text-[15px] text-ink">What happened?</span>
+              <span aria-hidden="true" className="text-[0.9375rem] text-ink">What happened?</span>
               <Segmented id="lab-call-came" ariaLabel="What happened?" errorId={error('came') ? 'lab-call-came-wrong' : undefined} value={draft.came} onChange={came => set({ came })}
                 options={passesOn(who.person) ? [{ value: 'else', label: 'They answered' }, { value: 'nobody', label: 'Nobody answered' }]
                   : who.person === 'hospital_doctor' ? [{ value: 'them', label: 'Spoke to them' }, { value: 'else', label: 'Somebody else spoke' }]
                     : [{ value: 'them', label: 'Spoke to them' }, { value: 'else', label: 'Somebody else answered' }, { value: 'nobody', label: 'Nobody answered' }]} />
             </div>
-            {error('came') ? <p id="lab-call-came-wrong" className="m-0 text-[14px] font-medium text-danger-ink">{error('came')}</p> : null}
+            {error('came') ? <p id="lab-call-came-wrong" className="m-0 text-[0.875rem] font-medium text-danger-ink">{error('came')}</p> : null}
           </div> : null}
           <Field label={noteLabel} htmlFor="lab-call-note" optional={who.person !== 'hospital_doctor'} error={error('note')} errorId="lab-call-note-wrong">
             <Textarea id="lab-call-note" rows={2} value={draft.note} maxLength={NOTE_MAX} aria-invalid={error('note') ? true : undefined} aria-describedby={error('note') ? 'lab-call-note-wrong' : undefined}
@@ -452,7 +452,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
 
 /** One thing to do on the call, in the order it is done. */
 function Part({ title, children }: { readonly title: string; readonly children: ReactNode }) {
-  return <li className="flex flex-col gap-2"><p className="m-0 text-[15px] font-semibold text-ink">{title}</p>{children}</li>
+  return <li className="flex flex-col gap-2"><p className="m-0 text-[0.9375rem] font-semibold text-ink">{title}</p>{children}</li>
 }
 
 /** Somebody to call: one to choose, with the number beside it to press. */
@@ -462,10 +462,10 @@ function WhoRow({ group, who, chosen, describedBy, onChoose }: { readonly group:
   return <div className={cx('flex flex-wrap items-center gap-x-3 rounded-lg ring-1 ring-inset', chosen ? 'bg-brand-soft ring-brand/40' : 'bg-surface ring-line-strong')}>
     <label htmlFor={id} className="flex min-h-12 min-w-0 flex-[1_1_14rem] cursor-pointer items-center gap-3 px-3 py-2">
       <input id={id} type="radio" name={`lab-call-who-${group}`} checked={chosen} aria-describedby={describedBy} onChange={onChoose} className="m-0 size-5 shrink-0 cursor-pointer accent-[var(--color-brand)]" />
-      <span className="min-w-0 text-[15px] text-ink [overflow-wrap:anywhere]">{name}{who.person === 'hospital_doctor' ? null : <span className="text-ink-2">, {whoText(who.person)}</span>}</span>
+      <span className="min-w-0 text-[0.9375rem] text-ink [overflow-wrap:anywhere]">{name}{who.person === 'hospital_doctor' ? null : <span className="text-ink-2">, {whoText(who.person)}</span>}</span>
     </label>
-    {who.phone ? <a href={`tel:${who.phone}`} className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap px-3 text-[15px] font-medium text-brand-ink underline underline-offset-2 tabular">
-      <Phone className="size-4" aria-hidden />{formatPhone(who.phone)}</a> : who.person === 'hospital_doctor' ? null : <span className="px-3 text-[14px] text-ink-3">No phone number</span>}
+    {who.phone ? <a href={`tel:${who.phone}`} className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap px-3 text-[0.9375rem] font-medium text-brand-ink underline underline-offset-2 tabular">
+      <Phone className="size-4" aria-hidden />{formatPhone(who.phone)}</a> : who.person === 'hospital_doctor' ? null : <span className="px-3 text-[0.875rem] text-ink-3">No phone number</span>}
   </div>
 }
 
@@ -491,8 +491,8 @@ function CallValue({ facilityId, call, watched, onPrivate, onShown }: {
     return () => shown.current(value, false)
   }, [there, value])
   return <div className="flex flex-col gap-1 rounded-lg bg-subtle px-3 py-2">
-    <p className="m-0 text-[14px] text-ink-2">{call.testName}</p>
-    {read.data ? <ResultValue result={read.data} version={call.resultVersion ?? undefined} /> : read.status === 'loading' ? <span role="status" className="text-[14px] text-ink-3">Loading…</span>
-      : <span className="flex flex-wrap items-center gap-2 text-[14px] text-danger-ink">Couldn’t load the result.<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button></span>}
+    <p className="m-0 text-[0.875rem] text-ink-2">{call.testName}</p>
+    {read.data ? <ResultValue result={read.data} version={call.resultVersion ?? undefined} /> : read.status === 'loading' ? <span role="status" className="text-[0.875rem] text-ink-3">Loading…</span>
+      : <span className="flex flex-wrap items-center gap-2 text-[0.875rem] text-danger-ink">Couldn’t load the result.<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button></span>}
   </div>
 }

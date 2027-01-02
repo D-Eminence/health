@@ -34,7 +34,7 @@ export function NotKnownNote({ newSale = false }: { /** The page also starts a n
 
 /** In its place once the bill was read and doesn't hold that payment, for as long as it could still land. */
 export function NotThereNote() {
-  return <p className="m-0 text-[14px] font-medium text-warn-ink">The last payment is not on the bill yet. It may still arrive.</p>
+  return <p className="m-0 text-[0.875rem] font-medium text-warn-ink">The last payment is not on the bill yet. It may still arrive.</p>
 }
 
 /** A counter sale whose payment was given back: nobody pays it again, and Cancel bill takes it off what is owed. */

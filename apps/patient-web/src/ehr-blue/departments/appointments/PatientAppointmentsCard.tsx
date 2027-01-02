@@ -72,9 +72,9 @@ export function PatientAppointmentsCard({ patientId, fullName }: { readonly pati
     <Card aria-labelledby="patient-appointments-title">
       <CardHeader as="h2" titleId="patient-appointments-title" title="Appointments" icon={CalendarDays} iconTone="brand"
         actions={canWrite(permissions) ? <Button size="sm" variant="secondary" icon={CalendarPlus} onClick={book}>Book an appointment</Button> : undefined} />
-      {current?.error ? <p className="m-0 px-5 py-4 text-[13px] text-ink-3" role="alert">{current.error}</p> : null}
-      {!current ? <p className="m-0 px-5 py-4 text-[13px] text-ink-3" role="status">Loading appointments…</p> : null}
-      {items && items.length === 0 ? <p className="m-0 px-5 py-4 text-[13px] text-ink-3">No appointments here in the last 90 days or to come.</p> : null}
+      {current?.error ? <p className="m-0 px-5 py-4 text-[0.8125rem] text-ink-3" role="alert">{current.error}</p> : null}
+      {!current ? <p className="m-0 px-5 py-4 text-[0.8125rem] text-ink-3" role="status">Loading appointments…</p> : null}
+      {items && items.length === 0 ? <p className="m-0 px-5 py-4 text-[0.8125rem] text-ink-3">No appointments here in the last 90 days or to come.</p> : null}
       {items && items.length > 0 ? (
         <ul className="m-0 list-none divide-y divide-line p-0" aria-label={`${fullName}’s appointments here`}>
           {items.map(card => (

@@ -361,10 +361,10 @@ export function WorkspacesCard({ permissions, products, opens, payments = null }
     {here.length > 0 ? <ul className="m-0 list-none divide-y divide-line p-0">
       {here.map(workspace => <li key={workspace.to}>
         <ListRow to={workspace.to} title={workspace.title} subtitle={workspace.detail}
-          trailing={<span className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-ink">Open workspace<ChevronRight className="size-4" aria-hidden /></span>} />
+          trailing={<span className="inline-flex items-center gap-1 text-[0.8125rem] font-medium text-brand-ink">Open workspace<ChevronRight className="size-4" aria-hidden /></span>} />
       </li>)}
     </ul> : null}
-    {held.length === 0 || elsewhere || noneHere ? <div className="flex flex-col gap-2 px-5 py-4 text-[13px] text-ink-3">
+    {held.length === 0 || elsewhere || noneHere ? <div className="flex flex-col gap-2 px-5 py-4 text-[0.8125rem] text-ink-3">
       {billingWork === 'open' ? <p className="m-0">Your work here is in <Link to="/provider/payments" className="hid-ehr-blue-link">Payments</Link>.</p>
         : billingWork === 'off' ? <p className="m-0">Your work here is in Payments. {BILLING_OFF}</p>
         : billingWork === 'waiting' ? <p className="m-0">Your work here is in Payments, which is not open here yet.</p>

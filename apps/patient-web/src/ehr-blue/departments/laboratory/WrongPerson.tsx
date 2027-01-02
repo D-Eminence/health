@@ -214,7 +214,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
   if (tests.length === 0) return page(<>
     {requestBanner(request.details)}
     <Card><div className="flex flex-col gap-4 p-5">
-      <div id="lab-wrong-over" tabIndex={-1} className="flex flex-col gap-2 text-[15px] text-ink outline-none">
+      <div id="lab-wrong-over" tabIndex={-1} className="flex flex-col gap-2 text-[0.9375rem] text-ink outline-none">
         <p className="m-0">{now === opened ? 'Every test of this request is cancelled or ended already.' : 'This request was ended already, by a colleague or in an earlier try. What you wrote was not saved.'}</p>
         {notSaved.map((words, at) => <p key={at} className="m-0 font-medium [overflow-wrap:anywhere]">{words}</p>)}
       </div>
@@ -231,9 +231,9 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
       <CardHeader as="h2" titleId="lab-wrong-tests" title={tests.length === 1 ? 'What happens to its test' : 'What happens to its tests'} />
       <ul aria-labelledby="lab-wrong-tests" className="m-0 list-none divide-y divide-line p-0">
         {tests.map(test => <li key={test.workItemId} className="px-5 py-3">
-          <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{test.testName}</p>
-          <p className="m-0 text-[14px] text-ink-2">{hasResult(now, test) ? 'It has a result: that is taken back, and the test ends.' : test.resultId ? 'Its result was taken back before: the test ends.' : test.sample ? 'The sample was taken: the test ends, and stays on the bill.' : 'No sample yet: the test ends, and comes off the bill.'}</p>
-          {!hasResult(now, test) || asked.includes(test) ? null : results.has(test.workItemId) ? <ResultValue result={results.get(test.workItemId)!} /> : <p className="m-0 text-[14px] text-ink-2">{CANT_BE_SHOWN}</p>}
+          <p className="m-0 text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">{test.testName}</p>
+          <p className="m-0 text-[0.875rem] text-ink-2">{hasResult(now, test) ? 'It has a result: that is taken back, and the test ends.' : test.resultId ? 'Its result was taken back before: the test ends.' : test.sample ? 'The sample was taken: the test ends, and stays on the bill.' : 'No sample yet: the test ends, and comes off the bill.'}</p>
+          {!hasResult(now, test) || asked.includes(test) ? null : results.has(test.workItemId) ? <ResultValue result={results.get(test.workItemId)!} /> : <p className="m-0 text-[0.875rem] text-ink-2">{CANT_BE_SHOWN}</p>}
         </li>)}
       </ul>
     </Card>
@@ -243,7 +243,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
           {asked.map(test => { const result = results.get(test.workItemId); return <section key={test.workItemId} aria-labelledby={`lab-wrong-${test.workItemId}-test`} className="flex flex-col gap-3">
             <div id={`lab-wrong-${test.workItemId}-about`}>
               <h2 id={`lab-wrong-${test.workItemId}-test`} className="m-0 text-title-3 text-ink [overflow-wrap:anywhere]">{test.testName}</h2>
-              {result ? <ResultValue result={result} /> : <><p className="m-0 text-[14px] text-ink-2">{CANT_BE_SHOWN}</p><p className="m-0 text-[14px] font-medium text-ink">{CANT_SEE_IT}</p></>}
+              {result ? <ResultValue result={result} /> : <><p className="m-0 text-[0.875rem] text-ink-2">{CANT_BE_SHOWN}</p><p className="m-0 text-[0.875rem] font-medium text-ink">{CANT_SEE_IT}</p></>}
             </div>
             <NeedsDoctor id={`lab-wrong-${test.workItemId}`} about={`lab-wrong-${test.workItemId}-about`} busy={locked} result={null} answer={answerTo(test)} wrong={lacks === test.workItemId}
               onAnswer={critical => change(() => setAnswers(before => new Map(before).set(test.workItemId, { version: versionOf(test), critical })))} />
@@ -253,7 +253,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
               onChange={event => { const { value } = event.target; change(() => setReason(value)) }} />
           </Field>
         </fieldset>
-        <p className="m-0 text-[15px] text-ink"><strong className="font-medium">This can’t be undone.</strong> The right person needs a new request and a new sample.</p>
+        <p className="m-0 text-[0.9375rem] text-ink"><strong className="font-medium">This can’t be undone.</strong> The right person needs a new request and a new sample.</p>
         {notSaved.length > 0 ? <Alert intent="warning">{notSaved.join(' ')}</Alert> : null}
         {why}
         <FormActions sticky={false}><Button id="lab-wrong-save" type="submit" variant="destructive" size="lg" aria-busy={sending || undefined} aria-disabled={sending || undefined}>{sending ? 'Saving…' : 'End the whole request'}</Button></FormActions>
@@ -301,10 +301,10 @@ function Ended({ answer, now: { request, results }, known, unsaid, urgent }: {
     ['Money to give back', answer.refundDueKobo > 0 ? naira(answer.refundDueKobo) : '']]
   return <Card aria-labelledby="lab-wrong-done">
     <CardHeader as="h2" title={<span id="lab-wrong-done" tabIndex={-1} className="outline-none">The request is ended</span>} />
-    <div className="flex flex-col gap-4 p-5 text-[15px] text-ink">
+    <div className="flex flex-col gap-4 p-5 text-[0.9375rem] text-ink">
       <div className="flex flex-col gap-1">{said.filter(([, what]) => what).map(([what, which]) => <p key={what} className="m-0 [overflow-wrap:anywhere]">{what}: {which}.</p>)}</div>
       <section aria-labelledby={`${id}-steps`} className="flex flex-col gap-3">
-        <h3 id={`${id}-steps`} className="m-0 text-[15px] font-semibold text-ink">What to do now</h3>
+        <h3 id={`${id}-steps`} className="m-0 text-[0.9375rem] font-semibold text-ink">What to do now</h3>
         <ol aria-labelledby={`${id}-steps`} className="m-0 flex list-decimal flex-col gap-3 pl-5">
           {first.map((step, at) => <li key={at} className="font-medium">{step}</li>)}
           {answer.swapQuestion ? withButton('Its sample may be someone else’s, and another request may have the wrong one too.', <WhoseSampleLink requestId={requestId} variant="primary" />) : null}

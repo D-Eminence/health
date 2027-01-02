@@ -24,7 +24,7 @@ export function DrugTile({ form, size = 'md', className }: { readonly form: Drug
       size === 'lg' ? 'size-24' : 'size-[72px]', className)}>
       <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"
         className={size === 'lg' ? 'size-11' : 'size-8'}>{SHAPES[form]}</svg>
-      <span className="text-[11px] font-medium leading-none text-ink-3">{FORM_WORD[form]}</span>
+      <span className="text-[0.6875rem] font-medium leading-none text-ink-3">{FORM_WORD[form]}</span>
     </span>
   )
 }

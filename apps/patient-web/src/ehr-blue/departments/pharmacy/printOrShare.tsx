@@ -103,7 +103,7 @@ export function MedicineList({ sale, medicines, prescription, facility }: {
     </header>
     <ol className="m-0 flex list-none flex-col gap-3 border-t border-line p-0 pt-3">
       {medicines.map(medicine => <li key={medicine.id} className="break-inside-avoid text-sm [overflow-wrap:anywhere]">
-        <p className="m-0 text-[15px] font-semibold text-ink">{medicine.name}</p>
+        <p className="m-0 text-[0.9375rem] font-semibold text-ink">{medicine.name}</p>
         <p className="m-0 text-ink-2">How many: <span className="font-medium text-ink tabular">{medicine.count}</span></p>
         {medicine.directions.length === 0 ? <p className="m-0 text-ink-2">The pharmacy wrote no directions.</p>
           : medicine.directions.map(({ part, text }) => <p key={part} className="m-0 text-ink-2">{ON_LIST[part]}: <span className="font-medium text-ink">{text}</span></p>)}
@@ -111,11 +111,11 @@ export function MedicineList({ sale, medicines, prescription, facility }: {
         <p data-pdf-lost="Letters that couldn’t be printed show as “?”." className="m-0 text-ink-2" />
       </li>)}
     </ol>
-    {from.length ? <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t border-line pt-3 text-[13px]">
+    {from.length ? <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t border-line pt-3 text-[0.8125rem]">
       {from.map(({ word, text }) => <div key={word} className="contents"><dt className="text-ink-3">{word}</dt>
         <dd className="m-0 min-w-0 text-right text-ink [overflow-wrap:anywhere]">{text}</dd></div>)}
     </dl> : null}
-    <p className="m-0 border-t border-line pt-3 text-center text-[11px] text-ink-3">Made with Health ID</p>
+    <p className="m-0 border-t border-line pt-3 text-center text-[0.6875rem] text-ink-3">Made with Health ID</p>
   </section>
 }
 
@@ -219,8 +219,8 @@ export function PrintOrShare({ sale, receipt, list, onKept }: {
       <Button icon={canShare ? Share2 : Download} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={event => void share(event.currentTarget)}>
         {busy ? 'Making the PDF…' : shareWord}</Button>
     </div>
-    <div ref={answer} role="status" aria-live="polite" className="scroll-mb-44 print:hidden">{said ? <p className={`m-0 text-[14px] font-medium ${said.problem ? 'text-danger-ink' : 'text-ink'}`}>{said.words}</p> : null}</div>
-    <p className="m-0 text-[13px] text-ink-2 print:hidden">{canShare ? 'Share opens the apps on this device, like WhatsApp or Gmail. ' : ''}Health ID sends nothing. Check the number or email before you send. Anyone with the file can read it.</p>
+    <div ref={answer} role="status" aria-live="polite" className="scroll-mb-44 print:hidden">{said ? <p className={`m-0 text-[0.875rem] font-medium ${said.problem ? 'text-danger-ink' : 'text-ink'}`}>{said.words}</p> : null}</div>
+    <p className="m-0 text-[0.8125rem] text-ink-2 print:hidden">{canShare ? 'Share opens the apps on this device, like WhatsApp or Gmail. ' : ''}Health ID sends nothing. Check the number or email before you send. Anyone with the file can read it.</p>
     {shown === 'receipt' ? receipt?.paper : list}
   </section>
 }

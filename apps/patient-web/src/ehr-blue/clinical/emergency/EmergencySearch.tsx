@@ -121,7 +121,7 @@ export function EmergencyNameSearch({ idBase, facilityId, reason, onReasonMissin
         </Field>
       </div>
       {namesProblem ? <p id={fieldId('names-error')} role="alert" className="m-0 text-xs font-medium text-danger-ink">{namesProblem}</p> : null}
-      <p className="m-0 text-[13px] text-ink-2">{SEARCH_SEEN_BY_PATIENTS}</p>
+      <p className="m-0 text-[0.8125rem] text-ink-2">{SEARCH_SEEN_BY_PATIENTS}</p>
       <div>
         {/* Busy, it stays focusable (aria-disabled, not disabled); a second press sends nothing. */}
         <Button icon={Search} disabled={!facilityId} aria-busy={searching || undefined} aria-disabled={searching || undefined}
@@ -129,15 +129,15 @@ export function EmergencyNameSearch({ idBase, facilityId, reason, onReasonMissin
       </div>
       {/* Never hidden, only out of sight while empty: what comes into it is then said. */}
       <div role="status" className="empty:sr-only">
-        {error ? <p className="m-0 text-[13px] font-medium text-danger-ink">{error}</p> : null}
-        {answer && cards.length === 0 ? <p className="m-0 text-[13px] text-ink-2">{noCardText(answer)}</p> : null}
-        {cards.length > 1 ? <p className="m-0 text-[13px] font-medium text-danger-ink">{SEVERAL_MATCH}</p> : null}
-        {single ? <p className="m-0 text-[13px] text-ink-2">1 patient found: {single.fullName}. Check that it is them, then tick the box below.</p> : null}
+        {error ? <p className="m-0 text-[0.8125rem] font-medium text-danger-ink">{error}</p> : null}
+        {answer && cards.length === 0 ? <p className="m-0 text-[0.8125rem] text-ink-2">{noCardText(answer)}</p> : null}
+        {cards.length > 1 ? <p className="m-0 text-[0.8125rem] font-medium text-danger-ink">{SEVERAL_MATCH}</p> : null}
+        {single ? <p className="m-0 text-[0.8125rem] text-ink-2">1 patient found: {single.fullName}. Check that it is them, then tick the box below.</p> : null}
       </div>
       {/* Focused when the form is sent without the patient confirmed, so what is missing is said there. */}
       <fieldset id={fieldId('patient')} tabIndex={-1} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0 outline-none empty:hidden"
         aria-describedby={problem ? fieldId('patient-error') : undefined}>
-        {single ? <legend className="mb-2 p-0 text-[13px] font-medium text-ink-2">Patient found</legend> : null}
+        {single ? <legend className="mb-2 p-0 text-[0.8125rem] font-medium text-ink-2">Patient found</legend> : null}
         {single ? <div key={single.matchRef} className="flex flex-col gap-3 rounded-xl bg-surface p-4 ring-1 ring-line">
           <SearchCardFacts card={single} withAge />
           <label htmlFor={confirmId} className="flex cursor-pointer items-start gap-3 text-sm font-medium text-ink">

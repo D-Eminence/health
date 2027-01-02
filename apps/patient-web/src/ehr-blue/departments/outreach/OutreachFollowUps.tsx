@@ -276,7 +276,7 @@ export function FollowUpsLink({ onOpen, className }: { readonly onOpen: () => vo
         <ClipboardList className="size-5 shrink-0 text-brand-ink" aria-hidden />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="font-semibold">{FOLLOW_UPS_TITLE}</span>
-          <span className="text-[13px] text-ink-2">See who still has something to be recorded after a test.</span>
+          <span className="text-[0.8125rem] text-ink-2">See who still has something to be recorded after a test.</span>
         </span>
         <ChevronRight className="size-4 shrink-0 text-ink-3" aria-hidden />
       </button>
@@ -372,12 +372,12 @@ export function OutreachFollowUpsPage({ list, unsent, unread, onRead, onPhone, c
                 <li key={item.caseId} className="flex min-w-0 overflow-hidden rounded-2xl bg-surface shadow-[var(--shadow-card)] ring-1 ring-line">
                   <button type="button" id={personOpenId(item.caseId)} onClick={() => onOpen(item, personOpenId(item.caseId))}
                     className="flex w-full cursor-pointer flex-col gap-1.5 border-0 bg-transparent p-4 text-left text-ink transition-colors hover:bg-subtle active:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring-color)] sm:p-5">
-                    <span className="text-[18px] font-semibold leading-tight break-words">{nameOf(item)}</span>
-                    <span className="text-[14px] text-ink-2">{ageOf(item)}{campaign ? ` · ${campaign.name}` : ''}</span>
+                    <span className="text-[1.125rem] font-semibold leading-tight break-words">{nameOf(item)}</span>
+                    <span className="text-[0.875rem] text-ink-2">{ageOf(item)}{campaign ? ` · ${campaign.name}` : ''}</span>
                     <Badge size="sm" tone="warn" className="self-start">{FOLLOW_UP_NOT_RECORDED}</Badge>
-                    <span className="text-[14px] text-ink">{followUpText(followUpMissing(item.missing))}</span>
-                    {here ? <span className="text-[13px] text-ink-2">{moreResultsText(here)}</span> : null}
-                    <span className="mt-2 border-t border-line pt-2 text-[13px] text-ink-3 tabular">On this list since {dateText(item.waitingSince)}</span>
+                    <span className="text-[0.875rem] text-ink">{followUpText(followUpMissing(item.missing))}</span>
+                    {here ? <span className="text-[0.8125rem] text-ink-2">{moreResultsText(here)}</span> : null}
+                    <span className="mt-2 border-t border-line pt-2 text-[0.8125rem] text-ink-3 tabular">On this list since {dateText(item.waitingSince)}</span>
                   </button>
                 </li>
               )

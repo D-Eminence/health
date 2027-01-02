@@ -79,16 +79,16 @@ function Find({ facilityId, permissions }: { readonly facilityId: string; readon
             aria-invalid={wrong || undefined} aria-describedby={wrong ? 'lab-find-wrong' : undefined} onChange={event => { setTyped(event.target.value); setWrong(false) }} className="min-w-0 flex-[1_1_14rem] @3xl:max-w-md" />
           <Button type="submit" variant="primary">Search</Button>
         </div>
-        {wrong ? <p id="lab-find-wrong" className="m-0 text-[14px] font-medium text-danger-ink">{SEARCH_BY}</p> : null}
+        {wrong ? <p id="lab-find-wrong" className="m-0 text-[0.875rem] font-medium text-danger-ink">{SEARCH_BY}</p> : null}
       </form>
-      <p role="status" className="m-0 text-[15px] text-ink-2 empty:hidden [overflow-wrap:anywhere]">{foundWords(found)}</p>
+      <p role="status" className="m-0 text-[0.9375rem] text-ink-2 empty:hidden [overflow-wrap:anywhere]">{foundWords(found)}</p>
       {found && count > 0 ? <ul aria-label="Requests found" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
         {found.items.map(item => <li key={item.id} className="min-w-0">
           <Link id={`lab-found-${item.id}`} to={requestHref(item.id)} className="flex h-full min-h-11 items-center gap-3 rounded-xl bg-surface p-4 text-ink no-underline shadow-[var(--shadow-card)] ring-1 ring-line hover:bg-subtle">
             <span className="min-w-0 flex-1">
               <span className="block text-title-3 text-ink break-words">{item.name}</span>
               <span className="block text-caption text-ink-2">{[ageWords(item.age, item.dateOfBirth), sexWord(item.sex)].filter(Boolean).join(' · ')}</span>
-              <span className="mt-1 block text-[15px] text-ink break-words">{item.tests.join(', ')}</span>
+              <span className="mt-1 block text-[0.9375rem] text-ink break-words">{item.tests.join(', ')}</span>
               <span className="block text-caption text-ink-3 tabular">{item.number} · {formatDate(item.takenAt)}</span>
               {item.ended ? <Badge size="sm" tone="neutral" className="mt-1">{ENDED}</Badge> : null}
             </span>

@@ -105,7 +105,7 @@ export function Results() {
                 <span className="min-w-0 flex-1">
                   <span className="block text-title-3 text-ink break-words">{person.name}</span>
                   <span className="block text-caption text-ink-2">{ageSex(person)}</span>
-                  <span className="mt-1 block text-[15px] font-medium text-ink break-words">{item.testName ?? 'Lab test'}</span>
+                  <span className="mt-1 block text-[0.9375rem] font-medium text-ink break-words">{item.testName ?? 'Lab test'}</span>
                   {released ? <span className="block text-caption text-ink-3">Released {stampText(released)}</span> : null}
                 </span>
                 <ChevronRight className="size-5 shrink-0 text-ink-3" aria-hidden />
@@ -232,7 +232,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
       <CardHeader as="h2" title="Result" actions={shown.givable && !walkIn ? <Button icon={Printer} aria-busy={checking || undefined} aria-disabled={checking || undefined}
         onClick={() => void printAsRead()}>Print</Button> : undefined} />
       <div className="flex flex-col gap-4 p-5">
-        <div role="status" className="empty:hidden">{checking ? <p className="m-0 text-[14px] text-ink-3">Reading the result again before printing…</p> : null}</div>
+        <div role="status" className="empty:hidden">{checking ? <p className="m-0 text-[0.875rem] text-ink-3">Reading the result again before printing…</p> : null}</div>
         {notGiven ? <Alert intent="warning" title={notGiven.title}>{notGiven.text}</Alert> : null}
         {shown.givable && !walkIn ? lost : null}
         {held ? <div id="lab-held" tabIndex={-1} className="outline-none"><Alert intent="warning" live={false} title={notHere ? 'Don’t give this out here' : 'Don’t give this out now'}
@@ -245,14 +245,14 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
           correction is checked and released.</Alert> : null}
         {record.error ? <Alert intent="error" title="Couldn’t load the result" action={<Button size="sm" icon={RotateCcw} onClick={record.reload}>Try again</Button>}>{record.error}</Alert> : null}
         {record.hidden ? <Alert intent="warning" action={<Button size="sm" icon={RotateCcw} onClick={record.reload}>Refresh</Button>}>{LAB_RESULTS_HIDDEN[record.hidden]}</Alert> : null}
-        {record.loading && released.length === 0 ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
-        {!record.loading && !record.error && !record.hidden && released.length === 0 ? <p className="m-0 text-[15px] text-ink-2">{withdrawn.length > 0
+        {record.loading && released.length === 0 ? <p role="status" className="m-0 text-[0.875rem] text-ink-3">Loading…</p> : null}
+        {!record.loading && !record.error && !record.hidden && released.length === 0 ? <p className="m-0 text-[0.9375rem] text-ink-2">{withdrawn.length > 0
           ? 'The lab withdrew this result. There is no released result to show.' : 'No released result to show.'}</p> : null}
-        {released.length > 0 ? withdrawn.map(execution => <p key={execution.id} className="m-0 text-[15px] text-ink-2">{execution.test.name}: the lab withdrew this result.</p>) : null}
+        {released.length > 0 ? withdrawn.map(execution => <p key={execution.id} className="m-0 text-[0.9375rem] text-ink-2">{execution.test.name}: the lab withdrew this result.</p>) : null}
         {released.length > 0 ? <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
           {released.map(({ execution, revision }, index) => <li key={execution.id} className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0">
-            <span className="text-[15px] font-medium text-ink">{execution.test.name}</span>
-            <span className="text-[19px]"><Value value={revisionText(revision)} unit={revision.unit} flag={flagLevel(revision.abnormalFlag)} lines={revision.resultType === 'text'} /></span>
+            <span className="text-[0.9375rem] font-medium text-ink">{execution.test.name}</span>
+            <span className="text-[1.1875rem]"><Value value={revisionText(revision)} unit={revision.unit} flag={flagLevel(revision.abnormalFlag)} lines={revision.resultType === 'text'} /></span>
             <span className="text-caption text-ink-3">{[revision.referenceRange ? `Reference range ${revision.referenceRange}` : null,
               revision.releasedAt ? `Released ${stampText(revision.releasedAt)}` : null].filter(Boolean).join(' · ')}</span>
             {sameScientistCheck(revision) ? <span className="text-caption text-ink-2">{SAME_SCIENTIST}</span> : null}
@@ -261,11 +261,11 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         </ul> : null}
       </div>
     </Card>
-    {!walkIn || !shown.givable || held ? null : !gives ? <p className="m-0 text-[15px] text-ink-2">Your role can’t give out results here.</p>
+    {!walkIn || !shown.givable || held ? null : !gives ? <p className="m-0 text-[0.9375rem] text-ink-2">Your role can’t give out results here.</p>
       : given ? <GiveResult facilityId={facilityId} laboratory={facility?.name ?? 'the laboratory'} row={given.walkIn} request={given.request} test={given.test} permissions={permissions} tries={tries}
         results={released.map(({ execution, revision }) => ({ workItemId: item.id, resultId: execution.result!.id, resultVersion: revision.version }))} lines={shown.lines}
         onReread={request.reload} onRefused={refusedBecause} />
-        : request.status === 'loading' ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading the request…</p>
+        : request.status === 'loading' ? <p role="status" className="m-0 text-[0.875rem] text-ink-3">Loading the request…</p>
           : <Alert intent="warning" title="Couldn’t load the request" action={<Button size="sm" icon={RotateCcw} onClick={request.reload}>Try again</Button>}>
             Nothing can be given out without it.</Alert>}
     {request.data && request.error ? <Alert intent="warning" title="Couldn’t load the request again" action={<Button size="sm" icon={RotateCcw} onClick={request.reload}>Try again</Button>}>What is shown may be old.</Alert> : null}

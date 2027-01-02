@@ -150,7 +150,7 @@ export function OutsideFields({ idBase, outside, errors, contact, paper, photoUp
       </Field>
     </div> : null}
     {photo ? <div className="flex flex-col gap-2">
-      <span className="text-[13px] font-medium text-ink-2">Photo of the {paper} <span className="font-normal text-ink-3">(optional)</span></span>
+      <span className="text-[0.8125rem] font-medium text-ink-2">Photo of the {paper} <span className="font-normal text-ink-3">(optional)</span></span>
       {outside.photo
         ? <div className="flex flex-wrap items-start gap-3">
           <img src={outside.photo.preview} alt={`The ${paper}, as photographed`} className="max-h-48 max-w-[60%] rounded-lg object-contain ring-1 ring-line" />
@@ -207,17 +207,17 @@ export function PickCard({ entry, chosen, blockedWhy, onPick }: {
         ? <span aria-hidden="true" className="flex size-[72px] shrink-0 items-center justify-center rounded-xl bg-subtle text-ink-3 ring-1 ring-inset ring-line"><FlaskConical className="size-8" strokeWidth={1.6} /></span>
         : <ItemCover imageUrl={item.imageUrl} form={drugFormFromCatalogue(item.form)} />}
       <span className="flex w-full min-w-0 flex-1 flex-col gap-0.5 pr-7">
-        <span className="text-[16px] font-semibold leading-snug text-ink break-words">
+        <span className="text-[1rem] font-semibold leading-snug text-ink break-words">
           <span className="sr-only">{chosen ? (item.kind === 'drug' ? 'Add one more' : 'Remove') : 'Add'}:</span>{' '}<Breakable text={item.name} /></span>{' '}
-        {item.strength || item.packSize ? <span className="text-[13px] text-ink-2">{[item.strength, item.packSize].filter(Boolean).join(' · ')}</span> : null}{' '}
-        <span className="mt-1 text-[17px] font-semibold text-ink tabular">{naira(item.prices.cashKobo)}</span>{' '}
+        {item.strength || item.packSize ? <span className="text-[0.8125rem] text-ink-2">{[item.strength, item.packSize].filter(Boolean).join(' · ')}</span> : null}{' '}
+        <span className="mt-1 text-[1.0625rem] font-semibold text-ink tabular">{naira(item.prices.cashKobo)}</span>{' '}
         <span className="flex flex-wrap items-center gap-1.5">
           {item.kind === 'drug' && item.prescriptionOnly ? <Badge size="sm" tone="violet" className="max-w-full">Prescription only</Badge> : null}{' '}
-          {stock ? <span className={cx('text-[13px] font-medium tabular', out ? 'text-danger-ink' : stock.onHand <= stock.reorderLevel ? 'text-warn-ink' : 'text-ink-3')}>
+          {stock ? <span className={cx('text-[0.8125rem] font-medium tabular', out ? 'text-danger-ink' : stock.onHand <= stock.reorderLevel ? 'text-warn-ink' : 'text-ink-3')}>
             {out ? 'Out of stock' : `${stock.onHand} ${stock.unit} in stock${stock.onHand <= stock.reorderLevel ? ', running low' : ''}`}</span> : null}{' '}
           {chosen ? <Badge size="sm" tone="brand" icon={Check}>{item.kind === 'drug' ? `${chosen} added` : 'Added'}</Badge> : null}
         </span>{' '}
-        {blockedWhy ? <span className="text-[13px] font-medium text-warn-ink">{blockedWhy}</span> : null}
+        {blockedWhy ? <span className="text-[0.8125rem] font-medium text-warn-ink">{blockedWhy}</span> : null}
       </span>
       <Plus className="absolute top-4 right-3 size-5 shrink-0 text-ink-3" aria-hidden />
     </button>
@@ -245,9 +245,9 @@ export function CataloguePicker({ facilityId, kind, searchId, withStock, chosen,
     <div role="status" aria-live="polite" className="sr-only">{search.searching ? 'Searching' : `${search.list.length} found`}</div>
     {search.status === 'error' && search.list.length === 0 ? <Alert intent="error" title="Couldn’t search the price list"
       action={<Button size="sm" onClick={search.reload}>Try again</Button>}>{search.error}</Alert> : null}
-    {search.status === 'loading' && search.list.length === 0 ? <p className="m-0 text-[14px] text-ink-3">Loading the price list…</p> : null}
+    {search.status === 'loading' && search.list.length === 0 ? <p className="m-0 text-[0.875rem] text-ink-3">Loading the price list…</p> : null}
     {search.status === 'ready' && search.list.length === 0
-      ? <p className="m-0 text-[14px] text-ink-2">{query.trim() ? `No ${emptyWord} match “${query.trim()}”. Check the spelling.` : `No ${emptyWord} on the price list yet.`}</p> : null}
+      ? <p className="m-0 text-[0.875rem] text-ink-2">{query.trim() ? `No ${emptyWord} match “${query.trim()}”. Check the spelling.` : `No ${emptyWord} on the price list yet.`}</p> : null}
     {search.list.length > 0 ? <ul aria-label="Price list" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3 p-0">
       {search.list.map(entry => <PickCard key={entry.item.id} entry={entry} chosen={chosen(entry.item.id)} blockedWhy={blockedWhy(entry.item)}
         onPick={() => { if (!blockedWhy(entry.item) && !(entry.stock && entry.stock.onHand <= 0)) onPick(entry) }} />)}
@@ -364,7 +364,7 @@ export function Stepper({ id, label, value, max, onChange }: {
       <input ref={box} id={id} type="text" inputMode="numeric" autoComplete="off" value={typing?.text ?? String(value)} aria-label={`Quantity: ${label}`}
         aria-invalid={problem?.now ? true : undefined} aria-describedby={words ? `${id}-words` : undefined}
         onChange={event => type(event.target.value)} onBlur={() => { if (!pressing.current) leave() }}
-        className="h-11 w-16 rounded-md border-0 bg-surface text-center text-[17px] font-semibold text-ink tabular ring-1 ring-inset ring-line-control focus:outline-none focus:ring-brand aria-[invalid=true]:ring-danger" />
+        className="h-11 w-16 rounded-md border-0 bg-surface text-center text-[1.0625rem] font-semibold text-ink tabular ring-1 ring-inset ring-line-control focus:outline-none focus:ring-brand aria-[invalid=true]:ring-danger" />
       <Button size="md" icon={Plus} aria-label={`One more: ${label}`} className="!px-0 w-11" onClick={() => step(Math.min(top, value + 1))} />
     </div>
     {words ? <p ref={reason} id={`${id}-words`} role="alert" className="m-0 text-xs font-medium text-danger-ink [overflow-wrap:anywhere]">{words}</p> : null}
@@ -377,7 +377,7 @@ export { useAttemptKey } from '../commerce/attemptKey'
 /** A finished step, folded to one line with a way back into it. */
 export function StepSummary({ children, onChange, label }: { readonly children: ReactNode; readonly onChange?: () => void; readonly label: string }) {
   return <div className="flex flex-wrap items-center justify-between gap-2">
-    <p className="m-0 min-w-0 text-[15px] text-ink [overflow-wrap:anywhere]">{children}</p>
+    <p className="m-0 min-w-0 text-[0.9375rem] text-ink [overflow-wrap:anywhere]">{children}</p>
     {onChange ? <Button variant="ghost" onClick={onChange} aria-label={label}>Change</Button> : null}
   </div>
 }

@@ -25,5 +25,5 @@ export function WrongPersonLink({ requestId, from, variant, children }: {
   const { pathname, search } = useLocation()
   return useEndsForWrongPerson()
     ? <Link to={wrongPersonHref(requestId)} state={from ? fromHere(`${pathname}${search}`, from) : undefined} className={buttonClass({ size: 'sm', variant })}>{children}{WRONG_PERSON}</Link>
-    : <span className="text-[14px] text-ink-2">{ASK_WHO_ENDS}</span>
+    : <span className="text-[0.875rem] text-ink-2">{ASK_WHO_ENDS}</span>
 }

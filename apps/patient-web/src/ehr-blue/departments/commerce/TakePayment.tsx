@@ -544,7 +544,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                   {stage.noChange ? <Alert size="sm" intent="warning">We can’t show the change to give. Work it out from the cash you were given.</Alert> : null}
                   {/* HMO cover has no receipt: the bill as it now stands instead, with what the HMO is to pay. */}
                   {stage.method === 'hmo' ? <BillSummary bill={stage.bill} /> : null}
-                  <div role="status" className="empty:hidden">{stage.reading === 'loading' ? <p className="m-0 text-[14px] text-ink-2">
+                  <div role="status" className="empty:hidden">{stage.reading === 'loading' ? <p className="m-0 text-[0.875rem] text-ink-2">
                     {changeToCome ? 'Loading the receipt. Wait here: it says how much change to give.' : 'Loading the receipt…'}</p> : null}</div>
                   {stage.reading === 'failed' ? <Alert size="sm" intent="warning" title="Couldn’t load the receipt" action={<Button size="sm" onClick={() => { void receiptAgain() }}>Try again</Button>}>
                     {stage.method === 'waiver' ? 'The waiver is saved. Don’t record it again.' : 'The payment is saved. Don’t take it again.'}{changeToCome ? ' The receipt says how much change to give.' : ''}</Alert> : null}
@@ -564,7 +564,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                     : allowed.length === 0 ? <Alert intent="info" title="No way to pay is set up">Choose how people pay here in Payment setup.</Alert>
                       : <>
                         <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-                          <legend className="mb-2 text-[13px] font-medium text-ink-2">How are they paying?</legend>
+                          <legend className="mb-2 text-[0.8125rem] font-medium text-ink-2">How are they paying?</legend>
                           <div role="radiogroup" aria-label="How are they paying?" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-2">
                             {allowed.map((option, index) => {
                               const I = METHOD_ICON[option]
@@ -575,7 +575,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                                   className={cx('flex min-h-[64px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-lg border-0 px-3 py-2.5 text-left ring-1 ring-inset transition-shadow',
                                     on ? 'bg-surface text-ink ring-2 ring-brand shadow-[var(--shadow-xs)]' : 'bg-surface text-ink-2 ring-line hover:ring-line-strong')}>
                                   <span className="flex items-center gap-2 text-sm font-semibold"><I className={cx('size-[18px]', on ? 'text-brand' : 'text-ink-3')} aria-hidden />{METHOD_LABEL[option]}</span>
-                                  <span className="text-[12px] text-ink-3">{METHOD_HINT[option]}</span>
+                                  <span className="text-[0.75rem] text-ink-3">{METHOD_HINT[option]}</span>
                                 </button>
                               )
                             })}
@@ -637,7 +637,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                               <p className="m-0 text-caption text-ink-3">Pay into</p>
                               <p className="m-0 text-title-2 text-ink tabular tracking-[.04em]">{settings.data.transferAccount.accountNumber}</p>
                               <p className="m-0 text-sm text-ink">{settings.data.transferAccount.accountName}</p>
-                              <p className="m-0 text-[13px] text-ink-2">{settings.data.transferAccount.bankName}</p>
+                              <p className="m-0 text-[0.8125rem] text-ink-2">{settings.data.transferAccount.bankName}</p>
                             </div>
                           ) : <Alert size="sm" intent="info">No account is set up for transfers yet. Add it in Payment setup.</Alert>}
                           <Field label="Transfer reference" htmlFor={`${ids}-ref`} error={referenceError} errorId={`${ids}-ref-error`}
@@ -645,7 +645,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                             <Input id={`${ids}-ref`} autoComplete="off" maxLength={LIMITS.reference} value={reference} onChange={event => { setReference(event.target.value); setRefusedBox(null) }}
                               aria-invalid={Boolean(referenceError)} aria-describedby={referenceError ? `${ids}-ref-error` : undefined} />
                           </Field>
-                          <p className="m-0 text-[13px] text-ink-2">It will show “Waiting for check” until someone confirms the money arrived.</p>
+                          <p className="m-0 text-[0.8125rem] text-ink-2">It will show “Waiting for check” until someone confirms the money arrived.</p>
                         </> : null}
 
                         {method === 'hmo' ? <>
@@ -662,7 +662,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                             <Input id={`${ids}-ref`} autoComplete="off" maxLength={LIMITS.reference} value={reference} onChange={event => { setReference(event.target.value); setRefusedBox(null) }}
                               aria-invalid={Boolean(referenceError)} aria-describedby={referenceError ? `${ids}-ref-error` : undefined} />
                           </Field>
-                          {guide !== null && chosenHmo ? <p className="m-0 text-[13px] text-ink-2">Guide: {chosenHmo.name}’s price for this line comes to <span className="font-semibold text-ink tabular">{naira(guide)}</span>. The bill is at the cash price.</p> : null}
+                          {guide !== null && chosenHmo ? <p className="m-0 text-[0.8125rem] text-ink-2">Guide: {chosenHmo.name}’s price for this line comes to <span className="font-semibold text-ink tabular">{naira(guide)}</span>. The bill is at the cash price.</p> : null}
                         </> : null}
 
                         {method === 'waiver' ? <>
@@ -733,12 +733,12 @@ export function BillSummary({ bill }: { readonly bill: Bill }) {
   return (
     <div className="flex flex-col gap-3 rounded-xl bg-surface p-4 ring-1 ring-line">
       <div className="flex items-baseline justify-between gap-3">
-        <span className="text-[13px] text-ink-2">{SOURCE_LABEL[bill.source] ?? 'Bill'} · {bill.lines.filter(line => !line.cancelled).length} {bill.lines.filter(line => !line.cancelled).length === 1 ? 'item' : 'items'}</span>
+        <span className="text-[0.8125rem] text-ink-2">{SOURCE_LABEL[bill.source] ?? 'Bill'} · {bill.lines.filter(line => !line.cancelled).length} {bill.lines.filter(line => !line.cancelled).length === 1 ? 'item' : 'items'}</span>
         <span className="text-caption text-ink-3 tabular">{bill.number}</span>
       </div>
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
         {bill.lines.filter(line => !line.cancelled).map(line => (
-          <li key={line.id} className="flex flex-col text-[13px]">
+          <li key={line.id} className="flex flex-col text-[0.8125rem]">
             <span className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 break-words text-ink"><span className="tabular">{line.quantity} ×</span> {line.name}{line.checkQuantity ? <span className="text-warn-ink"> · check quantity</span> : null}{line.dispensingReversed ? <span className="text-warn-ink"> · dispensing reversed</span> : null}</span>
               <span className="shrink-0 text-ink-2 tabular">{naira(line.totalKobo)}</span>
@@ -753,7 +753,7 @@ export function BillSummary({ bill }: { readonly bill: Bill }) {
         ))}
       </ul>
       {(bill.hmoCoveredKobo ?? 0) > 0 || (bill.pendingCheckKobo ?? 0) > 0 || (bill.waivedKobo ?? 0) > 0 ? (
-        <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 border-t border-line pt-3 text-[13px]">
+        <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 border-t border-line pt-3 text-[0.8125rem]">
           {bill.paidKobo > 0 ? <><dt className="text-ink-2">Paid</dt><dd className="m-0 text-right text-ink-2 tabular">{naira(bill.paidKobo)}</dd></> : null}
           {(bill.pendingCheckKobo ?? 0) > 0 ? <><dt className="text-ink-2">Transfer waiting for check</dt><dd className="m-0 text-right text-ink-2 tabular">{naira(bill.pendingCheckKobo!)}</dd></> : null}
           {(bill.waivedKobo ?? 0) > 0 ? <><dt className="text-ink-2">Waived</dt><dd className="m-0 text-right text-ink-2 tabular">{naira(bill.waivedKobo!)}</dd></> : null}
@@ -762,7 +762,7 @@ export function BillSummary({ bill }: { readonly bill: Bill }) {
       ) : null}
       <div className="flex items-baseline justify-between gap-3 border-t border-line pt-3">
         <span className="text-sm text-ink-2">{over ?? (bill.paidKobo > 0 ? <>Due <span className="text-caption text-ink-3">(of <span className="tabular">{naira(bill.totalKobo)}</span>)</span></> : 'Amount due')}</span>
-        <span className="text-[22px] leading-8 font-semibold tracking-[-0.01em] text-ink tabular">{naira(over ? 0 : bill.dueKobo)}</span>
+        <span className="text-[1.375rem] leading-8 font-semibold tracking-[-0.01em] text-ink tabular">{naira(over ? 0 : bill.dueKobo)}</span>
       </div>
     </div>
   )

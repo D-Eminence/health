@@ -202,7 +202,7 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
       made={{ request, bill: base.bill?.number ? { number: base.bill.number } : null, slip: { tests: base.tests.filter(test => !test.ended).map(test => test.testName), tellDoctor: agreed.tellDoctor, collector: agreed.collector } }} />)
   }
   const wrong = (at: Asked) => problem?.at === at ? `lab-details-${at}-wrong` : undefined
-  const lacking = (at: Asked) => problem?.at === at ? <p id={wrong(at)} className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null
+  const lacking = (at: Asked) => problem?.at === at ? <p id={wrong(at)} className="m-0 text-[0.875rem] font-medium text-danger-ink">{problem.text}</p> : null
   const failed = sending ? null : unsure ? <NotSaved lost unknown="We don’t know yet if this was saved">{refused} {step === 2 ? 'Press Save again: it can’t be saved twice.' : changes.length > 0 ? 'Press Continue: it can’t be saved twice.' : 'Press Continue to look at the request again.'}</NotSaved>
     : refused ? <><Refused focused text={refused} />{refused === DETAILS_WORDS.USE_WRONG_PERSON ? <div><WrongPersonLink requestId={request.id} /></div> : null}</> : null
   /** What is to be looked at is said above it. */
@@ -216,7 +216,7 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
         {draft.paper === 'yes' ? <TextField form={form} box="doctorPhone" label={`Phone of ${draft.doctor}`} optional type="tel" inputMode="tel" maxLength={32} /> : null}
         <Questions form={form} child={child} corrected />
         {failed}
-        <p role="status" className="m-0 text-[15px] font-medium text-ink empty:hidden">{same ? 'Nothing is changed yet.' : ''}</p>
+        <p role="status" className="m-0 text-[0.9375rem] font-medium text-ink empty:hidden">{same ? 'Nothing is changed yet.' : ''}</p>
         <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" iconRight={ArrowRight} aria-busy={sending || undefined} aria-disabled={sending || undefined}>Continue</Button></FormActions>
       </form>
     </StepCard>
@@ -225,8 +225,8 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
         {above ? failed : null}
         <Changes changes={changes} />
         {maySign ? <section aria-labelledby="lab-details-slip" className="flex flex-col gap-3">
-          <h4 id="lab-details-slip" className="m-0 text-[15px] font-semibold text-ink">A new slip</h4>
-          <p className="m-0 text-[14px] text-ink-2">{mustSign ? 'Print it and let them sign it. Keep it with the first one.'
+          <h4 id="lab-details-slip" className="m-0 text-[0.9375rem] font-semibold text-ink">A new slip</h4>
+          <p className="m-0 text-[0.875rem] text-ink-2">{mustSign ? 'Print it and let them sign it. Keep it with the first one.'
             : 'Print it and let them sign for the new number. Until they do, a result goes there as a file only while they are at the laboratory.'}</p>
           <Button icon={Printer} className="self-start" onClick={printSlip}>Print the new slip</Button>
           {notPrinted}
@@ -234,7 +234,7 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
           <Tick id="lab-details-signed" on={signed} describedBy={wrong('slip')} onTick={on => { if (!sending) { setSigned(on); setProblem(null) } }}>They signed the new slip</Tick>
         </section> : null}
         <fieldset disabled={sending} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-          <legend className="mb-2 p-0 text-[15px] font-semibold text-ink">Why?</legend>
+          <legend className="mb-2 p-0 text-[0.9375rem] font-semibold text-ink">Why?</legend>
           {lacking('reason')}
           {[...REASONS, OTHER].map((why, at) => <Choose key={why} id={`lab-details-why-${at}`} name="lab-details-why" on={reason === why} describedBy={wrong('reason')}
             onChoose={() => { setReason(why); setProblem(null) }}>{why === OTHER ? 'Another reason' : why}</Choose>)}
@@ -260,13 +260,13 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
 function Changes({ changes }: { readonly changes: readonly Change[] }) {
   const column = (label: string, says: string, strong = false) => <div className="min-w-0 flex-[1_1_9rem]">
     <dt className="text-caption text-ink-3">{label}</dt>
-    <dd className={strong ? 'm-0 text-[15px] font-semibold text-ink [overflow-wrap:anywhere]' : 'm-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]'}>{says}</dd>
+    <dd className={strong ? 'm-0 text-[0.9375rem] font-semibold text-ink [overflow-wrap:anywhere]' : 'm-0 text-[0.9375rem] text-ink-2 [overflow-wrap:anywhere]'}>{says}</dd>
   </div>
   return <section aria-labelledby="lab-details-changes" className="flex flex-col gap-2">
-    <h4 id="lab-details-changes" tabIndex={-1} className="m-0 text-[15px] font-semibold text-ink outline-none">What changes</h4>
+    <h4 id="lab-details-changes" tabIndex={-1} className="m-0 text-[0.9375rem] font-semibold text-ink outline-none">What changes</h4>
     <ul aria-labelledby="lab-details-changes" className="m-0 list-none divide-y divide-line rounded-lg p-0 ring-1 ring-inset ring-line">
       {changes.map(({ what, first, now, next }) => <li key={what} className="flex flex-col gap-1.5 px-4 py-3">
-        <p className="m-0 text-[14px] font-medium text-ink">{what}</p>
+        <p className="m-0 text-[0.875rem] font-medium text-ink">{what}</p>
         <dl className="m-0 flex flex-wrap gap-x-4 gap-y-1.5">{first ? column('First typed', first) : null}{column('Now', now)}{column('New', next, true)}</dl>
       </li>)}
     </ul>
@@ -295,7 +295,7 @@ function Corrected({ done: { answer, draft, signed, since }, request: read }: { 
       {answer?.fileSentAt ? <Alert intent="warning" live={false} title="Did a file go to a wrong number?">A result was shared as a file on {formatDateTime(answer.fileSentAt)}, before the phone number was changed. If it went to a wrong number, write that down on the request, at “Handed over”.</Alert>
         : files ? <Alert intent="warning" live={false} title="Did a file go to a wrong number?">A result was shared as a file. If that was before the phone number was changed, and it went to a wrong number, write that down on the request, at “Handed over”.</Alert> : null}
       {!answer || answer.reprintNeeded ? <Alert intent="info" live={false} title="Print it again">What was printed before {answer ? 'still shows' : 'may still show'} the old details, also the labels on the tubes.</Alert> : null}
-      {signed === false || signed === null ? <p className="m-0 text-[14px] text-ink-2">{signed === false ? 'They haven’t signed for the new number yet.' : 'This page can’t see whether they signed for the new number.'} Until they do, a result goes there as a file only while they are at the laboratory.</p> : null}
+      {signed === false || signed === null ? <p className="m-0 text-[0.875rem] text-ink-2">{signed === false ? 'They haven’t signed for the new number yet.' : 'This page can’t see whether they signed for the new number.'} Until they do, a result goes there as a file only while they are at the laboratory.</p> : null}
       <Button variant="primary" className="self-start" to={requestHref(request.id)}>Back to the request</Button>
     </div>
   </Card>

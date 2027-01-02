@@ -50,7 +50,7 @@ const NOT_SHARED: Readonly<Record<Exclude<ShareOutcome, 'shared' | 'saved'>, str
 
 // On the page from the start, as an empty line read by nobody: a screen reader says what comes into it.
 export const Said = ({ children }: { readonly children: string }) => <div role="status" className={children ? undefined : 'sr-only'}>{children
-  ? <p className="m-0 text-[14px] font-medium text-ink">{children}</p> : null}</div>
+  ? <p className="m-0 text-[0.875rem] font-medium text-ink">{children}</p> : null}</div>
 
 /** Who is to be called about the result, and the way there. */
 export const CallNote = ({ row, workItemId, permissions }: { readonly row: Pick<WalkInRow, 'call' | 'swap'>; readonly workItemId: string; readonly permissions: readonly string[] }) => row.call
@@ -306,9 +306,9 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
 
   const wrong = (box: Box) => problem?.box === box ? `${id}-wrong` : undefined
   // Beside what it is about, as the sheet can be longer than a phone's screen; read out with the box that gets the focus.
-  const lacking = (box: Box) => problem?.box === box ? <p id={`${id}-wrong`} className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null
+  const lacking = (box: Box) => problem?.box === box ? <p id={`${id}-wrong`} className="m-0 text-[0.875rem] font-medium text-danger-ink">{problem.text}</p> : null
   const part = (legend: string, children: ReactNode) => <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-    <legend className="mb-2 p-0 text-[15px] font-semibold text-ink">{legend}</legend>{children}</fieldset>
+    <legend className="mb-2 p-0 text-[0.9375rem] font-semibold text-ink">{legend}</legend>{children}</fieldset>
   const choose = (group: string, first: boolean, key: string, on: boolean, onChoose: () => void, children: ReactNode) =>
     <Choose key={key} id={first ? `${id}-${group}` : `${id}-${group}-${key}`} name={`${id}-${group}`} on={on} describedBy={wrong(group as Box)} onChoose={onChoose}>{children}</Choose>
   const receivers = [asked.own, asked.collector].filter((of): of is Receiver => of !== null)
@@ -331,9 +331,9 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
           <Button variant="primary" icon={Printer} aria-disabled={busy || undefined} onClick={() => ask('paper')}>{PRINT_WORD}</Button>
           {notAsFile ? null : <Button icon={canShare ? Share2 : Download} aria-disabled={busy || undefined} onClick={() => ask('file')}>{shareWord}</Button>}
         </div>
-        {notAsFile ? <p id={`${id}-paper-only`} tabIndex={-1} className="m-0 text-[15px] font-medium text-ink outline-none">{notAsFile}{critical && phone ? ` ${isChild(request) ? 'The number on the request' : 'Their number'}: ${phone}.` : ''}</p> : null}
+        {notAsFile ? <p id={`${id}-paper-only`} tabIndex={-1} className="m-0 text-[0.9375rem] font-medium text-ink outline-none">{notAsFile}{critical && phone ? ` ${isChild(request) ? 'The number on the request' : 'Their number'}: ${phone}.` : ''}</p> : null}
         <Said>{[said, again && onPaper ? 'Hand the paper over now.' : '', open ? '' : others].filter(Boolean).join(' ')}</Said>
-        {again ? <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="text-[14px] text-ink-2">Did the paper come out?</span>
+        {again ? <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="text-[0.875rem] text-ink-2">Did the paper come out?</span>
           <Button size="sm" icon={Printer} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={() => { if (!busy) void printNow(again) }}>Print it again</Button></div> : null}
         {notPrinted}
         {refused && !open ? <Refused text={refused} /> : null}
@@ -349,16 +349,16 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
         : asked.collector ? 'Only one of these two may take the paper.' : <>Give the paper only to <strong className="font-semibold">{asked.own.name}</strong>{asked.own.to === 'patient' ? ', the patient' : `, ${asked.own.is}`}.</>}
       undo="Health ID writes down who got it, when and how.">
       <fieldset disabled={busy || doubt !== null} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-60">
-        {asked.notCollector ? <p className="m-0 text-[15px] text-ink">Not to {asked.notCollector.name}: they may collect other results, not this one.</p> : null}
+        {asked.notCollector ? <p className="m-0 text-[0.9375rem] text-ink">Not to {asked.notCollector.name}: they may collect other results, not this one.</p> : null}
         {asked.collector ? part('Who is taking it?', <>{lacking('to')}{receivers.map((of, at) => choose('to', at === 0, of.to, draft.to === of.to, () => set({ to: of.to, ...NOT_ASKED }), <>{of.name}<span className="text-ink-2">, {of.is}</span></>))}</>) : null}
         {open === 'file' ? <>
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-              <span aria-hidden="true" className="text-[15px] font-semibold text-ink">Are they here?</span>
+              <span aria-hidden="true" className="text-[0.9375rem] font-semibold text-ink">Are they here?</span>
               <Segmented id={`${id}-here`} ariaLabel="Are they here?" errorId={wrong('here')} value={draft.here} onChange={here => set({ here, ...NOT_ASKED })} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
             </div>
             {lacking('here')}
-            {asked.away ? <p className="m-0 text-[15px] text-ink">{phone ? <>Ring <a href={`tel:${normalizePhone(details.phone!)}`} className="font-semibold whitespace-nowrap text-brand-ink underline underline-offset-2 tabular">{phone}</a>, the number on the request. The file goes there by WhatsApp,
+            {asked.away ? <p className="m-0 text-[0.9375rem] text-ink">{phone ? <>Ring <a href={`tel:${normalizePhone(details.phone!)}`} className="font-semibold whitespace-nowrap text-brand-ink underline underline-offset-2 tabular">{phone}</a>, the number on the request. The file goes there by WhatsApp,
               and to no number that somebody gives you by phone. Do they want it another way? Then they must come.</> : 'There is no phone number on this request. Ask them to come.'}</p> : null}
           </div>
           {draft.here === 'yes' ? part('Where does it go?', <>{lacking('goes')}{places.map(({ key, text }, at) => choose('goes', at === 0, key, asked.goes === key, () => set({ goes: key, readBack: false }), text))}</>) : null}
@@ -370,7 +370,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
         </>)}
         {asked.others.length > 0 ? part('Other results for the same paper', asked.others.map(other => <Tick key={other.workItemId} id={`${id}-also-${other.workItemId}`} on={draft.also.has(other.workItemId)}
           onTick={on => { const also = new Set(draft.also); if (on) also.add(other.workItemId); else also.delete(other.workItemId); set({ also }) }}>{other.testName}</Tick>)) : null}
-        {asked.openEach ? <p className="m-0 text-[15px] text-ink">For the other results, open each one{asked.collector ? `: not all may go to ${asked.collector.name}` : ''}.</p> : null}
+        {asked.openEach ? <p className="m-0 text-[0.9375rem] text-ink">For the other results, open each one{asked.collector ? `: not all may go to ${asked.collector.name}` : ''}.</p> : null}
         {asked.talk ? <div className="flex flex-col gap-2">
           {lacking('talk')}
           <Tick id={`${id}-talk`} on={draft.talked} describedBy={wrong('talk')} onTick={talked => set({ talked })}>We talked in private</Tick>
@@ -401,16 +401,16 @@ function TellReady({ laboratory, given }: { readonly laboratory: string; readonl
     setTold(outcome === 'shared' ? sharedAt() : outcome === 'open' ? NOT_SHARED.open : `Nothing was shared. Press ${TELL_WORD} to try again.`)
   }
   return <div className="flex flex-col items-start gap-2 border-t border-line pt-4">
-    <h3 className="m-0 text-[15px] font-semibold text-ink">{TELL_WORD}</h3>
-    {!phone ? <p className="m-0 text-[14px] text-ink-2">There is no phone number on this request.</p> : <>
+    <h3 className="m-0 text-[0.9375rem] font-semibold text-ink">{TELL_WORD}</h3>
+    {!phone ? <p className="m-0 text-[0.875rem] text-ink-2">There is no phone number on this request.</p> : <>
       <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-        <span aria-hidden="true" className="text-[15px] text-ink">Did the patient say WhatsApp is all right?</span>
+        <span aria-hidden="true" className="text-[0.9375rem] text-ink">Did the patient say WhatsApp is all right?</span>
         <Segmented ariaLabel="Did the patient say WhatsApp is all right?" value={agreed} onChange={setAgreed} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
       </div>
-      {agreed === 'no' ? <p className="m-0 text-[15px] text-ink">Then ring <a href={`tel:${normalizePhone(given!)}`} className="whitespace-nowrap text-brand-ink underline underline-offset-2 tabular">{phone}</a>. Say only that they can come with their slip.</p> : null}
+      {agreed === 'no' ? <p className="m-0 text-[0.9375rem] text-ink">Then ring <a href={`tel:${normalizePhone(given!)}`} className="whitespace-nowrap text-brand-ink underline underline-offset-2 tabular">{phone}</a>. Say only that they can come with their slip.</p> : null}
       {agreed === 'yes' ? <>
-        <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">“{words}”</p>
-        <p className="m-0 text-[14px] text-ink-2">For <span className="font-medium text-ink tabular">{phone}</span></p>
+        <p className="m-0 text-[0.9375rem] text-ink-2 [overflow-wrap:anywhere]">“{words}”</p>
+        <p className="m-0 text-[0.875rem] text-ink-2">For <span className="font-medium text-ink tabular">{phone}</span></p>
         {canTell ? <Button icon={MessageSquare} onClick={() => void tell()}>{TELL_WORD}</Button>
           : whatsapp ? <Button icon={MessageSquare} href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(words)}`}
             onClick={() => setTold(`WhatsApp was opened at ${formatTime(Date.now())}. Press Send there.`)}>Open WhatsApp</Button> : null}

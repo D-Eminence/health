@@ -40,7 +40,7 @@
 
 /* Buttons inside cards are 12px in the design (.hid-card .hid-button). */
 .hid-ehr .hid-ehr-clinical-page .hid-ehr-card .hid-ehr-button {
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 /* Page and card titles are body grey in the design. */
@@ -50,7 +50,7 @@
 }
 
 .hid-ehr .hid-ehr-clinical-page .hid-ehr-card-title {
-  line-height: 21px;
+  line-height: 1.3125rem;
 }
 
 /* Empty state title is bold in the design. */
@@ -109,7 +109,7 @@
 /* Design badge: weight 400 on the inherited 21px line, so 27px tall; one tone. */
 .hid-ehr .hid-ehr-badge.hid-ehr-clinical-badge {
   font-weight: 400;
-  line-height: 21px;
+  line-height: 1.3125rem;
 }
 
 /* ---- Notices --------------------------------------------------------------- */
@@ -244,13 +244,13 @@
   }
   .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg .hid-ehr-table-cell { padding: 0; }
   .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg .hid-ehr-table-cell[data-label]:not(:first-child)::before { content: none; }
-  .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg [data-col='record'] { grid-area: record; font-size: 14px; font-weight: 600; }
+  .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg [data-col='record'] { grid-area: record; font-size: 0.875rem; font-weight: 600; }
   .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg [data-col='status'] { grid-area: status; justify-self: end; }
   .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg [data-col='context'] { grid-area: context; color: var(--ehr-text); }
-  .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg [data-col='updated'] { grid-area: updated; color: var(--ehr-faint); font-size: 12px; }
+  .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg [data-col='updated'] { grid-area: updated; color: var(--ehr-faint); font-size: 0.75rem; }
   .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg [data-col='updated'][data-label]:not(:first-child):not(:empty)::before { content: 'Updated '; display: inline; color: inherit; font-size: inherit; font-weight: 400; }
   .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg [data-col='open'] { grid-area: open; margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--ehr-line); }
-  .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg .hid-ehr-clinical-row-actions { display: flex; justify-content: space-between; gap: 8px; }
+  .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg .hid-ehr-clinical-row-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
   .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg .hid-ehr-clinical-row-actions > * { display: inline-flex; min-height: 44px; align-items: center; }
 }
 
@@ -322,7 +322,7 @@
 
 .hid-ehr .hid-ehr-clinical-kv > dt {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ehr-muted);
 }
 
@@ -375,7 +375,7 @@
 }
 
 .hid-ehr .hid-ehr-clinical-more-caret {
-  font-size: 11px;
+  font-size: 0.6875rem;
   line-height: 1;
 }
 
@@ -401,7 +401,7 @@
   background: none;
   color: var(--ehr-text);
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
   text-align: left;
   cursor: pointer;
 }
@@ -415,9 +415,9 @@
 /* "Connected orders", "Next steps", "Continue care". */
 .hid-ehr .hid-ehr-clinical-subheading {
   margin: 18px 0 10px;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 700;
-  line-height: 21px;
+  line-height: 1.3125rem;
   color: var(--ehr-text);
 }
 
@@ -530,16 +530,16 @@
   border-radius: 50%;
   background: var(--ehr-tint);
   color: var(--ehr-brand-dark);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 700;
 }
 
 .hid-ehr .hid-ehr-clinical-patient-name {
   grid-area: name;
   margin: 0;
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 600;
-  line-height: 24px;
+  line-height: 1.5rem;
   color: var(--ehr-ink);
 }
 
@@ -552,7 +552,7 @@
   padding: 0;
   list-style: none;
   color: var(--ehr-ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -561,7 +561,7 @@
 }
 
 .hid-ehr .hid-ehr-clinical-patient-fact-label {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ehr-muted);
 }
 
@@ -636,7 +636,7 @@
   background: var(--ehr-surface);
   color: var(--ehr-ink);
   font: inherit;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   cursor: pointer;
 }
@@ -645,7 +645,7 @@
 .hid-ehr .hid-ehr-clinical-checkbox {
   display: flex;
   align-items: center;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--ehr-ink);
   cursor: pointer;
@@ -674,7 +674,7 @@
 .hid-ehr .hid-ehr-clinical-choices > legend {
   margin-bottom: 6px;
   padding: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--ehr-ink);
 }
@@ -695,7 +695,7 @@
   border-radius: var(--ehr-radius-md);
   background: var(--ehr-surface);
   color: var(--ehr-ink);
-  font-size: 13px;
+  font-size: 0.8125rem;
   cursor: pointer;
 }
 
@@ -711,7 +711,7 @@
 
 .hid-ehr .hid-ehr-clinical-field-error {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ehr-critical);
 }
 
@@ -764,9 +764,9 @@
 
 .hid-ehr .hid-ehr-clinical-context-block > h2 {
   margin: 0 0 16px;
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 500;
-  line-height: 21px;
+  line-height: 1.3125rem;
   color: var(--ehr-text);
 }
 
@@ -804,7 +804,7 @@
   margin: 0;
   font-size: 1.17em;
   font-weight: 700;
-  line-height: 21px;
+  line-height: 1.3125rem;
   color: var(--ehr-ink);
 }
 
@@ -970,16 +970,16 @@
 .hid-ehr .hid-ehr-clinical-today h2:not(.imported-from-paper *) {
   margin: 0 0 16px;
   font-family: var(--ehr-font-body);
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 500;
-  line-height: 21px;
+  line-height: 1.3125rem;
   color: var(--ehr-text);
 }
 
 .hid-ehr .hid-ehr-clinical-today p:not(.imported-from-paper *) {
   margin: 12px 0;
-  font-size: 14px;
-  line-height: 21px;
+  font-size: 0.875rem;
+  line-height: 1.3125rem;
   color: var(--ehr-text);
 }
 
@@ -996,7 +996,7 @@
 }
 
 .hid-ehr .hid-ehr-clinical-today .staff-reported-health dt {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ehr-muted);
 }
 
@@ -1007,7 +1007,7 @@
 .hid-ehr .hid-ehr-clinical-today .staff-reported-health dd,
 .hid-ehr .hid-ehr-clinical-today .staff-reported-health dd strong {
   margin: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 400;
   color: var(--ehr-text);
   overflow-wrap: break-word;
@@ -1025,7 +1025,7 @@
   background: var(--ehr-surface);
   color: var(--ehr-ink);
   font: inherit;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   text-decoration: none;
   cursor: pointer;
@@ -1041,7 +1041,7 @@
 
 .hid-ehr .hid-ehr-clinical-orders-muted {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.55;
   color: var(--ehr-muted);
 }
@@ -1101,7 +1101,7 @@
 
 .hid-ehr .hid-ehr-clinical-orders-picker-title {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--ehr-ink);
 }
@@ -1139,7 +1139,7 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--ehr-ink);
   cursor: pointer;
@@ -1225,7 +1225,7 @@
   align-items: flex-start;
   gap: 8px;
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 700;
   line-height: 1.4;
   color: var(--ehr-critical);
@@ -1436,7 +1436,7 @@
 }
 
 .hid-ehr .hid-ehr-clinical-emergency-muted {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ehr-muted);
 }
 
@@ -1486,7 +1486,7 @@
 
 .hid-ehr .hid-ehr-clinical-cell-sub-inline {
   color: var(--ehr-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 /* The patient banner stays at the top while a chart page scrolls: a field moved to by Tab or by an error link stops
@@ -1511,7 +1511,7 @@
   background: var(--ehr-surface);
   color: var(--ehr-ink);
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   cursor: pointer;
 }
 

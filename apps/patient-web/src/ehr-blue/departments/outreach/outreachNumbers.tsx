@@ -136,12 +136,12 @@ export function OutreachNumbers({ cases, more, totals = null, waitingOnPhone, ch
             className={`flex min-w-0 gap-0.5 rounded-2xl bg-surface px-3 py-2 ring-1 ring-line @xl:px-4 @xl:py-3 ${onDevice
               ? 'col-span-3 flex-row items-baseline justify-between gap-3 @xl:col-span-1 @xl:flex-col @xl:items-stretch @xl:justify-start @xl:gap-0.5'
               : 'flex-col'}`}>
-            <dt className="text-[12px] text-ink-3 break-words @xl:text-[13px]">{title}</dt>
-            <dd className="m-0 text-[20px] font-semibold leading-tight text-ink tabular @xl:text-[24px]">{value}</dd>
+            <dt className="text-[0.75rem] text-ink-3 break-words @xl:text-[0.8125rem]">{title}</dt>
+            <dd className="m-0 text-[1.25rem] font-semibold leading-tight text-ink tabular @xl:text-[1.5rem]">{value}</dd>
           </div>
         ))}
       </dl>
-      {line ? <p className="m-0 text-[13px] text-ink-3">{line}</p> : null}
+      {line ? <p className="m-0 text-[0.8125rem] text-ink-3">{line}</p> : null}
     </section>
   )
 }

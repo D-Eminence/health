@@ -263,12 +263,12 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
                   className={cx('flex min-h-[44px] cursor-pointer flex-col items-start gap-1 rounded-lg border-0 bg-surface px-3.5 py-3 text-left ring-1 ring-inset',
                     on ? 'ring-2 ring-brand' : 'ring-line hover:ring-line-strong')}>
                   <span className="text-sm font-semibold text-ink">{option.title}</span>
-                  <span className="text-[12.5px] text-ink-3">{option.hint}</span>
+                  <span className="text-[0.78125rem] text-ink-3">{option.hint}</span>
                 </button>
               )
             })}
           </div>
-          <p className="m-0 text-[13px] text-ink-2">{WHERE_EXPLAINED}</p>
+          <p className="m-0 text-[0.8125rem] text-ink-2">{WHERE_EXPLAINED}</p>
         </Step>
 
         <Step as="h2" n={2} title="Ways to pay" hint="Only these show when someone takes payment.">
@@ -281,13 +281,13 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
         </Step>
 
         <Step as="h2" n={3} title="Pay before" hint="Whether work waits for payment.">
-          {!payBeforeOn ? <p className="m-0 text-[13px] text-ink-2">Not switched on yet. It waits for the clinical lead’s sign-off; until then the pharmacy and the lab never wait for payment.</p> : null}
+          {!payBeforeOn ? <p className="m-0 text-[0.8125rem] text-ink-2">Not switched on yet. It waits for the clinical lead’s sign-off; until then the pharmacy and the lab never wait for payment.</p> : null}
           <Switch checked={payBeforeOn && payBefore.pharmacy} disabled={!payBeforeOn} onChange={on => setPayBefore(previous => ({ ...previous, pharmacy: on }))}
             label="Pharmacy dispenses only when paid" description={!payBeforeOn ? 'Not switched on yet.' : payBefore.pharmacy ? 'Drugs are handed over once the bill is paid.' : 'Drugs can be handed over before payment.'} />
           <Switch checked={payBeforeOn && payBefore.lab} disabled={!payBeforeOn} onChange={on => setPayBefore(previous => ({ ...previous, lab: on }))}
             label="Lab takes the sample only when paid" description={!payBeforeOn ? 'Not switched on yet.' : payBefore.lab ? 'The sample is taken once the bill is paid.' : 'The sample can be taken before payment.'} />
           <div className="border-t border-line pt-4">
-            <p className="m-0 mb-3 text-[13px] font-medium text-ink-2">Serve now, bill follows</p>
+            <p className="m-0 mb-3 text-[0.8125rem] font-medium text-ink-2">Serve now, bill follows</p>
             <div className="flex flex-col gap-4">
               <Switch checked disabled onChange={() => undefined} label="Emergencies"
                 description="Always: emergency and unknown patients are served first, and their bill follows. This can’t be switched off." />
@@ -320,8 +320,8 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
                 </li>
               ))}
             </ul>
-          ) : <p className="m-0 text-[13px] text-ink-3">No HMOs yet.</p>}
-          {hmos.some(hmo => !hmo.active) ? <p className="m-0 text-[13px] text-ink-3">No longer accepted (kept for past bills): {hmos.filter(hmo => !hmo.active).map(hmo => hmo.name).join(', ')}. Add one again to accept it.</p> : null}
+          ) : <p className="m-0 text-[0.8125rem] text-ink-3">No HMOs yet.</p>}
+          {hmos.some(hmo => !hmo.active) ? <p className="m-0 text-[0.8125rem] text-ink-3">No longer accepted (kept for past bills): {hmos.filter(hmo => !hmo.active).map(hmo => hmo.name).join(', ')}. Add one again to accept it.</p> : null}
           <div className="flex gap-2">
             <Input id={`${ids}-hmo`} aria-label="HMO name" placeholder="NHIA, Hygeia HMO…" autoComplete="off" maxLength={LIMITS.hmoOrTill} value={newHmo} className="flex-1"
               aria-invalid={Boolean(shown.hmos)} aria-describedby={shown.hmos ? `${ids}-hmo-error` : undefined}
@@ -343,13 +343,13 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
                   className={cx('flex min-h-[44px] cursor-pointer flex-col items-start gap-1 rounded-lg border-0 bg-surface px-3.5 py-3 text-left ring-1 ring-inset',
                     on ? 'ring-2 ring-brand' : 'ring-line hover:ring-line-strong')}>
                   <span className="text-sm font-semibold text-ink">{option.title}</span>
-                  <span className="text-[12.5px] text-ink-3">{option.hint}</span>
+                  <span className="text-[0.78125rem] text-ink-3">{option.hint}</span>
                 </button>
               )
             })}
           </div>
           {closeBy === 'till' ? <div className="flex flex-col gap-3 border-t border-line pt-4">
-            <p className="m-0 text-[13px] font-medium text-ink-2">Tills</p>
+            <p className="m-0 text-[0.8125rem] font-medium text-ink-2">Tills</p>
             {tills.some(till => till.active) ? (
               <ul className="m-0 flex list-none flex-col divide-y divide-line rounded-lg p-0 ring-1 ring-line">
                 {tills.filter(till => till.active).map(till => (
@@ -360,7 +360,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
                   </li>
                 ))}
               </ul>
-            ) : <p className="m-0 text-[13px] text-ink-3">No tills yet.</p>}
+            ) : <p className="m-0 text-[0.8125rem] text-ink-3">No tills yet.</p>}
             <div className="flex gap-2">
               <Input id={`${ids}-till`} aria-label="Till name" placeholder="Pharmacy till, Lab till…" autoComplete="off" maxLength={LIMITS.hmoOrTill} value={newTill} className="flex-1"
                 aria-invalid={Boolean(shown.tills)} aria-describedby={shown.tills ? `${ids}-till-error` : undefined}

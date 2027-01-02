@@ -139,10 +139,10 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
         {lines.map(line => <PaperLine key={line.item.id} line={line} error={lineErrors[line.item.id]} onChange={patch => change(line.item.id, patch)}
           onRemove={() => { setLines(current => current.filter(other => other.item.id !== line.item.id)); focus(SEARCH_ID) }} />)}
       </ul> : null}
-      {linesError ? <p role="alert" className="m-0 text-[14px] font-medium text-danger-ink">{linesError}</p> : null}
+      {linesError ? <p role="alert" className="m-0 text-[0.875rem] font-medium text-danger-ink">{linesError}</p> : null}
       {lines.length > 0 ? <div className="flex items-baseline justify-between gap-3 border-t border-line pt-3">
-        <span className="text-[15px] text-ink-2">Total</span>
-        <span className="text-[24px] font-semibold text-ink tabular" aria-live="polite">{naira(total)}</span>
+        <span className="text-[0.9375rem] text-ink-2">Total</span>
+        <span className="text-[1.5rem] leading-tight font-semibold text-ink tabular" aria-live="polite">{naira(total)}</span>
       </div> : null}
     </Step>
 
@@ -192,8 +192,8 @@ function PaperLine({ line, error, onChange, onRemove }: {
     <div className="flex items-start gap-3">
       <ItemCover imageUrl={line.item.imageUrl} form={drugFormFromCatalogue(line.item.form)} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="m-0 text-[16px] font-semibold text-ink break-words">{name}</p>
-        <p className="m-0 text-[14px] text-ink-2 tabular">{naira(line.item.prices.cashKobo)} each · <strong className="text-ink">{naira(line.item.prices.cashKobo * line.quantity)}</strong></p>
+        <p className="m-0 text-[1rem] font-semibold text-ink break-words">{name}</p>
+        <p className="m-0 text-[0.875rem] text-ink-2 tabular">{naira(line.item.prices.cashKobo)} each · <strong className="text-ink">{naira(line.item.prices.cashKobo * line.quantity)}</strong></p>
         {line.item.prescriptionOnly ? <Badge size="sm" tone="violet" className="self-start">Prescription only</Badge> : null}
       </div>
       <Button variant="ghost" icon={Trash2} aria-label={`Remove ${name}`} className="!w-11 !px-0 text-ink-3" onClick={onRemove} />

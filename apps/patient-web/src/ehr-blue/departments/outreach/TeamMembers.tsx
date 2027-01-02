@@ -174,9 +174,9 @@ export function TeamMembers({ facilityId, groupName, members, ownMembershipId, o
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex min-w-0 flex-col">
                     <span className="font-semibold break-words">{name}</span>
-                    {about ? <span className="text-[13px] text-ink-3 break-all">{about}</span> : null}
+                    {about ? <span className="text-[0.8125rem] text-ink-3 break-all">{about}</span> : null}
                   </span>
-                  <span className="flex flex-wrap items-center gap-2 text-[13px] text-ink-3">
+                  <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-ink-3">
                     {member.joinedAt ? <span>Joined {dateText(member.joinedAt)}</span> : null}
                     {status === 'active' ? <Badge size="sm" tone="success">Joined</Badge>
                       : <Badge size="sm" tone="neutral">{status === 'ended' ? 'Removed' : 'Not active'}</Badge>}

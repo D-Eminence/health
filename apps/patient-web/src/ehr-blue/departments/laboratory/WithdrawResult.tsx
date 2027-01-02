@@ -154,32 +154,32 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
         <p className="m-0 text-title-3 text-ink break-words">{execution.test.name}</p>
-        {sample ? <p className="m-0 text-[14px] text-ink-2 tabular break-words">Sample number {sample}</p> : null}
-        {hidden ? <p className="m-0 text-[14px] text-ink-2">{LAB_RESULTS_HIDDEN[hidden]}</p> : <div className="flex flex-wrap items-baseline gap-x-3">
-          {correction ? <p className="m-0 text-[14px] text-ink-2">Released value</p> : null}
+        {sample ? <p className="m-0 text-[0.875rem] text-ink-2 tabular break-words">Sample number {sample}</p> : null}
+        {hidden ? <p className="m-0 text-[0.875rem] text-ink-2">{LAB_RESULTS_HIDDEN[hidden]}</p> : <div className="flex flex-wrap items-baseline gap-x-3">
+          {correction ? <p className="m-0 text-[0.875rem] text-ink-2">Released value</p> : null}
           <ResultValue result={result} version={correction ? result.currentReleasedVersion! : undefined} range={false} />
         </div>}
       </div>
       {subject.banner}
       {critical || phone ? <Alert intent={critical ? 'error' : 'warning'} size="sm" live={false} title={critical}>{critical ? null : phone}</Alert> : null}
       {/* Both above the question: on a phone what stands below it is out of view. */}
-      <p className="m-0 text-[14px] text-ink-2">{correction ? <><strong className="font-medium text-ink">The released result and the waiting correction both go.</strong> </> : null}
+      <p className="m-0 text-[0.875rem] text-ink-2">{correction ? <><strong className="font-medium text-ink">The released result and the waiting correction both go.</strong> </> : null}
         <strong className="font-medium text-ink">This can’t be undone.</strong> If the result was right after all, the test has to be requested again.</p>
-      <p className="m-0 text-[14px] text-ink-2"><span>{correction ? 'Only the correction is wrong?' : 'Only the number is wrong, and the right one is this patient’s?'}</span>{' '}
+      <p className="m-0 text-[0.875rem] text-ink-2"><span>{correction ? 'Only the correction is wrong?' : 'Only the number is wrong, and the right one is this patient’s?'}</span>{' '}
         {canCorrect ? <Button variant="link" aria-disabled={waiting || undefined} onClick={() => { if (!waiting) onCorrect() }}>Correct it instead</Button> : 'Ask a colleague to correct it instead.'}</p>
       <div role="radiogroup" aria-labelledby={`${id}-why`} aria-invalid={missing || undefined} aria-describedby={missing ? `${id}-error` : undefined} className="flex flex-col">
-        <p id={`${id}-why`} className="m-0 text-[15px] font-medium text-ink">Why?</p>
-        {missing ? <p id={`${id}-error`} className="m-0 text-[13px] font-medium text-danger-ink">Choose why.</p> : null}
-        {WITHDRAW_REASONS.map(value => <label key={value} htmlFor={`${id}-${value}`} className="flex min-h-10 cursor-pointer items-center gap-3 text-[15px] text-ink">
+        <p id={`${id}-why`} className="m-0 text-[0.9375rem] font-medium text-ink">Why?</p>
+        {missing ? <p id={`${id}-error`} className="m-0 text-[0.8125rem] font-medium text-danger-ink">Choose why.</p> : null}
+        {WITHDRAW_REASONS.map(value => <label key={value} htmlFor={`${id}-${value}`} className="flex min-h-10 cursor-pointer items-center gap-3 text-[0.9375rem] text-ink">
           <input id={`${id}-${value}`} type="radio" name={`${id}-reason`} value={value} checked={reason === value} disabled={busy} className="size-5 shrink-0 accent-brand-fill"
             onChange={() => { setReason(value); setMissing(false) }} />{REASON_WORDS[value]}
         </label>)}
       </div>
       {wrongPerson && reason === 'other_person' ? <div role="status"><Alert intent="warning" size="sm" live={false} action={ends ? wrongPerson : undefined}>{WHOLE_REQUEST} {ends ? '' : `${ASK_WHO_ENDS} `}{ONLY_THIS_ONE}</Alert></div> : null}
-      {unseen ? <p id={`${id}-unseen`} className="m-0 text-[14px] font-medium text-ink">{CANT_SEE_IT}</p> : null}
+      {unseen ? <p id={`${id}-unseen`} className="m-0 text-[0.875rem] font-medium text-ink">{CANT_SEE_IT}</p> : null}
       {askCritical ? <NeedsDoctor id={`${id}-doctor`} about={unseen ? `${id}-unseen` : undefined} answer={needsDoctor} wrong={unanswered} busy={busy} result={null}
         onAnswer={critical => { setSaid({ version: result.currentVersion, critical }); setUnanswered(false) }} /> : null}
-      <p className="m-0 text-[14px] text-ink-2">{released ? ONCE_WITHDRAWN
+      <p className="m-0 text-[0.875rem] text-ink-2">{released ? ONCE_WITHDRAWN
         : `${NOT_RELEASED}${asked.doctor ? ' The doctor will see that the lab can’t give this result.' : ''}`} The lab keeps a record.</p>
     </div>
   </Modal>
@@ -263,14 +263,14 @@ export function WithdrawnCard({ execution, here, routed, asked: by, needsDoctor 
   const who = withdrawal && withdrawal.byYou !== undefined ? withdrawal.byYou ? ' by you' : ' by a colleague' : ''
   return <Card>
     <CardHeader as="h2" title={<span id={withdrawnTitleId(result.id)} tabIndex={-1} className="outline-none">{WITHDRAWN}: {execution.test.name}</span>} />
-    <div className="flex flex-col gap-3 p-5 text-[15px] text-ink">
+    <div className="flex flex-col gap-3 p-5 text-[0.9375rem] text-ink">
       <p className="m-0"><strong className="font-medium">{again ? 'Already withdrawn' : WITHDRAWN}{who}{withdrawal ? whenText(withdrawal.at) : ''}.</strong>
         {routed ? null : released ? ` ${NO_LONGER_SHOWN}` : by.doctor ? ' The doctor will see that the lab can’t give this result.' : null}</p>
       {reason ? <p className="m-0">Reason: {REASON_WORDS[reason]}.</p> : null}
       {asked ? <p className="m-0">You chose: {REASON_WORDS[asked]}.</p> : null}
       {again && here.critical ? <p className="m-0 font-medium">Your “Yes” may not be saved, because the result was already withdrawn. Make sure that somebody calls the patient now{by.adult ? '' : ', or the adult named for a child'}.</p> : null}
       {routed ? null : <>
-        <h3 id={`${id}-steps`} className="m-0 text-[15px] font-semibold text-ink">What to do now</h3>
+        <h3 id={`${id}-steps`} className="m-0 text-[0.9375rem] font-semibold text-ink">What to do now</h3>
         <ol aria-labelledby={`${id}-steps`} className="m-0 flex list-decimal flex-col gap-2 pl-5">
           {stepsFor(result, new Set([reason, asked].filter(value => value !== null)), released, by, needsDoctor).map(step => <li key={step}>{step}</li>)}
         </ol>

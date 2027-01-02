@@ -18,7 +18,7 @@ import { useCommerceRead } from '../departments/commerce/useCommerceRead'
 
 function Figure({ label, value, detail }: { readonly label: string; readonly value: string; readonly detail: string }) {
   return <div className="bg-surface px-5 py-4">
-    <p className="m-0 text-[22px] font-semibold text-ink tabular">{value}</p>
+    <p className="m-0 text-[1.375rem] font-semibold text-ink tabular">{value}</p>
     <p className="m-0 text-xs text-ink-2">{label}</p>
     <p className="m-0 text-xs text-ink-3">{detail}</p>
   </div>
@@ -34,7 +34,7 @@ export function HomePeopleCard({ facility }: { readonly facility: Facility }) {
     {staff.kind === 'loading' ? <LoadingRows rows={1} label="Loading staff" /> : null}
     {staff.kind === 'failed' ? <div className="px-5 pb-4"><Alert intent="error" size="sm">{staff.message}</Alert></div> : null}
     {staff.kind === 'sample' || staff.kind === 'ready'
-      ? <p className="m-0 px-5 pb-2 text-[22px] font-semibold text-ink tabular">{staff.count}</p> : null}
+      ? <p className="m-0 px-5 pb-2 text-[1.375rem] font-semibold text-ink tabular">{staff.count}</p> : null}
     {href ? <div className="px-5 pb-4"><Button to={href} variant="link" size="sm" iconRight={ChevronRight}>Manage staff & access</Button></div> : null}
   </Card>
 }

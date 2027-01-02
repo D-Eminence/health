@@ -103,7 +103,7 @@ function samplesOf(draft: Draft, { paper, tests, kinds, asksPregnancy }: { paper
 /** A question that holds nothing up. "Not asked" is how it starts, and how it prints: as not given. */
 function Question({ ask, value, onAnswer }: { readonly ask: string; readonly value: YesNo; readonly onAnswer: (answer: YesNo) => void }) {
   return <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-    <span aria-hidden="true" className="text-[15px] text-ink">{ask}</span>
+    <span aria-hidden="true" className="text-[0.9375rem] text-ink">{ask}</span>
     <Segmented ariaLabel={ask} value={value} onChange={onAnswer} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: '', label: 'Not asked' }]} />
   </div>
 }
@@ -309,8 +309,8 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     {row.swap ? <MaySwapped requestId={row.requestId} from="Back to the test" /> : null}
     {read.error ? <Alert intent="error" title="Couldn’t load this request" action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>{read.error}</Alert> : null}
     {read.status === 'off' ? <Alert intent="warning">Requests of people who walk in can’t be opened here yet.</Alert> : null}
-    {read.status === 'loading' && !request ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
-    <div role="status" aria-live="polite">{did ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{did.text}</p> : null}</div>
+    {read.status === 'loading' && !request ? <p role="status" className="m-0 text-[0.875rem] text-ink-3">Loading…</p> : null}
+    <div role="status" aria-live="polite">{did ? <p className="m-0 inline-flex items-center gap-2 text-[0.9375rem] font-medium text-success-ink"><Check className="size-4 shrink-0" aria-hidden />{did.text}</p> : null}</div>
     {did?.late ? <Alert intent="warning">Drawn more than 24 hours ago. Is the time right?</Alert> : null}
     {again.length > 0 ? <Alert intent="warning" live={false} title="A new sample is needed"
       action={next ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: item.id, about: next.about })}>{callWord(row)}</Button> : undefined}>
@@ -318,12 +318,12 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
     </Alert> : null}
     {tooYoung.length > 0 ? <Alert intent="warning" live={false}>{tooYoung.map(test => test.testName).join(', ')}: not taken at the counter at this age. {permissions.includes('lab.walk-in.create') ? `Cancel ${tooYoung.length === 1 ? 'it' : 'them'} on the request,` : 'Ask a colleague who takes requests to cancel it:'} <RequestLink requestId={row.requestId} number={row.number} />.</Alert> : null}
 
-    {request && asked && !collects ? <Card><p className="m-0 p-5 text-[15px] text-ink-2">Your role can’t take samples. Ask a colleague who can.</p></Card> : null}
+    {request && asked && !collects ? <Card><p className="m-0 p-5 text-[0.9375rem] text-ink-2">Your role can’t take samples. Ask a colleague who can.</p></Card> : null}
     {request && asked && collects ? <form noValidate className="flex flex-col gap-5" onSubmit={(event: FormEvent) => { event.preventDefault(); void take(receives ? 'received' : 'only') }}>
       <Card>
         <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-5">
           <legend className="float-left mb-1 w-full p-0 text-title-3 text-ink">{child ? `Ask ${child.name} to say the child’s name and ${birth}.` : `Ask them to say their name and ${birth}.`}</legend>
-          {problem && ['person', 'slip', 'paper'].includes(problem.box) ? <p id="lab-take-checks-wrong" className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null}
+          {problem && ['person', 'slip', 'paper'].includes(problem.box) ? <p id="lab-take-checks-wrong" className="m-0 text-[0.875rem] font-medium text-danger-ink">{problem.text}</p> : null}
           {tick('person', `Said name and ${birth}`)}
           {tick('slip', 'Slip signed')}
           {paper ? tick('paper', 'Compared with the paper') : null}
@@ -333,12 +333,12 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
       <Card>
         <CardHeader as="h2" title={<span id="lab-take-tests" tabIndex={-1} className="outline-none">Tubes</span>} description={waiting.length > 1 ? 'Untick what you don’t take now. It stays in the list.' : undefined} />
         <div className="flex flex-col divide-y divide-line px-5">
-          {errorAt('tests') ? <p role="alert" className="m-0 py-3 text-[14px] font-medium text-danger-ink">{errorAt('tests')}</p> : null}
+          {errorAt('tests') ? <p role="alert" className="m-0 py-3 text-[0.875rem] font-medium text-danger-ink">{errorAt('tests')}</p> : null}
           {byTube(waiting).map(({ key, tube, tests }) => {
             const listed = tube ?? tests[0]!.workItemId, other = draft.tubes[listed], box = `lab-take-tube-${tests[0]!.workItemId}`
             return <div key={key} role="group" aria-label={tube ?? 'Tube not listed'} className="flex flex-col gap-2 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="m-0 text-[15px] font-semibold text-ink">{tube ?? 'No tube is listed for this test'}</p>
+                <p className="m-0 text-[0.9375rem] font-semibold text-ink">{tube ?? 'No tube is listed for this test'}</p>
                 <Button id={`${box}-open`} size="sm" onClick={() => { const { [listed]: _, ...rest } = draft.tubes; set({ tubes: other === undefined ? { ...rest, [listed]: '' } : rest }); focus(other === undefined ? box : `${box}-open`) }}>
                   {other === undefined ? tube ? 'Another tube' : 'Name the tube' : tube ? 'The listed tube' : 'Don’t name it'}<span className="sr-only">: {tests.map(test => test.testName).join(', ')}</span></Button>
               </div>
@@ -348,7 +348,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
               {tests.map(test => <div key={test.workItemId} className="flex flex-col gap-2">
                 {waiting.length > 1 || draft.boxes ? <Tick id={`lab-take-test-${test.workItemId}`} on={!draft.left.includes(test.workItemId)}
                     onTick={on => set({ boxes: true, left: on ? draft.left.filter(id => id !== test.workItemId) : [...draft.left, test.workItemId] })}>{test.testName}</Tick>
-                  : <p className="m-0 text-[15px] text-ink">{test.testName}</p>}
+                  : <p className="m-0 text-[0.9375rem] text-ink">{test.testName}</p>}
                 {kinds.has(test.workItemId) ? <Field label={`Kind of sample for ${test.testName}`} htmlFor={`lab-take-kind-${test.workItemId}`} error={errorAt(`kind-${test.workItemId}`)} errorId={`lab-take-kind-${test.workItemId}-wrong`}>
                   <Input id={`lab-take-kind-${test.workItemId}`} value={draft.kinds[test.workItemId] ?? ''} maxLength={120} autoComplete="off" className="h-11" placeholder="Blood, urine, swab…" {...marked(`kind-${test.workItemId}`)}
                     onChange={event => set({ kinds: { ...draft.kinds, [test.workItemId]: event.target.value } })} />
@@ -363,7 +363,7 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
         <CardHeader as="h2" title="About the sample" description="What isn’t asked prints as “Not given”." />
         <div className="flex flex-col gap-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-            <span aria-hidden="true" className="text-[15px] text-ink">Drawn by</span>
+            <span aria-hidden="true" className="text-[0.9375rem] text-ink">Drawn by</span>
             <Segmented ariaLabel="Drawn by" value={draft.by} onChange={by => set({ by })} options={[{ value: 'me', label: 'Me' }, { value: 'other', label: 'Someone else' }]} />
           </div>
           {draft.by === 'other' ? <Field label="Name of who drew it" htmlFor="lab-take-drawer" error={errorAt('drawer')} errorId="lab-take-drawer-wrong">
@@ -408,8 +408,8 @@ export function TakeSample({ facilityId, item, permissions, backTo, bill, onTake
         {notPrinted}
         {byTube(taken).map(({ tube, tests }) => <div key={tests[0]!.workItemId} className="flex flex-wrap items-start justify-between gap-3 py-4">
           <div className="min-w-0 flex-[1_1_14rem]">
-            <p className="m-0 text-[15px] font-semibold text-ink break-words">{tests.map(test => test.testName).join(', ')}</p>
-            <p className="m-0 text-[14px] text-ink-2 break-words">{[tube, `drawn ${formatDateTime(tests[0]!.sample!.collectedAt)}${tests[0]!.sample!.drawnBy ? ` by ${tests[0]!.sample!.drawnBy}` : ''}`].filter(Boolean).join(' · ')}</p>
+            <p className="m-0 text-[0.9375rem] font-semibold text-ink break-words">{tests.map(test => test.testName).join(', ')}</p>
+            <p className="m-0 text-[0.875rem] text-ink-2 break-words">{[tube, `drawn ${formatDateTime(tests[0]!.sample!.collectedAt)}${tests[0]!.sample!.drawnBy ? ` by ${tests[0]!.sample!.drawnBy}` : ''}`].filter(Boolean).join(' · ')}</p>
           </div>
           {permissions.includes('lab.specimen.reject') && tests.every(test => !test.resultId) ? <SampleNoGood facilityId={facilityId} requestId={row.requestId} tests={tests} known={request.tests} subject={subject}
             onSaved={(ids, swap) => {

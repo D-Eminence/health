@@ -57,20 +57,20 @@ export function PharmacyCard({ item, buttonId, status, tone, missing, patientFal
             <Badge size="sm" tone={tone}>{statusWord(status)}</Badge>{' '}
             {step ? <Badge size="sm" tone="neutral">{step}</Badge> : null}{' '}
             {isUrgent(item.priority) ? <PriorityBadge priority={item.priority} /> : null}{' '}
-            {missing ? <span className="inline-flex items-center gap-1 rounded-md bg-warn-soft px-2 py-0.5 text-[12px] font-semibold text-warn-ink">
+            {missing ? <span className="inline-flex items-center gap-1 rounded-md bg-warn-soft px-2 py-0.5 text-[0.75rem] font-semibold text-warn-ink">
               <TriangleAlert className="size-3.5" aria-hidden />{DOSE_MISSING}</span> : null}{' '}
             {badges}
           </span>{' '}
-          <span className="text-[19px] font-semibold leading-tight text-ink break-words @sm:text-[21px]"><Breakable text={name} /></span>{' '}
-          <span className="text-[14px] text-ink-2">{[strength, FORM_WORD[form]].filter(Boolean).join(' · ')}</span>{' '}
-          <span className="mt-1 text-[15px] font-medium text-ink tabular break-words">
+          <span className="text-[1.1875rem] font-semibold leading-tight text-ink break-words @sm:text-[1.3125rem]"><Breakable text={name} /></span>{' '}
+          <span className="text-[0.875rem] text-ink-2">{[strength, FORM_WORD[form]].filter(Boolean).join(' · ')}</span>{' '}
+          <span className="mt-1 text-[0.9375rem] font-medium text-ink tabular break-words">
             {dose ?? <span className={missing ? 'text-warn-ink' : 'text-ink-2'}>Dose not recorded</span>}
             <span className="text-ink-3"> · </span>
             {item.frequency?.trim() || <span className="text-warn-ink">How often not recorded</span>}
             {duration ? <><span className="text-ink-3"> · </span>for {duration}</> : null}
           </span>{' '}
-          {item.instructions ? <span className="text-[13px] text-ink-2 break-words">{item.instructions}</span> : null}{' '}
-          <span className="mt-2 flex flex-wrap items-end justify-between gap-x-3 gap-y-1 border-t border-line pt-2 text-[13px]">
+          {item.instructions ? <span className="text-[0.8125rem] text-ink-2 break-words">{item.instructions}</span> : null}{' '}
+          <span className="mt-2 flex flex-wrap items-end justify-between gap-x-3 gap-y-1 border-t border-line pt-2 text-[0.8125rem]">
             <span className="min-w-0"><span className="sr-only">For</span>{' '}<QueuePatient patient={item.patient} fallback={patientFallback} /></span>{' '}
             <span className="text-ink-3 tabular" title={`Accepted ${when}`}>{item.dispensing || withdrawn ? `Accepted ${formatTimeOrDateTime(item.acceptedAt)}` : waitingText(item.acceptedAt)}</span>
           </span>
@@ -88,7 +88,7 @@ export function PharmacyCard({ item, buttonId, status, tone, missing, patientFal
  */
 export function ChangedAfterLine({ notice }: { readonly notice: ChangedAfterNotice }) {
   return (
-    <p className="m-0 flex items-start gap-1.5 text-[13px] text-warn-ink break-words">
+    <p className="m-0 flex items-start gap-1.5 text-[0.8125rem] text-warn-ink break-words">
       <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       <span className="min-w-0"><strong className="font-semibold">{notice.text}</strong>
         <span className="block text-ink-2">{[notice.when ? `${notice.when}.` : '', CONTACT_PATIENT].filter(Boolean).join(' ')}</span></span>

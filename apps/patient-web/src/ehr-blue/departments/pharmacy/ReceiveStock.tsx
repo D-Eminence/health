@@ -154,8 +154,8 @@ function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
           onRemove={lines.length > 1 ? () => { setLines(current => current.filter(other => other.key !== line.key)); focus('receive-add') } : undefined} />)}
       </ol>
       {lines.length < LIMITS.deliveryLines ? <Button id="receive-add" icon={Plus} className="self-start" onClick={addLine}>Add another item</Button>
-        : <p className="m-0 text-[14px] text-ink-2">One delivery takes up to {LIMITS.deliveryLines} items. Save this one, then receive the rest.</p>}
-      {totalCost > 0 ? <p className="m-0 text-[15px] text-ink-2">Delivery cost: <strong className="text-ink tabular">{naira(totalCost)}</strong></p> : null}
+        : <p className="m-0 text-[0.875rem] text-ink-2">One delivery takes up to {LIMITS.deliveryLines} items. Save this one, then receive the rest.</p>}
+      {totalCost > 0 ? <p className="m-0 text-[0.9375rem] text-ink-2">Delivery cost: <strong className="text-ink tabular">{naira(totalCost)}</strong></p> : null}
     </Step>
     {off ? <div id="receive-off" tabIndex={-1} className="outline-none"><NotSwitchedOn message={NOT_SET_UP_UNSAVED} /></div> : null}
     {error ? <NotSaved lost={sendAgain} title="The stock wasn’t saved" unknown="We don’t know yet if the stock was saved" again="Try again: the same delivery won’t be added twice.">{error}</NotSaved> : null}
@@ -175,7 +175,7 @@ function ReceiveLine({ n, facilityId, line, errors, today, onChange, onRemove }:
   const described = (field: keyof LineErrors) => errors[field] ? { 'aria-invalid': true as const, 'aria-describedby': `${id}-${field}-error` } : {}
   return <li className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-inset ring-line">
     <div className="flex items-center justify-between gap-2">
-      <h4 className="m-0 text-[15px] font-semibold text-ink">Item {n}</h4>
+      <h4 className="m-0 text-[0.9375rem] font-semibold text-ink">Item {n}</h4>
       {onRemove ? <Button variant="danger" size="sm" icon={Trash2} aria-label={`Remove item ${n}`} onClick={onRemove}>Remove</Button> : null}
     </div>
     <ItemChooser id={id} facilityId={facilityId} item={line.item} error={errors.item} onChoose={item => onChange({ item })} />
@@ -207,8 +207,8 @@ function ItemChooser({ id, facilityId, item, error, onChoose }: {
   if (item) return <div className="flex flex-wrap items-center gap-3">
     <ItemCover imageUrl={item.imageUrl} form={drugFormFromCatalogue(item.form)} />
     <div className="min-w-0 flex-[1_1_8rem]">
-      <p className="m-0 text-[16px] font-semibold text-ink break-words">{item.name}</p>
-      {item.strength || item.packSize ? <p className="m-0 text-[13px] text-ink-2">{[item.strength, item.packSize].filter(Boolean).join(' · ')}</p> : null}
+      <p className="m-0 text-[1rem] font-semibold text-ink break-words">{item.name}</p>
+      {item.strength || item.packSize ? <p className="m-0 text-[0.8125rem] text-ink-2">{[item.strength, item.packSize].filter(Boolean).join(' · ')}</p> : null}
     </div>
     <Button variant="ghost" aria-label={`Change item: ${item.name}`} onClick={() => onChoose(null)}>Change</Button>
     {error ? <p id={`${id}-item-error`} role="alert" className="m-0 basis-full text-xs font-medium text-danger-ink">{error}</p> : null}
@@ -223,12 +223,12 @@ function ItemChooser({ id, facilityId, item, error, onChoose }: {
     {query.trim() && search.list.length > 0 ? <ul aria-label="Matching items" className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
       {search.list.slice(0, 6).map(({ item: option }) => <li key={option.id}>
         <button type="button" onClick={() => onChoose(option)}
-          className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-md border-0 bg-transparent px-3 py-2 text-left text-[15px] text-ink ring-1 ring-inset ring-line hover:bg-subtle">
+          className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-md border-0 bg-transparent px-3 py-2 text-left text-[0.9375rem] text-ink ring-1 ring-inset ring-line hover:bg-subtle">
           <span className="min-w-0 break-words">{option.name}{option.strength ? <span className="text-ink-2"> · {option.strength}</span> : null}</span>
           <Plus className="size-4 shrink-0 text-ink-3" aria-hidden />
         </button>
       </li>)}
     </ul> : null}
-    {query.trim() && search.status === 'ready' && search.list.length === 0 ? <p className="m-0 text-[13px] text-ink-3">Nothing on the price list matches. Add it to the price list first.</p> : null}
+    {query.trim() && search.status === 'ready' && search.list.length === 0 ? <p className="m-0 text-[0.8125rem] text-ink-3">Nothing on the price list matches. Add it to the price list first.</p> : null}
   </Field>
 }

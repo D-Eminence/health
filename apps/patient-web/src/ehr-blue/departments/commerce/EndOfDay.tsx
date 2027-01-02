@@ -263,8 +263,8 @@ function TillDays({ tills, canManage, ownDay }: { readonly tills: readonly Till[
             className={cx('flex min-h-[44px] cursor-pointer items-start justify-between gap-3 rounded-xl border-0 bg-surface px-4 py-3 text-left ring-1 ring-inset',
               on ? 'ring-2 ring-brand' : 'ring-line hover:ring-line-strong')}>
             <span className="min-w-0">
-              <span className="block text-[15px] font-semibold text-ink break-words">{entry.name}</span>
-              {line ? <span className="block text-[13px] text-ink-3">{line}</span> : null}
+              <span className="block text-[0.9375rem] font-semibold text-ink break-words">{entry.name}</span>
+              {line ? <span className="block text-[0.8125rem] text-ink-3">{line}</span> : null}
             </span>
             {badge}
           </button>
@@ -274,8 +274,8 @@ function TillDays({ tills, canManage, ownDay }: { readonly tills: readonly Till[
           const { line, badge } = state(entry)
           return <li key={entry.id} className="flex min-h-[44px] items-start justify-between gap-3 rounded-xl bg-surface px-4 py-3 ring-1 ring-inset ring-line">
             <span className="min-w-0">
-              <span className="block text-[15px] font-semibold text-ink break-words">{entry.name}</span>
-              {line ? <span className="block text-[13px] text-ink-3">{line}</span> : null}
+              <span className="block text-[0.9375rem] font-semibold text-ink break-words">{entry.name}</span>
+              {line ? <span className="block text-[0.8125rem] text-ink-3">{line}</span> : null}
             </span>
             {badge}
           </li>
@@ -294,7 +294,7 @@ function DayCard({ title, shift }: { readonly title: string; readonly shift: Shi
   const closed = Boolean(shift.closedAt)
   return <li className="flex flex-col gap-2 rounded-xl bg-surface px-4 py-3 ring-1 ring-line">
     <div className="flex items-center justify-between gap-3">
-      <span className="min-w-0 text-[15px] font-semibold text-ink [overflow-wrap:anywhere]">{title}</span>
+      <span className="min-w-0 text-[0.9375rem] font-semibold text-ink [overflow-wrap:anywhere]">{title}</span>
       <Badge size="sm" tone={closed ? 'neutral' : 'success'}>{closed ? 'Closed' : 'Open'}</Badge>
     </div>
     <dl className="m-0 grid grid-cols-[1fr_auto] gap-y-1 text-sm">
@@ -465,7 +465,7 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
       <SummaryLine label="Bill follows" value={naira(shift.deferredBills.amountKobo)} hint={`${shift.deferredBills.count} ${shift.deferredBills.count === 1 ? 'bill' : 'bills'} (emergency, unknown patient)`} />
     </div>
     <section aria-labelledby={`eod-apart-${shift.id}`} className="flex flex-col gap-2">
-      <h3 id={`eod-apart-${shift.id}`} className="m-0 text-[13px] font-medium text-ink-2">Not payments, so not in the cash</h3>
+      <h3 id={`eod-apart-${shift.id}`} className="m-0 text-[0.8125rem] font-medium text-ink-2">Not payments, so not in the cash</h3>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
         <SummaryLine label="Waived" value={naira(waivers.amountKobo)} hint={`${waivers.count} ${waivers.count === 1 ? 'waiver' : 'waivers'}`} />
         <SummaryLine label="HMO to pay" value={naira(covered.amountKobo)} hint={`${covered.count} recorded ${span}, owed by the HMO`} />

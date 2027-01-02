@@ -200,16 +200,16 @@ export function CaseCard({ item, campaign, canLink, group, onOpen, checksKept, s
       <button type="button" id={`outreach-case-${item.id}-open`} onClick={onOpen}
         className="flex w-full cursor-pointer flex-col gap-1.5 border-0 bg-transparent p-4 text-left text-ink transition-colors hover:bg-subtle active:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring-color)] sm:p-5">
         <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-          <span className="min-w-0 flex-[1_1_10rem] text-[18px] font-semibold leading-tight break-words">{caseName(item)}</span>
+          <span className="min-w-0 flex-[1_1_10rem] text-[1.125rem] font-semibold leading-tight break-words">{caseName(item)}</span>
           <Badge size="sm" tone={caseBadgeTone(item)}>{caseBadgeText(item)}</Badge>
         </span>
-        <span className="text-[14px] text-ink-2">{ageText(item)} · {sexText(item)}{campaign ? ` · ${campaign.name}` : ''}</span>
-        {sensitiveKept ? <span className="text-[13px] text-ink-2">{moreResultsText(sensitiveKept)}</span> : null}
+        <span className="text-[0.875rem] text-ink-2">{ageText(item)} · {sexText(item)}{campaign ? ` · ${campaign.name}` : ''}</span>
+        {sensitiveKept ? <span className="text-[0.8125rem] text-ink-2">{moreResultsText(sensitiveKept)}</span> : null}
         {item.hasScreening || checksKept ? <span className="flex flex-wrap gap-2 self-start">
           {item.hasScreening ? <Badge size="sm" tone="success">Health checks recorded</Badge> : null}
           {checksKept ? <Badge size="sm" tone={CHECKS_BADGE[checksKept].tone}>{`Health checks: ${CHECKS_BADGE[checksKept].label.toLowerCase()}`}</Badge> : null}
         </span> : null}
-        <span className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-[13px]">
+        <span className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-[0.8125rem]">
           <span className={waiting ? 'inline-flex items-center gap-1 font-medium text-brand-ink' : 'text-ink-3'}>
             {nextStepText(item, canLink, group)}{waiting && canLink ? <ArrowRight className="size-3.5" aria-hidden /> : null}
           </span>

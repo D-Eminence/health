@@ -94,7 +94,7 @@ export function WorkspaceSearch({ pages }: { readonly pages: readonly EhrBluePag
             value={query} onChange={event => setQuery(event.target.value)} />
         </Field>
         {hid ? <section aria-labelledby="ehr-search-patient" className="flex flex-col gap-1">
-          <h3 id="ehr-search-patient" className="m-0 px-3 text-[12px] font-semibold tracking-[.06em] text-ink-3 uppercase">Patient</h3>
+          <h3 id="ehr-search-patient" className="m-0 px-3 text-[0.75rem] font-semibold tracking-[.06em] text-ink-3 uppercase">Patient</h3>
           <a className={row} href="/provider/patients" onClick={followLink('/provider/patients', { hid })}>
             <IdCard className="size-[18px] shrink-0 text-brand-ink" aria-hidden />
             <span className="min-w-0 flex-1">Find patient <span className="font-medium tracking-[.04em]">{hid}</span></span>
@@ -102,12 +102,12 @@ export function WorkspaceSearch({ pages }: { readonly pages: readonly EhrBluePag
           </a>
         </section> : null}
         <section aria-labelledby="ehr-search-pages" className="flex flex-col gap-1">
-          <h3 id="ehr-search-pages" className="m-0 px-3 text-[12px] font-semibold tracking-[.06em] text-ink-3 uppercase">Go to page</h3>
+          <h3 id="ehr-search-pages" className="m-0 px-3 text-[0.75rem] font-semibold tracking-[.06em] text-ink-3 uppercase">Go to page</h3>
           {found.length > 0 ? <nav aria-label="Pages">
             {found.map(page => <a key={page.path} className={row} href={pageHrefOf(page)} onClick={followLink(pageHrefOf(page))}>
-              <span className="min-w-0 flex-1">{page.label}<span className="block text-[12px] text-ink-3">{page.group || 'Home'}{page.status === 'sample' ? ' · sample' : ''}</span></span>
+              <span className="min-w-0 flex-1">{page.label}<span className="block text-[0.75rem] text-ink-3">{page.group || 'Home'}{page.status === 'sample' ? ' · sample' : ''}</span></span>
             </a>)}
-          </nav> : <p className="m-0 px-3 text-[13px] text-ink-3">{NO_PAGE}</p>}
+          </nav> : <p className="m-0 px-3 text-[0.8125rem] text-ink-3">{NO_PAGE}</p>}
         </section>
         {/* Always there, so that what the words typed give is said. */}
         <p role="status" className="sr-only">{said}</p>
@@ -157,7 +157,7 @@ export function NotificationsButton() {
                   subtitle="Waiting for the patient to answer" trailing={<ChevronRight className="size-4 text-ink-3" aria-hidden />} /></Card>}
         {/* No sample workspace open to this role: no Recent activity at all, rather than an empty list. */}
         {demo && activity.length > 0 ? <section aria-labelledby="ehr-notifications-recent" className="flex flex-col gap-2">
-          <h3 id="ehr-notifications-recent" className="m-0 text-[12px] font-semibold tracking-[.06em] text-ink-3 uppercase">Recent activity · sample</h3>
+          <h3 id="ehr-notifications-recent" className="m-0 text-[0.75rem] font-semibold tracking-[.06em] text-ink-3 uppercase">Recent activity · sample</h3>
           <Card><ul className="m-0 list-none divide-y divide-line p-0">
             {/* A row opens the record where the frame's own sample page keeps it, else that workspace's list. */}
             {activity.map(({ moduleId, module, href, list }) => <li key={moduleId}><ListRow title={`${module.title} record created`}

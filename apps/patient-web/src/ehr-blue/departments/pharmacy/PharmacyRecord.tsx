@@ -432,10 +432,10 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
         {isUrgent(item.priority) ? <PriorityBadge priority={item.priority} /> : null}
       </span>
       {/* The page's heading names the medicine as prescribed; this says what to look for on the shelf. */}
-      <p className="m-0 text-[13px] font-medium text-ink-3">Pick</p>
-      <p className="m-0 text-[20px] font-semibold leading-tight text-ink break-words"><Breakable text={drugName} /></p>
-      <p className="m-0 text-[16px] font-medium text-ink-2">{[strength, FORM_WORD[form], routeLabel(item.routeCode) ?? item.routeCode?.trim()].filter(Boolean).join(' · ')}</p>
-      <p className="m-0 text-[13px] text-ink-3">{item.pharmacyStep ? 'Received' : 'Accepted'} {dateText(item.acceptedAt)}</p>
+      <p className="m-0 text-[0.8125rem] font-medium text-ink-3">Pick</p>
+      <p className="m-0 text-[1.25rem] font-semibold leading-tight text-ink break-words"><Breakable text={drugName} /></p>
+      <p className="m-0 text-[1rem] font-medium text-ink-2">{[strength, FORM_WORD[form], routeLabel(item.routeCode) ?? item.routeCode?.trim()].filter(Boolean).join(' · ')}</p>
+      <p className="m-0 text-[0.8125rem] text-ink-3">{item.pharmacyStep ? 'Received' : 'Accepted'} {dateText(item.acceptedAt)}</p>
       {stock || (bill !== undefined && !waitsForPayment) ? <div id={billRow} tabIndex={-1} className="mt-1 flex flex-wrap items-center gap-2 outline-none">
         {stock ? <StockLine stock={stock} /> : null}
         {bill !== undefined && !waitsForPayment ? <BillBadge bill={bill} /> : null}
@@ -454,8 +454,8 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
       <div className="mt-2 flex w-full max-w-sm flex-col gap-2">
         {next && onNext
           ? <Button variant="primary" size="lg" block iconRight={ArrowRight} onClick={onNext}>Next prescription</Button>
-          : <p className="m-0 text-[13px] text-ink-3">Nothing else is waiting to dispense.</p>}
-        {next ? <p className="m-0 text-[13px] text-ink-3">Next: {next}</p> : null}
+          : <p className="m-0 text-[0.8125rem] text-ink-3">Nothing else is waiting to dispense.</p>}
+        {next ? <p className="m-0 text-[0.8125rem] text-ink-3">Next: {next}</p> : null}
         {onBack ? <Button variant={next ? 'secondary' : 'primary'} size={next ? 'md' : 'lg'} block onClick={onBack}>Back to list</Button> : null}
       </div>
     </div>
@@ -486,7 +486,7 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
     <form id={`pharmacy-dispense-${item.id}`} aria-label="Dispense" noValidate onSubmit={event => void submit(event)} className="@container flex flex-col gap-5 p-5">
       {cleared ? <PaidLine summary={cleared} /> : null}
       <fieldset id={checklistId} className="m-0 flex flex-col gap-2 border-0 p-0" aria-describedby={problems.error(checklistId) !== undefined ? `${checklistId}-error` : undefined}>
-        <legend className="mb-2 p-0 text-[13px] font-medium text-ink-2">Checklist</legend>
+        <legend className="mb-2 p-0 text-[0.8125rem] font-medium text-ink-2">Checklist</legend>
         {steps.map(step => {
           const on = ticked.has(step.key)
           return <label key={step.key} htmlFor={`${checklistId}-${step.key}`}
@@ -494,17 +494,17 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
               on ? 'bg-success-soft ring-success/40' : 'bg-surface ring-line-strong hover:bg-subtle')}>
             <input id={`${checklistId}-${step.key}`} type="checkbox" checked={on} onChange={event => tick(step.key, event.target.checked)}
               className="m-0 size-6 shrink-0 cursor-pointer accent-[var(--color-success)]" />
-            <span className="min-w-0 text-[15px] text-ink break-words">{step.text}</span>
+            <span className="min-w-0 text-[0.9375rem] text-ink break-words">{step.text}</span>
           </label>
         })}
         {problems.error(checklistId) !== undefined ? <p id={`${checklistId}-error`} className="hid-ehr-error m-0">{problems.error(checklistId)}</p> : null}
       </fieldset>
 
       <div className="rounded-lg bg-subtle px-4 py-3">
-        <p className="m-0 text-[12px] font-semibold tracking-[.06em] text-ink-3 uppercase">On the label</p>
+        <p className="m-0 text-[0.75rem] font-semibold tracking-[.06em] text-ink-3 uppercase">On the label</p>
         {label
-          ? <p className="m-0 mt-1 text-[17px] font-medium leading-snug text-ink break-words">{label}</p>
-          : <p className="m-0 mt-1 inline-flex items-start gap-1.5 text-[15px] font-medium text-warn-ink"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          ? <p className="m-0 mt-1 text-[1.0625rem] font-medium leading-snug text-ink break-words">{label}</p>
+          : <p className="m-0 mt-1 inline-flex items-start gap-1.5 text-[0.9375rem] font-medium text-warn-ink"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             {DOSE_MISSING}. Ask the prescriber for the dose with its unit and how often before you hand it over.</p>}
       </div>
 
