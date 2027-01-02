@@ -65,6 +65,13 @@ describe('the notification bell', () => {
     expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).queryByRole('link', { name: /Notifications/ })).toBeNull()
   })
 
+  it('has beside it a way home whose name holds the word shown with the logo', async () => {
+    portal(() => json({ unread: 0 }))
+    const home = await screen.findByRole('link', { name: 'Health ID Patient, home' })
+    expect(home.getAttribute('href')).toBe('/')
+    expect(home.textContent).toBe('Patient')
+  })
+
   it('keeps the bell while nothing is unread, without a count, so the notifications are always one press away', async () => {
     let unread = 0
     const { sent } = portal(() => json({ unread }))

@@ -385,7 +385,9 @@ describe('the blue frame', () => {
   it('counts pending access requests on the bell from landing, away from Home, without opening its drawer', async () => {
     const sent = await openDemo('/provider/whats-left')
     // The frame reads them once on opening, as today's Overview did (staff/routes/Dashboard.tsx:251-257).
-    expect(await screen.findByRole('button', { name: 'Notifications, 1 waiting' })).toBeDefined()
+    const bell = await screen.findByRole('button', { name: 'Notifications, 1 waiting' })
+    // Its name holds the words on it, "Notifications" and "1" (two words, not one): who speaks what they see gets it.
+    expect(bell.textContent).toBe('Notifications 1')
     expect(screen.queryByRole('dialog', { name: 'Notifications' })).toBeNull()
     expect(sent.filter(call => call.route === REQUESTS)).toHaveLength(1)
   })

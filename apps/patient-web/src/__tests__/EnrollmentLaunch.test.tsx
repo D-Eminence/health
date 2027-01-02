@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { Enrollment } from '../routes/Enrollment'
 import { RouteChoice } from '../routes/enrollment/RouteChoice'
@@ -7,8 +7,8 @@ import { HolderCodeStep } from '../routes/enrollment/HolderCodeStep'
 import { FacilityStep } from '../routes/enrollment/FacilityStep'
 import { AlreadyRegistered, RegistrationCompleted, RegistrationEnded } from '../routes/enrollment/Outcomes'
 import { REGISTRATION_CLOSED } from '../routes/enrollment/RegistrationClosed'
-import { described, json, problem, renderPortal, shownText, type Handler } from './portalHarness'
-import { enterCode } from './codeBoxes'
+import { described, json, press, problem, renderPortal, shownText, type Handler } from './portalHarness'
+import { codeBoxesOf, enterCode } from './codeBoxes'
 import type { PatientApi } from '../api'
 
 /**
@@ -130,6 +130,32 @@ describe('the NIN step\'s Continue while the security check runs (SO-16)', () =>
     act(() => { token?.('turnstile-token') })
     expect(button.getAttribute('aria-describedby')).toBeNull()
   })
+
+  it('says at the field that the NIN is too short once the check is done, sends nothing, and puts the focus there', async () => {
+    const { sent } = renderPortal(<Enrollment />, gateway(() => json({ open: true })), anonymous)
+    const nin = await screen.findByLabelText('National Identification Number (NIN)')
+    act(() => { token?.('turnstile-token') })
+    fireEvent.change(nin, { target: { value: '1234567890' } })
+    const button = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    // The browser's own message would stop the form before the page can say it.
+    expect(button.form?.noValidate).toBe(true)
+    button.focus()
+    await press(button)
+    await waitFor(() => expect(document.activeElement).toBe(nin))
+    expect(nin.getAttribute('aria-invalid')).toBe('true')
+    expect(described(nin)).toContain('Enter the 11 digits of your NIN.')
+    // Once, under the field the focus is in: above the step it can be off the screen.
+    expect(screen.getAllByText('Enter the 11 digits of your NIN.')).toHaveLength(1)
+    expect(document.getElementById('enroll-error')?.closest('form')).toBe(nin.closest('form'))
+    expect(sent.filter(request => request.method === 'POST')).toEqual([])
+    // Still wrong, it stays; put right, it goes without another press of the button.
+    fireEvent.change(nin, { target: { value: '123456789' } })
+    expect(nin.getAttribute('aria-invalid')).toBe('true')
+    fireEvent.change(nin, { target: { value: '12345678901' } })
+    expect(nin.getAttribute('aria-invalid')).toBeNull()
+    expect(screen.queryByText('Enter the 11 digits of your NIN.')).toBeNull()
+  })
 })
 
 describe('a wrong contact code (SO-19)', () => {
@@ -142,5 +168,10 @@ describe('a wrong contact code (SO-19)', () => {
     const error = document.getElementById('enroll-error')
     expect(error?.textContent).toMatch('That code is wrong or has expired. Check the latest message, or ask for a new code.')
     expect(error?.textContent).not.toMatch('Check what you entered')
+    // Under the code, once: above the step it can be off the screen.
+    expect(error?.closest('form')).toBe(screen.getByLabelText('Code').closest('form'))
+    expect(screen.getAllByText(/That code is wrong or has expired\./)).toHaveLength(1)
+    // Back in any box, the person hears what is wrong.
+    for (const box of codeBoxesOf(screen.getByLabelText('Code'))) expect(described(box)).toContain('That code is wrong or has expired.')
   })
 })
