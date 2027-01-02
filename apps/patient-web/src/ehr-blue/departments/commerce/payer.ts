@@ -1,9 +1,9 @@
 import type { Bill, BillLine, BillPayer, BillPayerInput } from './api'
 
 /**
- * Who pays a bill (hid-system 0183 and 0184), read once here so that no page asks a patient for what a facility or an HMO
+ * Who pays a bill (hid-system 0185 and 0186), read once here so that no page asks a patient for what a facility or an HMO
  * owes. An answer without the field, or in a shape this page can't read, is "not known": the pages then say and offer
- * nothing about it, as before 0183. It is never taken for the patient.
+ * nothing about it, as before 0185. It is never taken for the patient.
  */
 
 const named = (value: { id?: unknown; name?: unknown } | null | undefined): boolean => typeof value?.name === 'string' && value.name.trim() !== ''

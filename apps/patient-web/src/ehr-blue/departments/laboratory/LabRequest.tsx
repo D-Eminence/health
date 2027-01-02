@@ -212,7 +212,7 @@ export function LabRequest({ facilityId, item, siblings, sameDay, permissions: g
   // Take payment beside an owing bill (2A, 3A), never in the way of the work: not while payment first already leads to
   // it, nor on an order from another facility that has ended. Drawn only where the work item carries its bill.
   const takeHere = onTakePayment && listed && !cleared && !waitsForPayment && !closed && billOwing(bill)
-  // A test another facility referred here is billed as it is accepted, where the price list has it (0184). One that is on no
+  // A test another facility referred here is billed as it is accepted, where the price list has it (0186). One that is on no
   // bill, or on one cancelled since, is put on one here, once a bill read here has said that Health ID bills such tests.
   const billsReferred = useReferredBilling()
   const [billing, setBilling] = useState<'open' | 'lost' | null>(null)

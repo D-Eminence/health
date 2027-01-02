@@ -321,7 +321,7 @@ describe('Lagos days and times', () => {
   })
 })
 
-describe('who pays a bill (0183)', () => {
+describe('who pays a bill (0185)', () => {
   it('sends the payer with the version read and the key given', async () => {
     const { fetch, commerce } = await client(answer({ id: BILL, version: 6 }))
     await commerce.setPayer(FACILITY, BILL, { kind: 'hmo', hmoId: 'e0000000-0000-4000-8000-000000000005', reference: 'AUTH-77' }, 5, 'key-0000000000000004')
@@ -352,7 +352,7 @@ describe('who pays a bill (0183)', () => {
   })
 })
 
-it('learns from each bill whether tests referred here are billed (0184): a missing key is an older server', async () => {
+it('learns from each bill whether tests referred here are billed (0186): a missing key is an older server', async () => {
   const bill = { id: BILL, version: 6, lines: [], payments: [] }
   const { commerce } = await client(answer({ ...bill, referral: null }), answer(bill), answer({ items: [{ ...bill, referral: { open: true, patientWithheld: false } }], nextPage: null }))
   const { useReferredBilling } = await import('../../../../ehr-blue/departments/commerce/referredBilling')

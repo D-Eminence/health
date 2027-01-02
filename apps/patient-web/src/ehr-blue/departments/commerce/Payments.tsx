@@ -19,7 +19,7 @@ import { naira } from './money'
 import { BILLING_OFF, NotSwitchedOn } from './NotSwitchedOn'
 import { Receipt } from './Receipt'
 import { TakePayment } from './TakePayment'
-import { byPayer, stillOwing, type OwingRow } from './outstandingByPayer'
+import { byPayer, rowsOf, stillOwing, type OwingRow } from './outstandingByPayer'
 import { otherPayer } from './payer'
 import { readBill, useNotKnownYet } from './unanswered'
 import { useCommerceRead } from './useCommerceRead'
@@ -307,7 +307,7 @@ function BillCard({ facilityId, bill, onPay, onView }: {
 
 /**
  * Outstanding balances (BILL-1 §5): "Patients who owe" and "HMOs that owe" (HMO cover). Where the answer says who pays each
- * bill (hid-system 0184), the first lists only what the patients pay, and what facilities and HMOs pay stands apart.
+ * bill (hid-system 0186), the first lists only what the patients pay, and what facilities and HMOs pay stands apart.
  */
 function Outstanding({ facilityId }: { readonly facilityId: string }) {
   // 25 patients a page, oldest first; the pages read before stay listed as the next one is read (Show more).
@@ -317,8 +317,7 @@ function Outstanding({ facilityId }: { readonly facilityId: string }) {
   const hmos = useCommerceRead<{ items: HmoOwes[] }>(`hmo-owes:${facilityId}`, signal => commerce.hmoReceivables(facilityId, signal))
   const owing = stillOwing([...earlier, ...(patients.data?.items ?? [])])
   const split = byPayer(owing)
-  const rows: readonly OwingRow[] = split ? split.patients : owing.map((entry, index) => ({ key: entry.patient?.patientId ?? `counter-${index}`,
-    name: entry.patient?.displayName ?? null, detail: healthIdEnding(entry.patient), bills: entry.bills, dueKobo: entry.dueKobo, oldestDays: entry.oldestDays }))
+  const rows: readonly OwingRow[] = split ? split.patients : owing.flatMap((entry, index) => rowsOf(entry, index))
   // Pages are left also while the next one is read, and where it couldn't be: a part is never shown as the whole.
   const more = patients.status !== 'ready' || Boolean(patients.data.nextPage)
   const rest = (where = '') => patients.status === 'loading' ? 'The rest is being read.'
@@ -335,20 +334,21 @@ function Outstanding({ facilityId }: { readonly facilityId: string }) {
         hasData={owing.length > 0 || patients.data !== null} onRetry={patients.reload} what="what patients owe" rows={3}
         empty={patients.data && rows.length === 0 && !more ? { icon: UserRound, title: split ? 'No patient owes anything' : 'Nobody owes anything' } : null}>
         <div className="overflow-x-auto px-5 pb-4">
-          {rows.length > 0 ? <OwingTable who="Patient" rows={rows} nobody={split ? 'Counter sales and closed referrals' : 'Counter sales'} short={split !== null} />
+          {rows.length > 0 ? <OwingTable who="Patient" rows={rows} short={split !== null} />
             : <p className="m-0 py-2 text-sm text-ink-2">No patient owes on the bills read so far. {rest()}</p>}
           {patients.status === 'error' && owing.length > 0 ? <Alert size="sm" intent="error" className="mt-3"
             action={<Button size="sm" onClick={patients.reload}>Try again</Button>}>{patients.error}</Alert> : null}
           {patients.data?.nextPage ? <Button className="mt-3" loading={patients.status === 'loading'}
             onClick={() => { setEarlier([...earlier, ...patients.data!.items]); setPage(patients.data!.nextPage!) }}>Show more</Button> : null}
-          {rows.some(row => row.name === null) ? <p className="m-0 mt-3 text-[13px] text-ink-2">Counter sales here can include refunded ones. Don’t ask for that money again: open the bill in Bills and choose Cancel bill.</p> : null}
+          {rows.some(row => row.nobody === 'sales') ? <p className="m-0 mt-3 text-[13px] text-ink-2">Counter sales here can include refunded ones. Don’t ask for that money again: open the bill in Bills and choose Cancel bill.</p> : null}
+          {rows.some(row => row.nobody === 'closed') ? <p className="m-0 mt-3 text-[13px] text-ink-2">{CLOSED_REFERRALS}</p> : null}
         </div>
       </PageState>
     </Card>
     {split && split.others.length > 0 ? <Card>
       <CardHeader as="h2" title="Facilities and HMOs that pay a bill" icon={Building2} description="Don’t ask the patient for this money. HMO cover is listed on its own below." />
       <div className="overflow-x-auto px-5 pb-4">
-        <OwingTable who="Who pays" rows={split.others} nobody="" short />
+        <OwingTable who="Who pays" rows={split.others} short />
         {more ? <p className="m-0 mt-3 text-[13px] text-ink-2">This counts only the bills read so far. {rest(' under Patients who owe')}</p> : null}
       </div>
     </Card> : null}
@@ -378,12 +378,10 @@ function Outstanding({ facilityId }: { readonly facilityId: string }) {
   </div>
 }
 
+/** Said under the list: such a bill is a debt still, and once it is cancelled its test can't be put on another. */
+const CLOSED_REFERRALS = 'Closed referrals: the patient isn’t named here any more, but this money can still be owed. Don’t cancel a bill because it has no name: its test can’t be billed again. Find it in Bills by its number.'
 /** Who owes, on which bills, since when and how much. `short`: a long list of bill numbers opens a part at a time. */
-function OwingTable({ who, rows, nobody, short }: {
-  readonly who: string; readonly rows: readonly OwingRow[]
-  /** The row of the bills that name no patient. */
-  readonly nobody: string; readonly short: boolean
-}) {
+function OwingTable({ who, rows, short }: { readonly who: string; readonly rows: readonly OwingRow[]; readonly short: boolean }) {
   // On a phone the two last columns would be off the screen: how much and since when stand under the name there.
   const wide = 'hidden @xl:table-cell'
   return <table className="w-full border-collapse text-left text-sm">
@@ -393,10 +391,10 @@ function OwingTable({ who, rows, nobody, short }: {
     </tr></thead>
     <tbody>
       {rows.map(row => <tr key={row.key} className="border-t border-line align-top">
-        <td className="py-2.5 pr-3 text-ink">{row.name ?? nobody}
+        <td className="py-2.5 pr-3 text-ink">{row.name}
           {row.detail ? <span className="block text-caption text-ink-3">{row.detail}</span> : null}
           <span className="block @xl:hidden"><span className="font-semibold tabular">{naira(row.dueKobo)}</span> <span className="text-caption text-ink-2">· {daysWord(row.oldestDays)}</span></span></td>
-        <td className="py-2.5 pr-3 text-ink-2">{short ? <BillNumbers of={row.name ?? nobody} numbers={row.bills.map(bill => bill.number)} /> : <Numbers of={row.bills.map(bill => bill.number)} />}
+        <td className="py-2.5 pr-3 text-ink-2">{short ? <BillNumbers of={row.name} numbers={row.bills.map(bill => bill.number)} /> : <Numbers of={row.bills.map(bill => bill.number)} />}
           {row.bills.some(bill => bill.deferred) ? <span className="block text-caption text-ink-3">Bill follows</span> : null}</td>
         <td className={`${wide} whitespace-nowrap py-2.5 pr-3 text-ink-2 tabular`}>{daysWord(row.oldestDays)}</td>
         <td className={`${wide} py-2.5 text-right font-semibold text-ink tabular`}>{naira(row.dueKobo)}</td>

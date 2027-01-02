@@ -11,7 +11,7 @@ import { billOf, HMO_ID, off, ok, refused, settingsOf, unpaidBill } from './bill
 import { HMO_WHOLE_BILL } from '../../../../ehr-blue/departments/commerce/payer'
 
 /**
- * Who pays a bill (hid-system 0183 and 0184): named and chosen on the bill, said where money is asked for, and apart on
+ * Who pays a bill (hid-system 0185 and 0186): named and chosen on the bill, said where money is asked for, and apart on
  * Outstanding. An answer without the new fields changes nothing. Every facility, person, bill and code is fictional.
  */
 const session = vi.hoisted(() => ({ facility: undefined as FakeFacility | undefined }))
@@ -468,7 +468,7 @@ describe('Outstanding, by who pays', () => {
     expect(rowOf('Example Clinic').textContent).toContain('B-2, B-4')
     expect(rowOf('Example Clinic').textContent).toContain('9 days₦3,500.00')
     expect(rowOf('Demo HMO').textContent).toContain('₦3,000.00')
-    expect(rowOf('Counter sales and closed referrals').textContent).toContain('B-5')
+    expect(rowOf('Counter sales').textContent).toContain('B-5')
     expect((await screen.findByText(/^Still owed on all open bills, whoever pays:/)).textContent).toBe('Still owed on all open bills, whoever pays: ₦10,000.00. HMO cover is not counted.')
     expect(screen.queryByText(/Total still owed/)).toBeNull()
   })
@@ -481,18 +481,49 @@ describe('Outstanding, by who pays', () => {
     expect((await screen.findByText(/^Total still owed:/)).textContent).toBe('Total still owed: ₦3,500.00')
     expect(rowOf('Counter sales')).toBeTruthy()
     expect(screen.queryByText('Chidi Test')).toBeNull()
-    expect(document.body.textContent).not.toMatch(/closed referrals|whoever pays|Facilities and HMOs/)
+    expect(document.body.textContent).not.toMatch(/closed referral|whoever pays|Facilities and HMOs/i)
+  })
+
+  const CANCEL = 'Counter sales here can include refunded ones. Don’t ask for that money again: open the bill in Bills and choose Cancel bill.'
+  const CLOSED = 'Closed referrals: the patient isn’t named here any more, but this money can still be owed. Don’t cancel a bill because it has no name: its test can’t be billed again. Find it in Bills by its number.'
+  const withheld = (...bill: Parameters<typeof owed>) => ({ ...owed(...bill), patientWithheld: true })
+
+  it('tells the bills of closed referrals from counter sales, each with its own sum, age and sentence', async () => {
+    await show({ totalDueKobo: 1000000, items: [{ patient: null, dueKobo: 1000000, oldestDays: 9,
+      bills: [withheld('B-1', 300000, PATIENT, 9), owed('B-2', 200000, PATIENT, 7), withheld('B-3', 400000, PATIENT, 2), withheld('B-4', 100000, CLINIC, 1)] }] })
+    expect(rowOf('Closed referrals').textContent).toContain('B-1, B-3')
+    expect(rowOf('Closed referrals').textContent).toContain('9 days₦7,000.00')
+    expect(rowOf('Counter sales').textContent).toContain('B-2')
+    expect(rowOf('Counter sales').textContent).toContain('7 days₦2,000.00')
+    expect(rowOf('Counter sales').textContent).not.toMatch(/B-[134]/)
+    expect(rowOf('Example Clinic').textContent).toContain('B-4')
+    expect([screen.getByText(CANCEL), screen.getByText(CLOSED)]).toHaveLength(2)
+  })
+
+  it.each([['says who pays', PATIENT], ['doesn’t', undefined]] as const)('never says to cancel where only closed referrals name no patient (the answer %s)', async (_what, payer) => {
+    await show({ totalDueKobo: 400000, items: [
+      { patient: ada, bills: [owed('B-1', 100000, payer)], dueKobo: 100000, oldestDays: 2 },
+      { patient: null, bills: [withheld('B-2', 300000, payer)], dueKobo: 300000, oldestDays: 4 }] })
+    expect(rowOf('Closed referrals').textContent).toContain('4 days₦3,000.00')
+    expect(screen.getByText(CLOSED)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/Counter sales|Cancel bill/)
+  })
+
+  it('says nothing of closed referrals where there are none', async () => {
+    await show({ totalDueKobo: 300000, items: [{ patient: null, bills: [owed('B-2', 300000, PATIENT)], dueKobo: 300000, oldestDays: 4 }] })
+    expect(screen.getByText(CANCEL)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/closed referral/i)
   })
 
   it('draws the first bills of a very long row, and more when asked', async () => {
     const many = Array.from({ length: 3000 }, (_, at) => owed(`B-${10000 + at}`, 1000, PATIENT))
     await show({ totalDueKobo: 3000000, items: [{ patient: null, bills: many, dueKobo: 3000000, oldestDays: 4 }] })
-    const row = rowOf('Counter sales and closed referrals')
+    const row = rowOf('Counter sales')
     expect(row.textContent!.match(/B-\d+/g)).toHaveLength(10)
     expect(row.textContent).toContain('2,990 more')
     expect(row.textContent).toContain('₦30,000.00')
     fireEvent.click(within(row).getByRole('button', { name: /^Show more bills/ }))
-    expect(rowOf('Counter sales and closed referrals').textContent!.match(/B-\d+/g)).toHaveLength(100)
+    expect(rowOf('Counter sales').textContent!.match(/B-\d+/g)).toHaveLength(100)
   })
 
   it('adds up a facility over the pages, and says while more are to be read', async () => {

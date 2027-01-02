@@ -33,7 +33,7 @@ export function StillOnBill({ facilityId, test, className }: { readonly facility
 const OVER: ReadonlySet<string> = new Set(['REFERRAL_CLOSED', 'PATIENT_NOT_FOUND'])
 
 /**
- * Puts a referred test that is on no bill yet on one (0184: POST bills on the lab work item): only which test of the price
+ * Puts a referred test that is on no bill yet on one (0186: POST bills on the lab work item): only which test of the price
  * list it is, searched for at once by as many words of its name as a search takes. Who pays is chosen on the payment drawer or on the bill.
  * A lost answer is sent again with the same key, and the work list, read again, shows the bill if there is one.
  */

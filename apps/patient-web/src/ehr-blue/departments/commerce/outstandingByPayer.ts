@@ -9,8 +9,10 @@ import { otherPayer, payerOf } from './payer'
  */
 export interface OwingRow {
   readonly key: string
-  /** The patient, facility or HMO; null: the bills that name no patient. */
-  readonly name: string | null
+  /** The patient, facility or HMO, or what the bills are that name no patient. */
+  readonly name: string
+  /** The bills of this row name no patient: counter sales, or those of referrals that have closed. */
+  readonly nobody?: 'sales' | 'closed'
   readonly detail: string | null
   readonly bills: readonly OutstandingBill[]
   readonly dueKobo: number
@@ -21,6 +23,20 @@ type Owing = OutstandingPatient & { bills: OutstandingBill[]; dueKobo: number; o
 /** The entries that still owe: one whose last bill was paid while the server was reading comes without its bills. */
 export const stillOwing = (entries: readonly OutstandingPatient[]): Owing[] =>
   entries.filter((entry): entry is Owing => Boolean(entry.bills?.length) && entry.dueKobo !== null && entry.oldestDays !== null)
+
+const NOBODY = { sales: 'Counter sales', closed: 'Closed referrals' } as const
+/**
+ * One entry of the list as rows. The bills that name no patient come as one entry: counter sales, and the bills of referrals
+ * that have closed (0186). Those are still owed and can't be made again, so they are never called counter sales.
+ */
+export function rowsOf(entry: Owing, index: number, now = new Date()): OwingRow[] {
+  const row = (bills: readonly OutstandingBill[]) => ({ bills, ...(bills.length === entry.bills.length ? { dueKobo: entry.dueKobo, oldestDays: entry.oldestDays } : { dueKobo: sumOf(bills), oldestDays: oldestOf(bills, now) }) })
+  if (entry.patient) return [{ key: entry.patient.patientId ?? `patient-${index}`, name: entry.patient.displayName, detail: healthIdEnding(entry.patient), ...row(entry.bills) }]
+  return (['sales', 'closed'] as const).flatMap(nobody => {
+    const bills = entry.bills.filter(bill => (bill.patientWithheld === true) === (nobody === 'closed'))
+    return bills.length > 0 ? [{ key: `${nobody}-${index}`, nobody, name: NOBODY[nobody], detail: null, ...row(bills) }] : []
+  })
+}
 
 /** Lagos days from the day a bill was made to today, as the server counts `oldestDays`. */
 function daysSince(createdAt: string, now: Date): number {
@@ -53,10 +69,7 @@ export function byPayer(owing: readonly Owing[], now = new Date()): { patients: 
   const others = new Map<string, { name: string; detail: string; bills: OutstandingBill[] }>()
   onceEach(owing).forEach((entry, index) => {
     const own = entry.bills.filter(bill => otherPayer(bill) === null)
-    if (own.length > 0) patients.push({
-      key: entry.patient?.patientId ?? `nobody-${index}`, name: entry.patient?.displayName ?? null, detail: healthIdEnding(entry.patient), bills: own,
-      ...(own.length === entry.bills.length ? { dueKobo: entry.dueKobo, oldestDays: entry.oldestDays } : { dueKobo: sumOf(own), oldestDays: oldestOf(own, now) }),
-    })
+    if (own.length > 0) patients.push(...rowsOf(own.length === entry.bills.length ? entry : { ...entry, bills: own, dueKobo: sumOf(own), oldestDays: oldestOf(own, now) }, index, now))
     for (const bill of entry.bills) {
       const name = otherPayer(bill)
       if (name === null) continue

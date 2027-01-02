@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 /**
- * Whether Health ID bills a test another facility referred here (hid-system 0184), and takes a lab work item as a bill's
+ * Whether Health ID bills a test another facility referred here (hid-system 0186), and takes a lab work item as a bill's
  * basis. No answer says so by itself: a bill that carries `referral` (also null) comes from a server that does, and one
  * without it from an earlier one, so the last bill read teaches it. Null until then: nothing new is offered.
  */
