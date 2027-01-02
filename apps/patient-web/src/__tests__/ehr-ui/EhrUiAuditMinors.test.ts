@@ -41,7 +41,7 @@ describe('16. form controls', () => {
 describe('17. status badges', () => {
   it('are regular weight on a 21px line: 27px tall with their 3px padding, as the design\'s .badge', () => {
     expect(at('.hid-ehr .hid-ehr-badge', 'font-weight')).toBe('400')
-    expect(at('.hid-ehr .hid-ehr-badge', 'line-height')).toBe('21px')
+    expect(drawnAt16(at('.hid-ehr .hid-ehr-badge', 'line-height'))).toBe('21px')
     expect(at('.hid-ehr .hid-ehr-badge', 'padding')).toBe('3px 8px')
   })
 })

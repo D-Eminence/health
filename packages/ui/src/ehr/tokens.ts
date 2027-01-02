@@ -73,11 +73,11 @@ export const ehrTokens = {
   // Type.
   fontBody: "'Figtree Variable', Figtree, ui-sans-serif, system-ui, sans-serif",
   fontDisplay: "'Figtree Variable', Figtree, ui-sans-serif, system-ui, sans-serif",
-  textMd: '14px',
-  leadingMd: '21px',
-  textSm: '12px',
-  headingMd: '30px',
-  headingSm: '24px',
+  textMd: '0.875rem',
+  leadingMd: '1.5',
+  textSm: '0.75rem',
+  headingMd: '1.875rem',
+  headingSm: '1.5rem',
   trackingTight: '-0.035em',
 
   // Motion (feedback.css).

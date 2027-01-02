@@ -235,3 +235,15 @@ describe('ehr.css behaviour', () => {
     expect(ringed?.body).toContain('outline: var(--ehr-focus-ring-width) solid var(--ehr-focus-ring-color)')
   })
 })
+
+describe('text sizes answer the browser’s text setting', () => {
+  // Pixels don't: a person who raises the text size in their browser sees no change. Spot checks missed a size declared as a
+  // custom property or inside a `font:` shorthand, so these read the whole file.
+  it('writes no text size or line box of the EHR foundation in pixels', () => {
+    expect(ehrCssWithoutComments.match(/font-size:[^;}]*\d(?:\.\d+)?px/g)).toBeNull()
+    expect(ehrCssWithoutComments.match(/line-height:\s*\d(?:\.\d+)?px/g)).toBeNull()
+    expect(ehrCssWithoutComments.match(/--ehr-(?:text|heading|leading)-[a-z]+:\s*\d(?:\.\d+)?px/g)).toBeNull()
+    expect(ehrCssWithoutComments.match(/\bfont:[^;}]*\d(?:\.\d+)?px/g)).toBeNull()
+  })
+})
+

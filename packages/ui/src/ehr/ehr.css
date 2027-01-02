@@ -77,11 +77,11 @@
   --ehr-shadow-lg: 0 12px 24px -6px #10182824, 0 4px 8px -4px #1018280f;
   --ehr-font-body: 'Figtree Variable', Figtree, ui-sans-serif, system-ui, sans-serif;
   --ehr-font-display: 'Figtree Variable', Figtree, ui-sans-serif, system-ui, sans-serif;
-  --ehr-text-md: 14px;
-  --ehr-leading-md: 21px;
-  --ehr-text-sm: 12px;
-  --ehr-heading-md: 30px;
-  --ehr-heading-sm: 24px;
+  --ehr-text-md: 0.875rem;
+  --ehr-leading-md: 1.5;
+  --ehr-text-sm: 0.75rem;
+  --ehr-heading-md: 1.875rem;
+  --ehr-heading-sm: 1.5rem;
   --ehr-tracking-tight: -0.035em;
   --ehr-modal-open: 250ms;
   --ehr-modal-close: 150ms;
@@ -218,7 +218,7 @@
 .hid-ehr .hid-ehr-sidebar-product {
   padding-left: 1px;
   font-size: 0.625rem;
-  line-height: 16px;
+  line-height: 1rem;
   color: var(--ehr-muted);
 }
 
@@ -284,7 +284,7 @@
   color: var(--ehr-muted);
   font-size: 0.875rem;
   font-weight: 500;
-  line-height: 18px;
+  line-height: 1.125rem;
   text-decoration: none;
   transition: background-color var(--ehr-modal-close) var(--ehr-ease);
 }
@@ -537,7 +537,7 @@
   font: inherit;
   font-size: 0.8125rem;
   font-weight: 500;
-  line-height: 18px;
+  line-height: 1.125rem;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -884,7 +884,7 @@
   color: var(--ehr-brand-dark);
   font-size: 0.6875rem;
   font-weight: 400;
-  line-height: 21px;
+  line-height: 1.3125rem;
   white-space: nowrap;
 }
 
@@ -918,7 +918,7 @@
   color: var(--ehr-ink);
   font-size: 0.8125rem;
   font-weight: 500;
-  line-height: 18px;
+  line-height: 1.125rem;
   text-decoration: none;
   white-space: nowrap;
 }
@@ -1198,7 +1198,7 @@
   color: var(--ehr-muted);
   font-size: 0.8125rem;
   font-weight: 400;
-  line-height: 19px;
+  line-height: 1.1875rem;
 }
 
 /* A quiet neutral note (owner, 2026-10-31): a small grey "Sample" tag, then the sentence. No stripe, no dot. */
@@ -1211,7 +1211,7 @@
   color: var(--ehr-muted);
   font-size: 0.6875rem;
   font-weight: 600;
-  line-height: 16px;
+  line-height: 1rem;
 }
 
 /* ---- Print header ------------------------------------------------------------ */

@@ -5263,8 +5263,16 @@ text size in their browser saw no change at all. Pixels don't answer that settin
   up to 56 to 86 %, measured over six patient pages and five staff pages at 390 px.
 - **Nothing new runs off the screen:** buttons whose words spill, buttons lying over each other and pages wider than the
   screen were counted in Chromium and in Safari's engine at 150 % and 200 %, at 320 and 390 px: no new one.
-- **Left for later:** the rest of the pages' own text (about 800 places) and the staff pages' own stylesheets. They follow
-  area by area.
+- **The line boxes grow with the words.** A size in rem beside a line height in pixels crowds the lines at a large setting:
+  the foundation's nine line heights and the staff stylesheet's seven are in rem too, and the staff shell's own line token is
+  a plain number, so it follows each element's size. Measured at 200 %: no line box smaller than its own letters, on eleven
+  pages, as on `main`.
+- **Also here:** the staff shell's five text tokens (`--ehr-text-md` and the rest, which the first sweep passed over because
+  they are custom properties), four sizes inside a `font:` shorthand (the support chat's answers among them), the notice's
+  message, and the support address on Health information, which is one long word and now has to break.
+- **Left for later:** the rest of the pages' own text (about 800 places). They follow area by area.
+- **Known, and not new:** in Safari 15.4, which has no container queries, the rule that wraps a button's words doesn't run,
+  so a long label is cut at 320 px and 200 %. Four are cut today and four with this change; two are the same two.
 - **Code:** `packages/ui/src/tokens.css`, `packages/ui/src/ehr/ehr.css`, `kasuwa/ui.tsx`. **Tests:** the EHR foundation's
   checks read the design's sizes back in pixels (`ehrCss.ts`: `drawnAt16`).
 - **Order:** any. Nothing is sent or kept.

@@ -309,7 +309,7 @@ export function Alert({ intent = 'info', title, children, icon, action, size = '
       <span className="sr-only">{it.label}: </span>
       {title && <p className={cx('m-0 font-medium leading-snug', sm ? 'text-[0.8125rem]' : 'text-sm', it.text)}>{title}</p>}
       {children && <div className={cx('leading-snug [&_a]:font-medium [&_a]:text-ink [&_a]:underline [&_a]:underline-offset-2 [&_strong]:font-medium [&_strong]:text-ink',
-        sm ? 'text-[12.5px]' : 'text-[13.5px]', title ? 'mt-1 text-notice-body' : 'text-ink')}>{children}</div>}
+        sm ? 'text-[0.78125rem]' : 'text-[0.84375rem]', title ? 'mt-1 text-notice-body' : 'text-ink')}>{children}</div>}
     </div>
     {action && <div className="ml-auto max-w-full shrink-0 self-center">{action}</div>}
   </div>

@@ -47,8 +47,10 @@ export function valueInContainer(selector: string, property: string, width: numb
  * grow with that setting; the design's reference is in pixels, so the checks read them back in pixels.
  */
 export function drawnAt16(value: string | undefined): string | undefined {
-  const rem = value === undefined ? null : /^(-?\d*\.?\d+)rem$/.exec(value.trim())
-  return rem ? `${Math.round(Number(rem[1]) * 16 * 1000) / 1000}px` : value
+  if (value === undefined) return undefined
+  const rem = /^(-?\d*\.?\d+)rem$/.exec(value.trim())
+  // A size still written in pixels is the fault this guards against, so it says so instead of passing.
+  return rem ? `${Math.round(Number(rem[1]) * 16 * 1000) / 1000}px` : `not in rem: ${value}`
 }
 
 /** Every file under packages/ui/src/ehr, subfolders included, relative to it. */
