@@ -5218,6 +5218,19 @@ that helps.
   `NarrowLayout.test.ts`, `DialogFocus.test.tsx`.
 - **Order:** any. Nothing is sent or kept.
 
+## 2027-01-02: eight more allergy names that our wards write
+
+Lane D's later points on health#517, which is live.
+
+- **The front of the Health ID card prints the first allergy** only where it starts with a name the page knows; anything else reads
+  "See list", which costs a tap and hides nothing. These eight were missing: crystalline penicillin, IV contrast, cough syrup,
+  mag sulph, hydralazine, lamotrigine, TT injection and ATS (anti-tetanus serum).
+- **Two medicines** were added by name (hydralazine, lamotrigine) and four short ones as they are written on a chart (ATS, TT,
+  sulph, mag). **Four words that may stand before a name** were added too: crystalline, IV, cough and anti. By themselves they
+  still say nothing, so "Cough" or "IV" alone is "See list" as before.
+- **Code:** `knownAllergies.ts`. **Tests:** `CardHealthDetails`.
+- **Order:** any. Nothing is sent or kept, and no words change.
+
 ## 2027-01-02: two rows of buttons stack instead of running off the screen
 
 The first of the two larger points the walk left over (the coordinator's list, item 11). It is about the text size somebody sets
