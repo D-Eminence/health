@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { useLocation } from 'react-router-dom'
+import { isLent } from './keyboardPlace'
 
 /**
  * A page change that takes away the control the user was on (Back or Forward, a
@@ -39,10 +40,20 @@ export function focusPageHeading(main: HTMLElement | null): void {
  * Whether keyboard focus has nowhere useful to stay: on the page itself, on a
  * control no longer shown, or on a button disabled while its action ran
  * (Chromium moves focus to the page as a focused control is disabled; other
- * engines may keep it there).
+ * engines may keep it there). Also where it stands only because it was lost and the
+ * person has done nothing since (keyboardPlace.ts): a page may still hand it on.
  */
 export function focusLost(): boolean {
   const active = document.activeElement
   return !(active instanceof HTMLElement) || active === document.body || !active.isConnected
-    || (active instanceof HTMLButtonElement && active.disabled)
+    || (active instanceof HTMLButtonElement && active.disabled) || isLent(active)
+}
+
+/**
+ * For the moment an answer is asked for. What it returns says, once the answer is there, whether the person is still where
+ * they pressed, or nowhere: only then does the keyboard go on to the answer. Who went on meanwhile, and may be typing, stays.
+ */
+export function waitingHere(): () => boolean {
+  const from = document.activeElement
+  return () => document.activeElement === from || focusLost()
 }

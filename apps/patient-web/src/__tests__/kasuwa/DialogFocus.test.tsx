@@ -45,6 +45,15 @@ describe.each(['drawer', 'modal'] as const)('the shared %s', kind => {
     expect(dialog.contains(focused())).toBe(true)
   })
 
+  it('does so with Option too, which is how Safari’s Tab stops at buttons', () => {
+    openIt()
+    screen.getByRole('button', { name: 'Approve' }).focus()
+    fireEvent.keyDown(focused()!, { key: 'Tab', altKey: true })
+    expect(focused()).toBe(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.keyDown(focused()!, { key: 'Tab', altKey: true, shiftKey: true })
+    expect(focused()).toBe(screen.getByRole('button', { name: 'Approve' }))
+  })
+
   it('takes Shift+Tab from its first control to its last', () => {
     openIt()
     screen.getByRole('button', { name: 'Close' }).focus()

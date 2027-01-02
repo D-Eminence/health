@@ -62,7 +62,8 @@ function tabStops(box: HTMLElement): HTMLElement[] {
  * document while the layer is on top; a layer made inert or hidden under a lock screen stands down.
  */
 export function keepTabInside(event: KeyboardEvent, box: HTMLElement | null) {
-  if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey || !box) return
+  // With Option too: that is how Safari's Tab stops at buttons and links, unless its settings say so for every Tab.
+  if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || !box) return
   // A layer under something that took the page over (the provider workspace's session check makes it hidden and inert)
   // is not the one in use: the browser's Tab goes on to what is.
   if (box.closest('[inert], [hidden]')) return
@@ -86,11 +87,14 @@ export function keepTabInside(event: KeyboardEvent, box: HTMLElement | null) {
  */
 const FOOTER = 'flex shrink-0 flex-col gap-2 border-t border-line bg-surface px-4 py-3.5 sm:px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto'
 
-export function Modal({ open: asked, onClose, title, description, children, footer, size = 'md' }: {
+export function Modal({ open: asked, onClose, title, description, describedBy, children, footer, size = 'md' }: {
   open: boolean; onClose: () => void; title: ReactNode; description?: ReactNode; children?: ReactNode; footer?: ReactNode; size?: 'sm' | 'md' | 'lg'
+  /** The ids of what a screen reader says after the title as it opens: what is about to happen, before the first button. */
+  describedBy?: string
 }) {
   const open = useScreenReady() && asked
   const ref = useRef<HTMLDivElement>(null)
+  const id = useId()
   const closeRef = useRef(onClose)
   const onTop = useLayer(open)
   const topRef = useRef(onTop)
@@ -115,10 +119,10 @@ export function Modal({ open: asked, onClose, title, description, children, foot
   const widths = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl' }
   return <ScreenLayer className="fixed inset-0 z-[var(--z-dialog)] flex items-end justify-center p-0 sm:items-center sm:p-4">
     <div className="absolute inset-0 animate-fade-in bg-[#101828]/45 backdrop-blur-[2px]" onClick={onClose} />
-    <div ref={ref} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}
+    <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={describedBy ?? (description ? `${id}-about` : undefined)}
       className={cx('relative flex max-h-[92dvh] w-full min-w-0 animate-rise flex-col break-words overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:rounded-2xl', widths[size])}>
       <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
-        <div className="min-w-0"><h2 className="m-0 text-title-2 break-words text-ink">{title}</h2>{description && <p className="m-0 mt-1 text-[13px] text-ink-3">{description}</p>}</div>
+        <div className="min-w-0"><h2 id={`${id}-title`} className="m-0 text-title-2 break-words text-ink">{title}</h2>{description && <p id={`${id}-about`} className="m-0 mt-1 text-[13px] text-ink-3">{description}</p>}</div>
         <button type="button" onClick={onClose} aria-label="Close" className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-3 hover:bg-hover hover:text-ink sm:size-9"><X className="size-4" /></button>
       </div>
       <div className="@container min-w-0 overflow-y-auto px-4 py-5 sm:px-5">{children}</div>

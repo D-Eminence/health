@@ -7,6 +7,7 @@ import { AppErrorBoundary } from './AppErrorBoundary'
 import { listenForBack } from './browserBack'
 import { rootErrorOptions, startPortalErrorReporting } from './errorReporting'
 import { keepFocusInView } from './focusInView'
+import { keepKeyboardPlace } from './keyboardPlace'
 import { listenForInstallPrompt } from './installPrompt'
 import { keepTypedNumbers } from './numberBoxes'
 import '@fontsource-variable/figtree'
@@ -45,6 +46,9 @@ keepTypedNumbers(window)
 
 // The title or box the focus moves to comes into view in Safari too (focusInView.ts).
 keepFocusInView(window)
+
+// The keyboard is never left on nothing when a control goes away or is switched off (keyboardPlace.ts).
+keepKeyboardPlace(window)
 
 createRoot(container, rootErrorOptions(errorReporter)).render(
   <StrictMode>
