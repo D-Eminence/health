@@ -82,6 +82,10 @@ describe.each(['drawer', 'modal'] as const)('the shared %s', kind => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(focused()).toBe(opener)
   })
+
+  it('bears the name by which the style sheet lets it scroll as a whole where the text is large', () => {
+    expect([...openIt().dialog.classList]).toContain({ drawer: 'hid-drawer', modal: 'hid-dialog' }[kind])
+  })
 })
 
 describe('the shared drawer, as it opens on its title', () => {
