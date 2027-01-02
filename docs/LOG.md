@@ -5047,3 +5047,30 @@ From the owner's answer of 2 January (Q381).
 - **The question is read out as it opens,** with the old answer and what the save does. The page asks of as much as the Health ID card shows as an allergy.
 - **Code:** `routes/HealthInformation.tsx`. **Tests:** `CardHealthDetails`, `HealthInformation`.
 - **Order:** any. Nothing else is sent or kept than before.
+
+## 2027-01-02: under 18, who hears a private result on the phone
+
+- **"Call", for somebody under 18 whose test is known to be private** (by its name, by what the result says, or by the server): the parent or guardian hears
+  that one of the tests needs a doctor now, to take the child to the nearest hospital emergency department, and that the doctor there can call the
+  laboratory. A young person who came alone hears the same about "your tests". The page shows no value then, asks for no "Said the result" and no "They read
+  it back", and says to staff "Don’t say the test or the result.", by phone and in person. The value goes to the doctor on the paper alone, by phone too, and is
+  read back. A hospital's doctor who rings may hear the test's name, not the value. An everyday test, or one the page only doesn't know, is called about as before.
+  While its result is on its way, or can't be read, the adult hears only to go to the hospital. Somebody of an age nobody knows who came without an adult counts as
+  under 18.
+- **The server's word comes first.** It will send `valueFor` with each call and each test: `them`, `in_person` or `doctor`. Until then the page decides by its own
+  reading, and by what the request says of the test. If the server wants the result said all the same, the page says that the call can't be saved here yet, and
+  still not to say the result. If the server refuses a result that was said, the page says so, takes the result away at once and keeps it away, a newer version of
+  the same test included, and has them look again. Several tests are one call: what is kept of one of them is kept of all.
+- **While the result can't be read the call can still be saved,** as one where nothing of it was said. Where the server asks for it to be said all the same,
+  what the page says about that goes as soon as the result is there and is for them.
+- **The doctor on the paper isn't offered where the patient, or the adult, said that they aren't to be told.** That holds at any age.
+- **Before the sample is taken,** a new request for somebody under 18 names such tests above the questions, with what to say first: "This result goes to the
+  doctor who asked for it, not to you." Without a paper, or where the doctor may not be told: "Ask the clinical lead." Where another sentence is said
+  because of an answer, they are asked again whether they agree.
+- **A genotype with something between its letters** ("O positive, A S", "A - S") is known as one, where the line ends after it, or a mark, or a word in small
+  letters, with or without a capital ("A S repeat sample", "A S Repeat"): "Bottle A S. aureus", "A S T 450", a row of "S S R S"
+  and "S. C Reactive protein" are none. Three more everyday names, also as "&", "FBC" and in the singular: "Blood group and Rhesus", "Full blood count with
+  differential", "Blood film for malaria parasites".
+- **Code:** `laboratory/calls.ts` (`valueFor`, `toHospital`), `CallPage.tsx`, `personFields.tsx`, `walkInForm.ts`, `asFile.ts`, `handOver.ts`, `stage.ts` (`isChild`),
+  `staff/labWalkIns.ts`, the stand-in server. **Tests:** `LabCalls`, `NewRequest`, `GiveResult`.
+- **Order:** any. Only the demo laboratories have these pages today. The words for calls wait for the clinical lead.

@@ -207,6 +207,11 @@ everyday ones. "Tell the patient it's ready" shares words alone, with no name, t
 Under 18, a test that isn't on that list isn't given out at the counter at all: the page sends it to the doctor who asked for it, or
 has the clinical lead asked. One that needs a doctor now is still handed over, on paper, unless it is known to be private: then the page leads to
 the call about it. Under 18 each paper has one result, and leaves out the medicines, pregnancy and the last period.
+Who hears the value on a call is the server's word, `valueFor`, with each call and each test: `them`, `in_person` (sensitive, 18 or
+older) or `doctor` (under 18 and known to be private). With `doctor` the patient, the parent or the guardian hears only that it is
+urgent and where to go, on the phone and in person; the value goes to the doctor on the paper alone, read back, and a hospital's doctor
+who rings may hear the test's name. While `valueFor` is missing the page decides the same under 18 by the test's name, `sensitive` and the
+result's own words. The new request says before they agree and pay that such a result goes to the doctor who asked for it.
 
 ## 7. End of day
 

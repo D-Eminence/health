@@ -2,6 +2,7 @@ import { ageInMonths, ageInYears, lagosDay } from '@hid/ui/display'
 import { ageText, type AgeUnit, type WalkInRequestInput, type WalkInTest } from '../../../staff/labWalkIns'
 import { typedText, wholeNumber } from '../../../typedNumber'
 import { isDay, normalizePhone } from '../pharmacy/walkIn'
+import { privateKind } from './asFile'
 
 /*
  * New request as it is typed, what is still missing from it, and what is sent. Nothing is answered beforehand: not the sex,
@@ -130,9 +131,18 @@ export function patientProblems(draft: Draft, half: (box: Box) => boolean = () =
   return missing
 }
 
+/** Under 18, the tests whose result isn't given out here: they hear it before they agree and pay. Not one that isn't taken at this age at all. */
+export function notToThem(draft: Draft): readonly WalkInTest[] {
+  const not = tooYoung(draft)
+  return isChild(draft) ? draft.tests.filter(test => (test.private || privateKind(test.name)) && !not.includes(test)) : []
+}
+/** Those results go to the doctor on the paper. */
+export const toTheDoctor = (draft: Draft) => draft.paper === 'yes' && draft.tellDoctor !== 'no'
+
 /**
  * The draft after a change. An answer stands only for what was asked, and for who said it: with other tests, another name
  * for the patient or the adult, or somebody else to answer, they are asked again; with another doctor, whether to tell that one.
+ * Where another sentence is said before they agree, they agree again.
  */
 export function changed(draft: Draft, patch: Partial<Draft>): Draft {
   const next = { ...draft, ...patch }
@@ -144,6 +154,7 @@ export function changed(draft: Draft, patch: Partial<Draft>): Draft {
     ...(next.tests !== draft.tests ? { testedHere: patch.testedHere ?? false } : {}),
     ...(again ? { agreed: '' as const, tellDoctor: '' as const, collect: '' as const } : {}),
     ...(doctor(next) !== doctor(draft) ? { tellDoctor: '' as const } : {}),
+    ...(notToThem(next).length > 0 && toTheDoctor(next) !== toTheDoctor(draft) ? { agreed: '' as const } : {}),
   }
 }
 

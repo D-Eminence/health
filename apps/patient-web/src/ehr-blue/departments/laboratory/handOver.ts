@@ -2,7 +2,7 @@ import { formatDate, formatPhone } from '@hid/ui/display'
 import { ageOf, ageText, type HandOver, type HandOverForm, type HandOverInput, type HandOverTo, type PersonCheck, type WalkInRequest, type WalkInRequestTest } from '../../../staff/labWalkIns'
 import { CRITICAL_ON_PAPER, everydayTest, isCritical, privateKind, surelyPrivate, TO_THE_DOCTOR, TO_THE_LEAD } from './asFile'
 import type { SlipLine } from './labPrint'
-import { wholeYears } from './stage'
+import { isChild, wholeYears } from './stage'
 import { WALK_IN_WORDS } from './walkInAnswer'
 import { MAY_BE_SWAPPED } from './walkInRow'
 
@@ -52,11 +52,6 @@ export function whyNot(test: WalkInRequestTest, form: HandOverForm): string | nu
   return code && Object.hasOwn(WHY_NOT, code) ? WHY_NOT[code]! : NOT_NOW
 }
 export const needsDoctor = (test: WalkInRequestTest) => test.giveOut?.file === 'CRITICAL_PAPER_ONLY'
-/** Under 18, or of an age nobody knows with an adult named for them. */
-export function isChild({ details }: WalkInRequest): boolean {
-  const years = wholeYears(ageOf(details), details.dateOfBirth)
-  return years === null ? details.guardian != null : !(years >= 18)
-}
 /** Whether a result needs a doctor now, by the server, its own flag, or the call there is to make (`critical`). */
 const isUrgent = (test: WalkInRequestTest, lines: readonly SlipLine[], critical: boolean) => needsDoctor(test) || isCritical(lines, critical)
 /**
@@ -68,7 +63,7 @@ const isUrgent = (test: WalkInRequestTest, lines: readonly SlipLine[], critical:
 export function whyNotHere(request: WalkInRequest, test: WalkInRequestTest, lines: readonly SlipLine[] = [], critical = false): string | null {
   const { details, request: { outside } } = request, why = whyNot(test, 'paper')
   if (why !== null || !isChild(request)) return why
-  if (!test.private && !test.sensitive && !(isUrgent(test, lines, critical) ? surelyPrivate : privateKind)(test.testName, lines)) return null
+  if (test.valueFor !== 'doctor' && !test.private && !test.sensitive && !(isUrgent(test, lines, critical) ? surelyPrivate : privateKind)(test.testName, lines)) return null
   return outside && details.tellDoctor !== false ? TO_THE_DOCTOR : TO_THE_LEAD
 }
 
