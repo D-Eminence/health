@@ -8,8 +8,7 @@
 
 export interface SupportChatReply { sessionId: string; messages: string[] }
 
-/** `allergy`: one saved in the chart, which staff chat alone may cite. */
-export type PatientChatSourceKind = 'encounter' | 'note' | 'diagnosis' | 'prescription' | 'lab_result' | 'vital' | 'document' | 'allergy'
+export type PatientChatSourceKind = 'encounter' | 'note' | 'diagnosis' | 'prescription' | 'lab_result' | 'vital' | 'document'
 export type PatientChatStatus = 'answered' | 'no_evidence' | 'declined' | 'unverified'
 export type PatientChatBlockKind = 'record' | 'explanation' | 'safety'
 
@@ -90,7 +89,7 @@ const text = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= max
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 const supportSessionId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
-const KINDS: readonly string[] = ['encounter', 'note', 'diagnosis', 'prescription', 'lab_result', 'vital', 'document', 'allergy']
+const KINDS: readonly string[] = ['encounter', 'note', 'diagnosis', 'prescription', 'lab_result', 'vital', 'document']
 const STATUSES: readonly string[] = ['answered', 'no_evidence', 'declined', 'unverified']
 const BLOCK_KINDS: readonly string[] = ['record', 'explanation', 'safety']
 

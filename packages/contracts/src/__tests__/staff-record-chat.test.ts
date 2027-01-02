@@ -67,9 +67,5 @@ describe('staff availability and answers', () => {
       coverage: { complete: false, released: ['encounters'], withheld: ['labRequests', 'labResults'], truncated: true, selectedCount: 1, recordCount: 3 } }
     expect(parsePatientChat(reply).coverage.withheld).toEqual(['labRequests', 'labResults'])
     expect(() => parsePatientChat({ status: 'ready', answer: 'A.', sources: [] })).toThrow()
-    // An allergy saved in the chart is cited like any other record; a kind nobody named still refuses the answer.
-    const citing = (kind: string) => ({ ...reply, sources: [{ ...reply.sources[0], kind, title: 'Penicillin' }] })
-    expect(parsePatientChat(citing('allergy')).sources).toEqual([{ number: 1, kind: 'allergy', id: id(4), recordedOn: '2026-10-01', effectiveOn: null, title: 'Penicillin' }])
-    expect(() => parsePatientChat(citing('allergies'))).toThrow(/invalid source/)
   })
 })

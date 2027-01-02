@@ -4,7 +4,7 @@ import type { PatientChatCoverage, PatientChatSource, PatientChatSourceKind, Pat
 
 const KIND_LABELS: Record<PatientChatSourceKind, string> = {
   encounter: 'Visit', note: 'Clinical note', diagnosis: 'Diagnosis', prescription: 'Prescription',
-  lab_result: 'Lab result', vital: 'Vital signs', document: 'Document', allergy: 'Allergy in the chart',
+  lab_result: 'Lab result', vital: 'Vital signs', document: 'Document',
 }
 
 function sourceDate(source: PatientChatSource): string {

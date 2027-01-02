@@ -268,6 +268,20 @@ it('says to a clinician where each source came from, about the patient', async (
   expect(sourceRow('Your profile').textContent).toContain('From the patient’s Health ID profile')
 })
 
+it('names an allergy in the chart as one among the references, and says to a clinician where to check allergies', async () => {
+  const cited = (kind: string) => ({ number: kind === 'allergy' ? 1 : 2, kind, id: '11111111-1111-4111-8111-111111111111', version: '1', title: kind === 'allergy' ? 'Penicillin' : 'Old profile',
+    recordedAt: '2026-10-07T10:00:00Z', effectiveAt: null, provenance: 'Recorded by clinician', quality: 'active', origin: 'health_worker' })
+  const api = apiFor(vi.fn().mockResolvedValue({ status: 'ready', answer: 'An allergy to penicillin is recorded [1].', sources: [cited('allergy'), cited('health_profile')] }))
+  render(<StagingChatConversation api={api} staff={{ patientName: 'Ada Example', hid: 'HID-AB12CD', facilityName: 'Demo Hospital' }} />)
+  await waitFor(() => expect(screen.queryByText(/Loading your saved conversation/)).toBeNull())
+  fireEvent.click(screen.getByText('Which records can I ask about?'))
+  expect(screen.getByText('Always check allergies in the chart as well: an answer includes one saved there only if its references list it.')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'Any allergies?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send question' }))
+  const line = async (title: string) => (await screen.findByText(title)).closest('li')!.textContent
+  expect(await line('Penicillin')).toBe('[1]PenicillinRecorded by a health workerAllergy in the chart · Recorded by clinician · active · 7 Oct 2026View source record')
+  expect(await line('Old profile')).toBe('[2]Old profileRecorded by a health workerRecorded by clinician · active · 7 Oct 2026View source record')
+})
 it('formats answers with the shared renderer, cleans dashes and explains missing documents plainly, for patient and staff', async () => {
   const answer = '## First diagnosis\nThe earliest diagnosis is **anaemia** \u2014 recorded 2025\u20132026.\n- Seen at a clinic'
   for (const staff of [undefined, { patientName: 'Synthetic Patient', hid: 'HID-AAAAAA', facilityName: 'Synthetic Hospital' }]) {
