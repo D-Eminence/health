@@ -28,6 +28,8 @@ export function useAskBeforeLeaving(held: boolean, guard: LeaveGuard) {
   // Before the screen shows what is left, as what is asked there: a press finds it.
   useLayoutEffect(() => {
     if (!held) return undefined
+    // A Back that was let go while nothing held the page any more wasn't heard here: what is typed since is asked about anew.
+    going.current = false
     const samePage = (at: { readonly pathname: string; readonly search: string; readonly hash: string }) => at.pathname === pathname && at.search === search && at.hash !== '#menu'
     const entry = entryNumber()
     const onClick = (event: MouseEvent) => {

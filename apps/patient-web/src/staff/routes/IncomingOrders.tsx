@@ -198,7 +198,7 @@ export function IncomingOrders({ service, facilityId, facilityName, membershipId
           onChange={event => setHealthId(normalizeHealthIdInput(event.target.value))} />
       </Field>
       <div className="staff-row"><Button type="submit" tone="secondary" size="sm">Find</Button>
-        {filter && <Button tone="quiet" size="sm" onClick={() => { setHealthId(HEALTH_ID_PREFIX); setFilter(''); setFilterError(''); focus(`${service}-incoming-hid`, true) }}>Show all</Button>}</div>
+        {filter && <Button tone="quiet" size="sm" onClick={() => { setHealthId(HEALTH_ID_PREFIX); setFilter(''); setFilterError(''); focus(titleId, true) }}>Show all</Button>}</div>
       {filter && <p className="staff-muted">Showing the orders for {filter} only. This list is not refreshed on its own while it
         shows one patient’s orders: press Refresh incoming, or Show all.</p>}
     </form>

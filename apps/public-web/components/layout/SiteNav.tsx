@@ -562,7 +562,7 @@ const PRODUCT_PREVIEWS: Record<string, { readonly description?: string; readonly
   laboratory: { description: 'Every sample tracked, every result sent to the right patient.', preview: { ...SCREEN.lab, caption: '' } },
   pharmacy: { description: 'Typed prescriptions, and a record of every medicine you give.', preview: { ...SCREEN.pharmacy, caption: '' } },
   outreach: { description: 'Register people in the field, and link each one to their Health ID.', preview: { ...SCREEN.outreach, caption: '' } },
-  api: { description: 'Keep your software, and connect it to Health ID.', preview: { ...SCREEN.home, caption: '' } },
+  api: { description: 'Coming soon: keep your software, and connect it to Health ID.', preview: { ...SCREEN.home, caption: '' } },
 }
 
 const SOLUTION_PREVIEWS: Record<string, { readonly description: string; readonly preview: NonNullable<NavMenuItem['preview']> }> = {
@@ -586,10 +586,9 @@ const _RESOURCES_MENU: NavMenuEntry = {
 }
 
 /** Navigation for the provider side of the site. */
-export function ProviderNav({ preserveDemoAction = false, applicationProduct, signInHref = APP_ENTRY.staffSignIn, primaryAction }: {
-  preserveDemoAction?: boolean
+export function ProviderNav({ applicationProduct, signInHref = APP_ENTRY.staffSignIn, primaryAction }: {
   applicationProduct?: ApplicationProductCode
-  /** A product page's own main action (outreach: its organiser sign-up), in place of the demo or facility sign-up. */
+  /** A product page's own main action (outreach: its organiser sign-up), or the API's request for access), in place of facility sign-up. */
   primaryAction?: { readonly label: string; readonly href: string }
   /** Where Sign in goes: a product page's own product site (productSignInHref), else the portal's staff sign-in. */
   signInHref?: string
@@ -606,9 +605,7 @@ export function ProviderNav({ preserveDemoAction = false, applicationProduct, si
       ]}
       signInHref={signInHref}
       signInLabel="Sign in"
-      action={primaryAction ?? (preserveDemoAction
-        ? { label: 'Book a demo', href: '#demo' }
-        : { label: 'Set up your facility', href: providerApplicationHref(applicationProduct) })}
+      action={primaryAction ?? { label: 'Set up your facility', href: providerApplicationHref(applicationProduct) }}
       audience="provider"
     />
   )

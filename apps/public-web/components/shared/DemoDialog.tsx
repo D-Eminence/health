@@ -14,6 +14,7 @@ import {
 } from '@/lib/demo-request'
 import { submitDemoRequest } from '@/lib/commercial-api'
 import { getEnvironment } from '@/lib/env'
+import { API_REQUEST_CTA } from '@/content/site'
 import { plainErrorText } from '@hid/http'
 
 const EMPTY: DemoRequest = { service: '', facility: '', contactName: '', role: '', otherRole: '', email: '', phone: '', notes: '' }
@@ -39,6 +40,8 @@ export function DemoDialog() {
   const [request, setRequest] = useState<DemoRequest>(EMPTY)
   const [errors, setErrors] = useState<DemoRequestErrors>({})
   const [sent, setSent] = useState(false)
+  /** Opened by "Request access": the API isn't open yet, so no demo is promised, and the service is chosen already. */
+  const [access, setAccess] = useState(false)
   const [pending, setPending] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [verificationError, setVerificationError] = useState<string | null>(null)
@@ -82,6 +85,9 @@ export function DemoDialog() {
 
   useEffect(() => {
     const open = (opener: HTMLElement) => {
+      const forAccess = opener.textContent?.trim() === API_REQUEST_CTA
+      setAccess(forAccess)
+      if (forAccess) setRequest({ ...EMPTY, service: 'api' })
       setSent(false)
       setErrors({})
       setSubmitError(null)
@@ -167,12 +173,13 @@ export function DemoDialog() {
       <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-5">
         <div>
           <Display as="h2" size="sm" id="demo-dialog-title">
-            {sent ? 'Demo request received' : 'Book a demo'}
+            {access ? (sent ? 'Request received' : API_REQUEST_CTA) : sent ? 'Demo request received' : 'Book a demo'}
           </Display>
           <p className="mt-1 text-sm text-muted">
             {sent
               ? 'Our team has your request and can follow up by email.'
-              : 'Tell us about your facility and we will arrange a walkthrough.'}
+              : access ? 'Health ID API is coming soon. Tell us which software you use, and we will write to you when you can connect.'
+                : 'Tell us about your facility and we will arrange a walkthrough.'}
           </p>
         </div>
         <IconButton
