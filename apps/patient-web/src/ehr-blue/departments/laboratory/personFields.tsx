@@ -87,9 +87,9 @@ export function PatientFields({ form, child, ageHint }: { readonly form: Form; r
   </div>
 }
 
-/** Under 18 a result of the private kind isn't given out here: they hear it before they agree and pay, not afterwards. */
+/** Under 18 a result of the private kind isn't given out here: they hear it before they agree and pay, not afterwards. Not of a test that isn't taken at this age at all. */
 function NotToThem({ draft }: { readonly draft: Draft }) {
-  const tests = draft.tests.filter(test => test.private || privateKind(test.name)), one = tests.length === 1
+  const not = tooYoung(draft), tests = draft.tests.filter(test => (test.private || privateKind(test.name)) && !not.includes(test)), one = tests.length === 1
   if (tests.length === 0) return null
   return <Alert intent="warning" title={tests.map(({ name }) => name).join(', ')}>
     {draft.paper === 'yes' && draft.tellDoctor !== 'no' ? `Say this first: “${one ? 'This result goes to the doctor who asked for it' : 'These results go to the doctor who asked for them'}, not to you.”` : TO_THE_LEAD}</Alert>

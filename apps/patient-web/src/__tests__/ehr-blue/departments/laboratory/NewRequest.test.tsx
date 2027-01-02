@@ -293,6 +293,14 @@ describe('a result that isn’t given out under 18', () => {
     expect(note('Say this first: “These results go to the doctor who asked for them, not to you.”')).toContain('HIV screening, ESR')
   })
 
+  it('isn’t said of a test that isn’t taken at this age: that one comes off', async () => {
+    api.labWalkInTests.mockResolvedValue({ items: [FBC, HIV, test('t-preg', 'Pregnancy test', { private: true, minAgeYears: 18 })], nextPage: null, listVersion: 1 })
+    await toPatient(['HIV screening', 'Pregnancy test'], 'Yes')
+    child()
+    expect(screen.getByText('Not taken at the counter at this age: Pregnancy test. Go back to take it off.')).toBeTruthy()
+    expect(note(ONE)).not.toContain('Pregnancy test')
+  })
+
   it('isn’t said of everyday tests, nor to somebody of 18', async () => {
     await toPatient(['Full blood count', 'Fasting blood sugar'], 'Yes')
     child()
