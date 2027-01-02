@@ -112,7 +112,7 @@
 }
 
 .hid-ehr .hid-ehr-dept-inperson-group > .hid-ehr-error {
-  margin-top: 6px;
+  margin-bottom: 6px;
 }
 
 /* The result for each detail, in the record's label and value columns; the words say the result, the colour repeats it. */

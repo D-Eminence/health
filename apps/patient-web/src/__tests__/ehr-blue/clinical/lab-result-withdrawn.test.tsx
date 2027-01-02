@@ -99,7 +99,7 @@ describe.each([['the order’s page', onTheOrder], ['the emergency summary', inT
   it('says of a critical one that it was withdrawn, with no value, no flag and nothing to close it', async () => {
     await open(answer(withdrawn('other_person', { wasCritical: true })))
     expect(screen.getByText('A critical result was withdrawn: it was not this patient’s. Look again at anything done because of it.')).toBeTruthy()
-    expect(document.body.textContent).not.toMatch(/critical candidate|critical result notice/i)
+    expect(document.body.textContent).not.toMatch(/critical candidate|possibly critical|critical result notice/i)
     expect(document.body.textContent).not.toMatch(VALUES)
     expect(screen.queryByRole('button', { name: /close|dismiss|seen/i })).toBeNull()
   })

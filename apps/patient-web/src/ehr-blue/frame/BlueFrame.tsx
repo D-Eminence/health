@@ -11,6 +11,7 @@ import { BillingBanner } from '../../staff/routes/Billing'
 import { roleLabels } from '../../staff/staffAccess'
 import { BrandLogo } from '../../BrandLogo'
 import { useFocusOnPageChange } from '../../pageFocus'
+import { useFocusById } from '../../staff/focus'
 import { otherStaffSites, ownProductPage, servedHere, siteElsewhere, siteOf, sitesThisLoginOpens, SITE_NAMES, SITE_PRODUCT_NAMES, type Site } from '../../productSites'
 import { switchArrival, switchHref, switchingOn, type SwitchArrival } from '../../siteSwitch'
 import { demoFacilitySiteFrom, isDemoFacility } from '../blueFacilities'
@@ -229,6 +230,10 @@ export function BlueFrame() {
   return <AtLocation location={drawer?.background ?? location}><BlueFrameBody drawer={drawer} closed={closed} /></AtLocation>
 }
 
+/** The facility menu's question, and a facility's own button: where the focus goes as a switch is asked, left or refused. */
+const FACILITY_QUESTION = 'hid-ehr-blue-facility-question'
+const facilityButton = (id: string) => `hid-ehr-blue-facility-${id}`
+
 function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; closed: number }) {
   const { state, lock, signOut, selectFacility, activePatient } = useStaff()
   const location = useLocation()
@@ -236,6 +241,7 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
   // Today's page for this address, which a live stand-in shows.
   const todayPage = useOutlet()
   const pageRef = useRef<HTMLDivElement>(null)
+  const focus = useFocusById()
   const [samplePanel, setSamplePanel] = useState<'profile' | 'preferences' | 'help' | null>(null)
   // Today's sign-out: a refusal is said, and the session stays, as the account menu said it.
   const [signingOut, setSigningOut] = useState(false)
@@ -349,7 +355,12 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
     setSwitching(id)
     selectFacility(id)
       .then(switched => { if (switched) navigate('/provider') })
-      .catch((caught: unknown) => setSwitchError(facilityRefusal(caught, name)))
+      .catch((caught: unknown) => {
+        setSwitchError(facilityRefusal(caught, name))
+        // On to the facility's button (a phone's Menu page), else to what opens the facilities.
+        setSwitching(null)
+        focus([facilityButton(id), 'hid-switcher'], true)
+      })
       .finally(() => setSwitching(null))
   }
 
@@ -392,6 +403,7 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
     // where today serves it (the invitation on Novu only): elsewhere it is the frame's Page not found, not today's.
     : liveOnlyTitle(location.pathname) !== undefined ? <LivePage /> : <NotFoundPage />
 
+  const switchRefused = switchError ? <Alert intent="error" title="That facility couldn’t be opened">{switchError}</Alert> : null
   const name = session.actor.displayName ?? session.actor.email ?? 'Staff member'
   // Role names, never codes (parity report 3.1 #16): "Facility administrator, Doctor", not "org_admin, doctor". A role
   // the list does not name reads "Staff", as classic's badge said it ("Doctor, Staff": roleLabels; parity report 3.3-54).
@@ -470,16 +482,16 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
                 {/* Classic's name for the place a facility is switched from (staff/App.tsx "Working at"), which the
                     facility question tells people they can switch from later (ChooseWorkspace.tsx). */}
                 <li className="px-2.5 pb-1 pt-1.5 text-overline text-ink-3">Working at</li>
-                {session.actor.facilities.map(f => <li key={f.id}><button type="button" onClick={() => { if (f.id !== facility?.id) { setSwitchError(''); setProposed({ id: f.id, name: f.name }) } else close() }} disabled={switching !== null}
-                  aria-pressed={proposed?.id === f.id ? true : undefined}
+                {session.actor.facilities.map(f => <li key={f.id}><button type="button" id={facilityButton(f.id)} onClick={() => { if (f.id !== facility?.id) { setSwitchError(''); setProposed({ id: f.id, name: f.name }); focus(FACILITY_QUESTION) } else close() }} disabled={switching !== null}
+                  aria-pressed={proposed?.id === f.id ? true : undefined} aria-current={f.id === facility?.id ? 'true' : undefined}
                   className="flex w-full cursor-pointer disabled:cursor-wait items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-sm text-ink hover:bg-hover">
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>{f.id === switching ? <span className="text-ink-3">Switching…</span> : null}{f.id === facility?.id && <Check className="size-4 text-brand" aria-hidden />}</button></li>)}
                 {/* Classic's in-place question (staff/App.tsx Shell): nothing switches until it is confirmed. */}
-                {proposed ? <li role="group" aria-labelledby="hid-ehr-blue-facility-question" className="m-1 rounded-md bg-subtle p-2.5">
-                  <p id="hid-ehr-blue-facility-question" className="m-0 text-sm text-ink">{facility ? `You are working at ${facility.name}. Switch to ${proposed.name}?` : `Work at ${proposed.name}?`}{activePatient ? ' The open patient record will close.' : ''}</p>
+                {proposed ? <li role="group" aria-labelledby={FACILITY_QUESTION} className="m-1 rounded-md bg-subtle p-2.5">
+                  <p id={FACILITY_QUESTION} tabIndex={-1} className="m-0 text-sm text-ink outline-none">{facility ? `You are working at ${facility.name}. Switch to ${proposed.name}?` : `Work at ${proposed.name}?`}{activePatient ? ' The open patient record will close.' : ''}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <Button size="sm" variant="primary" onClick={() => { close(); switchTo(proposed.id, proposed.name) }}>Switch facility</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setProposed(null)}>Cancel</Button>
+                    <Button size="sm" variant="ghost" onClick={() => { setProposed(null); focus(facilityButton(proposed.id)) }}>Cancel</Button>
                   </div></li> : null}
                 {/* My profile is a sample that saves nothing: the demo facilities' alone. */}
                 {isDemoFacility(facility?.id) ? <li><button type="button" onClick={() => { close(); setSamplePanel('profile') }} className="flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-sm text-ink-2 hover:bg-hover"><UserRound className="size-4" aria-hidden />My profile</button></li> : null}
@@ -487,6 +499,7 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
                     a page that asks first gives the focus back to what was pressed. */}
                 <li><button type="button" onClick={() => { if (supportChatOffered()) { close(); setSamplePanel('help') } else leaveFor(() => { close(); navigate('/provider/help') }) }} className="flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-sm text-ink-2 hover:bg-hover"><CircleHelp className="size-4" aria-hidden />Help</button></li>
               </ul>,
+              problem: switchRefused,
             }}
             nav={nav}
             extraFooter={<p className="hid-ehr-blue-access-note m-0 px-5 pb-3 text-xs text-ink-3">{ACCESS_LIMITED}</p>}
@@ -515,7 +528,7 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
               {/* A page printed as it is (a sample's Print) carries the shared print header; off the screen. */}
               <PrintHeader facility={facility?.name} printOnly />
               {signOutError ? <Alert intent="error" title="Couldn’t sign out">{signOutError}</Alert> : null}
-              {switchError ? <Alert intent="error" title="That facility couldn’t be opened">{switchError}</Alert> : null}
+              {switchRefused}
               <RedirectNotice />
               {/* A page the sidebar doesn't list (a sample opened from a record's history, a page reached by its address)
                   says where it is, since no menu line lights up for it (UX review, 17 Nov 2026). */}
