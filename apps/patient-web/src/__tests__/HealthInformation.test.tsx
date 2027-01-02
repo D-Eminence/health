@@ -104,6 +104,9 @@ describe('Health information', () => {
       fireEvent.change(shown.getByRole('textbox', { name }), { target: { value: '' } })
     }
     await press(shown.getByRole('button', { name: 'Save health information' }))
+    // An old allergy taken out is asked about, as it counts until now.
+    expect(puts(sent)).toEqual([])
+    await press(await screen.findByRole('button', { name: 'Yes, I have none' }))
     expect(await shown.findByText('Health information saved.')).toBeTruthy()
     expect(puts(sent)).toEqual([{ path: HEALTH, method: 'PUT', body: { bloodGroup: null, genotype: null, allergies: null, currentMedications: null,
       chronicConditions: null, medicalNotes: null, expectedVersion: 0 } }])

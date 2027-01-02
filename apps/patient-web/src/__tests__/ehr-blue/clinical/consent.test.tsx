@@ -255,6 +255,64 @@ describe('Access requests list (once External record access)', () => {
   })
 })
 
+describe('What the list says (walk, 29 and 33)', () => {
+  it('says a close that was refused in its own row, where the button was pressed', async () => {
+    api.closeGrant.mockRejectedValue(new HidApiError(500, 'Internal server error', { code: 'INTERNAL_ERROR' }))
+    open()
+    const rows = await list()
+    const button = within(rows).getByRole('button', { name: /^Close access/ })
+    const shown: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this) }
+    try {
+      fireEvent.click(button)
+      const refused = await screen.findByRole('alert')
+      expect(button.closest('li')!.contains(refused)).toBe(true)
+      // The last row can stand at the foot of the screen: what is said under it is brought into view.
+      await waitFor(() => expect(shown.some(part => part.contains(refused))).toBe(true))
+    } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') }
+  })
+
+  it('leaves the page where it is when the person went on to another box before a close was refused', async () => {
+    let refuse: (why: unknown) => void = () => {}
+    api.closeGrant.mockReturnValue(new Promise((_, reject) => { refuse = reject }))
+    open()
+    const button = within(await list()).getByRole('button', { name: /^Close access/ })
+    act(() => button.focus())
+    fireEvent.click(button)
+    const box = screen.getByRole('searchbox', { name: 'Search' })
+    act(() => box.focus())
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    try {
+      await act(async () => refuse(new HidApiError(500, 'Internal server error', { code: 'INTERNAL_ERROR' })))
+      // Heard all the same.
+      expect(button.closest('li')!.contains(await screen.findByRole('alert'))).toBe(true)
+      expect(scrolled).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(box)
+    } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') }
+  })
+
+  it('says how many requests what was typed gives, once the typing pauses and not at each letter', async () => {
+    open()
+    await list()
+    const line = (await screen.findByText('3 requests')).closest('[role="status"]')!
+    vi.useFakeTimers()
+    try {
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'nothing' } })
+      act(() => { vi.advanceTimersByTime(300) })
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'nothing like it' } })
+      // No pause yet: 300 ms after each word.
+      act(() => { vi.advanceTimersByTime(300) })
+      expect(line.textContent).toBe('3 requests')
+      act(() => { vi.advanceTimersByTime(700) })
+      expect(line.textContent).toBe('No matching requests')
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'Medication review' } })
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(line.textContent).toBe('1 request')
+    } finally { vi.useRealTimers() }
+  })
+})
+
 describe('Close access from the list (parity 3.1 #23)', () => {
   // Today's button is named by its words alone (AccessRequests.tsx:130-132): no label of its own (parity 23).
   const CLOSE_ROW = 'Close access'

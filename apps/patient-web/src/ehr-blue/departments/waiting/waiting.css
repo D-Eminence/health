@@ -83,6 +83,12 @@
   gap: 8px;
 }
 
+/* Why a patient found could not be checked in: under their card's details, across the whole card. */
+.hid-ehr .hid-ehr-dept-waiting-refused {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
 /* The change form opens under the card's details, across the whole card. */
 .hid-ehr .hid-ehr-dept-waiting-change {
   flex: 1 1 100%;
@@ -132,4 +138,9 @@
 
 .hid-ehr .hid-ehr-dept-waiting-check-in > [data-tone='critical'] {
   color: var(--ehr-danger-text);
+}
+
+/* What a check-in did takes the focus once its button has gone: it is read, not pressed. */
+.hid-ehr .hid-ehr-dept-waiting-check-in > [data-tone]:focus {
+  outline: none;
 }

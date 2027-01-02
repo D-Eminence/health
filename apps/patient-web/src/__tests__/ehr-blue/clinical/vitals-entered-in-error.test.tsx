@@ -381,6 +381,21 @@ describe('Consultation Vitals card: Mark as entered in error on each row', () =>
     noCodesOrServerWords()
   })
 
+  it('takes the focus to the card’s title once the form has gone, beside what is said (walk, 41)', async () => {
+    const card = await vitalsCard()
+    const row = within((card.getByRole('link', { name: VITALS_RECORDED })).closest('li') as HTMLElement)
+    fireEvent.click(await row.findByRole('button', { name: 'Mark as entered in error' }))
+    fireEvent.change(row.getByLabelText(labelled('Reason for change')), { target: { value: REASON } })
+    const submit = row.getAllByRole('button', { name: 'Mark as entered in error' }).find(button => button.getAttribute('type') === 'submit')!
+    act(() => submit.focus())
+    fireEvent.click(submit)
+    expect(await card.findByText(EIE_DONE)).toBeTruthy()
+    await card.findByText(RETRACTED_TEXT)
+    const active = document.activeElement as HTMLElement
+    expect(active.textContent).toBe('Vitals')
+    expect(active.closest('h2')).not.toBeNull()
+  })
+
   it('says a version conflict in the card and reads the vitals again', async () => {
     api.markVitalEnteredInError.mockRejectedValue(refused(412, 'VERSION_CONFLICT'))
     const card = await vitalsCard()

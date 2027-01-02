@@ -181,7 +181,7 @@ function BookingForm({ facilityId, day, searches }: { readonly facilityId: strin
             {chosen.kind === 'search'
               ? <p className="hid-ehr-dept-appointments-hint">From your search. Book within 10 minutes of searching, or search again.</p>
               : <p className="hid-ehr-dept-appointments-hint">This facility’s patient, from their record.</p>}
-            <EhrButton size="sm" variant="secondary" onClick={() => { setChosen(null); setFindNotice('') }}>Choose another patient</EhrButton>
+            <EhrButton size="sm" variant="secondary" onClick={() => { setChosen(null); setFindNotice(''); focus('appointment-new-find-first-name') }}>Choose another patient</EhrButton>
           </div>
         ) : searches ? (
           <PatientFinder facilityId={facilityId} idPrefix="appointment-new-find" actionLabel="Choose" notice={findNotice || undefined} onPick={pick} />

@@ -3,11 +3,11 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "Each service pinned to its live source_commit. Backend release run 53246336871 (hid-system#514), built from 7c5c5a9b on 2027-01-02, redeployed outreach-api, so that pin moves to 7c5c5a9b. identity-api, ehr-api and ocr-api stay at c0d01676 (run 53242624325, hid-system#513), lab-api and pharmacy-api at 8d0b6880 (run 53120793389, hid-system#511), support-api and notification-api at f749cf75 (run 52879573116, hid-system#501), the gateway at 14b20502 (run 52835927501, hid-system#498). Re-pin under standing approval Q94 4/5.",
+  "review_reference": "Each service pinned to its live source_commit. Backend release run 53266937367 (hid-system#515), built from 5de30819 on 2027-01-02, redeployed ehr-api, so that pin moves to 5de30819. outreach-api stays at 7c5c5a9b (run 53246336871, hid-system#514), identity-api and ocr-api at c0d01676 (run 53242624325, hid-system#513), lab-api and pharmacy-api at 8d0b6880 (run 53120793389, hid-system#511), support-api and notification-api at f749cf75 (run 52879573116, hid-system#501), the gateway at 14b20502 (run 52835927501, hid-system#498). Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
     "gateway": "14b20502a71b75fade93b352b546efb56ea3f6b5",
     "identity-api": "c0d016769365d79d275a24bdbb5de2e108c943d1",
-    "ehr-api": "c0d016769365d79d275a24bdbb5de2e108c943d1",
+    "ehr-api": "5de30819bd3fd87226d7ccf6ad97c4cc81d0cb62",
     "lab-api": "8d0b68809f1075f7b1c5e0eb812a236f44aec14a",
     "pharmacy-api": "8d0b68809f1075f7b1c5e0eb812a236f44aec14a",
     "ocr-api": "c0d016769365d79d275a24bdbb5de2e108c943d1",

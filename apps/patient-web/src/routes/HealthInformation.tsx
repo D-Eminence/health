@@ -353,7 +353,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   // Until the first save clinicians read the old allergies whole, and from then on what is saved. So where they don't fit,
   // nothing is saved until the patient says that they wrote every one (of the text the tick was given for).
   const [ticked, setTicked] = useState<string | null>(null)
-  // A box left empty where the old answer didn't fit: asked before it is saved as none, one at a time.
+  // A box left empty where the old answer didn't fit, or where an old allergy stood: asked before it is saved as none, one at a time.
   const [asking, setAsking] = useState<{ field: HealthTextField; answered: readonly HealthTextField[] } | null>(null)
   const askedAt = useRef(0)
   const backTo = useRef<HealthTextField | null>(null)
@@ -363,6 +363,9 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
     backTo.current = null
   }, [asking])
   const old = (field: HealthTextField) => seeded ? tooLongFor(fromHid1.content[OLD_TEXTS[field].name]) : null
+  // An old allergy that fits starts in its box. Taken out of it, it is asked about too: the first save ends the old list.
+  const oldAllergy = seeded && old('allergies') === null ? multiLine(fromHid1.content.allergies ?? '').trim() : ''
+  const asks = (field: HealthTextField) => old(field) !== null || (field === 'allergies' && saysAllergy(oldAllergy))
   // While a save is on its way nothing changes: its answer replaces what stands here. The text boxes are read-only, so that
   // they keep the focus and can be read; a select can't be, and is turned off (a save never starts from one); the tick, where
   // Enter starts a save, says that it can't be changed and keeps the focus.
@@ -426,7 +429,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
     if (pasted) { tooLongAt(pasted); return }
     // Save keeps the focus: the reason stands beside it.
     if (old('allergies') !== null && ticked !== old('allergies')) { setError(NEEDS_TICK); setNotice(null); setTooLong(null); return }
-    const empty = HEALTH_TEXT_FIELDS.find(field => old(field) !== null && !saysSomething(draft[field]) && !answered.includes(field))
+    const empty = HEALTH_TEXT_FIELDS.find(field => asks(field) && !saysSomething(draft[field]) && !answered.includes(field))
     if (empty) { setError(null); setNotice(null); setTooLong(null); askedAt.current = performance.now(); setAsking({ field: empty, answered }); return }
     const body = { ...fieldsOf(draft), ...(history ? historyOf(draft) : {}), expectedVersion: saved.rowVersion }
     // Production's edge refuses a body over 8 KB (EDGE_BODY_MAX_BYTES): long texts in a script of several bytes a
@@ -563,12 +566,14 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
         onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.preventDefault() }}>{busy ? 'Saving…' : 'Save health information'}</Button>
     </form>}
     {/* Not after a save made somewhere else meanwhile: the old answers no longer count then. Each question is its own dialog, so that it is read out. */}
-    {asking && old(asking.field) !== null && <Modal key={asking.field} open size="sm" onClose={() => { if (!tooSoon()) goBack(asking.field) }} title={OLD_TEXTS[asking.field].ask}
+    {asking && asks(asking.field) && <Modal key={asking.field} open size="sm" onClose={() => { if (!tooSoon()) goBack(asking.field) }} title={OLD_TEXTS[asking.field].ask}
       footer={<><Button onClick={event => {
         if (event.detail > 1 || (event.detail > 0 && tooSoon())) return
         void save([...asking.answered, asking.field])
       }}>{OLD_TEXTS[asking.field].yes}</Button>
         <Button variant="primary" onClick={event => { if (event.detail === 0 || !tooSoon()) goBack(asking.field) }}>Go back</Button></>}>
+      {/* One that fits stood only in the box, which is empty now. */}
+      {old(asking.field) === null && <p className="m-0 mb-3 text-body [overflow-wrap:anywhere] whitespace-pre-wrap text-ink">Your old Health ID has “{oldAllergy}”.</p>}
       <p className="m-0 text-body text-ink">{OLD_TEXTS[asking.field].gone}</p>
     </Modal>}
     {children}

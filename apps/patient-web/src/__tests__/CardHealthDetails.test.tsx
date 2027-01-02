@@ -627,16 +627,52 @@ describe('the health form, until the first save', () => {
       } finally { now.mockRestore() }
     })
 
-    it('asks nothing more once a save made somewhere else is shown', async () => {
+    it.each(['', ' \n ', 'None'])('asks also where an old allergy that fits was taken out and the box holds only %j', async nothing => {
+      const { shown, saves, save } = await opened({ allergies: ' Penicillin\n', blood_group: 'O+' })
+      write(shown, 'Allergies', nothing)
+      await save()
+      const asked = within(await screen.findByRole('dialog', { name: 'Your old Health ID lists allergies. Save that you have none?' }))
+      // The box doesn't show it any more, so the question does.
+      expect(asked.getByText('Your old Health ID has “Penicillin”.')).toBeTruthy()
+      expect(asked.getByText('After you save, your old list of allergies no longer counts.')).toBeTruthy()
+      expect(saves).toEqual([])
+      await press(asked.getByRole('button', { name: 'Go back' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      await waitFor(() => expect(document.activeElement).toBe(shown.getByLabelText('Allergies')))
+      expect(saves).toEqual([])
+      await save()
+      await press(await screen.findByRole('button', { name: 'Yes, I have none' }))
+      await waitFor(() => expect(saves).toEqual([sent({ bloodGroup: 'O+', allergies: nothing.trim() || null })]))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it.each([
+      ['left as it is', { allergies: 'Penicillin' }, null],
+      ['changed', { allergies: 'Penicillin' }, 'Latex'],
+      ['never there', {}, null],
+      ['only that there is none', { allergies: 'None' }, ''],
+      ['a longer way to say that there is none', { allergies: 'No known drug allergies' }, ''],
+      ['of something else, taken out', { allergies: 'Latex', current_medications: 'Metformin' }, null],
+    ])('doesn’t ask where the old answer was %s', async (_what, content: Record<string, string>, written) => {
+      const { shown, saves, save } = await opened({ blood_group: 'O+', ...content })
+      if (written !== null) write(shown, 'Allergies', written)
+      if (content.current_medications) write(shown, 'Current medications', '')
+      await save()
+      await waitFor(() => expect(saves).toHaveLength(1))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it.each([['long', whole], ['short', 'Penicillin']])('asks nothing more of a %s old allergy once a save made somewhere else is shown', async (size, text) => {
       const read = (data: HealthProfile) => ({ data, error: null, loading: false, reload: async () => undefined, replace: () => undefined })
-      const old = { content: { allergies: whole }, updatedAt: null }
+      const old = { content: { allergies: text }, updatedAt: null }
       function SavedElsewhere() {
         const [data, setData] = useState(never)
         return <><button type="button" onClick={() => setData(own)}>Saved elsewhere</button><HealthInformationCard resource={read(data)} fromHid1={old} /></>
       }
       await renderPortal(<SavedElsewhere />, gateway({ health: never, old: null }), {}, { parityB3: true })
       const other = screen.getByRole('button', { name: 'Saved elsewhere' })
-      fireEvent.click(tick(within(document.body)))
+      if (size === 'long') fireEvent.click(tick(within(document.body)))
+      else write(within(document.body), 'Allergies', '')
       await press(screen.getByRole('button', { name: 'Save health information' }))
       expect(screen.getByRole('dialog')).toBeTruthy()
       await press(other)
