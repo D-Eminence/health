@@ -18,6 +18,8 @@ export function originText(origin:unknown,staff=false):string|null {
   const words=typeof origin==='string'&&Object.hasOwn(ORIGIN_WORDS,origin)?ORIGIN_WORDS[origin]:undefined
   return words?(staff?words.staff:words.patient):null
 }
+/** An allergy says where it stands: it may not be taken for one of an old Health ID's profile. */
+const KIND_WORDS:Readonly<Record<string,string>>={allergy:'Allergy in the chart'}
 function fields(value:unknown,depth=0):React.ReactNode {
   if(value===null||value===undefined)return 'Not recorded'
   if(typeof value!=='object')return typeof value==='string'?cleanAssistantText(value):String(value)
@@ -49,7 +51,7 @@ export function ChatSourceContent({source,loadSource,staff=false}:{source:Stagin
   const origin='kind' in source&&'origin' in source?originText(source.origin,staff):null
   return <li><span className="record-chat-source-number">[{source.number}]</span><div><strong>{cleanAssistantText(source.title)}</strong>
     {origin&&<span className="record-chat-source-origin">{origin}</span>}
-    <span>{'kind' in source?`${source.provenance} · ${source.quality}`:`Revision ${source.revisionNo} · Signed`}
+    <span>{'kind' in source?[KIND_WORDS[source.kind],source.provenance,source.quality].filter(Boolean).join(' · '):`Revision ${source.revisionNo} · Signed`}
       {date?' · '+formatDate(date,'Date not recorded'):' · Date not recorded'}</span>
     {'kind' in source&&<button type="button" onClick={()=>void open()} disabled={loading}>{loading?'Loading record…':'View source record'}</button>}
     {error&&<p role="alert">{error}</p>}{detail&&<details open><summary>Source details</summary>{fields(detail.fields)}</details>}
