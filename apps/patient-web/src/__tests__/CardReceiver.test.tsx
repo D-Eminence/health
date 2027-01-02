@@ -832,7 +832,7 @@ describe('Stop these emails', () => {
     expect(window.location.hash).toBe('')
     const heading = await screen.findByRole('heading', { level: 1, name: 'Stop these emails' })
     await waitFor(() => expect(focused()).toBe(heading))
-    expect(screen.getByText('We won’t send Health ID card links or codes to this address again, and any card link sent to it ends.')).toBeTruthy()
+    expect(screen.getByText('We won’t send Health ID card links, codes or emails about shared records to this address again, and any card link sent to it ends.')).toBeTruthy()
     // Nothing is sent until the person presses the button: a mail scanner that loads the page stops nothing.
     expect(seen).toEqual([])
     // The backend's stop takes no security check, so none is shown (and none is sent: it would be refused as an unknown field).

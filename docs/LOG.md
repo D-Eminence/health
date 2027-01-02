@@ -4848,3 +4848,5 @@ and health#442, this piece alone.
   1280 px. With it off, 74 addresses of the patient, provider and administrator
   sites compared with the build before it: they show and ask for the same, the
   headers above aside. Fictional data only.
+- **"Stop these emails" covers the emails about shared records too** (the owner's answer of 2 January): the page says so before and after, since one line from the
+  server stops both (hid-system#481).

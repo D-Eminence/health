@@ -423,12 +423,12 @@ function StopForm({ api, stopToken, headingRef }: { api: CardReceiverApi; stopTo
   }
 
   if (done) return <Panel heading="We’ve stopped these emails" headingRef={doneHeading}>
-    <p className="m-0 text-sm text-ink-2">We won’t send Health ID card links or codes to this address again, and any card link sent to it has ended.</p>
+    <p className="m-0 text-sm text-ink-2">We won’t send Health ID card links, codes or emails about shared records to this address again, and any card link sent to it has ended.</p>
     <p className="m-0 text-sm text-ink-2">To get them again, email support@healthidentitydirectory.com from this address and give the reference from one of the emails.</p></Panel>
 
   return <Panel heading="Stop these emails" headingRef={headingRef}>
-    <p className="m-0 text-sm text-ink-2">If you didn’t expect a Health ID card, or don’t want these emails, you can stop them here.</p>
-    <p className="m-0 text-sm text-ink-2">We won’t send Health ID card links or codes to this address again, and any card link sent to it ends.</p>
+    <p className="m-0 text-sm text-ink-2">If you didn’t expect a Health ID card, or don’t want these emails, you can stop them here. This covers emails about records somebody shares with you too.</p>
+    <p className="m-0 text-sm text-ink-2">We won’t send Health ID card links, codes or emails about shared records to this address again, and any card link sent to it ends.</p>
     <form onSubmit={event => void stop(event)} className="flex flex-col gap-3">
       {problem && <Alert intent="error" size="sm">{problem}</Alert>}
       <Button type="submit" variant="primary" loading={busy} disabled={busy}>{busy ? 'Stopping…' : 'Stop these emails'}</Button>
