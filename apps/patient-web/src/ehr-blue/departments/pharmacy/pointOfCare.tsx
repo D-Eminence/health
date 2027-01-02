@@ -215,6 +215,8 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
       </div>
       {read.status === 'error' && !bill ? <Alert intent="error" title="Couldn’t load the bill" size="sm"
         action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>{read.error}</Alert> : null}
+      {/* Before "Take payment" is pressed: it stands right below the amount, which the patient would else be asked for. */}
+      {payer && !cashier ? <p className="m-0 text-[15px] font-medium text-ink">{payer.words}</p> : null}
       {cashier ? <div className="rounded-lg bg-subtle px-4 py-3 ring-1 ring-inset ring-line">
         <p className="m-0 text-[12px] font-semibold tracking-[.06em] text-ink-3 uppercase">{take ? 'Or send to cashier' : 'Send to cashier'}</p>
         <p className="m-0 mt-1 text-[19px] font-semibold text-ink tabular">Bill {number ?? '…'} · {naira(due)}</p>
@@ -232,7 +234,7 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
       onClose={() => { setPaying(false); goOn(); focus(headingId, true) }} />
     <ConfirmSheet open={deferring} onClose={() => { setDeferring(false); goOn() }} title="Serve now, bill follows" subject={subject}
       effect={<>Serve now and bill afterwards? Bill {number ?? ''} for <strong className="tabular">{naira(due)}</strong> stays open.</>}
-      undo="The bill stays on the patient’s account and shows under Bill follows until it is paid."
+      undo={`The bill stays ${payer ? 'open' : 'on the patient’s account'} and shows under Bill follows until it is paid.`}
       confirmLabel="Serve now" busy={deferBusy} onConfirm={() => void defer()}>
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0" aria-describedby={deferError ? 'poc-defer-error' : undefined}>
         <legend className="mb-1 p-0 text-[13px] font-medium text-ink-2">Why now?</legend>

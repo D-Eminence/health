@@ -26,7 +26,7 @@ const api = vi.hoisted(() => ({
   labCalls: vi.fn(() => new Promise(() => undefined)),
   labWorkItems: vi.fn(), createLabAccession: vi.fn(), labAccession: vi.fn(), transitionSpecimen: vi.fn(), labExecutions: vi.fn(),
   startLabExecution: vi.fn(), completeLabExecution: vi.fn(), enterLabResult: vi.fn(), correctLabResult: vi.fn(),
-  verifyLabResult: vi.fn(), releaseLabResult: vi.fn(), labResultHistory: vi.fn(),
+  verifyLabResult: vi.fn(), releaseLabResult: vi.fn(), labResultHistory: vi.fn(), labWorkItemBySampleNumber: vi.fn(),
 }))
 const routes = vi.hoisted(() => ({ incoming: vi.fn(), cannotComplete: vi.fn(), reportWrongPatient: vi.fn(), get: vi.fn(),
   findCorrectable: vi.fn(), correctWrongPatient: vi.fn(), accept: vi.fn(), decline: vi.fn() }))
@@ -323,6 +323,9 @@ describe('a referred test ended while it is on a bill', () => {
   async function cannotComplete() {
     renderPage()
     await openRecord()
+    await endIt()
+  }
+  async function endIt() {
     fireEvent.click(await screen.findByRole('button', { name: /^We can’t complete this order/ }))
     fireEvent.click(screen.getByRole('radio', { name: 'Reagents or test kits have run out' }))
     fireEvent.click(screen.getByLabelText(/^The person we accepted this order for was/))
@@ -338,6 +341,18 @@ describe('a referred test ended while it is on a bill', () => {
     const said = await screen.findByText(STILL)
     expect(said.closest('[data-intent]')!.textContent).not.toContain(PERSON.fullName)
     expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('says so too of one opened by its sample number, which the list no longer holds', async () => {
+    const NUMBER = 'LAB-20260601-0000000007'
+    lists({ ...routed({ bill: null }), id: 'w-other', orderRoute: { ...routed({}).orderRoute!, id: 'another-route' } })
+    api.labWorkItemBySampleNumber.mockResolvedValue({ item: { ...routed({ bill: unpaid }), accessionNumber: NUMBER }, searched: true })
+    commerceApi.bill = async () => ok(referredLabBill())
+    renderPage()
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search the work list' }), { target: { value: NUMBER } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Find by sample number' }))
+    await endIt()
+    expect(await screen.findByText(STILL)).toBeTruthy()
   })
 
   it('wrong patient: says so too', async () => {

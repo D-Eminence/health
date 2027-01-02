@@ -424,6 +424,58 @@ it('the counter sends nobody to ask the patient for what somebody else pays', as
   step(bill)
   expect(await screen.findByText('Example Clinic pays this bill. Don’t ask the patient for this money. Give the cashier this bill number. Then check again.')).toBeTruthy()
   expect(document.body.textContent).not.toContain('Ask the patient to pay')
+  expect(document.body.textContent!.match(/pays this bill/g)).toHaveLength(1)
+})
+
+describe('the counter that takes the payment itself', () => {
+  const at = async (payer?: BillPayer) => {
+    const bill = referredBill({ payer: payer ?? PATIENT })
+    commerceApi.bill = async () => ok(bill)
+    renderDept(<PaymentStep facilityId={DEMO_HOSPITAL_ID} settings={settingsOf({ wherePaid: 'counter' })} permissions={[...CASHIER, 'billing.bill.defer']} subject={null} verb="dispense" headingId="h"
+      summary={{ billId: bill.id, status: bill.status, dueKobo: bill.dueKobo }} onCleared={() => {}} />)
+    await screen.findByText(`Bill ${bill.number}`)
+  }
+  it('names who pays beside the amount, before Take payment is pressed', async () => {
+    await at(HMO)
+    expect(screen.queryByText(/^(Or s|S)end to cashier$/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Take payment' })).toBeTruthy()
+    expect(screen.getByText('Demo HMO pays this bill. Don’t ask the patient for this money.')).toBeTruthy()
+  })
+  it('says nothing of it where the patient pays', async () => {
+    await at()
+    expect(document.body.textContent).not.toMatch(/pays this bill/)
+  })
+  it.each([['another payer', HMO, 'The bill stays open and shows under Bill follows until it is paid.'], ['the patient', PATIENT, 'The bill stays on the patient’s account and shows under Bill follows until it is paid.']] as const)(
+    'a bill that follows is on the patient’s account only where they pay it: %s', async (_who, payer, words) => {
+      await at(payer)
+      fireEvent.click(screen.getByRole('button', { name: 'Bill follows' }))
+      expect((await screen.findByRole('dialog')).textContent).toContain(words)
+    })
+})
+
+describe('what a closed referral’s bill can’t have back', () => {
+  const ONCE = 'A cancelled bill can’t be opened again. Its referral has closed, so its test can’t be put on another bill.', LINE = 'If this is the referred test, it can’t be put on a bill again: its referral has closed.'
+  const sheetOf = async (bill: Bill, name: string) => {
+    as(OFFICER)
+    const drawer = await openBill(bill)
+    fireEvent.click(within(drawer).getByRole('button', { name }))
+    return (await waitFor(() => { const open = screen.getAllByRole('dialog'); expect(open.length).toBe(2); return open.at(-1)! })).textContent
+  }
+  it('is said before the bill is cancelled, and only of such a bill', async () => {
+    expect(await sheetOf(referredBill({ referral: { open: false, patientWithheld: true } }), 'Cancel bill')).toContain(ONCE)
+    document.body.innerHTML = ''
+    expect(await sheetOf(referredBill(), 'Cancel bill')).not.toContain('referral has closed')
+    document.body.innerHTML = ''
+    expect(await sheetOf(unpaidBill(), 'Cancel bill')).not.toContain('referral has closed')
+  })
+  it('is said before a lab test comes off it, and of nothing else on it', async () => {
+    const closed = { open: false, patientWithheld: true }
+    expect(await sheetOf(referredBill({ referral: closed }), 'Cancel line: Full blood count')).toContain(LINE)
+    for (const [bill, name] of [[referredBill({ referral: closed }), 'Cancel line: Consultation'], [referredBill(), 'Cancel line: Full blood count']] as const) {
+      document.body.innerHTML = ''
+      expect(await sheetOf(bill, name)).toContain('Add the item again if it was right.')
+    }
+  })
 })
 
 it('the receipt names who pays only where it is not the patient', () => {
@@ -485,7 +537,7 @@ describe('Outstanding, by who pays', () => {
   })
 
   const CANCEL = 'Counter sales here can include refunded ones. Don’t ask for that money again: open the bill in Bills and choose Cancel bill.'
-  const CLOSED = 'Closed referrals: the patient isn’t named here any more, but this money can still be owed. Don’t cancel a bill because it has no name: its test can’t be billed again. Find it in Bills by its number.'
+  const CLOSED = 'Closed referrals: the patient isn’t named here any more, but this money can still be owed. Don’t cancel a bill because it has no name: its test can’t be billed again. Find it in Bills by its number, under To pay or Bill follows.'
   const withheld = (...bill: Parameters<typeof owed>) => ({ ...owed(...bill), patientWithheld: true })
 
   it('tells the bills of closed referrals from counter sales, each with its own sum, age and sentence', async () => {
@@ -571,6 +623,21 @@ describe('Outstanding, by who pays', () => {
     expect(rowOf('Example Clinic').textContent!.match(/B-1/g)).toHaveLength(1)
     expect(screen.getAllByText('Ada Test')).toHaveLength(1)
     expect(rowOf('Ada Test').textContent).toContain('₦500.00')
+  })
+
+  it('takes the bills without a patient from the page read last, each row once, and leaves their open list open', async () => {
+    const sales = Array.from({ length: 20 }, (_, at) => owed(`B-${100 + at}`, 1000, PATIENT))
+    await show({ totalDueKobo: 420000, items: [{ patient: null, bills: [withheld('B-1', 300000, PATIENT, 9), withheld('B-2', 100000, PATIENT, 5), ...sales], dueKobo: 420000, oldestDays: 9 }] },
+      { totalDueKobo: 120000, items: [{ patient: ada, bills: [owed('B-9', 50000, PATIENT)], dueKobo: 50000, oldestDays: 4 }, { patient: null, bills: [withheld('B-2', 100000, PATIENT, 5), ...sales], dueKobo: 120000, oldestDays: 5 }] })
+    fireEvent.click(within(rowOf('Counter sales')).getByRole('button', { name: /^Show more bills/ }))
+    expect(rowOf('Counter sales').textContent).toContain('B-119')
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    await waitFor(() => expect(rowOf('Ada Test')).toBeTruthy())
+    // B-1 was paid meanwhile: the earlier page's answer still had it.
+    expect(screen.getAllByText('Closed referrals')).toHaveLength(1)
+    expect(rowOf('Closed referrals').textContent).toContain('5 days₦1,000.00')
+    expect(document.body.textContent).not.toMatch(/B-1(?!\d)/)
+    expect(rowOf('Counter sales').textContent).toContain('B-119')
   })
 
   it('leaves the keyboard on the bill numbers once the last of them are shown', async () => {

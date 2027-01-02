@@ -21,7 +21,7 @@ import { NotSaved } from './NotSaved'
 import { NOT_SET_UP_UNSAVED } from './NotSwitchedOn'
 import { reasonOf, useStillUnsure } from './stillUnsure'
 import {
-  canChoosePayer, HMO_REFERENCE_WORDS, HMO_WHOLE_BILL, hmoReferenceOk, otherPayer, PAYER_NOT_KNOWN, payerNote, payerOf, paysAsSent, referredTest,
+  canChoosePayer, HMO_REFERENCE_WORDS, HMO_WHOLE_BILL, hmoReferenceOk, labWork, otherPayer, PAYER_NOT_KNOWN, payerNote, payerOf, paysAsSent, referredTest,
 } from './payer'
 import { holdPayerUnsure, payerUnsure, settlePayer, usePayerUnsure } from './payerUnsure'
 import { useCommerceRead } from './useCommerceRead'
@@ -382,6 +382,8 @@ function ActionSheet({ bill, sheet, tills, hmos = [], onStale, onSettingsStale, 
   const words = sheet.kind === 'void-payment' && !moneyVoid ? WAIVER_WORDS
     // Not the patient's to pay: what comes off the cover goes back on the bill, not on the patient.
     : sheet.kind === 'cancel-cover' && otherPayer(bill) ? { ...SHEET_WORDS['cancel-cover'], effect: 'The amount goes back on what is owed on this bill.' }
+    : bill.referral?.open === false && sheet.kind === 'void-bill' ? { ...SHEET_WORDS['void-bill'], undo: `${SHEET_WORDS['void-bill'].undo} ${CLOSED_ONCE}` }
+    : bill.referral?.open === false && sheet.kind === 'cancel-line' && labWork(sheet.line) ? { ...SHEET_WORDS['cancel-line'], undo: CLOSED_LINE }
       : SHEET_WORDS[sheet.kind]
   let subject: ReactNode = <p className="m-0 text-sm text-ink-2">{billName(bill)} · Bill {bill.number}</p>
   if (sheet.kind === 'confirm' || sheet.kind === 'void-payment') subject = <p className="m-0 text-sm text-ink-2">{billName(bill)} · Bill {bill.number} · {METHOD_LABEL[sheet.payment.method] ?? 'Payment'} <span className="tabular">{naira(sheet.payment.amountKobo)}</span>{sheet.payment.reference ? ` · ref ${sheet.payment.reference}` : ''}</p>
@@ -430,6 +432,10 @@ const WAIVER_DONE = 'Waiver cancelled'
 const WAIVER_WORDS = { title: 'Cancel this waiver?', confirm: 'Cancel waiver',
   effect: 'The waiver stays on the bill as cancelled, with your name and the reason. What it waived goes back on what is owed.',
   undo: 'It can’t be undone: record the waiver again if it was right. The person who recorded it can’t cancel it.' }
+/** Of a bill whose referral has closed: what is cancelled here is lost for good. */
+const CLOSED_ONCE = 'Its referral has closed, so its test can’t be put on another bill.'
+/** The bill doesn't say which of its lab tests is the referred one. */
+const CLOSED_LINE = 'If this is the referred test, it can’t be put on a bill again: its referral has closed.'
 const SHEET_WORDS: Readonly<Record<Sheet['kind'], { title: string; confirm: string; effect: string; undo: string }>> = {
   confirm: { title: 'Confirm this transfer?', confirm: 'Money arrived',
     effect: 'You checked the facility’s account and the money arrived with this reference.', undo: 'Only confirm money you can see in the account. The person who recorded it can’t confirm it.' },

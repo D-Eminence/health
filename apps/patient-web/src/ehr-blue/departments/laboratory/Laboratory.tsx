@@ -175,7 +175,8 @@ export function Laboratory() {
   // bill, read after it, still has the test (labBill.tsx). Its number is on the bill alone, so only for a role that reads bills.
   const [endedBilled, setEndedBilled] = useState<ReadonlyMap<string, BilledTest>>(() => new Map())
   function keepBill(routeId: string, workItem?: LabWorkItem) {
-    const item = workItem ?? list.items?.find(entry => entry.orderRoute?.id === routeId)
+    // One opened by its sample number may be too old for the list.
+    const item = workItem ?? list.items?.find(entry => entry.orderRoute?.id === routeId) ?? (chosen?.orderRoute?.id === routeId ? chosen : undefined)
     const bill = item && (liveBill(billOf(item)) ?? billed.get(item.id))
     if (!item || !bill || !permissions.includes('billing.bill.read')) return
     setEndedBilled(current => new Map(current).set(routeId, { billId: bill.billId, workItemId: item.id }))

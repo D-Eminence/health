@@ -34,7 +34,7 @@ export function rowsOf(entry: Owing, index: number, now = new Date()): OwingRow[
   if (entry.patient) return [{ key: entry.patient.patientId ?? `patient-${index}`, name: entry.patient.displayName, detail: healthIdEnding(entry.patient), ...row(entry.bills) }]
   return (['sales', 'closed'] as const).flatMap(nobody => {
     const bills = entry.bills.filter(bill => (bill.patientWithheld === true) === (nobody === 'closed'))
-    return bills.length > 0 ? [{ key: `${nobody}-${index}`, nobody, name: NOBODY[nobody], detail: null, ...row(bills) }] : []
+    return bills.length > 0 ? [{ key: nobody, nobody, name: NOBODY[nobody], detail: null, ...row(bills) }] : []
   })
 }
 
@@ -48,15 +48,17 @@ const oldestOf = (bills: readonly OutstandingBill[], now: Date) => bills.reduce(
 
 /**
  * Each patient and each bill once, as read last: the pages are read one after another, so one can come again on a later
- * page when the bills changed meanwhile. A patient's entry holds all their open bills, so the later one takes its place.
+ * page when the bills changed meanwhile. A patient's entry holds all their open bills, so the later one takes its place; and
+ * so does the one entry of the bills that name no patient, which the server never splits over pages.
  */
 function onceEach(owing: readonly Owing[]): Owing[] {
-  const patients = new Set<string>()
+  const read = new Set<string>()
   const bills = new Set<string>()
   return [...owing].reverse().flatMap(entry => {
-    const patient = entry.patient?.patientId
-    if (patient && patients.has(patient)) return []
-    if (patient) patients.add(patient)
+    // One named without an id can't be told from another, so it stays.
+    const whose = entry.patient ? entry.patient.patientId : 'nobody'
+    if (whose && read.has(whose)) return []
+    if (whose) read.add(whose)
     const left = entry.bills.filter(bill => !bills.has(bill.billId) && Boolean(bills.add(bill.billId)))
     return left.length === 0 ? [] : [left.length === entry.bills.length ? entry : { ...entry, bills: left, dueKobo: sumOf(left), oldestDays: oldestOf(left, new Date()) }]
   }).reverse()

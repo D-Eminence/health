@@ -379,7 +379,7 @@ function Outstanding({ facilityId }: { readonly facilityId: string }) {
 }
 
 /** Said under the list: such a bill is a debt still, and once it is cancelled its test can't be put on another. */
-const CLOSED_REFERRALS = 'Closed referrals: the patient isn’t named here any more, but this money can still be owed. Don’t cancel a bill because it has no name: its test can’t be billed again. Find it in Bills by its number.'
+const CLOSED_REFERRALS = 'Closed referrals: the patient isn’t named here any more, but this money can still be owed. Don’t cancel a bill because it has no name: its test can’t be billed again. Find it in Bills by its number, under To pay or Bill follows.'
 /** Who owes, on which bills, since when and how much. `short`: a long list of bill numbers opens a part at a time. */
 function OwingTable({ who, rows, short }: { readonly who: string; readonly rows: readonly OwingRow[]; readonly short: boolean }) {
   // On a phone the two last columns would be off the screen: how much and since when stand under the name there.

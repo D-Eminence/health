@@ -32,7 +32,8 @@ export function canChoosePayer(bill: Bill, permissions: readonly string[]): bool
   return payerOf(bill) !== null && bill.status !== 'void' && !moneyRecorded(bill) && permissions.includes('billing.bill.create')
 }
 
-const labWork = (line: BillLine) => Boolean(line.workItemId) && (line.kind === 'lab_test' || line.origin === 'lab')
+/** A lab test on a bill, billed here or on its order. */
+export const labWork = (line: BillLine) => Boolean(line.workItemId) && (line.kind === 'lab_test' || line.origin === 'lab')
 /**
  * Whether a test another facility referred here is on the bill. The answer says that one of its lab lines bills a referred
  * test, cancelled lines too, and not which: `on` where every lab test is still on it, `off` where none is, `perhaps`
