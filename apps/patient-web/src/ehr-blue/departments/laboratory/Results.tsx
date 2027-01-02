@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { formatPhone } from '@hid/ui/display'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight, FileText, Printer, RotateCcw, Search } from 'lucide-react'
 import { FormPage, PageState, Value } from '../../../kasuwa/parts'
@@ -21,7 +22,7 @@ import { ResultSlip, usePrint, type SlipLine } from './labPrint'
 import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
 import { useEveryMinute, useLasting } from './calls'
 import { TO_THE_DOCTOR, TO_THE_LEAD } from './asFile'
-import { isUrgent, NOT_NOW, whyNotHere } from './handOver'
+import { NOT_NOW, whyNotHere } from './handOver'
 import { WhoseSampleLink } from './MaySwapped'
 import { HandOvers } from './HandOvers'
 import { leftText, useTries } from './handOverTries'
@@ -165,8 +166,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   const held = !walkIn ? '' : !request.data ? heldBack(walkIn) : !test ? NOT_NOW
     : SAID_BY_THE_RESULT.has(test.giveOut?.paper ?? '') && (correcting.length > 0 || released.length === 0) ? '' : whyNotHere(request.data, test, shown.lines, walkIn.call?.about === 'critical') ?? ''
   const notHere = held === TO_THE_DOCTOR || held === TO_THE_LEAD
-  // The call about it can't wait for that.
-  const toCall = walkIn && notHere && test && (walkIn.call || isUrgent(test, shown.lines, false)) ? { call: walkIn.call ?? { about: 'critical' as const, state: 'needed' as const }, swap: walkIn.swap } : null
+  const doctor = held === TO_THE_DOCTOR ? request.data?.request.outside : null
   const given = walkIn && shown.givable && !held && gives && request.data && test ? { walkIn, request: request.data, test } : null
   const withdrawn = record.executions.filter(execution => execution.result && isWithdrawn(execution.result))
   const { print, start, notPrinted: lost, area } = usePrint()
@@ -235,8 +235,10 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         {notGiven ? <Alert intent="warning" title={notGiven.title}>{notGiven.text}</Alert> : null}
         {shown.givable && !walkIn ? lost : null}
         {held ? <div id="lab-held" tabIndex={-1} className="outline-none"><Alert intent="warning" live={false} title={notHere ? 'Don’t give this out here' : 'Don’t give this out now'}
-          action={walkIn && (request.data ? request.data.swap : walkIn.swap) ? <WhoseSampleLink requestId={walkIn.requestId} from="Back to the result" /> : undefined}>{held}</Alert></div> : null}
-        {toCall ? <CallNote row={toCall} workItemId={item.id} permissions={walkIn?.call ? permissions : []} /> : null}
+          action={walkIn && (request.data ? request.data.swap : walkIn.swap) ? <WhoseSampleLink requestId={walkIn.requestId} from="Back to the result" /> : undefined}>{held}{doctor ? <> {[doctor.prescriberName, doctor.facilityName].filter(Boolean).join(', ')}: {doctor.prescriberPhone
+            ? formatPhone(doctor.prescriberPhone) : 'their number isn’t on the request'}. Phone them to agree how they get it on paper. Don’t say the result by phone.</> : null}</Alert></div> : null}
+        {/* The call about it can't wait for that. */}
+        {walkIn && notHere ? <CallNote row={walkIn} workItemId={item.id} permissions={permissions} /> : null}
         {correcting.length > 0 ? <Alert intent="warning" title="A correction is waiting to be checked">
           {correcting.map(execution => execution.test.name).join(', ')}: the result below is being corrected. Don’t print or give it out until the
           correction is checked and released.</Alert> : null}

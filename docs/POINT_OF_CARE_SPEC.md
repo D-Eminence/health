@@ -206,7 +206,7 @@ needed (an earlier plan, `result-shares` with a link by email or SMS, was never 
 everyday ones. "Tell the patient it's ready" shares words alone, with no name, test or value.
 Under 18, a test that isn't on that list isn't given out at the counter at all: the page sends it to the doctor who asked for it, or
 has the clinical lead asked. One that needs a doctor now is still handed over, on paper, unless it is known to be private: then the page leads to
-the call about it. Under 18 each paper has one result.
+the call about it. Under 18 each paper has one result, and leaves out the medicines, pregnancy and the last period.
 
 ## 7. End of day
 

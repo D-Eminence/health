@@ -15,7 +15,7 @@ import { reasonOf } from '../commerce/stillUnsure'
 import { normalizePhone } from '../pharmacy/walkIn'
 import { forThemAlone, onPaperOnly, PRIVATE_ON_PAPER } from './asFile'
 import { callAddress, callNext, callWord } from './calls'
-import { ABOUT_THE_RESULT, askedFor, EMPTY, GOES_BACK, HAND_OVER_WORDS, handOverOf, missingIn, needsDoctor, NOT_NOW, whyNot, type Box, type Draft, type Goes, type Receiver } from './handOver'
+import { ABOUT_THE_RESULT, askedFor, EMPTY, GOES_BACK, HAND_OVER_WORDS, handOverOf, isChild, missingIn, needsDoctor, NOT_NOW, whyNot, type Box, type Draft, type Goes, type Receiver } from './handOver'
 import { HandOverPaper } from './handOverPaper'
 import { isAgain, leftText, type Press, type Tries } from './handOverTries'
 import { LAB_RESULT_PAPER, usePrint, type SlipLine } from './labPrint'
@@ -131,7 +131,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   const phone = formatPhone(details.phone)
   const critical = needsDoctor(test) || row.call?.about === 'critical'
   const age = ageOf(details), years = wholeYears(age, details.dateOfBirth)
-  const notAsFile = onPaperOnly(years, lines, critical) ?? whyNot(test, 'file') ?? (talkAsked ? PRIVATE_ON_PAPER : null)
+  const notAsFile = onPaperOnly(years, lines, critical, isChild(request)) ?? whyNot(test, 'file') ?? (talkAsked ? PRIVATE_ON_PAPER : null)
   const open = asking === 'file' && notAsFile ? null : asking
   const now = { alone: forThemAlone(years, lines, critical), talkAsked }
   const asked = askedFor(open ?? 'paper', request, test, draft, now)
@@ -331,7 +331,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
           <Button variant="primary" icon={Printer} aria-disabled={busy || undefined} onClick={() => ask('paper')}>{PRINT_WORD}</Button>
           {notAsFile ? null : <Button icon={canShare ? Share2 : Download} aria-disabled={busy || undefined} onClick={() => ask('file')}>{shareWord}</Button>}
         </div>
-        {notAsFile ? <p id={`${id}-paper-only`} tabIndex={-1} className="m-0 text-[15px] font-medium text-ink outline-none">{notAsFile}{critical && phone ? ` Their number: ${phone}.` : ''}</p> : null}
+        {notAsFile ? <p id={`${id}-paper-only`} tabIndex={-1} className="m-0 text-[15px] font-medium text-ink outline-none">{notAsFile}{critical && phone ? ` ${isChild(request) ? 'The number on the request' : 'Their number'}: ${phone}.` : ''}</p> : null}
         <Said>{[said, again && onPaper ? 'Hand the paper over now.' : '', open ? '' : others].filter(Boolean).join(' ')}</Said>
         {again ? <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="text-[14px] text-ink-2">Did the paper come out?</span>
           <Button size="sm" icon={Printer} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={() => { if (!busy) void printNow(again) }}>Print it again</Button></div> : null}

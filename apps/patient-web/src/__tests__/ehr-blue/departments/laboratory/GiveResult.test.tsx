@@ -1576,7 +1576,7 @@ describe('what stays on paper', () => {
   })
 
   // What the list doesn't know stays on paper too.
-  it.each(['HIV 1 and 2', 'HBsAg', 'Hepatitis B screen', 'VDRL', 'Genotype', 'Pregnancy test', 'PSA', 'Full blood count with HIV', 'FBC and VDRL', 'Urea, HBsAg', 'Blood group', 'Lab test', 'Demo panel 7', '', '()'])('stays on paper: %s', test => {
+  it.each(['HIV 1 and 2', 'HBsAg', 'Hepatitis B screen', 'VDRL', 'Genotype', 'Pregnancy test', 'PSA', 'Full blood count with HIV', 'FBC and VDRL', 'Urea, HBsAg', 'Blood group and genotype', 'Random', 'Lab test', 'Demo panel 7', '', '()'])('stays on paper: %s', test => {
     expect(onPaperOnly(34, [line({ test })])).toBe(PRIVATE)
   })
 
@@ -1626,13 +1626,14 @@ describe('for somebody under 18', () => {
   const held = async () => (await screen.findByText('Don’t give this out here')).closest('[data-intent]')!.textContent
   const nothingToPress = () => { for (const name of ['Print', PAPER, FILE, /it’s ready/]) expect(screen.queryByRole('button', { name }), String(name)).toBeNull() }
 
-  it.each(['Haemoglobin', 'Malaria parasite test', 'FBC and malaria parasite test', 'Urinalysis'])('an everyday test goes on paper to their adult: %s', async testName => {
+  it.each(['Haemoglobin', 'Malaria parasite test', 'FBC and malaria parasite test', 'Urinalysis',
+    'Blood sugar (random)', 'Malaria parasite test (RDT)', 'Malaria parasite (film)', 'Thick film for malaria', 'Urinalysis, routine', 'Potassium', 'Bilirubin (total)', 'Blood group'])('an everyday test goes on paper to their adult: %s', async testName => {
     has(testName); await open()
     expect(screen.getByText(ORDINARY)).toBeTruthy()
     expect([screen.queryByRole('button', { name: PAPER }) !== null, screen.queryByRole('button', { name: FILE })]).toEqual([true, null])
   })
 
-  it.each(['HIV 1 and 2', 'VDRL', 'Syphilis', 'HBsAg', 'Hepatitis C antibody', 'Chlamydia', 'Gonorrhoea culture', 'Pregnancy test', 'Genotype', 'FBC and VDRL', 'A test nobody put on the list'])('any other goes to the doctor who asked, or else the clinical lead is asked: %s', async testName => {
+  it.each(['HIV 1 and 2', 'VDRL', 'Syphilis', 'HBsAg', 'Hepatitis C antibody', 'Chlamydia', 'Gonorrhoea culture', 'Pregnancy test', 'Genotype', 'FBC and VDRL', 'Blood group and genotype', 'Sickling test', 'G6PD', 'Mantoux', 'Random', 'A test nobody put on the list'])('any other goes to the doctor who asked, or else the clinical lead is asked: %s', async testName => {
     has(testName, { doctor: true }); await show()
     expect(await held()).toContain(DOCTOR)
     nothingToPress()
@@ -1662,13 +1663,15 @@ describe('for somebody under 18', () => {
   const typed = (textValue: string): Partial<LabResultRevision> => ({ resultType: 'text', numericValue: null, textValue, unit: null })
   it.each([
     ['Malaria parasite test', 'Gamets seen'], ['FBC', 'MCV 82 fl, MCH 28 pg, normocytic normochromic'], ['FBC', 'Hb 11.2. No abnormal cells seen'],
-    ['FBC', 'Hb 11.2 (normal)'], ['FBC', 'Hb: normal'], ['HB', '11.2'],
+    ['FBC', 'Hb 11.2 (normal)'], ['FBC', 'Hb: normal. No malaria parasites seen'], ['HB', '11.2'], ['FBC', 'Hb 9, no malaria parasites seen'], ['FBC', 'MCH 28 pg\nNo abnormal cells'], ['Blood group', 'AB positive'],
   ])('its own words, and ones this page doesn’t know, don’t keep an everyday result from them: %s, %s', async (testName, value) => {
     has(testName, { of: typed(value) }); await open()
     expect(screen.getByText(ORDINARY)).toBeTruthy()
   })
 
-  it.each([['HB', 'Positive'], ['FBC', 'HB: 1+ positive'], ['Urinalysis', 'PT positive'], ['FBC', 'HB: 12+ positive'], ['Haemoglobin', 'AS (one parent)'], ['Haemoglobin', 'Carrier'], ['Urinalysis', 'Trichomonas vaginalis seen']])('but what may be hepatitis, a pregnancy or a genotype does: %s, %s', async (testName, value) => {
+  it.each([['HB', 'Positive'], ['FBC', 'HB: 1+ positive'], ['Urinalysis', 'PT positive'], ['Urinalysis', 'SG 1.020\nPG positive'],
+    ['Urinalysis', 'pus cells 2-4 PG nil'], ['Urinalysis', 'pus cells 10 PG: nil'], ['Urinalysis', 'PG: +ve'], ['Urinalysis', 'PG ++'], ['Urinalysis', 'PT weakly reactive'], ['FBC', 'PCV 34\nHB 11 positive'], ['Blood group', 'O positive, AA'], ['FBC', 'Group O+, AS'], ['Blood group', 'O Rh D positive / SS'],
+    ['FBC', 'Hb: as'], ['FBC', 'Hb 11.2\nas'], ['Urine microscopy', 'TV seen'], ['Urine microscopy', 'Gram negative diplococci'], ['Urine microscopy', 'Clue cells'], ['Urinalysis', 'Retro: negative'], ['Urinalysis', 'BHCG: nil'], ['FBC', 'HB: 12+ positive'], ['Haemoglobin', 'AS (one parent)'], ['Haemoglobin', 'Carrier'], ['Urinalysis', 'Trichomonas vaginalis seen']])('but what may be hepatitis, a pregnancy or a genotype does: %s, %s', async (testName, value) => {
     has(testName, { of: typed(value) }); await show()
     expect(await held()).toContain(LEAD)
     nothingToPress()
@@ -1681,7 +1684,7 @@ describe('for somebody under 18', () => {
 
   it('one that needs a doctor now is handed over at once where the page only doesn’t know the test', async () => {
     has('A test nobody put on the list', { test: { giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } } }); await open()
-    expect(screen.getByText(/^Needs a doctor now: on paper, and call the patient\./)).toBeTruthy()
+    expect(screen.getByText('Needs a doctor now: on paper, and call their parent or guardian. The number on the request: 0803 123 4567.')).toBeTruthy()
     expect(screen.getByRole('button', { name: PAPER })).toBeTruthy()
     // Marked on the result alone.
     cleanup(); has('A test nobody put on the list', { of: { abnormalFlag: 'critical_candidate' } }); await open()
@@ -1692,22 +1695,32 @@ describe('for somebody under 18', () => {
   })
 
   it.each<[string, string, Partial<LabResultRevision>, Partial<WalkInRequestTest>]>([
-    ['by its name', 'HIV 1 and 2', {}, {}], ['by its result', 'Haemoglobin', typed('HBsAg: reactive'), {}], ['by the server', 'Haemoglobin', {}, { sensitive: true }],
+    ['by its name', 'HIV 1 and 2', {}, {}], ['by a name for more than one', 'High vaginal swab', {}, {}], ['by its result', 'Haemoglobin', typed('HBsAg: reactive'), {}], ['by the server', 'Haemoglobin', {}, { sensitive: true }],
   ])('one known to be private isn’t, %s: the call about it is what can’t wait', async (_what, testName, of, test) => {
     has(testName, { doctor: true, of, test: { ...test, giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } } })
     await show({ walkIn: { ...row, call: { about: 'critical', state: 'needed' } } })
     expect(await held()).toContain(DOCTOR)
     nothingToPress()
     expect(screen.getByRole('link', { name: 'Call' }).getAttribute('href')).toBe('/provider/laboratory/calls/work-item-1/critical')
-    // Without a call on the list it is said all the same, and leads nowhere.
+    // They were reached: nobody calls a second time.
     cleanup(); await show()
     await held()
-    expect([screen.queryByText(/^Critical/) !== null, screen.queryByRole('link', { name: 'Call' })]).toEqual([true, null])
+    expect([screen.queryByText(/^Critical/), screen.queryByRole('link', { name: 'Call' })]).toEqual([null, null])
   })
 
   it('nothing is called about one that isn’t urgent', async () => {
     has('VDRL'); await show(); await held()
     expect(screen.queryByText(/^Critical/)).toBeNull()
+  })
+
+  it('names the doctor, and the number to agree it on', async () => {
+    const PHONE_THEM = 'Phone them to agree how they get it on paper. Don’t say the result by phone.'
+    has('VDRL', { doctor: true }); await show()
+    expect(await held()).toContain(`${DOCTOR} Dr Example, Example Clinic: their number isn’t on the request. ${PHONE_THEM}`)
+    cleanup(); change({ request: { ...atServer.request, outside: { ...PAPER_FROM, facilityName: null, prescriberPhone: '+2348035550199' } } }); await show()
+    expect(await held()).toContain(`${DOCTOR} Dr Example: 0803 555 0199. ${PHONE_THEM}`)
+    cleanup(); change({ details: { ...atServer.details, tellDoctor: false } }); await show()
+    expect(await held()).not.toContain('Dr Example')
   })
 
   it('the server’s own reasons stay as they are', async () => {
@@ -1717,9 +1730,27 @@ describe('for somebody under 18', () => {
     expect((await screen.findByText('Don’t give this out now')).closest('[data-intent]')!.textContent).toContain('Sex or age changed. Save, check and release it again.')
   })
 
+  // Their parent or guardian reads the paper.
+  it('the paper says nothing of what they told the laboratory in private', async () => {
+    const on = async (age: WalkInRequest['details']['age']) => {
+      has('Haemoglobin', { details: { age } }); papers = []
+      api.handOverLabResult.mockImplementationOnce(async (...asked: Parameters<typeof serve>) => {
+        const made = await serve(...asked), content = made.content!
+        return { ...made, content: { ...content, person: { ...content.person, age }, results: content.results.map(result => ({ ...result, sample: { ...result.sample!, medicines: 'Folic acid', pregnant: 'yes' as const, lastPeriod: '2026-08-01' } })) } }
+      })
+      await open(); await press(PAPER); tick('Name: Ada Example (fictional)', 'Phone: 0803 123 4567'); await confirm()
+      cleanup()
+      return ['Drawn by: Demo Nurse', 'Medicines: Folic acid', 'Pregnant: Yes', 'First day of the last period: 1 Aug 2026'].map(words => papers[0]!.includes(words))
+    }
+    expect(await on({ value: 17, unit: 'years' })).toEqual([true, false, false, false])
+    expect(await on({ value: 18, unit: 'years' })).toEqual([true, true, true, true])
+  })
+
   it('of no known age with an adult named for them counts as under 18', async () => {
     has('VDRL', { details: { ...CHILD, age: null } }); await show()
     expect(await held()).toContain(LEAD)
+    cleanup(); has('Haemoglobin', { details: { ...CHILD, age: null } }); await open()
+    expect(screen.getByText(ORDINARY)).toBeTruthy()
   })
 
   it('from 18, or of no known age, it goes on paper to the patient as before', async () => {

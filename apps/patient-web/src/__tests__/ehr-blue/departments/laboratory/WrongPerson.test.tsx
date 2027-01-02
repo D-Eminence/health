@@ -219,6 +219,13 @@ describe('the results of a request made for the wrong person', () => {
     expect([steps()[1], steps().filter(step => step!.includes('needing a doctor now')).length]).toEqual([NOT_FOUND, 1])
   })
 
+  // Of a corrected one the server also says it where the patient was phoned about the version before.
+  it('say of a corrected one only that it needed a doctor', async () => {
+    answer = { critical: ['w-4'] }
+    await open([POTASSIUM, { ...SODIUM, resultVersion: 2 }]); say('Potassium', 'No'); say('Sodium', 'No'); why(); await press()
+    expect(steps()[0]).toMatch(/^Sodium: This result needed a doctor now\. Find out whose sample it was/)
+  })
+
   it.each([['says that none was', { critical: [] }], ['doesn’t say it', {}]] as const)('have a “Yes” count as before where the server %s', async (_what, said) => {
     answer = said
     await open([POTASSIUM]); say('Potassium', 'Yes'); why(); await press()

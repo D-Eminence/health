@@ -58,7 +58,7 @@ export function isChild({ details }: WalkInRequest): boolean {
   return years === null ? details.guardian != null : !(years >= 18)
 }
 /** Whether a result needs a doctor now, by the server, its own flag, or the call there is to make (`critical`). */
-export const isUrgent = (test: WalkInRequestTest, lines: readonly SlipLine[], critical: boolean) => needsDoctor(test) || isCritical(lines, critical)
+const isUrgent = (test: WalkInRequestTest, lines: readonly SlipLine[], critical: boolean) => needsDoctor(test) || isCritical(lines, critical)
 /**
  * Why a test's result isn't handed over at the counter; null where it may be, on paper. Under 18 nobody gets one of the private kind
  * here: it goes to the doctor who asked for it, unless they said that the doctor isn't to be told. One that needs a doctor now is

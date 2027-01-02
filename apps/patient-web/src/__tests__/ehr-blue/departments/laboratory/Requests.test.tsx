@@ -389,6 +389,15 @@ describe('one request', () => {
     expect(standings()[1]).toContain('Not given out here for somebody under 18. Send it to the doctor who asked for the test.')
   })
 
+  // What it says may keep it from the counter, so the row speaks of no paper.
+  it('under 18 says of each that needs a doctor now that it does', async () => {
+    const urgent = (id: string, testName: string) => walkInTest(id, { testName, sample, resultId: `result-${id}`, resultVersion: 1, giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } })
+    request([urgent('w-7', 'Potassium'), urgent('w-8', 'HIV 1 and 2')]); change({ details: { ...atServer.details, dateOfBirth: null, age: { value: 15, unit: 'years' } } })
+    await openRequest()
+    expect(standings()[0]).toContain('Needs a doctor now. Under 18: open it to see whether it can be given out here.')
+    expect(standings()[1]).toContain('Needs a doctor now. Not given out here for somebody under 18. Ask the clinical lead.')
+  })
+
   it.each([
     ['nothing is on a bill', null, 'Nothing is on a bill.'],
     ['it was cancelled', { status: 'void', dueKobo: 350_000, refundDueKobo: 0 }, 'Nothing is on a bill.'],

@@ -32,11 +32,12 @@ function standing(request: WalkInRequest, test: WalkInRequestTest): { readonly t
   if (waitsForSample(test)) return { text: test.notForAge ? 'Not for this age.' : test.takeAgain ? 'A new sample is needed.' : 'Waiting for the sample.', to: null, go: '' }
   if (!test.resultId) return { text: 'Being tested.', to: work, go: 'Open the test' }
   const why = whyNotHere(request, test)
-  if (why) return { text: why, to: work, go: 'Open the test' }
+  // A child's may be held by what it says, so nothing about paper is said here.
+  const critical = needsDoctor(test), child = isChild(request), now = critical ? child ? 'Needs a doctor now.' : CRITICAL_ON_PAPER : ''
+  if (why) return { text: [child ? now : '', why].filter(Boolean).join(' '), to: work, go: 'Open the test' }
   // A hand-over doesn't say which result it was: one that was corrected may not have been given to anybody yet.
   const gone = test.resultVersion === 1 && request.handOvers?.some(of => of.workItemIds?.includes(test.workItemId) && !of.wrongAddress)
-  const critical = needsDoctor(test)
-  return { text: [critical ? CRITICAL_ON_PAPER : '', gone ? 'Given out before.' : critical ? '' : isChild(request) ? 'Under 18: open it to see whether it can be given out here.' : 'Ready to give out.'].filter(Boolean).join(' '), to: `/provider/laboratory/results/${encodeURIComponent(test.workItemId)}`, go: 'Give the result' }
+  return { text: [now, gone ? 'Given out before.' : child ? 'Under 18: open it to see whether it can be given out here.' : critical ? '' : 'Ready to give out.'].filter(Boolean).join(' '), to: `/provider/laboratory/results/${encodeURIComponent(test.workItemId)}`, go: 'Give the result' }
 }
 
 /**

@@ -20,9 +20,11 @@ function sampleText(sample: HandOverSample | null | undefined, { person }: HandO
   if (!sample) return ''
   const line = (label: string, said: string | null | undefined, text: (said: string) => string = said => said) => said === undefined ? [] : [`${label}: ${said === null ? 'Not given' : text(said)}`]
   const answer = (said: string) => ANSWER[said] ?? said
-  const asked = mayBePregnant(person.sex, wholeYears(person.age, person.dateOfBirth)) || sample.pregnant || sample.lastPeriod
+  const years = wholeYears(person.age, person.dateOfBirth)
+  // Under 18 the paper goes to their parent or guardian: what they told the laboratory in private isn't on it, as in a file.
+  const theirs = years === null || years >= 18, asked = mayBePregnant(person.sex, years) || sample.pregnant || sample.lastPeriod
   return [...line('Sample taken', sample.collectedAt, stampText), ...line('Received', sample.receivedAt, stampText), ...line('Drawn by', sample.drawnBy), ...line('Fasting', sample.fasting, answer),
-    ...line('Medicines', sample.medicines), ...asked ? [...line('Pregnant', sample.pregnant, answer), ...line('First day of the last period', sample.lastPeriod, formatDate)] : []].join(' · ')
+    ...theirs ? line('Medicines', sample.medicines) : [], ...theirs && asked ? [...line('Pregnant', sample.pregnant, answer), ...line('First day of the last period', sample.lastPeriod, formatDate)] : []].join(' · ')
 }
 /** "Checked 9 Oct 2026, 11:00 by Demo Scientist". */
 const byWhom = (did: string, at: string | null | undefined, by: string | null | undefined) => at || by ? [did, at ? stampText(at) : '', by ? `by ${by}` : ''].filter(Boolean).join(' ') : ''
