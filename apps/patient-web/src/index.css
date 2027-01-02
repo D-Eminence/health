@@ -846,12 +846,13 @@ input[type='number']::-webkit-inner-spin-button,
 input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }
 
 /* Large text on a phone held upright (the browser's own text size, or the page zoomed in: the em of a media query grows with
-   both). Held bars would take half the screen and more, so a form's buttons and the patient's name go by with the page, and a
-   drawer or dialog scrolls as a whole, its title and its buttons too. At the usual text size no phone is this low. */
-@media (orientation: portrait) and (max-height: 32em) {
+   both). Held bars would take two thirds of the screen and more, so a form's buttons and the patient's name go by with the page,
+   and a drawer or dialog scrolls as a whole, its title and its buttons too. 17em is 544px at twice the usual text, every phone;
+   408px at one and a half times, most phones (on a wider one the bars leave room enough); and 272px at the usual size, narrower
+   than any phone. It asks for the width, which a phone's keyboard doesn't change. A phone on its side isn't helped. */
+@media (max-width: 17em) {
   [data-form-actions='sticky'],
   .hid-ehr .hid-ehr-clinical-form-footer-sticky,
-  .hid-ehr .hid-route-drawer .hid-ehr-clinical-form-footer-sticky,
   section.sticky { position: static !important; }
   .hid-drawer, .hid-dialog { overflow-y: auto; }
   .hid-drawer > *, .hid-dialog > * { flex: none; overflow: visible; }

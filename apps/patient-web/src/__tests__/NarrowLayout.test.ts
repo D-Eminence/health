@@ -143,8 +143,19 @@ const px = (value: string | undefined) => Number.parseFloat(/(\d+)px/.exec(value
 describe('a form\'s buttons on a phone', () => {
   // The em of a media query grows with the browser's own text size, and when the page is zoomed in.
   it('go by with the page where the text is large, and a drawer scrolls as a whole', () => {
-    for (const held of [STICKY, '.hid-ehr .hid-ehr-clinical-form-footer-sticky', 'section.sticky']) expect(inMedia(portalCss, '(max-height: 32em)', held, 'position'), held).toBe('static !important')
-    for (const sheet of ['.hid-drawer', '.hid-dialog']) expect(inMedia(portalCss, '(max-height: 32em)', sheet, 'overflow-y'), sheet).toBe('auto')
+    const LARGE = /^@media \(max-width: (\d+)em\)$/
+    const large = parse(portalCss).flatMap(({ context, selectors }) => selectors.includes('.hid-drawer') ? context : []).find(prelude => LARGE.test(prelude)) ?? 'none'
+    for (const held of [STICKY, '.hid-ehr .hid-ehr-clinical-form-footer-sticky', 'section.sticky']) expect(inMedia(portalCss, large, held, 'position'), held).toBe('static !important')
+    for (const sheet of ['.hid-drawer', '.hid-dialog']) {
+      expect(inMedia(portalCss, large, sheet, 'overflow-y'), sheet).toBe('auto')
+      // Its parts keep their own height, and none of them scrolls by itself.
+      expect(inMedia(portalCss, large, `${sheet} > *`, 'flex'), sheet).toBe('none')
+      expect(inMedia(portalCss, large, `${sheet} > *`, 'overflow'), sheet).toBe('visible')
+    }
+    // Every phone at twice the usual text (32px), 390px wide at one and a half times, and none at the usual size (280px is the narrowest).
+    const limit = Number(LARGE.exec(large)?.[1])
+    expect(limit).toBeGreaterThanOrEqual(Math.max(430 / 32, 390 / 24))
+    expect(limit).toBeLessThan(280 / 16)
   })
 
   it.each([PHONE, 375, 639])('are one pinned row at %ipx: Cancel at its own width, Save filling the rest', width => {

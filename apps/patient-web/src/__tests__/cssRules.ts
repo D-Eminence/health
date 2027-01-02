@@ -40,16 +40,18 @@ export function parse(css: string, context: string[] = []): Rule[] {
 }
 
 /**
- * Whether every media condition (max-width and min-width in px) holds at a viewport width. A container query's
- * max-width is read against the viewport too: a container is never wider than the screen, so a rule for a narrow
- * container holds on a narrow screen (its min-width conditions are not assumed, and such a rule is not applied).
+ * Whether every media condition (max-width and min-width in px, or in em at the usual text size) holds at a viewport
+ * width. A container query's max-width is read against the viewport too: a container is never wider than the screen, so a
+ * rule for a narrow container holds on a narrow screen (its min-width conditions are not assumed, and such a rule is not
+ * applied).
  */
 export function appliesAt(context: string[], width: number): boolean {
   if (context.some(prelude => prelude.startsWith('@container') && /\(min-width:/.test(prelude))) return false
-  // A height in em is asked for with large text alone (index.css): at the usual size no phone is that low.
-  if (context.some(prelude => prelude.startsWith('@media') && /\(max-height:\s*\d+em\)/.test(prelude))) return false
   return context.filter(prelude => prelude.startsWith('@media') || prelude.startsWith('@container')).every(prelude =>
-    [...prelude.matchAll(/\((max|min)-width:\s*(\d+)px\)/g)].every(([, bound, px]) => bound === 'max' ? width <= Number(px) : width >= Number(px)))
+    [...prelude.matchAll(/\((max|min)-width:\s*(\d+)(px|em)\)/g)].every(([, bound, size, unit]) => {
+      const px = Number(size) * (unit === 'em' ? 16 : 1)
+      return bound === 'max' ? width <= px : width >= px
+    }))
 }
 
 /** `selector` may list several of equal specificity that match one element, such as its classes: the last rule wins. */
