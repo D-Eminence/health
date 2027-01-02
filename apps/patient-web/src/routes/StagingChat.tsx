@@ -171,7 +171,7 @@ export function StagingChatConversation({api,staff}:{api:StagingChatConversation
     <div className="record-chat-panel">
       <header className="record-chat-panel-header"><span className="record-chat-avatar"><NoteIcon /></span><div><h2>Health ID record assistant</h2><p>{staff ? `${staff.patientName} · ${staff.hid} · ${staff.facilityName}` : 'Uses your available authorized patient records'}</p></div><span className="record-chat-private">{staff ? 'Separate for this patient and your facility membership' : 'Private to your account'}</span></header>
       <details className="record-chat-coverage"><summary>Which records can I ask about?</summary><p>Ask about medical history, prescriptions, conditions, observations, investigations and released lab results. Readable documents can be included; unclear or pending scans are identified. Patient-reported history stays labelled. Your care team guides diagnosis and treatment.</p>
-        {staff && <p>Always check allergies in the chart as well: an answer includes one saved there only if its references list it.</p>}</details>
+        {staff && <p>Under an answer from the record Health ID writes the allergies saved in the chart. Ask the patient as well.</p>}</details>
       <div className="record-chat-coverage"><p>Your latest 10 exchanges are available for 30 days. New conversation deletes saved chats. Up to four recent exchanges help the assistant understand follow-up questions.</p>
         {historyStatus === 'loading' && <p role="status">Loading your saved conversation…</p>}
         {historyError && <p role="alert">{historyError}</p>}
