@@ -180,6 +180,9 @@ describe('the NIN holder step: the code texted to the phone on the NIN record', 
     await waitFor(() => expect(code.getAttribute('aria-invalid')).toBe('true'))
     for (const box of codeBoxesOf(code)) expect(described(box)).toContain(CODE_REFUSED)
     await waitFor(() => expect(document.activeElement).toBe(code))
+    // Once, and by the code: above the step it can be off the screen.
+    expect(screen.getAllByText(CODE_REFUSED)).toHaveLength(1)
+    expect(screen.getByText(CODE_REFUSED).closest('form')).toBe(code.closest('form'))
   })
 
   it('waits as Retry-After says on 429 OTP_RESEND_COOLDOWN, keeping the open code', async () => {

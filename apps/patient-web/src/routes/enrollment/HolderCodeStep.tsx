@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { buttonClass } from '../../kasuwa/ui'
 import { describedBy } from '../../authSteps'
 import { CodeBoxes, codeComplete } from '../../CodeBoxes'
@@ -13,6 +13,8 @@ interface HolderCodeStepProps {
   /** The error is about the code typed. */
   codeError: boolean
   errorId: string | undefined
+  /** That error, said at the code. */
+  problem?: ReactNode
   /** Seconds the code lives, when Identity said. */
   expiresInSeconds: number | null
   code: string
@@ -28,7 +30,7 @@ interface HolderCodeStepProps {
 
 /** The code texted to the phone on the NIN record (POST .../holder/verify). */
 export function HolderCodeStep(props: HolderCodeStepProps) {
-  const { focusTarget, busy, codeError, errorId, expiresInSeconds, code, onCode, onSubmit,
+  const { focusTarget, busy, codeError, errorId, problem, expiresInSeconds, code, onCode, onSubmit,
     resendReady, resendWaitSeconds, onResend, onOtherWay, onDifferentNin } = props
   const minutes = expiresInSeconds !== null && expiresInSeconds > 0 ? Math.ceil(expiresInSeconds / 60) : null
   const incomplete = !codeComplete(code)
@@ -39,6 +41,7 @@ export function HolderCodeStep(props: HolderCodeStepProps) {
     </p>
     <CodeBoxes id="enroll-holder-code" label="Verification code" value={code} onChange={onCode} inputRef={codeError ? focusTarget : undefined}
       busy={busy} invalid={codeError ? true : undefined} describedBy={describedBy('enroll-holder-code-hint', codeError && errorId)} errorId={codeError ? errorId : undefined} />
+    {problem && <p id={errorId} className="m-0 text-xs font-medium text-danger-ink">{problem}</p>}
     {incomplete && <p id="enroll-holder-code-needed" className="m-0 text-[13px] text-ink-3">Enter the 6-digit code to continue.</p>}
     <button type="submit" className={buttonClass({ variant: 'primary', size: 'lg', block: true })} disabled={busy || incomplete}
       aria-describedby={incomplete ? 'enroll-holder-code-needed' : undefined}>{busy ? 'Checking…' : 'Verify code'}</button>

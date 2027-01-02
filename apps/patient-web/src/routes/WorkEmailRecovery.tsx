@@ -125,7 +125,7 @@ export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout 
   function complete(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || !challengeId || !verificationToken) return
-    if (passwordLength(password) < 8) { setErrorAlert(stepFocus.onTarget()); setTooShort(true); stepFocus.focus(); return }
+    if (passwordLength(password) < 8) { setError(null); setFieldError(false); setErrorAlert(stepFocus.onTarget()); setTooShort(true); stepFocus.focus(); return }
     void run(async () => {
       await api.complete(challengeId, verificationToken, password)
       setVerificationToken('')

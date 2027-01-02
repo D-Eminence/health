@@ -86,7 +86,7 @@ export function Recovery() {
   const complete = (event: FormEvent) => {
     event.preventDefault()
     if (!verificationToken || busy) return
-    if (newPasswordProblem(password)) { setErrorAlert(stepFocus.onTarget()); setBadLength(true); stepFocus.focus(); return }
+    if (newPasswordProblem(password)) { setError(null); setFieldError(false); setErrorAlert(stepFocus.onTarget()); setBadLength(true); stepFocus.focus(); return }
     void run(async () => {
       await api.recoveryComplete(challengeId, verificationToken, password)
       setVerificationToken(''); setPassword(''); setStep('complete')

@@ -83,6 +83,21 @@ describe('the new password, typed once', () => {
     expect(screen.getByRole('alert').textContent).toBe(SHORT)
   })
 
+  it('says that the next one is too short, no longer why the last one was refused', async () => {
+    const password = await toPassword()
+    api.recoveryComplete.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'PASSWORD_TOO_COMMON' }))
+    fireEvent.change(password, { target: { value: 'password1' } })
+    password.focus()
+    await act(async () => { fireEvent.submit(password.closest('form')!) })
+    expect(screen.getByRole('alert').textContent).toBe('This password is too easy to guess. Choose another one.')
+    fireEvent.change(password, { target: { value: 'xy' } })
+    await act(async () => { fireEvent.submit(password.closest('form')!) })
+    expect(screen.getByRole('alert').textContent).toBe(SHORT)
+    expect(described(password)).toContain(SHORT)
+    expect(described(password)).not.toContain('too easy to guess')
+    expect(api.recoveryComplete).toHaveBeenCalledTimes(1)
+  })
+
   // The server counts an emoji as one character, where JavaScript's length gives 2: it would refuse four of them.
   it('counts an emoji as one character, as the server does', async () => {
     const password = await toPassword()

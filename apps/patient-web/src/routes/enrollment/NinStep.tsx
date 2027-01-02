@@ -27,11 +27,12 @@ interface NinStepProps extends StepProps {
  * who cannot use the phone linked to it (owner decision 2026-10-14, step 2). An
  * Identity before it has neither, so neither is described.
  */
-export function NinStep({ focusTarget, busy, invalid, errorId, nin, onNin, onSubmit, turnstile, blocked, checkNeeded = false, routes }: NinStepProps) {
+export function NinStep({ focusTarget, busy, invalid, errorId, problem, nin, onNin, onSubmit, turnstile, blocked, checkNeeded = false, routes }: NinStepProps) {
   return <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
     <Field label="National Identification Number (NIN)" htmlFor="enroll-nin" hintId="enroll-nin-hint" hint="11 digits. It isn’t stored in this browser.">
       <InputR id="enroll-nin" ref={focusTarget} required inputMode="numeric" autoComplete="off" value={nin} onChange={event => onNin(event.target.value.replace(/\D/g, '').slice(0, 11))} pattern="[0-9]{11}" maxLength={11} placeholder="11 digits"
         aria-invalid={invalid} aria-describedby={describedBy('enroll-nin-hint', errorId)} />
+      {problem && <p id={errorId} className="m-0 text-xs font-medium text-danger-ink">{problem}</p>}
     </Field>
     {routes && <section className="flex flex-col gap-2 rounded-xl bg-subtle p-4 text-[13px] text-ink-2 ring-1 ring-line [&_a]:font-medium [&_a]:text-brand-ink [&_p]:m-0" aria-labelledby="enroll-routes-title">
       <h2 id="enroll-routes-title" className="m-0 text-sm font-semibold text-ink">How you’ll prove this NIN is yours</h2>

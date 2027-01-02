@@ -908,7 +908,12 @@ export function Enrollment() {
   // The error is about the stage's field when the server refused its value.
   const invalid = fieldError ? true as const : undefined
   const errorId = fieldError ? 'enroll-error' : undefined
-  const stepProps = { focusTarget: stepFocus.target, busy, invalid, errorId }
+  // It stands at that field, where the focus goes: above the step it can be off the screen.
+  const atField = fieldError && (stage === 'holder_code' ? holderCodeError : ['nin', 'contact', 'otp', 'password'].includes(stage))
+  const problem = atField ? <span role={errorAlert ? 'alert' : undefined}><span className="sr-only">Error: </span>{error}</span> : undefined
+  /** What was wrong with a field goes as soon as it is put right, not at the next press of the button. */
+  const putRight = (field: EnrollmentProfileField | null, right: boolean) => { if (right && fieldError && (stage === 'nin' || profileError === field)) clearError() }
+  const stepProps = { focusTarget: stepFocus.target, busy, invalid, errorId, problem }
 
   // Google's own step: on the NIN step, the chosen path's start is also where the step's focus goes (useStepFocus).
   const googleSection = <section className="flex flex-col gap-3" aria-label="Google enrollment">
@@ -945,7 +950,7 @@ export function Enrollment() {
         {/* Once it is signed out elsewhere, as asked, the browser's session and the enrollment are checked again. */}
         <Button size="sm" className="self-start" onClick={() => { retriedCheck.current = true; retrySessionCheck(); setCheckKey(value => value + 1) }}>Check again</Button>
       </div>}
-      {error && <Alert intent="error" id="enroll-error" live={errorAlert} action={noNinOffered
+      {error && !atField && <Alert intent="error" id="enroll-error" live={errorAlert} action={noNinOffered
         ? <Button size="sm" disabled={busy} onClick={() => { clearError(); setNin(''); setSignupRestarted(true); setSignupServed(true) }}>Sign up without a NIN</Button> : undefined}>{error === ENDED_HERE && registration !== 'open' ? ENDED : error}</Alert>}
       {/* Kept mounted, so a notice set with a step change is a change of a live region, not a new one. */}
       <div role="status" className="empty:hidden">{notice && <Alert intent="success" size="sm" live={false} id="enroll-notice">{notice}</Alert>}</div>
@@ -960,7 +965,7 @@ export function Enrollment() {
         <p className="m-0 flex items-center gap-3 text-[13px] text-ink-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or use your NIN</p>
       </section>}
       {import.meta.env.VITE_HID_GOOGLE_CLIENT_ID && googleOffered && stage === 'nin' && googleChosen && googleSection}
-      {ready && stage === 'nin' && registration === 'open' && !googleChosen && <NinStep {...stepProps} nin={nin} onNin={value => { setNin(value); ninHold.hold(null) }} onSubmit={event => void submitNin(event)}
+      {ready && stage === 'nin' && registration === 'open' && !googleChosen && <NinStep {...stepProps} nin={nin} onNin={value => { setNin(value); ninHold.hold(null); putRight(null, /^\d{11}$/.test(value)) }} onSubmit={event => void submitNin(event)}
         turnstile={<Turnstile action="patient-enrollment" onTokenChange={setTurnstileToken} resetKey={resetKey} />}
         checkNeeded={!turnstileToken} blocked={!turnstileToken || (googleRequired && !googlePending) || ninHold.held} routes={routes} />}
       {/* Kept mounted, so the line is a change of a live region, not a new one. */}
@@ -969,7 +974,7 @@ export function Enrollment() {
         facility={facility.available} onSend={() => void sendHolderCode()} onFacility={() => { clearError(); setStage('facility'); stepFocus.focus() }}
         onDifferentNin={startAgain} />}
       {ready && stage === 'holder_code' && <HolderCodeStep focusTarget={stepFocus.target} busy={busy} codeError={holderCodeError && fieldError}
-        errorId={errorId} expiresInSeconds={holderExpiresIn} code={code} onCode={setCode} onSubmit={event => void submitHolderCode(event)}
+        errorId={errorId} problem={problem} expiresInSeconds={holderExpiresIn} code={code} onCode={setCode} onSubmit={event => void submitHolderCode(event)}
         resendReady={resend.ready} resendWaitSeconds={resendWaitSeconds} onResend={() => void sendHolderCode()}
         onOtherWay={() => { clearError(); setCode(''); setStage('holder'); stepFocus.focus() }} onDifferentNin={startAgain} />}
       {ready && stage === 'facility' && <FacilityStep focusTarget={stepFocus.target} api={api} busy={busy} deskCode={facility.deskCode ?? null}
@@ -987,9 +992,10 @@ export function Enrollment() {
       {ready && stage === 'otp' && <ContactCodeStep {...stepProps} maskedContact={maskedContact} code={code} onCode={setCode} onSubmit={event => void submitCode(event)}
         onAnotherCode={() => { setCode(''); setChallengeId(null); setStepHint(null); clearError(); setStage('contact'); stepFocus.focus() }}
         budgetNote={stepHint === 'code'} />}
-      {ready && stage === 'password' && <PasswordStep {...stepProps} password={password} onPassword={setPassword} onSubmit={event => void submitPassword(event)}
+      {ready && stage === 'password' && <PasswordStep {...stepProps} password={password} onPassword={value => { setPassword(value); putRight(null, passwordLength(value) >= 8) }} onSubmit={event => void submitPassword(event)}
         blocked={googleRequired && !googlePending} limitNote={stepHint === 'activation'}
-        profileFields={profileFields} dateOfBirth={dateOfBirth} onDateOfBirth={setDateOfBirth} gender={gender} onGender={setGender}
+        profileFields={profileFields} dateOfBirth={dateOfBirth} onDateOfBirth={value => { setDateOfBirth(value); putRight('dateOfBirth', plausibleDateOfBirth(value)) }}
+        gender={gender} onGender={value => { setGender(value); putRight('gender', value !== '') }}
         errorField={fieldError ? profileError ?? 'password' : null} />}
       {/* Without the name (sent only within 15 minutes of the start), the way back to the NIN step is still offered. */}
       {ready && !recordName && differentNinOffered && RECORD_NAME_STAGES.includes(stage)

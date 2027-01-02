@@ -90,14 +90,29 @@ describe('a NIN record without a date of birth or gender (ADR-061)', () => {
       expect(described(field)).toContain(words)
       // Read where the focus goes, not a second time as an alert.
       expect(screen.queryByRole('alert')).toBeNull()
+      // And seen there, once: above the step it is off the screen.
+      expect(screen.getAllByText(words)).toHaveLength(1)
+      expect(field.closest('div:has(> label)')?.textContent).toContain(words)
+    }
+    /** Put right, the field says nothing more, without another press of the button. */
+    const putRight = (field: HTMLElement, value: string, words: string) => {
+      fireEvent.change(field, { target: { value } })
+      expect(field.getAttribute('aria-invalid')).toBeNull()
+      expect(screen.queryByText(words)).toBeNull()
     }
     await refusedAt(dob, 'Add your date of birth.')
-    fireEvent.change(dob, { target: { value: '1990-02-03' } })
+    // Another field changed, or a date that can't be right, leaves it.
+    fireEvent.change(gender, { target: { value: 'male' } })
+    fireEvent.change(gender, { target: { value: '' } })
+    fireEvent.change(dob, { target: { value: '1890-02-03' } })
+    expect(dob.getAttribute('aria-invalid')).toBe('true')
+    putRight(dob, '1990-02-03', 'Add your date of birth.')
     await refusedAt(gender, 'Add your gender.')
-    fireEvent.change(gender, { target: { value: 'female' } })
+    putRight(gender, 'female', 'Add your gender.')
     fireEvent.change(password, { target: { value: '7 chars' } })
     await refusedAt(password, 'Use at least 8 characters.')
     expect(gender.getAttribute('aria-invalid')).toBeNull()
+    putRight(password, PASSWORD, 'Use at least 8 characters.')
     expect(activations(sent)).toEqual([])
   })
 

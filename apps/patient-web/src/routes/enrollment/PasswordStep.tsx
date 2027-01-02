@@ -56,11 +56,12 @@ interface PasswordStepProps extends Omit<StepProps, 'invalid'> {
 
 /** The password, with any date of birth or gender the NIN record lacks, which activates the Health ID. */
 export function PasswordStep({ focusTarget, busy, errorId, password, onPassword, onSubmit, blocked, limitNote,
-  profileFields, dateOfBirth, onDateOfBirth, gender, onGender, errorField }: PasswordStepProps) {
+  profileFields, dateOfBirth, onDateOfBirth, gender, onGender, errorField, problem }: PasswordStepProps) {
   const focusOn: PasswordStepField = errorField ?? profileFields[0] ?? 'password'
   const target = (field: PasswordStepField) => focusOn === field ? focusTarget : undefined
   const invalid = (field: PasswordStepField) => errorField === field ? true : undefined
   const errorFor = (field: PasswordStepField) => errorField === field ? errorId : undefined
+  const problemOf = (field: PasswordStepField) => errorField === field ? problem : undefined
   const missing = profileFields.filter(field => field === 'dateOfBirth' ? dateOfBirth === '' : gender === '')
   const lacks = profileFields.map(field => FIELD_NAMES[field])
   // The date's limits are checked by the page (plausibleDateOfBirth), which says so at the field.
@@ -69,17 +70,18 @@ export function PasswordStep({ focusTarget, busy, errorId, password, onPassword,
     {profileFields.length > 0 && <p id="enroll-profile-hint" className="m-0 text-sm text-ink-2">
       Your NIN record has no {lacks.join(' or ')}, so add {lacks.length > 1 ? 'them' : 'it'} here.
     </p>}
-    {profileFields.includes('dateOfBirth') && <Field label="Date of birth" htmlFor="enroll-dob">
+    {profileFields.includes('dateOfBirth') && <Field label="Date of birth" htmlFor="enroll-dob" errorId={errorId} error={problemOf('dateOfBirth')}>
       <InputR id="enroll-dob" ref={target('dateOfBirth')} required type="date" min="1900-01-01" max={localToday()}
         value={dateOfBirth} onChange={event => onDateOfBirth(event.target.value)}
         aria-invalid={invalid('dateOfBirth')} aria-describedby={describedBy('enroll-profile-hint', errorFor('dateOfBirth'))} /></Field>}
-    {profileFields.includes('gender') && <Field label="Gender" htmlFor="enroll-gender">
+    {profileFields.includes('gender') && <Field label="Gender" htmlFor="enroll-gender" errorId={errorId} error={problemOf('gender')}>
       <SelectR id="enroll-gender" ref={target('gender')} required value={gender} onChange={event => onGender(event.target.value as EnrollmentGender | '')}
         aria-invalid={invalid('gender')} aria-describedby={describedBy('enroll-profile-hint', errorFor('gender'))}>
         <option value="">Select…</option>
         {ENROLLMENT_GENDERS.map(value => <option key={value} value={value}>{GENDER_LABELS[value]}</option>)}
       </SelectR></Field>}
-    <Field label="Password" htmlFor="enroll-password" hintId="enroll-password-hint" hint="At least 8 characters. Tap Show to check it.">
+    <Field label="Password" htmlFor="enroll-password" hintId="enroll-password-hint" hint="At least 8 characters. Tap Show to check it."
+      errorId={errorId} error={problemOf('password')}>
       <PasswordInput id="enroll-password" ref={target('password')} required autoComplete="new-password" minLength={8} maxLength={256} value={password} onChange={event => onPassword(event.target.value)}
         aria-invalid={invalid('password')} aria-describedby={describedBy('enroll-password-hint', errorFor('password'))} /></Field>
     {missing.length > 0 && <p id="enroll-profile-missing" className="m-0 text-[13px] text-ink-3">Add your {missing.map(field => FIELD_NAMES[field]).join(' and ')} to finish.</p>}
