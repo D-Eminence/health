@@ -4,7 +4,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import { Recovery } from '../routes/Recovery'
 import { PrincipalRecovery } from '../routes/PrincipalRecovery'
-import { enterCode } from './codeBoxes'
+import { codeBoxesOf, enterCode } from './codeBoxes'
+import { described } from './portalHarness'
 
 const api = vi.hoisted(() => ({ recoveryStart: vi.fn(), recoveryVerify: vi.fn(), recoveryComplete: vi.fn() }))
 const principal = vi.hoisted(() => ({ start: vi.fn(), verify: vi.fn(), complete: vi.fn() }))
@@ -63,6 +64,10 @@ describe.each(pages)('$name password recovery', page => {
     await page.send(code, '000000')
     const hint = await screen.findByText(BUDGET)
     expect(hint.textContent).toMatch(/no new code is sent/)
+    // What is wrong is said in every box the person comes back to, not only in the first.
+    const words = document.querySelector('[id$="recovery-error"]')?.textContent
+    expect(words).toBeTruthy()
+    for (const box of codeBoxesOf(code)) expect(described(box)).toContain(words)
   })
 
   it('offers a new code only once one can be sent, announces it, and keeps the identifier', async () => {

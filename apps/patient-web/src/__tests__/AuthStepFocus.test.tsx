@@ -243,6 +243,17 @@ describe('provider and platform password recovery', () => {
     expect(password.getAttribute('aria-invalid')).toBeNull()
   })
 
+  it('says a short new password at once when it is sent with Enter, where the focus stays', async () => {
+    await toPassword()
+    const password = screen.getByLabelText('New password')
+    fireEvent.change(password, { target: { value: '7 chars' } })
+    password.focus()
+    await act(async () => { fireEvent.submit(password.closest('form')!) })
+    expect(screen.getByRole('alert').textContent).toBe('Use at least 8 characters.')
+    expect(document.activeElement).toBe(password)
+    expect(principal.complete).not.toHaveBeenCalled()
+  })
+
   it.each(['Use a different email', 'Start again for a new code'])("'%s' puts focus on the work email field", async name => {
     await toPassword()
     await press(name)

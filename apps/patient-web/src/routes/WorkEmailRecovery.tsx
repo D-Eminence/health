@@ -125,7 +125,7 @@ export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout 
   function complete(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || !challengeId || !verificationToken) return
-    if (passwordLength(password) < 8) { setTooShort(true); stepFocus.focus(); return }
+    if (passwordLength(password) < 8) { setErrorAlert(stepFocus.onTarget()); setTooShort(true); stepFocus.focus(); return }
     void run(async () => {
       await api.complete(challengeId, verificationToken, password)
       setVerificationToken('')
@@ -178,7 +178,7 @@ export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout 
       {step === 'code' && <form onSubmit={verify} className="flex flex-col gap-4">
         <p id="work-recovery-code-hint" className="m-0 text-sm text-ink-2">Enter the 6-digit code we sent.</p>
         <CodeBoxes id="work-recovery-code" label="Code" value={code} onChange={setCode} inputRef={stepFocus.target} busy={busy}
-          invalid={invalid} describedBy={describedBy('work-recovery-code-hint', errorId)} />
+          invalid={invalid} describedBy={describedBy('work-recovery-code-hint', errorId)} errorId={errorId} />
         {fieldError && <p id="work-recovery-error" className="m-0 text-xs font-medium text-danger-ink">{problem}</p>}
         <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || !codeComplete(code)}>{busy ? 'Checking…' : 'Verify code'}</Button>
         {budget.shown && <p className="m-0 text-[13px] text-ink-3">{CODE_BUDGET_HINT}</p>}
@@ -186,7 +186,7 @@ export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout 
       {step === 'password' && <form onSubmit={complete} noValidate className="flex flex-col gap-4">
         <Field label="New password" htmlFor="work-recovery-password" hintId="work-recovery-password-hint" hint="At least 8 characters. Tap Show to check it."
           errorId={fieldError ? errorId : tooShort ? 'work-recovery-short' : undefined}
-          error={fieldError ? problem : tooShort && passwordLength(password) < 8 ? 'Use at least 8 characters.' : undefined}>
+          error={fieldError ? problem : tooShort && passwordLength(password) < 8 ? <span role={errorAlert ? 'alert' : undefined}>Use at least 8 characters.</span> : undefined}>
           <PasswordInput id="work-recovery-password" toggleLabel="Show new password" ref={stepFocus.target} required autoComplete="new-password"
             minLength={8} maxLength={256} value={password}
             onChange={event => { setPassword(event.target.value); if (passwordLength(event.target.value) >= 8) setTooShort(false) }}

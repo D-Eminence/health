@@ -55,12 +55,10 @@ describe('a NIN record without a date of birth or gender (ADR-061)', () => {
     expect(described(dob)).toContain('Your NIN record has no date of birth or gender, so add them here.')
 
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: PASSWORD } })
-    // The button says why it waits.
-    expect(activateButton().disabled).toBe(true)
+    // The button says what is still missing.
     expect(described(activateButton())).toBe('Add your date of birth and gender to finish.')
     fireEvent.change(dob, { target: { value: '1990-02-03' } })
     fireEvent.change(gender, { target: { value: 'intersex' } })
-    expect(activateButton().disabled).toBe(false)
     expect(activateButton().getAttribute('aria-describedby')).toBeNull()
 
     await press(activateButton())
@@ -78,6 +76,40 @@ describe('a NIN record without a date of birth or gender (ADR-061)', () => {
     await press(activateButton())
     await screen.findByText('HID-ABCDEF23')
     expect(activations(sent).map(request => request.body)).toEqual([{ password: PASSWORD, gender: 'female' }])
+  })
+
+  // The button used to be off until everything was right: Enter did nothing, and nothing said why.
+  it('says at each field, in the order of the page, what is missing or too short, and sends nothing', async () => {
+    const { sent } = renderPortal(<Enrollment />, gateway(atPassword(['dateOfBirth', 'gender'])), anonymous)
+    const dob = await screen.findByLabelText('Date of birth'), gender = screen.getByLabelText('Gender'), password = screen.getByLabelText('Password')
+    const refusedAt = async (field: HTMLElement, words: string) => {
+      activateButton().focus()
+      await press(activateButton())
+      await waitFor(() => expect(document.activeElement).toBe(field))
+      expect(field.getAttribute('aria-invalid')).toBe('true')
+      expect(described(field)).toContain(words)
+      // Read where the focus goes, not a second time as an alert.
+      expect(screen.queryByRole('alert')).toBeNull()
+    }
+    await refusedAt(dob, 'Add your date of birth.')
+    fireEvent.change(dob, { target: { value: '1990-02-03' } })
+    await refusedAt(gender, 'Add your gender.')
+    fireEvent.change(gender, { target: { value: 'female' } })
+    fireEvent.change(password, { target: { value: '7 chars' } })
+    await refusedAt(password, 'Use at least 8 characters.')
+    expect(gender.getAttribute('aria-invalid')).toBeNull()
+    expect(activations(sent)).toEqual([])
+  })
+
+  it('says a short password at once when it is sent with Enter, where the focus stays', async () => {
+    const { sent } = renderPortal(<Enrollment />, gateway(atPassword([])), anonymous)
+    const password = await screen.findByLabelText('Password')
+    fireEvent.change(password, { target: { value: '7 chars' } })
+    password.focus()
+    await act(async () => { fireEvent.submit(password.closest('form')!) })
+    expect(shownText(await screen.findByRole('alert'))).toBe('Use at least 8 characters.')
+    expect(document.activeElement).toBe(password)
+    expect(activations(sent)).toEqual([])
   })
 
   it.each<[string, string[] | undefined]>([

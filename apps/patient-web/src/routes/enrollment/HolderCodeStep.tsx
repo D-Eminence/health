@@ -38,7 +38,7 @@ export function HolderCodeStep(props: HolderCodeStepProps) {
       We sent a 6-digit code to the phone number linked to your NIN.{minutes !== null && ` It expires in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`}
     </p>
     <CodeBoxes id="enroll-holder-code" label="Verification code" value={code} onChange={onCode} inputRef={codeError ? focusTarget : undefined}
-      busy={busy} invalid={codeError ? true : undefined} describedBy={describedBy('enroll-holder-code-hint', codeError && errorId)} />
+      busy={busy} invalid={codeError ? true : undefined} describedBy={describedBy('enroll-holder-code-hint', codeError && errorId)} errorId={codeError ? errorId : undefined} />
     {incomplete && <p id="enroll-holder-code-needed" className="m-0 text-[13px] text-ink-3">Enter the 6-digit code to continue.</p>}
     <button type="submit" className={buttonClass({ variant: 'primary', size: 'lg', block: true })} disabled={busy || incomplete}
       aria-describedby={incomplete ? 'enroll-holder-code-needed' : undefined}>{busy ? 'Checking…' : 'Verify code'}</button>

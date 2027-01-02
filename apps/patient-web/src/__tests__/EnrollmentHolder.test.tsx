@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Enrollment } from '../routes/Enrollment'
 import { described, json, press, problem, renderPortal, type Handler, type Sent, shownText } from './portalHarness'
-import { codeValue, enterCode as enterCodeInto } from './codeBoxes'
+import { codeBoxesOf, codeValue, enterCode as enterCodeInto } from './codeBoxes'
 
 vi.mock('../Turnstile', () => ({
   Turnstile: ({ onTokenChange }: { onTokenChange: (token: string | null) => void }) =>
@@ -178,7 +178,7 @@ describe('the NIN holder step: the code texted to the phone on the NIN record', 
     await enterCode('000000')
     const code = screen.getByLabelText('Verification code')
     await waitFor(() => expect(code.getAttribute('aria-invalid')).toBe('true'))
-    expect(described(code)).toContain(CODE_REFUSED)
+    for (const box of codeBoxesOf(code)) expect(described(box)).toContain(CODE_REFUSED)
     await waitFor(() => expect(document.activeElement).toBe(code))
   })
 

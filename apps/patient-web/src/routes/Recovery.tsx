@@ -86,7 +86,7 @@ export function Recovery() {
   const complete = (event: FormEvent) => {
     event.preventDefault()
     if (!verificationToken || busy) return
-    if (newPasswordProblem(password)) { setBadLength(true); stepFocus.focus(); return }
+    if (newPasswordProblem(password)) { setErrorAlert(stepFocus.onTarget()); setBadLength(true); stepFocus.focus(); return }
     void run(async () => {
       await api.recoveryComplete(challengeId, verificationToken, password)
       setVerificationToken(''); setPassword(''); setStep('complete')
@@ -129,14 +129,14 @@ export function Recovery() {
     {step === 'code' && <form onSubmit={verify} className="flex flex-col gap-4">
       <p id="recovery-code-hint" className="m-0 text-sm text-ink-2">Enter the 6-digit code we sent.</p>
       <CodeBoxes id="recovery-code" label="Code" value={code} onChange={setCode} inputRef={stepFocus.target} busy={busy}
-        invalid={invalid} describedBy={describedBy('recovery-code-hint', errorId)} />
+        invalid={invalid} describedBy={describedBy('recovery-code-hint', errorId)} errorId={errorId} />
       {fieldError && <p id="recovery-error" className="m-0 text-xs font-medium text-danger-ink">{problem}</p>}
       <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || !codeComplete(code)}>{busy ? 'Checking…' : 'Verify code'}</Button>
       {budget.shown && <p className="m-0 text-[13px] text-ink-3">{CODE_BUDGET_HINT}</p>}</form>}
     {step === 'password' && <form onSubmit={complete} noValidate className="flex flex-col gap-4">
       <Field label="New password" htmlFor="recovery-password" hintId="recovery-password-hint" hint="At least 8 characters. Tap Show to check it."
         errorId={fieldError ? errorId : badLength ? 'recovery-length' : undefined}
-        error={fieldError ? problem : badLength ? newPasswordProblem(password) : undefined}>
+        error={fieldError ? problem : badLength ? <span role={errorAlert ? 'alert' : undefined}>{newPasswordProblem(password)}</span> : undefined}>
         <PasswordInput id="recovery-password" toggleLabel="Show new password" ref={stepFocus.target} required autoComplete="new-password" minLength={8} value={password}
           onChange={event => { setPassword(event.target.value); if (!newPasswordProblem(event.target.value)) setBadLength(false) }}
           aria-invalid={invalid ?? (badLength || undefined)} aria-describedby={describedBy('recovery-password-hint', errorId, badLength && 'recovery-length')} />

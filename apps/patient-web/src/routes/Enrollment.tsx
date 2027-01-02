@@ -708,7 +708,8 @@ export function Enrollment() {
   const submitNin = async (event: FormEvent) => {
     event.preventDefault()
     const fromField = stepFocus.onTarget()
-    if (!/^\d{11}$/.test(nin) || !turnstileToken || busy || ninHold.held) return
+    if (!turnstileToken || busy || ninHold.held) return
+    if (!/^\d{11}$/.test(nin)) { setError('Enter the 11 digits of your NIN.'); setFieldError(true); setErrorAlert(fromField); stepFocus.focus(); return }
     if (googleRequired && !googlePending) { setError('Reconnect Google before continuing.'); setFieldError(false); return }
     if (!hold()) return; setNinChecking(true); clearError()
     const key = startKeys.current.get(nin) ?? crypto.randomUUID()
@@ -782,13 +783,15 @@ export function Enrollment() {
     // Where focus really is: with a profile field on the step, that field is the step's target, and
     // Enter in the password field keeps focus there, so a refusal must be an alert to be read.
     const fromField = sentFromField(event)
-    const missing = profileFields.some(field => field === 'dateOfBirth' ? dateOfBirth === '' : gender === '')
-    if (busy || passwordLength(password) < 8 || missing) return
+    if (busy) return
     if (googleRequired && !googlePending) { setError('Reconnect Google before activation.'); setFieldError(false); return }
-    if (profileFields.includes('dateOfBirth') && !plausibleDateOfBirth(dateOfBirth)) {
-      setProfileError('dateOfBirth'); setError(DATE_OF_BIRTH_RULE); setFieldError(true); setErrorAlert(fromField); stepFocus.focus()
-      return
+    // The first field that isn't right yet, in the order of the page; null is the password.
+    const refuse = (field: EnrollmentProfileField | null, message: string) => {
+      setProfileError(field); setError(message); setFieldError(true); setErrorAlert(fromField); stepFocus.focus()
     }
+    if (profileFields.includes('dateOfBirth') && !plausibleDateOfBirth(dateOfBirth)) return refuse('dateOfBirth', dateOfBirth === '' ? 'Add your date of birth.' : DATE_OF_BIRTH_RULE)
+    if (profileFields.includes('gender') && gender === '') return refuse('gender', 'Add your gender.')
+    if (passwordLength(password) < 8) return refuse(null, 'Use at least 8 characters.')
     // Only the fields the record lacks are sent: Identity refuses one it gives.
     const profile: EnrollmentProfile = {
       ...(profileFields.includes('dateOfBirth') ? { dateOfBirth } : {}),

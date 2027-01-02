@@ -12,7 +12,7 @@ interface NinStepProps extends StepProps {
   onSubmit: (event: FormEvent) => void
   /** The security check, which the page owns. */
   turnstile: ReactNode
-  /** Why the step cannot be sent yet, besides a NIN of 11 digits and the security check. */
+  /** Why the step cannot be sent yet (the security check, a held NIN). A NIN that is too short is said as it is sent. */
   blocked: boolean
   /** The security check has given no token yet: Continue says so (SO-16), as the sign-up's password step does. */
   checkNeeded?: boolean
@@ -28,7 +28,7 @@ interface NinStepProps extends StepProps {
  * Identity before it has neither, so neither is described.
  */
 export function NinStep({ focusTarget, busy, invalid, errorId, nin, onNin, onSubmit, turnstile, blocked, checkNeeded = false, routes }: NinStepProps) {
-  return <form onSubmit={onSubmit} className="flex flex-col gap-4">
+  return <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
     <Field label="National Identification Number (NIN)" htmlFor="enroll-nin" hintId="enroll-nin-hint" hint="11 digits. It isn’t stored in this browser.">
       <InputR id="enroll-nin" ref={focusTarget} required inputMode="numeric" autoComplete="off" value={nin} onChange={event => onNin(event.target.value.replace(/\D/g, '').slice(0, 11))} pattern="[0-9]{11}" maxLength={11} placeholder="11 digits"
         aria-invalid={invalid} aria-describedby={describedBy('enroll-nin-hint', errorId)} />
@@ -47,7 +47,7 @@ export function NinStep({ focusTarget, busy, invalid, errorId, nin, onNin, onSub
     </section>}
     {turnstile}
     {checkNeeded && <Hint id="enroll-check-needed">Complete the security check to continue.</Hint>}
-    <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || blocked || nin.length !== 11}
+    <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || blocked}
       aria-describedby={checkNeeded ? 'enroll-check-needed' : undefined}>{busy ? 'Checking your NIN…' : 'Continue'}</Button>
   </form>
 }
