@@ -11,6 +11,9 @@ export const detailsHref = (requestId: string) => `${requestHref(requestId)}/det
 /** Where it is settled whose sample it is. */
 export const whoseSampleHref = (requestId: string) => `${requestHref(requestId)}/whose-sample`
 
+/** Where a request that was made for the wrong person is ended. */
+export const wrongPersonHref = (requestId: string) => `${requestHref(requestId)}/wrong-person`
+
 /** One test's own page. */
 export const workHref = (workItemId: string) => `/provider/laboratory/work/${encodeURIComponent(workItemId)}`
 

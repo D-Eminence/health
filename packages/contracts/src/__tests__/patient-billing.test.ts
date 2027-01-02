@@ -70,7 +70,7 @@ describe('BILL-1 in the contract registry', () => {
   })
 
   it('leaves the lab’s walk-ins outside BILL-1, still served by no release', () => {
-    for (const name of ['lab.walkInTests', 'lab.walkInRequests', 'lab.walkInRequest', 'lab.walkInCollect', 'lab.walkInSampleNoGood', 'lab.criticalCalls', 'lab.walkInContacts', 'lab.walkInHandOvers', 'lab.walkInWrongAddress', 'lab.walkInSearch', 'lab.walkInDetails', 'lab.walkInCancel', 'lab.walkInSwapAnswers', 'files.orderPhotos']) {
+    for (const name of ['lab.walkInTests', 'lab.walkInRequests', 'lab.walkInRequest', 'lab.walkInCollect', 'lab.walkInSampleNoGood', 'lab.criticalCalls', 'lab.walkInContacts', 'lab.walkInHandOvers', 'lab.walkInWrongAddress', 'lab.walkInSearch', 'lab.walkInDetails', 'lab.walkInCancel', 'lab.walkInSwapAnswers', 'lab.walkInWrongPerson', 'files.orderPhotos']) {
       expect(findEndpoint(name)?.status).toBe('proposed')
       expect(findEndpoint(name)?.note).toMatch(/^Point of care/)
     }

@@ -28,6 +28,7 @@ import { walkInAnswer, WALK_IN_BEFORE_THE_KEY } from './walkInAnswer'
 import { boxOf, isChild, requestOf, type Draft, type Problems } from './walkInForm'
 import { readWalkInRequest, useWalkInRequest } from './walkInRequest'
 import { RequestSlip } from './walkInSlip'
+import { WrongPersonLink } from './WrongPersonLink'
 
 const REASONS = ['It was typed wrongly', 'They gave a new phone number', 'They changed what they agreed to'] as const
 const OTHER = 'other'
@@ -203,14 +204,14 @@ function DetailsForm({ facilityId, facilityName, opened, page }: {
   const wrong = (at: Asked) => problem?.at === at ? `lab-details-${at}-wrong` : undefined
   const lacking = (at: Asked) => problem?.at === at ? <p id={wrong(at)} className="m-0 text-[14px] font-medium text-danger-ink">{problem.text}</p> : null
   const failed = sending ? null : unsure ? <NotSaved lost unknown="We don’t know yet if this was saved">{refused} {step === 2 ? 'Press Save again: it can’t be saved twice.' : changes.length > 0 ? 'Press Continue: it can’t be saved twice.' : 'Press Continue to look at the request again.'}</NotSaved>
-    : refused ? <Refused focused text={refused} /> : null
+    : refused ? <><Refused focused text={refused} />{refused === DETAILS_WORDS.USE_WRONG_PERSON ? <div><WrongPersonLink requestId={request.id} /></div> : null}</> : null
   /** What is to be looked at is said above it. */
   const above = step === 2 && !unsure && refused.endsWith(LOOK)
   return page(<>
     {requestBanner(base.details)}
     <StepCard anchor="lab-details-step-1" n={1} title="What is right?" hint="Change only what is wrong." current={step === 1} done={false}>
       <form className="flex flex-col gap-5" noValidate onSubmit={check}>
-        <Alert intent="info" live={false}>Only for the same person. If the request was made for somebody else, don’t change the name here.</Alert>
+        <Alert intent="info" live={false} action={<WrongPersonLink requestId={request.id} />}>Only for the same person. If the request was made for somebody else, don’t change the name here.</Alert>
         <PatientFields form={form} child={child} ageHint={older ? `As said${older.said.saidOn ? ` on ${formatDate(older.said.saidOn)}` : ' then'}. Today: ${ageText(older.now)}.` : undefined} />
         {draft.paper === 'yes' ? <TextField form={form} box="doctorPhone" label={`Phone of ${draft.doctor}`} optional type="tel" inputMode="tel" maxLength={32} /> : null}
         <Questions form={form} child={child} corrected />

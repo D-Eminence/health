@@ -27,7 +27,7 @@ import {
   DOCUMENT_TYPES_NOT_SERVED, DOCUMENT_TYPES_NOT_SERVED_MESSAGE, documentTypesServed, isDocumentType, type DocumentType,
 } from '../documentTypes'
 import type { LabWithdrawal, WithdrawReason } from './labWithdrawal'
-import type { CancelTestsInput, CorrectDetailsInput, DetailsCorrected, FoundRequests, HandedOver, HandOver, HandOverInput, LabCallInput, LabCalls, LabCallSaved, SampleNoGoodAnswer, SampleNoGoodInput, SwapAnswered, SwapAnswerInput, SamplesTaken, TakeSamplesInput, TestsCancelled, WalkInMade, WalkInRequest, WalkInRequestInput, WalkInRow, WalkInTests } from './labWalkIns'
+import type { CancelTestsInput, CorrectDetailsInput, DetailsCorrected, FoundRequests, HandedOver, HandOver, HandOverInput, LabCallInput, LabCalls, LabCallSaved, SampleNoGoodAnswer, SampleNoGoodInput, SwapAnswered, SwapAnswerInput, SamplesTaken, TakeSamplesInput, TestsCancelled, WalkInMade, WalkInRequest, WalkInRequestInput, WalkInRow, WalkInTests, WrongPersonEnded, WrongPersonInput } from './labWalkIns'
 import { SOURCE_DELETED, isSourceDeletedRefusal, type DocumentDownload, type DocumentLink } from '../documentSource'
 import {
   emergencySearchBody, parsePatientSearchAnswer, patientSearchBody,
@@ -3388,6 +3388,9 @@ export const staffApi = {
   /** Tests of a walk-in's request that won't be done, all cancelled or none. The same key again answers how things stand now. */
   cancelLabWalkInTests: (facilityId: string, requestId: string, input: CancelTestsInput, key: string) =>
     client.post<TestsCancelled>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/cancel`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
+  /** A walk-in's whole request was made for the wrong person: each of its tests is ended, and each result taken back. The same key again answers how things stand now. */
+  endLabWalkInForWrongPerson: (facilityId: string, requestId: string, input: WrongPersonInput, key: string) =>
+    client.post<WrongPersonEnded>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/wrong-person`, input, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),
   /** The samples of a walk-in's ticked tests, all saved or none. The same key again answers how things stand now. */
   takeLabWalkInSamples: (facilityId: string, requestId: string, samples: TakeSamplesInput, key: string) =>
     client.post<SamplesTaken>(`/api/v1/lab/walk-in-requests/${encodeURIComponent(requestId)}/collect`, samples, { headers: { ...facilityHeaders(facilityId), ...keyHeaders(key) } }),

@@ -181,6 +181,19 @@ export interface TestsCancelled {
   readonly replayed?: boolean
 }
 
+/** The whole request was made for somebody else. `criticalAnswers`: of each result that nobody had checked, whether it needs a doctor now. */
+export interface WrongPersonInput { readonly reason: string; readonly criticalAnswers: readonly { readonly workItemId: string; readonly critical: boolean }[] }
+export interface WrongPersonEnded {
+  readonly ended: readonly string[]
+  /** Those whose result was taken back. */
+  readonly withdrawn: readonly string[]
+  readonly linesStay: readonly string[]
+  readonly refundDueKobo: number
+  /** Asked from now on: whose sample it is. */
+  readonly swapQuestion: boolean
+  readonly replayed?: boolean
+}
+
 /** The samples of the ticked tests, taken in one press: all saved, or none. */
 export interface TakeSamplesInput {
   /** `tube` only where another tube was used than the one listed; `specimenType` only where the server asks for it. */

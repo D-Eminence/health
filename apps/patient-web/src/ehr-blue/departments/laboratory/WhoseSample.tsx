@@ -22,6 +22,7 @@ import { REQUESTS_HREF, requestHref, whoseSampleHref, workHref } from './request
 import { Choose } from './Tick'
 import { walkInAnswer, WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS } from './walkInAnswer'
 import { byTube, readWalkInRequest, useWalkInRequest } from './walkInRequest'
+import { WrongPersonLink } from './WrongPersonLink'
 
 const NOT_NOW = 'What you chose was not saved.'
 const SWAP_WORDS: Readonly<Record<string, string>> = {
@@ -190,6 +191,7 @@ function Question({ facilityId, opened, page }: { readonly facilityId: string; r
                 : used.length === 0 ? 'Then a new sample is needed here. Take it, and nothing of the last one is used.'
                   : 'Then a new sample is needed here. Open each test, and mark its sample as no good: choose “Something else”, and write what happened. Where it has a result, withdraw that. A sample that was taken since can stay.'}</p>
             {used.length > 0 && !MARKS_AND_WITHDRAWS.every(permission => permissions.includes(permission)) ? <p className="m-0 text-[14px] text-ink-2">What you can’t do yourself, a colleague in the laboratory can.</p> : null}
+            {named && left.length > 0 ? <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><p className="m-0 min-w-0 flex-[1_1_14rem] text-[15px] text-ink">Was the whole request made for somebody else? Then end it instead.</p><WrongPersonLink requestId={id} /></div> : null}
             {todo.length > 0 ? <div className="flex flex-wrap gap-2">{todo.map(test => <Button key={test.workItemId} iconRight={ArrowRight} to={workHref(test.workItemId)}>{test.testName}{named && test.sample && !test.takeAgain ? `, drawn ${formatDateTime(test.sample.collectedAt)}` : ''}</Button>)}
               {named ? null : <Button icon={Search} to={REQUESTS_HREF}>Find a request</Button>}</div> : null}
           </section>

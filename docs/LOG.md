@@ -4810,15 +4810,47 @@ coordinator's points on health#460.
   the person may have scrolled on since.
 - **Code:** `focusInView.ts`. **Tests:** `focusInView.test.ts`.
 
+## 2027-01-01: A NIN that is on a Health ID written differently
+
+- **At the registration desk and at a pharmacy's counter:** where the server says that a Health ID has this NIN with another name or date of birth,
+  the page says so: "If it is the same person, type the name and date of birth as they are on the Health ID. If it is someone else, stop and
+  tell an approver." Before, the desk would have read only that the NIN couldn't be checked, and the counter that somebody may have changed
+  something. Nothing of what is on the Health ID is shown.
+- **At the counter** the rest of the form stays as the name and the date of birth are typed, until another NIN is typed.
+- **For now:** the page where the desk looks at both and says whether it is the same person comes with the server's part.
+- **Order:** before the server starts to answer so. Until then nothing changes.
+- **Code:** `staff/registrationFlow.ts`, `pharmacy/newHealthId.tsx`. **Tests:** `ninCheckWire.test.ts`, `RegistrationNinCheck.test.tsx`, `HealthIdForSale.test.tsx`. Made-up people only.
+
+## 2027-01-01: Wrong person (demo facilities only)
+
+- **"Wrong person"** where the whole request was made for somebody else than the person who was here. All of its tests are ended in one press, and the
+  results that are there are taken back. It says first what happens to each test, and that a mistake in the name or the age is corrected instead.
+- **Where it is found:** on the request, where its details are corrected, where whose sample it is is asked about a request that another one named, and
+  where a result is withdrawn because it is another person's.
+- **A result nobody had checked** is shown, with "Does this result need a doctor now?". After "Yes", or where a checker had said so, the first thing to
+  do is to find out whose sample it was and to phone that patient's clinician, or the patient.
+- **A result that can't be shown** is asked about too, and what to do about it is said all the same. Once it can be shown, it is looked at before anything is sent.
+- **A "Yes" about a result that a colleague took back first** is never lost: the page says that it may not be saved, and whom to phone.
+- **If the request changed while the page was open,** nothing is saved, and it is shown as it is now: its details, its tests, their samples and results.
+- **After it is saved** the page says what was ended and taken back, what stays on the bill, what money to give back, and what to do now: whose sample it
+  is, whom to phone, and the new request for the right person.
+- **After a lost answer** the same press can't end it twice, and nothing can be changed until it is known.
+- **Who can:** who makes requests and may take results back. Everybody else is sent to a colleague.
+- **Order:** after the checker's question. The laboratory's server doesn't have this route yet. Real facilities see none of it.
+- **Code:** `laboratory/WrongPerson.tsx`, `WrongPersonLink.tsx` (new), `Requests.tsx`, `OneRequest.tsx`, `CorrectDetails.tsx`, `WhoseSample.tsx`,
+  `LabRequest.tsx`, `WithdrawResult.tsx`, `labRecord.ts`, `requestSearch.ts`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes
+  (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
+- **Tests:** `WrongPerson.test.tsx` (new), `CorrectDetails.test.tsx`, `WhoseSample.test.tsx`, `NeedsDoctor.test.tsx`. Made-up people only.
+
 ## 2026-12-29: who pays a bill, and lab tests another facility referred
 
 Branch `feature/billing-payer-pages`. For the backend's 0185 and 0186. Against an older backend every page is as before: a missing key means "not known".
 
 - **A bill says who pays it**: the patient, the facility that referred the test, or an HMO with its reference. Staff who make bills can change it until a payment is recorded (`commerce/payer.ts`, `commerce/BillActions.tsx`). The referring facility is offered only where the bill may have a test it referred, and HMOs only from the active list in Payment setup. After a lost answer the bill is read again before anything is said. If it can't be read, the bill and the payment drawer say that nobody knows yet who pays, also when they are closed and opened again, and no payment is taken before the bill is read (`commerce/payerUnsure.ts`, in memory only).
 - **Refused for good** (a payment was recorded, the bill was cancelled, the referral closed): the drawer says so and has only Close.
-- **The patient isn't asked for money somebody else owes.** The payment drawer, the bill and the payment step in the pharmacy and the laboratory name the payer and say not to ask the patient, also where the counter takes the payment itself. The pharmacy's list of sales names who pays.
+- **The patient isn't asked for money somebody else owes.** The payment drawer, the bill and the payment step in the pharmacy and the laboratory name the payer and say not to ask the patient, also where the counter takes the payment itself; while nobody knows who pays, they say that. The pharmacy's list of sales names who pays.
 - **Referred tests on a bill**, in the clinical lead's words: choose who pays before the first payment (above the payment button, where who was chosen then stands and can be changed); check who pays once the referred test is off the bill and the facility is still its payer; and don't write the patient's name in a transfer's reference or a paper receipt number.
-- **"Patients who owe" lists only what patients owe.** Facilities and HMOs that pay a bill stand apart, by name. Bills with no patient are "Counter sales", or "Closed referrals" where the referral of the bill's test has closed (`patientWithheld`): such a bill can still be owed, so the sentence about refunded sales and "Cancel bill" isn't said of it, but one that says not to cancel it and where to find it. Cancelling such a bill, or a lab test on one, says first that the test can't be billed again. The first 10 bill numbers of a row are drawn, then ten times as many at each press. On a phone, how much and since when stand under the name. A total made from the bills read so far says so, also while the next page is read and when it can't be. A patient or bill that comes on two pages is counted once, as read last. A patient whose last bill was paid during the reading is left out.
+- **"Patients who owe" lists only what patients owe.** Facilities and HMOs that pay a bill stand apart, by name. Bills with no patient are "Counter sales", or "Closed referrals" where the referral of the bill's test has closed (`patientWithheld`): such a bill can still be owed, so the sentence about refunded sales and "Cancel bill" isn't said of it, but one that says not to cancel it and where to find it. Cancelling such a bill while the test is on it, or a lab test on one, says first that it can't be billed again. The first 10 bill numbers of a row are drawn, then ten times as many at each press. On a phone, how much and since when stand under the name. A total made from the bills read so far says so, also while the next page is read and when it can't be. A patient or bill that comes on two pages is counted once, as read last. A patient whose last bill was paid during the reading is left out.
 - **In the laboratory**, when a referred test is ended (can't be completed, or the wrong patient, also found later by its reference), the page reads its bill again. If the test is still on it, the page gives the bill's number and who can take it off, also for a test opened by its sample number. The same goes for a test ended from the Accepted panel, whose sentence closes with its notice. No patient is named. It needs `billing.bill.read`.
 - **"Put on a bill"** on a referred test that is on none, or only on a cancelled one: choose the test from the price list, and the bill is made on the lab work item. No answer says by itself that the backend takes this, so the button shows only once a bill read since the page loaded carries `referral` (`commerce/referredBilling.ts`). Where no bill was read yet, the test's page reads the newest bills once to learn it; a facility with no bill at all still doesn't see the button.
 - **Left for later:** "Unpaid" beside a test or a medicine on the work lists, and beside a walk-in's request, doesn't name who pays (the work item says only what is owed; the payment drawer names it before any money is asked for); the bill's number, and whether the backend bills referred tests, on the lab's own answers; which line of a bill is the referred test (so where a lab test was taken off and another is left, the words say "if"); totals by payer from the backend; and Payment first (still off everywhere) doesn't know yet that a test goes ahead when the referring facility pays.
