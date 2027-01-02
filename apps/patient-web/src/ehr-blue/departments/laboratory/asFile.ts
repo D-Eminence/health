@@ -15,7 +15,7 @@ const TESTS = new Set(['full blood count', 'fbc', 'full blood count with differe
   'creatinine', 'serum creatinine', 'eucr', 'e/u/cr', 'liver function test', 'liver function tests', 'lft', 'lipid profile', 'fasting lipid profile', 'uric acid', 'serum uric acid',
   'widal test', 'widal', 'thick film for malaria', 'blood film for malaria parasites', 'urine microscopy', 'urine culture', 'stool microscopy', 'sodium', 'potassium', 'chloride', 'bicarbonate', 'calcium',
   'alt', 'ast', 'alp', 'ggt', 'albumin', 'total protein', 'bilirubin', 'total bilirubin', 'direct bilirubin', 'indirect bilirubin', 'cholesterol', 'total cholesterol', 'hdl', 'ldl', 'triglycerides',
-  'neutrophils', 'lymphocytes', 'mcv', 'red cell count', 'crp', 'blood group', 'blood group and rhesus'])
+  'neutrophils', 'lymphocytes', 'mcv', 'red cell count', 'crp', 'blood group', 'blood group and rhesus', 'blood group & rhesus', 'fbc with differential', 'blood film for malaria parasite'])
 /** What stands beside a test's name and is none itself: "Blood sugar (random)", "Urinalysis, routine". */
 const KINDS = new Set(['random', 'fasting', 'rdt', 'film', 'routine', 'total', 'direct', 'indirect'])
 
@@ -23,7 +23,12 @@ const KINDS = new Set(['random', 'fasting', 'rdt', 'film', 'routine', 'total', '
 const PRIVATE_WORDS = /\b(?:hiv\w*|h\.i\.v|aids|rv[sdt]\w*|r\.v\.?[sdt]|vct|hts|retro(?:[- ]?vir\w*|[- ]screen\w*)?|cd ?4\w*|viral load|arvs?|haart|sero[- ]?(?:positiv|negativ|reactiv|conver)\w*|hep(?:atitis)?[- ]?[abcde]?|hb[sec](?:[- ]?a[gb]\w*)?|hbv|hcv|australia antigen|syphil\w*|kahn|vdrl|rpr|tpha|treponem\w*|gonorr\w*|gonococ\w*|gc|neisseria|\w*diplococc\w*|clue cells?|gardnerella|ureaplasma\w*|mycoplasma\w*|flagellat\w*|tv|hvs|\w*vagin\w*|urethr\w*|\w*cervi\w*|chlamyd\w*|trichomon\w*|herpes|hsv\w*|hpv|st[di]s?|preg\w*|gravid\w*|gravindex|cyesis|gestation\w*|(?:fo?etal|fo?etus)|\w*hcg|upt|genotyp\w*|electrophor\w*|sickl\w*|haemoglobinopath\w*|hemoglobinopath\w*|(?:hb|hgb|haemoglobin|hemoglobin)[\s:=-]*(?:a[- /]?a|a[- /]?s|a[- /]?c|s[- /]?s|s[- /]?c|c[- /]?c|[sfc])|psa|cea|afp|ca[- ]?(?:125|15-?3|19-?9)|cancer\w*|carcinom\w*|tumou?rs?|neoplas\w*|lymphom\w*|myelom\w*|metasta\w*|\w*blasts?|malignan\w*|leuk(?:a?e|o)mi\w*|tb|mtb\w*|genexpert|tubercul\w*|afb|spermato\w*|sperms?|semen|paternity|dna|carriers?|traits?)\b/i
 /** A genotype typed alone on its line, or with a word in brackets after it; in capitals anywhere, as after a blood group ("O positive, AS"). */
 const GENOTYPE_ALONE = /^[^\S\n]*(?:a[- /]?a|a[- /]?s|a[- /]?c|s[- /]?s|s[- /]?c|c[- /]?c)[^\S\n]*(?:$|[(,;:.])/im
-const GENOTYPE = /\b(?:A[-/ ]?[ASC]|S[-/ ]?[SC]|C[-/ ]?C)\b/
+const GENOTYPE = /\b(?:A[-/]?[ASC]|S[-/]?[SC]|C[-/]?C)\b/
+/**
+ * The same with something between its letters ("O positive, A S", "A - S"): only where nothing goes on after it, and not after an S, an I
+ * or an R alone, so "Bottle A S. aureus", "A S T 45" and a row of "S S R S" stay what they are.
+ */
+const GENOTYPE_APART = /(?:^|[^SIR\s]|[\p{L}\p{N}][SIR])[^\S\n]*\b(?:A[^\S\n]*[-‐–/.]?[^\S\n]*[ASC]|S[^\S\n]*[-‐–/.]?[^\S\n]*[SC]|C[^\S\n]*[-‐–/.]?[^\S\n]*C)[^\S\n]*(?:$|[,;()]|\.[^\S\n]*$)/mu
 /** The words of everyday results, units and ranges. A word that isn't here keeps the result on paper too: no list has every spelling. */
 const WORDS = new Set([...TESTS, `
   above absent absolute and at below between both by few for found from high in is less level low many moderate more neg negative nil no none normal not numerous occasional of
@@ -64,7 +69,7 @@ const MEASURED = new RegExp([String.raw`\bhb\b[\s:=]*\d{1,3}(?:\.\d+)?(?!\d|\.\d
  */
 function saysPrivate(line: SlipLine, surely = false): boolean {
   const text = `${/^\s*hb\s*$/i.test(line.test) && !/\d/.test(line.value) ? 'hb ' : ''}${textOf(line)}`.replace(NAMED, ' ')
-  return PRIVATE_WORDS.test(text) || [GENOTYPE_ALONE, GENOTYPE].some(genotype => genotype.test(line.value.normalize('NFKC').replace(ANY_SALMONELLA, ' '))) || UNNAMED.test(surely ? text.replace(MEASURED, ' x ') : text)
+  return PRIVATE_WORDS.test(text) || [GENOTYPE_ALONE, GENOTYPE, GENOTYPE_APART].some(genotype => genotype.test(line.value.normalize('NFKC').replace(ANY_SALMONELLA, ' '))) || UNNAMED.test(surely ? text.replace(MEASURED, ' x ') : text)
 }
 /** "7.1g/dL", "No malaria parasites seen": nothing private in it, and every word on the list. A number alone has none. */
 function everydayWords(line: SlipLine): boolean {

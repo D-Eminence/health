@@ -176,17 +176,22 @@ export function triedWords({ tries, lastTry }: LabCall, now = Date.now()): strin
   return `${[tries === 1 ? 'Tried once' : `Tried ${tries} times`, last].filter(Boolean).join(', ')}.`
 }
 
-/** Whether the server says who hears the value. A word not known here says nothing. */
-export const saysWhoHears = ({ valueFor }: LabCall) => valueFor === 'them' || valueFor === 'in_person' || valueFor === 'doctor'
+const testOf = (call: LabCall, request: WalkInRequest | null) => request?.tests.find(({ workItemId }) => workItemId === call.workItemId)
+/** Who hears the value, as the server says it of the call, or of the test in its request. A word not known here says nothing. */
+const serversWord = (call: LabCall, request: WalkInRequest | null): ValueFor | null =>
+  [call, testOf(call, request)].map(of => of?.valueFor).find(word => word === 'them' || word === 'in_person' || word === 'doctor') ?? null
 /**
  * Who hears the value, by the server's word. Until it has one: under 18 the doctor alone, where the test is known to be private by
- * its name, by the server's `sensitive`, or by what the result says (`told`, once it was read).
+ * its name, by what the server says of the test, or by what the result says (`told`, once it was read).
  */
 export function valueFor(call: LabCall, request: WalkInRequest | null, told: boolean): ValueFor {
-  if (saysWhoHears(call)) return call.valueFor!
-  if (request && isChild(request) && (call.sensitive || told || surelyPrivate(call.testName))) return 'doctor'
+  const word = serversWord(call, request), test = testOf(call, request)
+  if (word) return word
+  if (request && isChild(request) && (call.sensitive || test?.sensitive || test?.private || told || surelyPrivate(call.testName))) return 'doctor'
   return call.sensitive ? 'in_person' : 'them'
 }
+/** Under 18, without the server's word: who hears the value isn't known before the result is read. */
+export const isWatched = (call: LabCall, request: WalkInRequest | null) => serversWord(call, request) === null && request !== null && isChild(request)
 /** What the adult with a child hears then, or the child alone: that it is urgent and where to go, not which test it is, and not that anything is kept from them. */
 export const toHospital = (adult: boolean, name: string) => [
   adult ? `One of these tests needs a doctor now. Please take ${name} to the nearest hospital emergency department now.`

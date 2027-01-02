@@ -1,8 +1,8 @@
 import { Segmented } from '../../../kasuwa/interactive'
 import { Alert, Button, Field, Input } from '../../../kasuwa/ui'
 import type { AgeUnit } from '../../../staff/labWalkIns'
-import { privateKind, TO_THE_LEAD } from './asFile'
-import { isAlone, tooYoung, tooYoungFor, type Box, type Draft, type Problems, type YesNo } from './walkInForm'
+import { TO_THE_LEAD } from './asFile'
+import { isAlone, notToThem, tooYoung, tooYoungFor, toTheDoctor, type Box, type Draft, type Problems, type YesNo } from './walkInForm'
 
 /*
  * The boxes of a request that say who it is for and what they agreed to: filled in when it is made (NewRequest) and when its details
@@ -87,12 +87,12 @@ export function PatientFields({ form, child, ageHint }: { readonly form: Form; r
   </div>
 }
 
-/** Under 18 a result of the private kind isn't given out here: they hear it before they agree and pay, not afterwards. Not of a test that isn't taken at this age at all. */
+/** What is said before they agree and pay, not afterwards. */
 function NotToThem({ draft }: { readonly draft: Draft }) {
-  const not = tooYoung(draft), tests = draft.tests.filter(test => (test.private || privateKind(test.name)) && !not.includes(test)), one = tests.length === 1
+  const tests = notToThem(draft), one = tests.length === 1
   if (tests.length === 0) return null
   return <Alert intent="warning" title={tests.map(({ name }) => name).join(', ')}>
-    {draft.paper === 'yes' && draft.tellDoctor !== 'no' ? `Say this first: “${one ? 'This result goes to the doctor who asked for it' : 'These results go to the doctor who asked for them'}, not to you.”` : TO_THE_LEAD}</Alert>
+    {toTheDoctor(draft) ? `Say this first: “${one ? 'This result goes to the doctor who asked for it' : 'These results go to the doctor who asked for them'}, not to you.”` : TO_THE_LEAD}</Alert>
 }
 
 /**

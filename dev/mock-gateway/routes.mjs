@@ -1375,7 +1375,7 @@ function labCall(work) {
     since: result?.revisions.at(-1).enteredAt ?? null, dueAt: call.dueAt, lateAt: call.lateAt, late: call.lateAt !== null && Date.parse(call.lateAt) < Date.now(), name: details.name,
     resultId: call.about === 'new_sample' ? null : result?.id ?? null, resultVersion: call.about === 'new_sample' ? null : result?.currentVersion ?? null,
     people: [details.guardian ? { person: 'guardian', name: details.guardian.name, phone: details.guardian.phone } : details.phone ? { person: 'patient', name: details.name, phone: details.phone } : null,
-      request.outside?.prescriberPhone ? { person: 'outside_doctor', name: request.outside.prescriberName, phone: request.outside.prescriberPhone } : null,
+      request.outside?.prescriberPhone && details.tellDoctor !== false ? { person: 'outside_doctor', name: request.outside.prescriberName, phone: request.outside.prescriberPhone } : null,
       details.secondContact ? { person: 'second_contact', name: details.secondContact.name, phone: details.secondContact.phone } : null].filter(Boolean),
     say: LAB_CALL_SAYS[state === 'check_first' || (call.about === 'critical' && work.walkIn.swap) ? 'warning' : call.about], tries: call.tries ?? 0, lastTry: call.lastTry ?? null, carriedOnBy: call.carriedOnBy ?? null }
 }
@@ -1733,6 +1733,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
       }
       if (warning && open.length && body.testRepeated !== true) return pocProblem(422, 'REPEAT_THE_TEST', 'Repeat the test first.')
       if (!handedOn && !warning && calls.some(call => call.state && call.state !== 'needed')) return about(409, 'RESULT_NOT_RELEASED', works)
+      if (body.person === 'outside_doctor' && made.details.tellDoctor === false) return pocProblem(409, 'DOCTOR_NOT_AGREED', 'Not the doctor.')
       if (body.reached && body.about === 'critical' && calls[0].valueFor === 'them' && !(body.valueSaid && body.readBack)) return pocProblem(422, 'READ_BACK_NEEDED', 'Say the result.')
       if (body.valueSaid && calls[0].valueFor === 'doctor' && (body.person === 'patient' || body.person === 'guardian')) return pocProblem(422, 'VALUE_NOT_FOR_THEM', 'Not to them.')
       if (body.valueSaid && calls[0].valueFor === 'in_person' && body.how !== 'in_person') return pocProblem(422, 'VALUE_NOT_BY_PHONE', 'Not by phone.')

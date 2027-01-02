@@ -287,6 +287,21 @@ describe('a result that isn’t given out under 18', () => {
     expect(screen.getByText(LEAD)).toBeTruthy()
   })
 
+  it('has them agree again when something else is said first', async () => {
+    const agreed = (word: string) => (within(screen.getByRole('radiogroup', { name: AGREE })).getByRole('radio', { name: word }) as HTMLElement).getAttribute('aria-checked')
+    await toPatient(['HIV screening'], 'Yes')
+    child(); answer(AGREE, 'Yes'); answer('May we tell Dr Example about the result?', 'Yes')
+    expect(agreed('Yes')).toBe('true')
+    answer('May we tell Dr Example about the result?', 'No')
+    expect(screen.getByText(LEAD)).toBeTruthy(); expect(agreed('Yes')).toBe('false')
+    answer(AGREE, 'Yes'); answer('May we tell Dr Example about the result?', 'Yes')
+    expect(screen.getByText(ONE)).toBeTruthy(); expect(agreed('Yes')).toBe('false')
+    // Nothing is said first about an everyday test, and it stays agreed.
+    cleanup(); await toPatient(['Full blood count'], 'Yes')
+    child(); answer(AGREE, 'Yes'); answer('May we tell Dr Example about the result?', 'No')
+    expect(agreed('Yes')).toBe('true')
+  })
+
   it('names several, by the laboratory’s own mark too, and says it to a child who came alone', async () => {
     await toPatient(['HIV screening', 'ESR'], 'Yes')
     patient(); type('Age in years', '16'); press('No adult is here')

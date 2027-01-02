@@ -188,10 +188,10 @@ export interface LabPerson {
 /** In whole years: as a walk-in said it, or from the date of birth. Null when neither is known. */
 export const wholeYears = (said: WalkInAge | null | undefined, dateOfBirth: string | null | undefined): number | null =>
   said ? said.unit === 'years' ? said.value : Math.floor(said.value / (said.unit === 'months' ? 12 : 366)) : dateOfBirth ? ageInYears(dateOfBirth) : null
-/** Under 18, or of an age nobody knows with an adult named for them. */
+/** Under 18, or of an age nobody knows with an adult named for them, or with a word why there is none. */
 export function isChild({ details }: WalkInRequest): boolean {
   const years = wholeYears(ageOf(details), details.dateOfBirth)
-  return years === null ? details.guardian != null : !(years >= 18)
+  return years === null ? details.guardian != null || Boolean(details.noAdultReason) : !(years >= 18)
 }
 export const yearsOf = (item: LabWorkItem) => wholeYears(item.walkIn?.age, item.patient?.dateOfBirth)
 /** Whom pregnancy and the last period are asked of. */

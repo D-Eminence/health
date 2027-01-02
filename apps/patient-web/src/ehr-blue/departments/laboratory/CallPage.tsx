@@ -15,14 +15,14 @@ import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useTabReturn } from '../commerce/useTabReturn'
 import { useDeptAccess } from '../parts/access'
 import { surelyPrivate } from './asFile'
-import { callAddress, callGroups, dueWords, inDoubt, mayWarn, repeatFirst, saidWords, saysWhoHears, STEP_WORDS, stepOf, toHospital, triedWords, valueFor, warnableFrom, warnAddress, useEveryMinute, useLabCalls, useLasting, useNow, whoText, withAnswer, type CallGroup } from './calls'
+import { callAddress, callGroups, dueWords, inDoubt, mayWarn, isWatched, repeatFirst, saidWords, STEP_WORDS, stepOf, toHospital, triedWords, valueFor, warnableFrom, warnAddress, useEveryMinute, useLabCalls, useLasting, useNow, whoText, withAnswer, type CallGroup } from './calls'
 import { CallRow } from './CallsCard'
 import { ResultValue, takenMoment } from './labSteps'
 import { revisionText } from './labText'
 import { personBanner } from './LabRequest'
 import { Refused } from './Refused'
 import { ASK_WHO_SETTLES, useSettlesSwaps, WhoseSampleLink } from './MaySwapped'
-import { isChild, sexWord } from './stage'
+import { sexWord } from './stage'
 import { Tick } from './Tick'
 import { WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS, walkInAnswer } from './walkInAnswer'
 import { useWalkInRequest } from './walkInRequest'
@@ -33,12 +33,14 @@ const WORK_LIST = '/provider/laboratory/work'
 /** Somebody a call can go to, or come from. */
 interface Who { readonly key: string; readonly person: CalledPerson; readonly name: string | null; readonly phone: string | null }
 
+/** Nobody agreed that the doctor on the paper is told. */
+const notTheDoctor = (request: WalkInRequest | null) => request?.details.tellDoctor === false
 /**
- * Those the server names, in its order; the patient (or the adult with a child) also without a number, as they may be here,
- * once the request says which of the two; and a hospital that rings back.
+ * Those the server names, in its order, without a doctor who isn't to be told; the patient (or the adult with a child) also without
+ * a number, as they may be here, once the request says which of the two; and a hospital that rings back.
  */
 function peopleOf(call: LabCall, request: WalkInRequest | null): Who[] {
-  const named = call.people.map((of, at) => ({ key: `${of.person}-${at}`, ...of }))
+  const named = call.people.map((of, at) => ({ key: `${of.person}-${at}`, ...of })).filter(({ person }) => person !== 'outside_doctor' || !notTheDoctor(request))
   const guardian = request?.details.guardian ?? null
   return [...named,
     ...(!request || named.some(({ person }) => person === 'patient' || person === 'guardian') ? []
@@ -55,6 +57,7 @@ interface Draft {
   readonly contacting: '' | 'yes' | 'no'
   readonly note: string; readonly at: string
 }
+const NOTHING_READ: ReadonlySet<string> = new Set()
 const UNCHANGED = { times: 0, here: false, apart: [] as readonly Told[] }
 const EMPTY: Draft = { who: '', how: 'phone', came: '', identity: false, said: false, readBack: false, repeated: false, contacting: '', note: '', at: '' }
 type Box = 'who' | 'came' | 'repeated' | 'identity' | 'said' | 'readBack' | 'contacting' | 'note' | 'at'
@@ -112,12 +115,13 @@ interface Sending { readonly said: string; readonly key: string; readonly body: 
 interface Told { readonly id: string; readonly name: string; readonly value: string }
 /**
  * What a call is about. Who is asked for and what is said follow it, so a tick made for one thing says nothing of another.
- * `who` is null until the request is read. `people`: those the server names.
+ * `who`, and who `hears` the value, are null until the request is read. `people`: those the server names.
  */
 interface Stands { readonly about: string; readonly tests: readonly Told[]; readonly people: readonly string[]; readonly who: string | null; readonly swap: boolean; readonly hears: string | null }
 const isOther = (was: Stands, now: Stands) => was.about !== now.about || now.tests.some(test => !was.tests.some(({ id, value }) => id === test.id && value === test.value))
   || was.people.some(person => !now.people.includes(person))
-  || (was.who !== null && now.who !== null && was.who !== now.who) || was.swap !== now.swap || was.hears !== now.hears
+  || was.swap !== now.swap
+  || (was.who !== null && now.who !== null && (was.who !== now.who || was.hears !== now.hears))
 const valueOf = ({ resultId, resultVersion }: LabCall) => `${resultId}:${resultVersion}`
 /** One thing to tell about one test: a newer result is another. */
 const tellOf = (call: LabCall) => JSON.stringify([call.about, call.workItemId, valueOf(call)])
@@ -126,6 +130,7 @@ const pressed = ({ first, calls }: CallGroup) => JSON.stringify([first.state, in
 const ONE_CLOSED = 'One of these tests needs no call any more. Look at what is left, then save again.'
 const NOT_NEEDED = 'This call isn’t needed any more. There is more about this patient below.'
 const WHO_FIRST = 'Who is speaking can’t be checked until the request is loaded. Save it then.'
+const KEPT_NOT_SAVED = 'This can’t be saved here yet without the result. Still don’t say it. Write down that you called, and tell whoever leads the laboratory.'
 const SAY_FIRST = 'The result isn’t shown yet. Say it first, then save.'
 
 /** One call (laboratory/calls/:work item/:what it is about), or the warning before a check (…/warn). */
@@ -165,6 +170,8 @@ function OneCall({ facilityId, workItemId, about, early }: {
   const [values, setValues] = useState<ReadonlySet<string>>(new Set())
   /** The results under 18 that turned out to be private once they were read (valueOf). */
   const [told, setTold] = useState<ReadonlySet<string>>(new Set())
+  /** The results the server refused to be said to them (valueOf): kept from them while the page is open, whatever else is read. */
+  const [notForThem, setNotForThem] = useState<ReadonlySet<string>>(new Set())
   /** How often what there is to tell changed while the page was open; whether that was about what stands `here`; and the tests that have a call of their own since. */
   const [changed, setChanged] = useState<{ readonly times: number; readonly here: boolean; readonly apart: readonly Told[] }>(UNCHANGED)
   /** The tests of this call that need none any more: a colleague was first. */
@@ -193,12 +200,17 @@ function OneCall({ facilityId, workItemId, about, early }: {
   const settles = useSettlesSwaps()
   const people = first ? peopleOf(first, shows.request) : []
   const who = people.find(({ key }) => key === draft.who)
-  const each = group?.calls.map(of => valueFor(of, shows.request, told.has(valueOf(of)))) ?? []
-  // Several tests are one call: what is kept of one of them is kept of all.
-  const hears = each.find(of => of === 'doctor') ?? each[0] ?? 'them'
+  /** Several tests are one call: what is kept of one of them is kept of all. `read`: what results say that are on the page. */
+  const heardBy = (read: ReadonlySet<string>): ValueFor => {
+    const each = group?.calls.map(of => notForThem.has(valueOf(of)) ? 'doctor' : valueFor(of, shows.request, read.has(valueOf(of)))) ?? []
+    return each.find(of => of === 'doctor') ?? each[0] ?? 'them'
+  }
+  const hears = heardBy(told)
   const call = callOf(draft, who, { hears, critical: first?.about === 'critical', swap })
+  /** Who hears it isn't known before the result is read. */
+  const unread = group?.calls.some(of => isWatched(of, shows.request) && !values.has(valueOf(of))) === true
   /** They hear that it is urgent and where to go, and no more. Before the check, or with somebody else's sample, the server's words say just that. */
-  const urgent = call.kept && !warn && first?.about === 'critical' && who?.person !== 'hospital_doctor'
+  const urgent = (call.kept || unread) && !warn && first?.about === 'critical' && who !== undefined && !isDoctor(who.person)
   const warnFrom = first?.about === 'critical' && !first.warned && !mayWarn(first, now) && (step === 'check' || step === 'settle') ? warnableFrom(first) : null
   const due = first && dueWords(first, now), tried = first && triedWords(first, now)
   const age = details && ageOf(details)
@@ -207,7 +219,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
 
   const shown = group !== null && callable
   const stands: Stands | null = first ? { about: first.about, tests: group!.calls.map(call => ({ id: call.workItemId, name: call.testName, value: valueOf(call) })),
-    people: first.people.map(({ person, name }) => JSON.stringify([person, name])), who: details && JSON.stringify([first.name, born, details.guardian?.name ?? null]), swap: inDoubt(first), hears: saysWhoHears(first) ? first.valueFor! : null } : null
+    people: first.people.map(({ person, name }) => JSON.stringify([person, name])), who: details && JSON.stringify([first.name, born, details.guardian?.name ?? null, notTheDoctor(shows.request)]), swap: inDoubt(first), hears: details && heardBy(NOTHING_READ) } : null
   const standing = stands && JSON.stringify(stands), begun = draft.who !== '' || draft.repeated
   const before = useRef<Stands | null>(null)
   /** The tests with a call, whatever it is about. */
@@ -291,6 +303,9 @@ function OneCall({ facilityId, workItemId, about, early }: {
     if (result.code === 'TIME_NOT_ALLOWED') { goTo({ box: 'at', text: result.error }); return }
     // The page says so itself, and turns into the warning, or says what comes first: by the server's word until the list is read again.
     if (result.code === 'SWAP_OPEN') read.replace({ items: items.current.map(of => group.calls.some(mine => tellOf(mine) === tellOf(of)) ? { ...of, swapOpen: true } : of) })
+    else if (result.code === 'VALUE_NOT_FOR_THEM') { setNotForThem(current => new Set([...current, ...group.calls.map(valueOf)])); read.reload(); request.reload() }
+    // The page keeps it from them by its own reading, and the server wants it said: it isn't said for that.
+    else if (result.code === 'READ_BACK_NEEDED' && !sending.body.valueSaid) no(KEPT_NOT_SAVED)
     else if (result.code === 'WARNING_TOO_EARLY') no([group.first.state === 'release_first' ? 'It is too early for a warning.' : result.error, result.allowedAt ? `A warning is possible from ${formatTimeOrDateTime(result.allowedAt)}.` : ''].filter(Boolean).join(' '))
     else no(result.code === 'CALL_NOT_OPEN' && group.calls.length > 1 ? ONE_CLOSED : result.error)
     // There is a newer result, or a colleague was there first: what is true now is read.
@@ -381,7 +396,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
             {call.quiet ? <p className="m-0 text-[15px] font-medium text-danger-ink">{call.kept ? who.person === 'hospital_doctor' ? 'You may name the test. Don’t say the value.' : 'Don’t say the test or the result.'
               : hears === 'in_person' && draft.how !== 'in_person' ? 'Don’t say the test or the result by phone.' : 'Don’t say the value.'}</p>
               : first.about === 'critical' ? <>
-                {group.calls.map(of => <CallValue key={valueOf(of)} facilityId={facilityId} call={of} watched={!saysWhoHears(of) && shows.request !== null && isChild(shows.request)}
+                {group.calls.map(of => <CallValue key={valueOf(of)} facilityId={facilityId} call={of} watched={isWatched(of, shows.request)}
                   onPrivate={value => setTold(current => new Set([...current, value]))} onShown={(value, there) => setValues(current => new Set([...current, value].filter(of => there || of !== value)))} />)}
                 {loaded ? <>{tick('said', 'Said the result')}{tick('readBack', 'They read it back')}</> : null}
               </> : null}
