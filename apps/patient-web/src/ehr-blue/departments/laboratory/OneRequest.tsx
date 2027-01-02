@@ -12,7 +12,7 @@ import { useEveryMinute, useLasting } from './calls'
 import { CancelTests } from './CancelTests'
 import { MaySwapped } from './MaySwapped'
 import { Said } from './GiveResult'
-import { needsDoctor, whyNotHere } from './handOver'
+import { isChild, needsDoctor, whyNotHere } from './handOver'
 import { HandOvers } from './HandOvers'
 import { requestBanner } from './LabRequest'
 import { Owing } from './Owing'
@@ -36,7 +36,7 @@ function standing(request: WalkInRequest, test: WalkInRequestTest): { readonly t
   // A hand-over doesn't say which result it was: one that was corrected may not have been given to anybody yet.
   const gone = test.resultVersion === 1 && request.handOvers?.some(of => of.workItemIds?.includes(test.workItemId) && !of.wrongAddress)
   const critical = needsDoctor(test)
-  return { text: [critical ? CRITICAL_ON_PAPER : '', gone ? 'Given out before.' : critical ? '' : 'Ready to give out.'].filter(Boolean).join(' '), to: `/provider/laboratory/results/${encodeURIComponent(test.workItemId)}`, go: 'Give the result' }
+  return { text: [critical ? CRITICAL_ON_PAPER : '', gone ? 'Given out before.' : critical ? '' : isChild(request) ? 'Under 18: open it to see whether it can be given out here.' : 'Ready to give out.'].filter(Boolean).join(' '), to: `/provider/laboratory/results/${encodeURIComponent(test.workItemId)}`, go: 'Give the result' }
 }
 
 /**

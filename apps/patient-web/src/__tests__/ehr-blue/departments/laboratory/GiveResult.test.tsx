@@ -1659,9 +1659,19 @@ describe('for somebody under 18', () => {
     nothingToPress()
   })
 
-  it('a word this page doesn’t know doesn’t keep an everyday result from them', async () => {
-    has('Malaria parasite test', { of: { resultType: 'text', numericValue: null, textValue: 'Gamets seen', unit: null } }); await open()
+  const typed = (textValue: string): Partial<LabResultRevision> => ({ resultType: 'text', numericValue: null, textValue, unit: null })
+  it.each([
+    ['Malaria parasite test', 'Gamets seen'], ['FBC', 'MCV 82 fl, MCH 28 pg, normocytic normochromic'], ['FBC', 'Hb 11.2. No abnormal cells seen'],
+    ['FBC', 'Hb 11.2 (normal)'], ['FBC', 'Hb: normal'], ['HB', '11.2'],
+  ])('its own words, and ones this page doesn’t know, don’t keep an everyday result from them: %s, %s', async (testName, value) => {
+    has(testName, { of: typed(value) }); await open()
     expect(screen.getByText(ORDINARY)).toBeTruthy()
+  })
+
+  it.each([['HB', 'Positive'], ['FBC', 'HB: 1+ positive'], ['Urinalysis', 'PT positive'], ['FBC', 'HB: 12+ positive'], ['Haemoglobin', 'AS (one parent)'], ['Haemoglobin', 'Carrier'], ['Urinalysis', 'Trichomonas vaginalis seen']])('but what may be hepatitis, a pregnancy or a genotype does: %s, %s', async (testName, value) => {
+    has(testName, { of: typed(value) }); await show()
+    expect(await held()).toContain(LEAD)
+    nothingToPress()
   })
 
   it('isn’t sent to a doctor who isn’t to be told', async () => {
@@ -1669,20 +1679,47 @@ describe('for somebody under 18', () => {
     expect(await held()).toContain(LEAD)
   })
 
-  it('one that needs a doctor now is handed over at once, whatever the test', async () => {
+  it('one that needs a doctor now is handed over at once where the page only doesn’t know the test', async () => {
     has('A test nobody put on the list', { test: { giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } } }); await open()
     expect(screen.getByText(/^Needs a doctor now: on paper, and call the patient\./)).toBeTruthy()
     expect(screen.getByRole('button', { name: PAPER })).toBeTruthy()
     // Marked on the result alone.
     cleanup(); has('A test nobody put on the list', { of: { abnormalFlag: 'critical_candidate' } }); await open()
     expect(screen.getByRole('button', { name: PAPER })).toBeTruthy()
+    // Or only by the call there is to make.
+    cleanup(); has('A test nobody put on the list'); await open({ walkIn: { ...row, call: { about: 'critical', state: 'needed' } } })
+    expect(screen.getByRole('button', { name: PAPER })).toBeTruthy()
   })
 
-  it('says where it goes also where the server says only that it isn’t for this age; any other reason stays as it is', async () => {
-    has('VDRL', { doctor: true, test: { giveOut: { paper: 'NOT_FOR_AGE', file: 'NOT_FOR_AGE' } } }); await show()
+  it.each<[string, string, Partial<LabResultRevision>, Partial<WalkInRequestTest>]>([
+    ['by its name', 'HIV 1 and 2', {}, {}], ['by its result', 'Haemoglobin', typed('HBsAg: reactive'), {}], ['by the server', 'Haemoglobin', {}, { sensitive: true }],
+  ])('one known to be private isn’t, %s: the call about it is what can’t wait', async (_what, testName, of, test) => {
+    has(testName, { doctor: true, of, test: { ...test, giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } } })
+    await show({ walkIn: { ...row, call: { about: 'critical', state: 'needed' } } })
     expect(await held()).toContain(DOCTOR)
+    nothingToPress()
+    expect(screen.getByRole('link', { name: 'Call' }).getAttribute('href')).toBe('/provider/laboratory/calls/work-item-1/critical')
+    // Without a call on the list it is said all the same, and leads nowhere.
+    cleanup(); await show()
+    await held()
+    expect([screen.queryByText(/^Critical/) !== null, screen.queryByRole('link', { name: 'Call' })]).toEqual([true, null])
+  })
+
+  it('nothing is called about one that isn’t urgent', async () => {
+    has('VDRL'); await show(); await held()
+    expect(screen.queryByText(/^Critical/)).toBeNull()
+  })
+
+  it('the server’s own reasons stay as they are', async () => {
+    has('VDRL', { doctor: true, test: { giveOut: { paper: 'NOT_FOR_AGE', file: 'NOT_FOR_AGE' } } }); await show()
+    expect((await screen.findByText('Don’t give this out now')).closest('[data-intent]')!.textContent).toContain('Not for somebody under 18. Ask the clinical lead.')
     cleanup(); has('VDRL', { doctor: true, test: { giveOut: { paper: 'CHECK_AGAIN', file: 'CHECK_AGAIN' } } }); await show()
     expect((await screen.findByText('Don’t give this out now')).closest('[data-intent]')!.textContent).toContain('Sex or age changed. Save, check and release it again.')
+  })
+
+  it('of no known age with an adult named for them counts as under 18', async () => {
+    has('VDRL', { details: { ...CHILD, age: null } }); await show()
+    expect(await held()).toContain(LEAD)
   })
 
   it('from 18, or of no known age, it goes on paper to the patient as before', async () => {
@@ -1694,10 +1731,13 @@ describe('for somebody under 18', () => {
     }
   })
 
-  it('isn’t offered for the same paper as an everyday one', async () => {
-    const others = [ready('work-item-2', { testName: 'VDRL' }), ready('work-item-3', { testName: 'Malaria parasite test' })]
+  // What another result says only its own page shows, so an everyday one may be private too.
+  it('no other result goes on the same paper', async () => {
+    const others = [ready('work-item-2', { testName: 'VDRL' }), ready('work-item-3', { testName: 'Malaria parasite test' })], openEach = 'For the other results, open each one.'
     has('Haemoglobin'); change({ tests: [...atServer.tests, ...others] }); await open(); await press(PAPER)
-    expect([within(sheet()).queryByRole('checkbox', { name: 'VDRL' }), within(sheet()).queryByRole('checkbox', { name: 'Malaria parasite test' }) !== null]).toEqual([null, true])
+    expect([within(sheet()).queryByRole('checkbox', { name: 'VDRL' }), within(sheet()).queryByRole('checkbox', { name: 'Malaria parasite test' }), within(sheet()).queryByText(openEach) !== null]).toEqual([null, null, true])
+    cleanup(); has('Haemoglobin'); await open(); await press(PAPER)
+    expect(within(sheet()).queryByText(openEach)).toBeNull()
     cleanup(); has('Haemoglobin', { details: { age: { value: 18, unit: 'years' } } }); change({ tests: [...atServer.tests, ...others] }); await open(); await press(PAPER)
     expect(within(sheet()).getByRole('checkbox', { name: 'VDRL' })).toBeTruthy()
   })

@@ -376,11 +376,12 @@ describe('one request', () => {
     expect(standings()[0]).toContain('Ready to give out.')
   })
 
-  it('under 18 calls only an everyday result ready, and says where any other goes', async () => {
+  it('under 18 calls no result ready, and says where one of the private kind goes', async () => {
     const VDRL = walkInTest('w-7', { testName: 'VDRL', sample, resultId: 'result-7', resultVersion: 1, sensitive: true, giveOut: { paper: null, file: 'PAPER_ONLY' } })
     request([READY, VDRL]); change({ details: { ...atServer.details, dateOfBirth: null, age: { value: 15, unit: 'years' } } })
     const view = await openRequest()
-    expect(standings()).toEqual([expect.stringContaining('Ready to give out.'), expect.stringContaining('Not given out here for somebody under 18. Ask the clinical lead.')])
+    expect(standings()).toEqual([expect.stringContaining('Under 18: open it to see whether it can be given out here.'), expect.stringContaining('Not given out here for somebody under 18. Ask the clinical lead.')])
+    expect(standings()[0]).toContain('Give the result')
     expect(standings()[1]).not.toContain('Give the result')
     view.unmount()
     change({ request: { ...atServer.request, outside: { prescriberName: 'Dr Example', facilityName: 'Example Clinic', prescriberPhone: null, writtenOn: '2026-12-30', paperReference: null } } })

@@ -52,6 +52,11 @@ const NOT_SHARED: Readonly<Record<Exclude<ShareOutcome, 'shared' | 'saved'>, str
 export const Said = ({ children }: { readonly children: string }) => <div role="status" className={children ? undefined : 'sr-only'}>{children
   ? <p className="m-0 text-[14px] font-medium text-ink">{children}</p> : null}</div>
 
+/** Who is to be called about the result, and the way there. */
+export const CallNote = ({ row, workItemId, permissions }: { readonly row: Pick<WalkInRow, 'call' | 'swap'>; readonly workItemId: string; readonly permissions: readonly string[] }) => row.call
+  ? <Alert size="sm" live={false} intent={row.call.about === 'critical' ? 'error' : 'warning'}
+    action={callNext(row, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId, about: row.call.about })}>{callWord(row)}</Button> : undefined}>{callText(row.call)}</Alert> : null
+
 /** What is asked of somebody says nothing of somebody else, nor of the same one on the phone. */
 const NOT_ASKED: Partial<Draft> = { checked: new Set(), talked: false, readBack: false }
 const CHANGED = 'This was changed a moment ago. Check it all again.'
@@ -319,8 +324,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
   return <Card>
     <CardHeader as="h2" title="Give the result" description="Health ID writes down who takes it. It sends nothing itself." />
     <div className="flex flex-col gap-4 p-5">
-      {row.call ? <Alert size="sm" live={false} intent={row.call.about === 'critical' ? 'error' : 'warning'}
-        action={callNext(row, permissions) ? <Button size="sm" icon={Phone} to={callAddress({ workItemId: test.workItemId, about: row.call.about })}>{callWord(row)}</Button> : undefined}>{callText(row.call)}</Alert> : null}
+      <CallNote row={row} workItemId={test.workItemId} permissions={permissions} />
       <Owing facilityId={facilityId} request={request} permissions={permissions} onPaid={onReread} />
       <div className="flex flex-col items-start gap-2">
         <div className="flex flex-wrap gap-2">
@@ -366,7 +370,7 @@ export function GiveResult({ facilityId, laboratory, row, request, test, permiss
         </>)}
         {asked.others.length > 0 ? part('Other results for the same paper', asked.others.map(other => <Tick key={other.workItemId} id={`${id}-also-${other.workItemId}`} on={draft.also.has(other.workItemId)}
           onTick={on => { const also = new Set(draft.also); if (on) also.add(other.workItemId); else also.delete(other.workItemId); set({ also }) }}>{other.testName}</Tick>)) : null}
-        {asked.openEach && asked.collector ? <p className="m-0 text-[15px] text-ink">For the other results, open each one: not all may go to {asked.collector.name}.</p> : null}
+        {asked.openEach ? <p className="m-0 text-[15px] text-ink">For the other results, open each one{asked.collector ? `: not all may go to ${asked.collector.name}` : ''}.</p> : null}
         {asked.talk ? <div className="flex flex-col gap-2">
           {lacking('talk')}
           <Tick id={`${id}-talk`} on={draft.talked} describedBy={wrong('talk')} onTick={talked => set({ talked })}>We talked in private</Tick>

@@ -21,7 +21,7 @@ import { ResultSlip, usePrint, type SlipLine } from './labPrint'
 import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
 import { useEveryMinute, useLasting } from './calls'
 import { TO_THE_DOCTOR, TO_THE_LEAD } from './asFile'
-import { NOT_NOW, whyNotHere } from './handOver'
+import { isUrgent, NOT_NOW, whyNotHere } from './handOver'
 import { WhoseSampleLink } from './MaySwapped'
 import { HandOvers } from './HandOvers'
 import { leftText, useTries } from './handOverTries'
@@ -30,7 +30,7 @@ import { OlderItem, useOlderItem } from './olderItem'
 import { findAll, FindRequest, RequestLink } from './RequestLinks'
 import { useWalkInRequest } from './walkInRequest'
 import { MAY_BE_SWAPPED } from './walkInRow'
-import { GiveResult, Said } from './GiveResult'
+import { CallNote, GiveResult, Said } from './GiveResult'
 import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf, walkInOf, withdrawnItem } from './stage'
 
 const RESULTS_HREF = '/provider/laboratory/results'
@@ -164,6 +164,9 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   const test = request.data?.tests.find(({ workItemId }) => workItemId === item.id) ?? null
   const held = !walkIn ? '' : !request.data ? heldBack(walkIn) : !test ? NOT_NOW
     : SAID_BY_THE_RESULT.has(test.giveOut?.paper ?? '') && (correcting.length > 0 || released.length === 0) ? '' : whyNotHere(request.data, test, shown.lines, walkIn.call?.about === 'critical') ?? ''
+  const notHere = held === TO_THE_DOCTOR || held === TO_THE_LEAD
+  // The call about it can't wait for that.
+  const toCall = walkIn && notHere && test && (walkIn.call || isUrgent(test, shown.lines, false)) ? { call: walkIn.call ?? { about: 'critical' as const, state: 'needed' as const }, swap: walkIn.swap } : null
   const given = walkIn && shown.givable && !held && gives && request.data && test ? { walkIn, request: request.data, test } : null
   const withdrawn = record.executions.filter(execution => execution.result && isWithdrawn(execution.result))
   const { print, start, notPrinted: lost, area } = usePrint()
@@ -231,8 +234,9 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         <div role="status" className="empty:hidden">{checking ? <p className="m-0 text-[14px] text-ink-3">Reading the result again before printing…</p> : null}</div>
         {notGiven ? <Alert intent="warning" title={notGiven.title}>{notGiven.text}</Alert> : null}
         {shown.givable && !walkIn ? lost : null}
-        {held ? <div id="lab-held" tabIndex={-1} className="outline-none"><Alert intent="warning" live={false} title={held === TO_THE_DOCTOR || held === TO_THE_LEAD ? 'Don’t give this out here' : 'Don’t give this out now'}
+        {held ? <div id="lab-held" tabIndex={-1} className="outline-none"><Alert intent="warning" live={false} title={notHere ? 'Don’t give this out here' : 'Don’t give this out now'}
           action={walkIn && (request.data ? request.data.swap : walkIn.swap) ? <WhoseSampleLink requestId={walkIn.requestId} from="Back to the result" /> : undefined}>{held}</Alert></div> : null}
+        {toCall ? <CallNote row={toCall} workItemId={item.id} permissions={walkIn?.call ? permissions : []} /> : null}
         {correcting.length > 0 ? <Alert intent="warning" title="A correction is waiting to be checked">
           {correcting.map(execution => execution.test.name).join(', ')}: the result below is being corrected. Don’t print or give it out until the
           correction is checked and released.</Alert> : null}

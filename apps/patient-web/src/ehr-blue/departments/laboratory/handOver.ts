@@ -1,6 +1,6 @@
 import { formatDate, formatPhone } from '@hid/ui/display'
 import { ageOf, ageText, type HandOver, type HandOverForm, type HandOverInput, type HandOverTo, type PersonCheck, type WalkInRequest, type WalkInRequestTest } from '../../../staff/labWalkIns'
-import { CRITICAL_ON_PAPER, everydayTest, isCritical, privateKind, TO_THE_DOCTOR, TO_THE_LEAD } from './asFile'
+import { CRITICAL_ON_PAPER, everydayTest, isCritical, privateKind, surelyPrivate, TO_THE_DOCTOR, TO_THE_LEAD } from './asFile'
 import type { SlipLine } from './labPrint'
 import { wholeYears } from './stage'
 import { WALK_IN_WORDS } from './walkInAnswer'
@@ -52,17 +52,23 @@ export function whyNot(test: WalkInRequestTest, form: HandOverForm): string | nu
   return code && Object.hasOwn(WHY_NOT, code) ? WHY_NOT[code]! : NOT_NOW
 }
 export const needsDoctor = (test: WalkInRequestTest) => test.giveOut?.file === 'CRITICAL_PAPER_ONLY'
+/** Under 18, or of an age nobody knows with an adult named for them. */
+export function isChild({ details }: WalkInRequest): boolean {
+  const years = wholeYears(ageOf(details), details.dateOfBirth)
+  return years === null ? details.guardian != null : !(years >= 18)
+}
+/** Whether a result needs a doctor now, by the server, its own flag, or the call there is to make (`critical`). */
+export const isUrgent = (test: WalkInRequestTest, lines: readonly SlipLine[], critical: boolean) => needsDoctor(test) || isCritical(lines, critical)
 /**
  * Why a test's result isn't handed over at the counter; null where it may be, on paper. Under 18 nobody gets one of the private kind
- * here: it goes to the doctor who asked for it, unless they said that the doctor isn't to be told. One that needs a doctor now
- * can't wait for that, and is handed over as before. `lines`: the result as it reads, where the page has it.
+ * here: it goes to the doctor who asked for it, unless they said that the doctor isn't to be told. One that needs a doctor now is
+ * handed over all the same where the page only doesn't know the test; where it is known to be private, the call about it is what
+ * can't wait. `lines`: the result as it reads, where the page has it.
  */
 export function whyNotHere(request: WalkInRequest, test: WalkInRequestTest, lines: readonly SlipLine[] = [], critical = false): string | null {
-  const { details, request: { outside } } = request, years = wholeYears(ageOf(details), details.dateOfBirth), why = whyNot(test, 'paper')
-  const child = years !== null && !(years >= 18), urgent = needsDoctor(test) || isCritical(lines, critical)
-  // The server's own word for it says the same, without the doctor.
-  const open = why === null || test.giveOut?.paper === 'NOT_FOR_AGE'
-  if (!open || !child || urgent || !(test.private || test.sensitive || privateKind(test.testName, lines))) return why
+  const { details, request: { outside } } = request, why = whyNot(test, 'paper')
+  if (why !== null || !isChild(request)) return why
+  if (!test.private && !test.sensitive && !(isUrgent(test, lines, critical) ? surelyPrivate : privateKind)(test.testName, lines)) return null
   return outside && details.tellDoctor !== false ? TO_THE_DOCTOR : TO_THE_LEAD
 }
 
@@ -128,7 +134,8 @@ export function askedFor(form: HandOverForm, request: WalkInRequest, test: WalkI
   /** Chosen, or the only one there is. */
   const to = collector ? draft.to : own.to
   // The page shows the value of the open result alone, and one that says something private goes to nobody but the patient.
-  const more = form === 'paper' ? alsoOnPaper(request, test.workItemId) : [], others = to === 'collector' ? [] : more
+  // So is a child's: whether that one may be given out here only its own page can tell.
+  const more = form === 'paper' ? alsoOnPaper(request, test.workItemId) : [], others = to === 'collector' || isChild(request) ? [] : more
   const also = others.filter(other => draft.also.has(other.workItemId))
   // Somebody who isn't here gets it only at the number on the request.
   const away = form === 'file' && draft.here === 'no'

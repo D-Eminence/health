@@ -145,7 +145,8 @@ is refused. The types are in `apps/patient-web/src/staff/labWalkIns.ts`.
   asks (`NOT_ASKED`), and a `yes` on a request that another one named (`USE_WRONG_PERSON`): that one needs a new sample.
 - `POST /api/v1/lab/walk-in-requests/:id/wrong-person` (`lab.walk-in.create` and `lab.result.entered-in-error`) with an `Idempotency-Key` and
   `{ reason, criticalAnswers: [{ workItemId, critical }] }`: the whole request was made for somebody else. It ends each test that is open, takes back each
-  result, and answers `{ ended, withdrawn, linesStay, refundDueKobo, swapQuestion }`. `criticalAnswers` has one answer for each result nobody had
+  result, and answers `{ ended, withdrawn, linesStay, refundDueKobo, swapQuestion }`, and `critical`: those taken back that had been marked as needing a
+  doctor now. `criticalAnswers` has one answer for each result nobody had
   checked; where one is missing it is refused and named (`CRITICAL_ANSWER_NEEDED`). Refused too where a test has ended already (`WORK_ENDED`). With
   `swapQuestion` the page leads to whose sample it is.
 - `GET /api/v1/lab/work-items/:id` opens a test that the work list doesn't go back to.

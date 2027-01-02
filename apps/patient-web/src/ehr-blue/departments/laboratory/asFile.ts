@@ -16,9 +16,9 @@ const TESTS = new Set(['full blood count', 'fbc', 'cbc', 'complete blood count',
   'widal test', 'widal'])
 
 /** What a typed result can say that keeps it on paper, whatever the test is called (the clinical reader's list). */
-const PRIVATE_WORDS = /\b(?:hiv\w*|h\.i\.v|aids|rv[sdt]\w*|retro(?:[- ]?vir\w*|[- ]screen\w*)|cd ?4\w*|viral load|arvs?|haart|sero[- ]?(?:positiv|negativ|reactiv|conver)\w*|hep(?:atitis)?[- ]?[abcde]?|hb[sec](?:[- ]?a[gb]\w*)?|hbv|hcv|syphil\w*|vdrl|rpr|tpha|treponem\w*|gonorr\w*|gonococ\w*|chlamyd\w*|trichomon\w*|vaginalis|herpes|hsv\w*|hpv|st[di]s?|preg\w*|gravid\w*|cyesis|gestation\w*|(?:fo?etal|fo?etus)|hcg|upt|genotyp\w*|electrophor\w*|sickl\w*|(?:hb|haemoglobin|hemoglobin)[- ]?(?:a[- /]?a|a[- /]?s|a[- /]?c|s[- /]?s|s[- /]?c|c[- /]?c|[sfc])|psa|cea|afp|ca[- ]?(?:125|15-?3|19-?9)|cancer\w*|carcinom\w*|tumou?rs?|neoplas\w*|lymphom\w*|myelom\w*|metasta\w*|\w*blasts?|malignan\w*|leuk(?:a?e|o)mi\w*|tb|mtb\w*|genexpert|tubercul\w*|afb|spermato\w*|sperms?|semen|paternity|dna)\b/i
-/** A genotype typed alone, under "Hb" or a blood count. */
-const GENOTYPE_ALONE = /^\s*(?:hb[- ]?)?(?:a[- /]?a|a[- /]?s|a[- /]?c|s[- /]?s|s[- /]?c|c[- /]?c)\s*$/i
+const PRIVATE_WORDS = /\b(?:hiv\w*|h\.i\.v|aids|rv[sdt]\w*|retro(?:[- ]?vir\w*|[- ]screen\w*)|cd ?4\w*|viral load|arvs?|haart|sero[- ]?(?:positiv|negativ|reactiv|conver)\w*|hep(?:atitis)?[- ]?[abcde]?|hb[sec](?:[- ]?a[gb]\w*)?|hbv|hcv|syphil\w*|vdrl|rpr|tpha|treponem\w*|gonorr\w*|gonococ\w*|chlamyd\w*|trichomon\w*|vaginalis|herpes|hsv\w*|hpv|st[di]s?|preg\w*|gravid\w*|cyesis|gestation\w*|(?:fo?etal|fo?etus)|hcg|upt|genotyp\w*|electrophor\w*|sickl\w*|(?:hb|haemoglobin|hemoglobin)[- ]?(?:a[- /]?a|a[- /]?s|a[- /]?c|s[- /]?s|s[- /]?c|c[- /]?c|[sfc])|psa|cea|afp|ca[- ]?(?:125|15-?3|19-?9)|cancer\w*|carcinom\w*|tumou?rs?|neoplas\w*|lymphom\w*|myelom\w*|metasta\w*|\w*blasts?|malignan\w*|leuk(?:a?e|o)mi\w*|tb|mtb\w*|genexpert|tubercul\w*|afb|spermato\w*|sperms?|semen|paternity|dna|carriers?|traits?)\b/i
+/** A genotype typed alone, under "Hb" or a blood count, or with a word in brackets after it. */
+const GENOTYPE_ALONE = /^\s*(?:hb[- ]?)?(?:a[- /]?a|a[- /]?s|a[- /]?c|s[- /]?s|s[- /]?c|c[- /]?c)\s*(?:$|[(,;:])/i
 /** The words of everyday results, units and ranges. A word that isn't here keeps the result on paper too: no list has every spelling. */
 const WORDS = new Set([...TESTS, `
   above absent absolute and at below between both by few for found from high in is less level low many moderate more neg negative nil no none normal not numerous occasional of
@@ -44,14 +44,19 @@ export function everydayTest(test: string): boolean {
 /** "Salmonella typhi O 1:80". An O or an A elsewhere may be a blood group. */
 const SALMONELLA = /\b(?:salmonella |s\. ?)?(?:para)?typhi(?: [abc])?(?:[ -][oh])?\b/g
 const FALCIPARUM = /\bp\. ?falciparum\b/g
-/** A yes or a no to a test that isn't named, or only as "HB" or "PG": hepatitis B and pregnancy are written that way too. */
+/** A yes or a no to a test that isn't named, or only as "HB", "PG" or "PT": hepatitis B and pregnancy are written that way too. */
 const NAMED = /\b(?:malaria(?: parasites?)?(?: rapid)?(?: diagnostic)?|widal) tests?\b/g
-const UNNAMED = /\b(?:hb|pg|tests?)\b[^a-z]*(?:and\b[^a-z]*)?(?:pos|neg|not|nil|no|none|present|absent|detected|seen)/
+const UNNAMED = /\b(?:hb|pg|pt|tests?)\b[^a-z]*(?:and\b[^a-z]*)?(?:pos|neg|not|nil|no|none|present|absent|detected|seen)/
 const textOf = ({ value, unit, range }: SlipLine) => [value, unit, range].filter(Boolean).join(' ; ').normalize('NFKC').toLowerCase()
-/** What is typed says something private, whatever the test is called. */
-function saysPrivate(line: SlipLine): boolean {
-  const text = textOf(line)
-  return PRIVATE_WORDS.test(text) || GENOTYPE_ALONE.test(line.value.normalize('NFKC')) || UNNAMED.test(text.replace(NAMED, ' '))
+/** A haemoglobin that was measured, "pg" as a unit, and "normal": no yes and no no. */
+const MEASURED = /\b(?:hb|pg)\b[\s:=]*(?:\d{2}(?:\.\d+)?|\d\.\d+)(?!\d|\.\d|\s*\+)|\d\s*pg\b|\bnorm\w*/g
+/**
+ * What is typed says something private, whatever the test is called. `surely`: where it decides whether somebody gets the result at
+ * all, a blood count in its usual words doesn't count; for a file any doubt does.
+ */
+function saysPrivate(line: SlipLine, surely = false): boolean {
+  const text = `${/^\s*hb\s*$/i.test(line.test) && !/\d/.test(line.value) ? 'hb ' : ''}${textOf(line)}`.replace(NAMED, ' ')
+  return PRIVATE_WORDS.test(text) || GENOTYPE_ALONE.test(line.value.normalize('NFKC')) || UNNAMED.test(surely ? text.replace(MEASURED, ' ') : text)
 }
 /** "7.1g/dL", "No malaria parasites seen": nothing private in it, and every word on the list. A number alone has none. */
 function everydayWords(line: SlipLine): boolean {
@@ -67,12 +72,13 @@ export const PRIVATE_ON_PAPER = 'On paper only. Hand it to the patient, in priva
 const NOT_HERE = 'Not given out here for somebody under 18.'
 export const TO_THE_DOCTOR = `${NOT_HERE} Send it to the doctor who asked for the test.`
 export const TO_THE_LEAD = `${NOT_HERE} Ask the clinical lead.`
+/** Known to be private: the test's name or its result says so. A word this page doesn't know doesn't. */
+export const surelyPrivate = (test: string, lines: readonly SlipLine[] = []): boolean => [test, ...lines.map(line => line.test)].some(name => PRIVATE_WORDS.test(name)) || lines.some(line => saysPrivate(line, true))
 /**
  * The kind of test that isn't given out at the counter for somebody under 18: every one that isn't on the list of everyday tests, so
- * also one nobody put there yet, and an everyday one whose result says something private. A word this page doesn't know doesn't
- * make an everyday test private: that one stays on paper.
+ * also one nobody put there yet, and an everyday one whose result says something private.
  */
-export const privateKind = (test: string, lines: readonly SlipLine[] = []): boolean => !everydayTest(test) || lines.some(line => !everydayTest(line.test) || saysPrivate(line))
+export const privateKind = (test: string, lines: readonly SlipLine[] = []): boolean => [test, ...lines.map(line => line.test)].some(name => !everydayTest(name)) || surelyPrivate(test, lines)
 
 export const isCritical = (lines: readonly SlipLine[], critical: boolean) => critical || lines.some(line => line.flag === 'critical_candidate')
 /**
