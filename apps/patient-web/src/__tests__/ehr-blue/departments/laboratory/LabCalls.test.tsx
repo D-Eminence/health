@@ -1223,7 +1223,7 @@ describe('one call', () => {
       api.saveLabCall.mockRejectedValueOnce(refusal(422, 'READ_BACK_NEEDED'))
       await click('Save')
       expect(screen.queryByText('Say the result and ask them to read it back.')).toBeNull()
-      expect(screen.getByText('This can’t be saved here yet without the result. Still don’t say it. Write down that you called, and tell whoever leads the laboratory.')).toBeTruthy()
+      expect(screen.getByText('This call can’t be saved here yet. Still don’t say the result. Write down that you called, and tell whoever leads the laboratory.')).toBeTruthy()
     })
 
     it.each<[string, Partial<LabCall>, Record<string, unknown>]>([['under 18', { testName: 'HIV screening', valueFor: 'doctor' }, CHILD], ['of 18 or older', {}, { name: 'Tope Example' }]])('doesn’t offer the doctor who isn’t to be told: somebody %s', async (_who, more, details) => {
@@ -1243,6 +1243,28 @@ describe('one call', () => {
       expect(screen.getByText(CHANGED)).toBeTruthy()
       await click('Save')
       expect(api.saveLabCall).not.toHaveBeenCalled()
+    })
+
+    it('saves a call as one where nothing was said while the result can’t be read', async () => {
+      api.labResultHistory.mockRejectedValue(refusal(503, 'UNAVAILABLE'))
+      await open(about(), { details: CHILD })
+      pick(KEMI_ROW); spoke(); await wait(50)
+      expect(screen.getByText(TO_KEMI[0]!)).toBeTruthy(); nothingSaid()
+      tick('Said the child’s name and date of birth')
+      await click('Save')
+      expect(screen.queryByText('The result isn’t shown yet. Say it first, then save.')).toBeNull()
+      expect(sent()[2]).toMatchObject({ person: 'guardian', reached: true, identityChecked: true, valueSaid: false, readBack: false })
+    })
+
+    it('says that the call wasn’t saved when the server refuses the value, and keeps it from them for a newer result too', async () => {
+      await open(about(), { details: CHILD })
+      pick(KEMI_ROW); spoke(); await tell(...SAID)
+      api.saveLabCall.mockRejectedValueOnce(refusal(422, 'VALUE_NOT_FOR_THEM'))
+      await click('Save'); await wait(100)
+      expect(screen.getByText('Don’t say this result to them.')).toBeTruthy()
+      // The laboratory releases a newer version of the same test: it is still not for them.
+      calls(about({ resultVersion: 3 })); await later(); await wait(50)
+      expect(screen.queryByText(/6\.9/)).toBeNull(); nothingSaid()
     })
 
     it.each(['while the result is on its way', 'when the result can’t be read'])('says only to go to hospital %s', async when => {

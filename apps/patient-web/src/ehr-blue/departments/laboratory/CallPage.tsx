@@ -130,7 +130,7 @@ const pressed = ({ first, calls }: CallGroup) => JSON.stringify([first.state, in
 const ONE_CLOSED = 'One of these tests needs no call any more. Look at what is left, then save again.'
 const NOT_NEEDED = 'This call isn’t needed any more. There is more about this patient below.'
 const WHO_FIRST = 'Who is speaking can’t be checked until the request is loaded. Save it then.'
-const KEPT_NOT_SAVED = 'This can’t be saved here yet without the result. Still don’t say it. Write down that you called, and tell whoever leads the laboratory.'
+const KEPT_NOT_SAVED = 'This call can’t be saved here yet. Still don’t say the result. Write down that you called, and tell whoever leads the laboratory.'
 const SAY_FIRST = 'The result isn’t shown yet. Say it first, then save.'
 
 /** One call (laboratory/calls/:work item/:what it is about), or the warning before a check (…/warn). */
@@ -170,7 +170,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
   const [values, setValues] = useState<ReadonlySet<string>>(new Set())
   /** The results under 18 that turned out to be private once they were read (valueOf). */
   const [told, setTold] = useState<ReadonlySet<string>>(new Set())
-  /** The results the server refused to be said to them (valueOf): kept from them while the page is open, whatever else is read. */
+  /** The tests whose result the server refused to be said to them: kept from them while the page is open, whatever else is read. */
   const [notForThem, setNotForThem] = useState<ReadonlySet<string>>(new Set())
   /** How often what there is to tell changed while the page was open; whether that was about what stands `here`; and the tests that have a call of their own since. */
   const [changed, setChanged] = useState<{ readonly times: number; readonly here: boolean; readonly apart: readonly Told[] }>(UNCHANGED)
@@ -202,13 +202,14 @@ function OneCall({ facilityId, workItemId, about, early }: {
   const who = people.find(({ key }) => key === draft.who)
   /** Several tests are one call: what is kept of one of them is kept of all. `read`: what results say that are on the page. */
   const heardBy = (read: ReadonlySet<string>): ValueFor => {
-    const each = group?.calls.map(of => notForThem.has(valueOf(of)) ? 'doctor' : valueFor(of, shows.request, read.has(valueOf(of)))) ?? []
+    const each = group?.calls.map(of => notForThem.has(of.workItemId) ? 'doctor' : valueFor(of, shows.request, read.has(valueOf(of)))) ?? []
     return each.find(of => of === 'doctor') ?? each[0] ?? 'them'
   }
   const hears = heardBy(told)
   const call = callOf(draft, who, { hears, critical: first?.about === 'critical', swap })
-  /** Who hears it isn't known before the result is read. */
+  /** Who hears it isn't known before the result is read: nothing of it is said until then, and a call saved meanwhile says none of it. */
   const unread = group?.calls.some(of => isWatched(of, shows.request) && !values.has(valueOf(of))) === true
+  const saying = { ...call, saysResult: call.saysResult && !unread }
   /** They hear that it is urgent and where to go, and no more. Before the check, or with somebody else's sample, the server's words say just that. */
   const urgent = (call.kept || unread) && !warn && first?.about === 'critical' && who !== undefined && !isDoctor(who.person)
   const warnFrom = first?.about === 'critical' && !first.warned && !mayWarn(first, now) && (step === 'check' || step === 'settle') ? warnableFrom(first) : null
@@ -269,12 +270,12 @@ function OneCall({ facilityId, workItemId, about, early }: {
     setRefused(null); setNotice(null)
     let sending = doubt
     if (!sending) {
-      const wrong = wrongWith(draft, who, repeat, call)
+      const wrong = wrongWith(draft, who, repeat, saying)
       if (call.reached && !details && wrong?.box !== 'repeated') { no(WHO_FIRST); return }
-      if (call.saysResult && draft.identity && !loaded) { no(SAY_FIRST); return }
+      if (saying.saysResult && draft.identity && !loaded) { no(SAY_FIRST); return }
       if (wrong) { goTo(wrong); return }
       setProblem(null)
-      const body = inputOf(draft, who!, group, { warn, repeat }, call), said = JSON.stringify(body)
+      const body = inputOf(draft, who!, group, { warn, repeat }, saying), said = JSON.stringify(body)
       sending = { said, key: keys.current.get(said) ?? crypto.randomUUID(), body, group, request: shows.request }
       setDoubt(sending)
     }
@@ -303,7 +304,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
     if (result.code === 'TIME_NOT_ALLOWED') { goTo({ box: 'at', text: result.error }); return }
     // The page says so itself, and turns into the warning, or says what comes first: by the server's word until the list is read again.
     if (result.code === 'SWAP_OPEN') read.replace({ items: items.current.map(of => group.calls.some(mine => tellOf(mine) === tellOf(of)) ? { ...of, swapOpen: true } : of) })
-    else if (result.code === 'VALUE_NOT_FOR_THEM') { setNotForThem(current => new Set([...current, ...group.calls.map(valueOf)])); read.reload(); request.reload() }
+    else if (result.code === 'VALUE_NOT_FOR_THEM') { setNotForThem(current => new Set([...current, ...group.calls.map(of => of.workItemId)])); no(result.error); read.reload(); request.reload() }
     // The page keeps it from them by its own reading, and the server wants it said: it isn't said for that.
     else if (result.code === 'READ_BACK_NEEDED' && !sending.body.valueSaid) no(KEPT_NOT_SAVED)
     else if (result.code === 'WARNING_TOO_EARLY') no([group.first.state === 'release_first' ? 'It is too early for a warning.' : result.error, result.allowedAt ? `A warning is possible from ${formatTimeOrDateTime(result.allowedAt)}.` : ''].filter(Boolean).join(' '))

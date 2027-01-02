@@ -4963,15 +4963,16 @@ clinician's pages, the pharmacy, the laboratory and the cash desk. This part is 
   While its result is on its way, or can't be read, the adult hears only to go to the hospital. Somebody of an age nobody knows who came without an adult counts as
   under 18.
 - **The server's word comes first.** It will send `valueFor` with each call and each test: `them`, `in_person` or `doctor`. Until then the page decides by its own
-  reading, and by what the request says of the test. If the server wants the result said all the same, the page says that it can't be saved yet, and still not to
-  say it. If the server refuses a result that was said, the page takes the result away at once and has them look again. Several tests are one call: what is kept of
-  one of them is kept of all.
+  reading, and by what the request says of the test. If the server wants the result said all the same, the page says that the call can't be saved here yet, and
+  still not to say the result. If the server refuses a result that was said, the page says so, takes the result away at once and keeps it away, a newer version of
+  the same test included, and has them look again. Several tests are one call: what is kept of one of them is kept of all.
+- **While the result can't be read the call can still be saved,** as one where nothing of it was said.
 - **The doctor on the paper isn't offered where the patient, or the adult, said that they aren't to be told.** That holds at any age.
 - **Before the sample is taken,** a new request for somebody under 18 names such tests above the questions, with what to say first: "This result goes to the
   doctor who asked for it, not to you." Without a paper, or where the doctor may not be told: "Ask the clinical lead." Where another sentence is said
   because of an answer, they are asked again whether they agree.
-- **A genotype with something between its letters** ("O positive, A S", "A - S") is known as one, where nothing goes on after it: "Bottle A S. aureus", "A S T 45"
-  and a row of "S S R S" are none. Three more everyday names, also as "&", "FBC" and in the singular: "Blood group and Rhesus", "Full blood count with
+- **A genotype with something between its letters** ("O positive, A S", "A - S") is known as one, where the line ends after it, or a mark, or a word in small
+  letters ("A S repeat sample"): "Bottle A S. aureus", "A S T 450" and a row of "S S R S" are none. Three more everyday names, also as "&", "FBC" and in the singular: "Blood group and Rhesus", "Full blood count with
   differential", "Blood film for malaria parasites".
 - **Code:** `laboratory/calls.ts` (`valueFor`, `toHospital`), `CallPage.tsx`, `personFields.tsx`, `walkInForm.ts`, `asFile.ts`, `handOver.ts`, `stage.ts` (`isChild`),
   `staff/labWalkIns.ts`, the stand-in server. **Tests:** `LabCalls`, `NewRequest`, `GiveResult`.

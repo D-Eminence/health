@@ -25,10 +25,10 @@ const PRIVATE_WORDS = /\b(?:hiv\w*|h\.i\.v|aids|rv[sdt]\w*|r\.v\.?[sdt]|vct|hts|
 const GENOTYPE_ALONE = /^[^\S\n]*(?:a[- /]?a|a[- /]?s|a[- /]?c|s[- /]?s|s[- /]?c|c[- /]?c)[^\S\n]*(?:$|[(,;:.])/im
 const GENOTYPE = /\b(?:A[-/]?[ASC]|S[-/]?[SC]|C[-/]?C)\b/
 /**
- * The same with something between its letters ("O positive, A S", "A - S"): only where nothing goes on after it, and not after an S, an I
- * or an R alone, so "Bottle A S. aureus", "A S T 45" and a row of "S S R S" stay what they are.
+ * The same with something between its letters ("O positive, A S", "A - S"): only where the line ends after it, or a mark, or a word in small
+ * letters ("A S repeat sample"), and not after an S, an I or an R alone, so "Bottle A S. aureus", "A S T 45" and "S S R S" stay what they are.
  */
-const GENOTYPE_APART = /(?:^|[^SIR\s]|[\p{L}\p{N}][SIR])[^\S\n]*\b(?:A[^\S\n]*[-‐–/.]?[^\S\n]*[ASC]|S[^\S\n]*[-‐–/.]?[^\S\n]*[SC]|C[^\S\n]*[-‐–/.]?[^\S\n]*C)[^\S\n]*(?:$|[,;()]|\.[^\S\n]*$)/mu
+const GENOTYPE_APART = /(?:^|[^SIR\s]|[\p{L}\p{N}][SIR])[^\S\n]*\b(?:A[^\S\n]*[-‐–/.]?[^\S\n]*[ASC]|S[^\S\n]*[-‐–/.]?[^\S\n]*[SC]|C[^\S\n]*[-‐–/.]?[^\S\n]*C)[^\S\n]*(?:$|[,;()]|\.[^\S\n]*$|[^\S\n]+\p{Ll})/mu
 /** The words of everyday results, units and ranges. A word that isn't here keeps the result on paper too: no list has every spelling. */
 const WORDS = new Set([...TESTS, `
   above absent absolute and at below between both by few for found from high in is less level low many moderate more neg negative nil no none normal not numerous occasional of
