@@ -57,7 +57,7 @@
      text setting and the menu grows with them. */
   @media (max-width: 1023px) {
     html {
-      scroll-padding-bottom: calc(8.25rem + env(safe-area-inset-bottom));
+      scroll-padding-bottom: calc(max(8.25rem, 132px) + env(safe-area-inset-bottom));
     }
   }
 
@@ -720,10 +720,10 @@
   input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'], [type='reset'], [type='image'], [type='hidden']),
   select,
   textarea {
-    font-size: 1rem !important;
+    font-size: max(1rem, 16px) !important;
   }
   .patient-code-boxes input {
-    font-size: 1.25rem !important;
+    font-size: max(1.25rem, 20px) !important;
   }
 }
 
@@ -804,7 +804,7 @@
 }
 /* Share your records: two buttons, one above the other, held above the bottom menu (133 + 64px). */
 @media (max-width: 639px) and (min-height: 32em) {
-  :root:has([data-held-over-menu]) { scroll-padding-bottom: calc(13.3125rem + env(safe-area-inset-bottom)); }
+  :root:has([data-held-over-menu]) { scroll-padding-bottom: calc(max(13.3125rem, 213px) + env(safe-area-inset-bottom)); }
 }
 @media (pointer: coarse) and (max-height: 500px) and (min-width: 560px) {
   :root { scroll-padding-top: 8px; scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }

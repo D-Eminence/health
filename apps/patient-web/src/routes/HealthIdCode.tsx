@@ -35,7 +35,7 @@ export function HealthIdCode({ code, copyButton = false, adviceIn = null }: { co
   const advice = <p role="alert" className="patient-hid-note">Copying is not available here. Press and hold your Health ID to copy it, or write it down.</p>
   if (copyButton) return <div className="flex flex-col gap-2">
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-line bg-brand-soft/50 px-4 py-3">
-      <strong className="text-[clamp(18px,6vw,22px)] font-semibold tracking-[.08em] whitespace-nowrap text-ink tabular">{code}</strong>
+      <strong className="text-[clamp(1.125rem,6vw,1.375rem)] font-semibold tracking-[.08em] whitespace-nowrap text-ink tabular">{code}</strong>
       <Button size="sm" icon={copyState === 'copied' ? Check : Copy} onClick={() => void copy()}>{copyState === 'copied' ? 'Copied' : 'Copy'}{' '}<span className="sr-only">your Health ID</span></Button>
     </div>
     <p role="status" className="sr-only">{copyState === 'copied' ? 'Health ID copied.' : ''}</p>

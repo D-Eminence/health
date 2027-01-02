@@ -278,7 +278,7 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
     </div>
   </div>
 
-  // The names may go on to a second line, and what stands around them keeps its size (px): with enlarged text they have the room.
+  // The names may go on to a second line, and the gaps and padding around them keep their size in pixels: with enlarged text they have the room.
   const row = 'flex min-h-14 items-center gap-[14px] px-[16px] py-2.5 text-[0.9375rem] font-medium text-ink no-underline hover:bg-hover'
   const menuPage = <div data-hid-menu-page className="mx-auto flex max-w-xl flex-col gap-5 pb-4">
     <div className="flex items-center justify-between"><h1 ref={menuHeading} tabIndex={-1} className="m-0 text-title-1 text-ink outline-none">Menu</h1>
@@ -316,7 +316,7 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
     <span className={cx('relative inline-flex h-7 w-12 items-center justify-center rounded-full transition-colors', on && 'bg-hover')}>
       <item.icon className="size-5" aria-hidden strokeWidth={on ? 2.2 : 1.8} />
       {item.badge ? <span className="absolute -top-1 right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger-fill px-1 text-[0.625rem] font-semibold text-white ring-2 ring-surface">{item.badge}</span> : null}
-    </span>{item.label}</>
+    </span><span className="w-full truncate px-0.5 text-center">{item.label}</span></>
   const sidebarWidth = rail ? 'w-[76px]' : 'w-[264px]'
 
   // The page is a style container: its dialogs and drawers are drawn beside it, at the end of the shell.

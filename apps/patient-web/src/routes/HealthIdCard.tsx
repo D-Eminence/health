@@ -297,9 +297,9 @@ export function CardFace({ name, hid, verified, facts, allergies = null, factsNo
     </section>
     {/* Paper opens no list: the allergies are printed whole under the card, as the front has room for one at most. */}
     {allergies && !factsNote && <div data-card-allergies="" aria-hidden="true" className="mt-3 hidden break-inside-avoid text-black print:block">
-      <p className="m-0 text-[0.8125rem] font-semibold">Allergies</p>
-      <p className="m-0 text-[0.8125rem] whitespace-pre-wrap [overflow-wrap:anywhere]">{allAllergies}</p>
-      {allergies.note && <p className="m-0 mt-1 text-[0.6875rem]">{allergies.note}</p>}
+      <p className="m-0 text-[13px] font-semibold">Allergies</p>
+      <p className="m-0 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{allAllergies}</p>
+      {allergies.note && <p className="m-0 mt-1 text-[11px]">{allergies.note}</p>}
     </div>}
   </div>
 }

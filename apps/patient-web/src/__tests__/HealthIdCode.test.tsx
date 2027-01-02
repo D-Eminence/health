@@ -162,7 +162,7 @@ describe('the Health ID on the sign-up screens (as hid-1.0)', () => {
   it('keeps the Health ID on one line on a narrow screen, with Copy under it when both do not fit', () => {
     render(<HealthIdCode code="HID-SMP4821" copyButton />)
     const code = screen.getByText('HID-SMP4821')
-    expect(code.className.split(' ')).toEqual(expect.arrayContaining(['whitespace-nowrap', 'text-[clamp(18px,6vw,22px)]']))
+    expect(code.className.split(' ')).toEqual(expect.arrayContaining(['whitespace-nowrap', 'text-[clamp(1.125rem,6vw,1.375rem)]']))
     expect(code.className).not.toMatch(/(^| )text-\[22px\]( |$)/)
     expect(code.parentElement!.className.split(' ')).toContain('flex-wrap')
   })

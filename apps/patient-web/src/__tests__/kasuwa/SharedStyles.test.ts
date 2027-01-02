@@ -13,6 +13,7 @@ import { buttonClass } from '../../kasuwa/ui'
 const here = dirname(fileURLToPath(import.meta.url))
 const portalCss = readFileSync(resolve(here, '../../index.css'), 'utf8')
 const authCss = readFileSync(resolve(here, '../../authLayout.css'), 'utf8')
+const chatCss = readFileSync(resolve(here, '../../routes/chat.css'), 'utf8')
 
 /** The value that wins at `width` for `selector`, reading a rule's `:not(…)` filters as part of what it matches. */
 function declared(css: string, selector: string, property: string, width: number): string | undefined {
@@ -91,10 +92,14 @@ describe('small controls', () => {
 describe('text sizes answer the browser’s text setting', () => {
   // A size in pixels ignores the setting; beside it, a line box in pixels crowds the words that do grow. The screen's own
   // stylesheets hold neither (paper is different: it is measured in real millimetres).
-  it.each([['the patient app', portalCss], ['the sign-in pages', authCss]])('writes no text size or line box of %s in pixels', (_name, css) => {
-    const screenOnly = css.replace(/@media[^{]*\bprint\b[^{]*\{[\s\S]*?\n {2}\}/g, '')
-    expect(screenOnly.match(/font-size:[^;}]*\d(?:\.\d+)?px/g)).toBeNull()
-    expect(screenOnly.match(/line-height:\s*\d(?:\.\d+)?px/g)).toBeNull()
+  // None of the three carries a paper (@media print) rule: the papers have their own stylesheets, measured in millimetres.
+  // A floor inside max() is allowed and wanted: a box an iPhone would zoom must not fall under 16px, and the room kept
+  // below the page must not fall under what the Support chat launcher needs, which is a fixed height.
+  it.each([['the patient app', portalCss], ['the sign-in pages', authCss], ['the record chat', chatCss]])('writes no text size or line box of %s in pixels', (_name, css) => {
+    const screen = css.replace(/max\([^)]*\)/g, 'max()')
+    expect(css).not.toMatch(/@media[^{]*\bprint\b/)
+    expect(screen.match(/font-size:[^;}]*\d(?:\.\d+)?px/g)).toBeNull()
+    expect(screen.match(/line-height:\s*\d(?:\.\d+)?px/g)).toBeNull()
   })
 })
 
