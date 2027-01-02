@@ -17,9 +17,8 @@ import type { VitalMeasurement } from '../../../staff/api'
 import { ENCOUNTER_ID, FACILITY_ID, PATIENT_ID, activePatient, allowedLookup, labelled, renderPage } from './harness'
 
 /**
- * The limits for children by age (triage/childRanges.ts), which are suggested and not signed: what every page does once
- * they are. The signature is given here alone, made up like everything else; without it only low oxygen is marked (the last
- * test of each part, and vital-ranges.test.ts with the file as it is).
+ * The limits for children by age (triage/childRanges.ts): what every page does with them. The signature here is made up like
+ * everything else, so that the last test of each part can take it away: then only temperature and low oxygen are marked.
  */
 
 const child = vi.hoisted(() => ({
@@ -144,7 +143,7 @@ describe('with a table made up for the test, once it is signed', () => {
 })
 
 /**
- * The suggested table once more, in its own words and by completed months, as it goes to the clinical lead: a number that
+ * The table once more, in its own words and by completed months, as the clinical lead agreed to it: a number that
  * changes in childRanges.ts alone fails here. Every month from birth to 18 is in one line of each list; "-" is no limit.
  */
 const AS_WRITTEN: Readonly<Partial<Record<VitalMeasurement, readonly string[]>>> = {
@@ -171,7 +170,7 @@ const AS_WRITTEN: Readonly<Partial<Record<VitalMeasurement, readonly string[]>>>
   oxygenSaturationPercent: ['0-215: critical below 90, low below 94, high -'],
 }
 
-describe('the suggested table', () => {
+describe('the table', () => {
   it.each(Object.entries(AS_WRITTEN) as [VitalMeasurement, readonly string[]][])('has each limit as written, both sides of it, in every month: %s', (name, lines) => {
     const step = name === 'temperatureC' || name === 'oxygenSaturationPercent' ? 0.1 : 1
     const near = (value: number, steps: number) => Math.round((value + steps * step) * 10) / 10

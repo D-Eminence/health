@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { patientFacts } from '../../../ehr-blue/clinical/parts/PatientHeader'
 import { CHILD_RANGES_SIGNED } from '../../../ehr-blue/clinical/triage/childRanges'
 import {
-  AGE_ESTIMATED, MARKS_BY_AN_ESTIMATED_AGE, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD, marksNote, vitalFlag, vitalsAge, type VitalsAge,
+  AGE_ESTIMATED, MARKS_BEFORE_18_BY_AGE, MARKS_BY_AN_ESTIMATED_AGE, MARKS_BY_A_CHILDS_AGE, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD, marksNote, vitalFlag, vitalsAge, type VitalsAge,
 } from '../../../ehr-blue/clinical/triage/ranges'
 import { bodyMassIndex, readingAge } from '../../../ehr-blue/clinical/triage/vitals'
 import type { VitalMeasurement } from '../../../staff/api'
@@ -89,24 +89,24 @@ describe('High, Low and Critical', () => {
     expect(marks(NO_AGE)).toEqual(ADULT_MARKS)
   })
 
-  it('mark the temperature and low oxygen alone for a child, and on a reading taken before 18, at an adult’s limits', () => {
-    for (const age of [CHILD, AS_A_CHILD]) expect(marks(age).filter(([, , flag]) => flag !== null)).toEqual([
-      ['temperatureC', 38, 'high'], ['temperatureC', 35.4, 'low'],
-      ['oxygenSaturationPercent', 93.9, 'low'], ['oxygenSaturationPercent', 90, 'low'], ['oxygenSaturationPercent', 89.9, 'critical'],
+  it('go by other limits for a child of 6, and for a reading taken at 17', () => {
+    const marked = (age: VitalsAge) => marks(age).filter(([, , flag]) => flag !== null)
+    const TEMPERATURE = [['temperatureC', 38, 'high'], ['temperatureC', 37.9, 'high'], ['temperatureC', 35.5, 'low'], ['temperatureC', 35.4, 'low']]
+    const OXYGEN = [['oxygenSaturationPercent', 93.9, 'low'], ['oxygenSaturationPercent', 90, 'low'], ['oxygenSaturationPercent', 89.9, 'critical']]
+    expect(marked(CHILD)).toEqual([
+      ['systolicMmhg', 140, 'high'], ['systolicMmhg', 139, 'high'], ['diastolicMmhg', 90, 'high'], ['diastolicMmhg', 89, 'high'],
+      ['pulseBpm', 50, 'low'], ['pulseBpm', 49, 'low'], ...TEMPERATURE, ['respiratoryRate', 12, 'low'], ['respiratoryRate', 11, 'low'], ...OXYGEN,
+    ])
+    expect(marked(AS_A_CHILD)).toEqual([
+      ['systolicMmhg', 140, 'high'], ['systolicMmhg', 139, 'high'], ['systolicMmhg', 89, 'low'], ['diastolicMmhg', 90, 'high'], ['diastolicMmhg', 89, 'high'],
+      ['pulseBpm', 50, 'low'], ['pulseBpm', 49, 'low'], ...TEMPERATURE, ['respiratoryRate', 21, 'high'], ['respiratoryRate', 11, 'low'], ...OXYGEN,
     ])
   })
 })
 
-it('marks a fever, a low temperature and low oxygen for a child of any age, and nothing else, while the limits for children are suggested and not signed', () => {
-  // Signed, this changes: vital-ranges-by-age.test.tsx has what every page does then.
-  expect(CHILD_RANGES_SIGNED).toBeNull()
-  const names = [...new Set(ADULT_MARKS.map(([name]) => name))]
-  for (let months = 0; months < 216; months += 1) {
-    const age = vitalsAge({ dateOfBirth: new Date(Date.UTC(2027, -months, 1)).toISOString().slice(0, 10) }, TODAY, TODAY)
-    expect([months, age.group, age.months]).toEqual([months, 'child', months])
-    for (const name of names.filter(one => one !== 'temperatureC')) for (const value of [0, 1000]) expect([months, name, value, vitalFlag(name, value, age)]).toEqual([months, name, value, name === 'oxygenSaturationPercent' && value === 0 ? 'critical' : null])
-    expect([months, ...[35.4, 35.5, 37.9, 38, 40].map(value => vitalFlag('temperatureC', value, age))]).toEqual([months, 'low', null, null, 'high', 'high'])
-  }
+it('goes by the limits for children as the clinical lead agreed to them, and names no person', () => {
+  // vital-ranges-by-age.test.tsx has every limit written out, and what the pages do with them, switched off as well.
+  expect(CHILD_RANGES_SIGNED).toEqual({ by: 'the clinical lead', on: '2027-01-02', version: 'the chart of 1 January 2027, 05:57 UTC' })
 })
 
 it('works the BMI out as before for an adult or an age not known, and not for a child', () => {
@@ -115,7 +115,9 @@ it('works the BMI out as before for an adult or an age not known, and not for a 
 
 describe('what a page says about the marks', () => {
   it('says what is marked, and doesn’t let a value without a mark pass for a normal one', () => {
-    expect([NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE, MARKS_BY_AN_ESTIMATED_AGE]).toEqual([
+    expect([MARKS_BY_A_CHILDS_AGE, MARKS_BEFORE_18_BY_AGE, NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE, MARKS_BY_AN_ESTIMATED_AGE]).toEqual([
+      'High, Low and Critical go by limits for a child’s age, not an adult’s. Low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.',
+      'Readings taken before the age of 18 are marked High, Low or Critical by limits for a child’s age, not an adult’s. In them low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.',
       'Only temperature and SpO₂ are marked for a child. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.',
       'In readings taken before the age of 18 only temperature and SpO₂ are marked. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.',
       'This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child the temperature and SpO₂ marks still apply; others may be wrong or missing.',
@@ -129,8 +131,8 @@ describe('what a page says about the marks', () => {
   })
 
   it('is one sentence for a child, for readings from before 18 among an adult’s, and for an age not known', () => {
-    expect(marksNote([CHILD, CHILD])).toBe(NO_MARKS_FOR_A_CHILD)
-    expect(marksNote([ADULT, AS_A_CHILD])).toBe(NO_MARKS_BEFORE_18)
+    expect(marksNote([CHILD, CHILD])).toBe(MARKS_BY_A_CHILDS_AGE)
+    expect(marksNote([ADULT, AS_A_CHILD])).toBe(MARKS_BEFORE_18_BY_AGE)
     expect(marksNote([NO_AGE, NO_AGE])).toBe(MARKS_WITHOUT_AN_AGE)
   })
 })
@@ -142,11 +144,11 @@ describe('an estimated age', () => {
 
   it('is said for a child registered as unknown, whose date of birth stands for it', () => {
     const child = (recordKind?: string) => marksNote([vitalsAge(facts({ ...(recordKind ? { recordKind } : {}), dateOfBirth: '2020-07-01' }), TODAY, TODAY)])
-    expect(child('unknown')).toBe(`${NO_MARKS_FOR_A_CHILD} ${AGE_ESTIMATED}`)
-    expect(child('standard')).toBe(NO_MARKS_FOR_A_CHILD)
-    expect(child()).toBe(NO_MARKS_FOR_A_CHILD)
+    expect(child('unknown')).toBe(`${MARKS_BY_A_CHILDS_AGE} ${AGE_ESTIMATED}`)
+    expect(child('standard')).toBe(MARKS_BY_A_CHILDS_AGE)
+    expect(child()).toBe(MARKS_BY_A_CHILDS_AGE)
     const before18 = vitalsAge(facts({ recordKind: 'unknown', dateOfBirth: '2007-07-01' }), '2024-06-01T12:00:00.000Z', TODAY)
-    expect(marksNote([before18])).toBe(`${NO_MARKS_BEFORE_18} ${AGE_ESTIMATED}`)
+    expect(marksNote([before18])).toBe(`${MARKS_BEFORE_18_BY_AGE} ${AGE_ESTIMATED}`)
   })
 
   it('counts by the calendar year, as its date of birth is 1 July of a year: 18 is an adult’s in January too', () => {

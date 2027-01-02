@@ -5,7 +5,7 @@ import { PatientsWorkspace } from '../../../ehr-blue/clinical/patients/PatientsW
 import {
   LAB_PROGRESS_UNAVAILABLE, LEFT_OUT_PERMISSION, LEFT_OUT_UNAVAILABLE, PHARMACY_PROGRESS_UNAVAILABLE, PROGRESS_UNKNOWN, parseChartSummary,
 } from '../../../ehr-blue/clinical/patients/chartSummary'
-import { MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
+import { MARKS_BEFORE_18_BY_AGE, MARKS_BY_A_CHILDS_AGE, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
 import { progressTime } from '../../../ehr-blue/clinical/consult/orders/progress'
 import { consultationLabel } from '../../../plainLabels'
 import { ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_ID, activePatient, allowedLookup, renderPage } from './harness'
@@ -374,7 +374,7 @@ describe('The chart summary on the patient page', () => {
   })
 
   it.each([['a child', '2020-04-12', true], ['an adult', '1990-04-12', false], ['someone whose date of birth is not known', undefined, false]])(
-    'marks a value and works out the BMI by adults’ ranges, so not for %s', async (_who, dateOfBirth, child) => {
+    'marks a value by the limits for the age, and works the BMI out for adults alone: %s', async (_who, dateOfBirth, child) => {
       const answer = fullAnswer()
       const reading = { recordedAt: '2026-11-18T08:05:00.000Z', vitalId: VITAL_ID, encounterId: ENCOUNTER_ID, corrected: false }
       answer.sections.latestVitals.measures = { ...answer.sections.latestVitals.measures, pulseBpm: { ...reading, value: 120 }, temperatureC: { ...reading, value: 39.5 },
@@ -386,16 +386,17 @@ describe('The chart summary on the patient page', () => {
       openPatient()
       await summaryShown()
       const vitals = section('Latest vitals').textContent
+      // In range at 6, high for an adult.
       expect(vitals).toContain(child ? 'Pulse: 120 bpm18 Nov' : 'Pulse: 120 bpm High')
       // A fever is marked at every age.
       expect(vitals).toContain('Temperature: 39.5 °C High')
       expect(vitals?.includes('BMI: ')).toBe(!child)
-      expect(vitals?.includes('Only temperature and SpO₂ are marked for a child. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.')).toBe(child)
+      expect(vitals?.includes('High, Low and Critical go by limits for a child’s age, not an adult’s. Low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.')).toBe(child)
       // Without a date of birth the marks stay, and the summary says so.
       expect(vitals?.includes('This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child the temperature and SpO₂ marks still apply; others may be wrong or missing.')).toBe(!dateOfBirth)
     })
 
-  it('marks each latest value by the age when it was taken: for someone now 18, not the ones from before, but for a fever', async () => {
+  it('marks each latest value by the age when it was taken: for someone who is an adult now, the ones from before by the limits for that age', async () => {
     const answer = fullAnswer()
     const old = { recordedAt: '2023-11-18T08:05:00.000Z', vitalId: 'c0000000-0000-4000-8000-000000000002', encounterId: ENCOUNTER_ID, corrected: false }
     answer.sections.latestVitals.measures = { ...answer.sections.latestVitals.measures,
@@ -408,10 +409,10 @@ describe('The chart summary on the patient page', () => {
     await summaryShown()
     const vitals = within(section('Latest vitals'))
     expect(vitals.getByText('Pulse: 120 bpm').textContent).toBe('Pulse: 120 bpm High')
-    expect(vitals.getByText('Respiratory rate: 30 breaths/min').textContent).toBe('Respiratory rate: 30 breaths/min')
+    expect(vitals.getByText('Respiratory rate: 30 breaths/min').textContent).toBe('Respiratory rate: 30 breaths/min High')
     expect(vitals.getByText('Temperature: 39.5 °C').textContent).toBe('Temperature: 39.5 °C High')
     expect(vitals.queryByText(/^BMI/)).toBeNull()
-    expect([NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE].map(text => vitals.queryAllByText(text).length)).toEqual([0, 1, 0])
+    expect([MARKS_BEFORE_18_BY_AGE, MARKS_BY_A_CHILDS_AGE, NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE].map(text => vitals.queryAllByText(text).length)).toEqual([1, 0, 0, 0, 0])
   })
 
   it('says Corrected on the BMI when the weight or height it comes from was corrected, as their rows say', async () => {
