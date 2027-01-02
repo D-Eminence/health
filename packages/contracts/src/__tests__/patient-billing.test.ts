@@ -25,6 +25,7 @@ const BILLING: readonly (readonly [string, string, readonly string[], Readonly<R
   ['commercial.billHmoCoverCancel', '/api/v1/commercial/bills/:billId/hmo-covers/:coverId/cancel', ['POST'], { POST: ['billing.payment.void'] }],
   ['commercial.billDefer', '/api/v1/commercial/bills/:billId/defer', ['POST'], { POST: ['billing.bill.defer'] }],
   ['commercial.billPatient', '/api/v1/commercial/bills/:billId/patient', ['POST'], { POST: ['billing.bill.create'] }],
+  ['commercial.billPayer', '/api/v1/commercial/bills/:billId/payer', ['POST'], { POST: ['billing.bill.create'] }],
   ['commercial.billVoid', '/api/v1/commercial/bills/:billId/void', ['POST'], { POST: ['billing.bill.adjust'] }],
   ['commercial.billReceipt', '/api/v1/commercial/bills/:billId/receipt', ['GET'], { GET: ['billing.bill.read'] }],
   ['commercial.billOnlinePaymentLinks', '/api/v1/commercial/bills/:billId/online-payment-links', ['POST'], { POST: ['billing.payment.record'] }],

@@ -5,6 +5,7 @@ import { FormActions } from '../../../kasuwa/parts'
 import { BILL_STATUS_LABEL, METHOD_LABEL, SOURCE_LABEL, billName, type Bill, type Hmo, type HmoCover, type Payment, type ReceiptData } from './api'
 import { naira } from './money'
 import { moneyGivenBack, onlyWaiting, refundedSale, waitingForCheckKobo, WAITING_FOR_CHECK } from './billState'
+import { otherPayer } from './payer'
 import { PrintHeader } from '../../frame/PrintHeader'
 import './commerce.css'
 import { useNotPrinted } from '../../../print/notPrinted'
@@ -90,6 +91,8 @@ export function Receipt({ bill, receipt, facilityName, hmos = [], footer, onDone
           <dd className="m-0 min-w-0 text-right text-ink [overflow-wrap:anywhere]">{billName(shown)}</dd>
           {/* The last four characters only: a receipt never prints a whole Health ID. */}
           {shown.patient?.healthIdLast4 ? <><dt className="text-ink-3">Health ID</dt><dd className="m-0 text-right font-medium tracking-[.04em] text-ink">ending {shown.patient.healthIdLast4}</dd></> : null}
+          {/* Named where it is not the patient, so what is still to pay is never read as the patient's. */}
+          {otherPayer(shown) ? <><dt className="text-ink-3">Who pays</dt><dd className="m-0 min-w-0 text-right font-medium text-ink [overflow-wrap:anywhere]">{otherPayer(shown)}</dd></> : null}
         </dl>
 
         <ul className="m-0 flex list-none flex-col gap-2 border-t border-line p-0 pt-3">

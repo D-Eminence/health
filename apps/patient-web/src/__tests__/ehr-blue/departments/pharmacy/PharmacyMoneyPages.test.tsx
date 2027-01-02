@@ -105,6 +105,15 @@ describe('a counter sale paid by a transfer nobody has confirmed yet', () => {
     expect(document.body.textContent).toContain('₦200.00 waiting for check')
   })
 
+  it('names who pays in the sales list where it is not the customer', async () => {
+    const hmo = { kind: 'hmo' as const, facility: null, hmo: { id: 'hmo-1', name: 'Demo HMO', reference: 'AUTH-77' } }
+    commerceApi.bills = async () => ok({ items: [{ ...waiting(), payer: hmo }, { ...waiting(), id: 'sale-2', payer: { kind: 'patient', facility: null, hmo: null } }, { ...waiting(), id: 'sale-3' }], nextPage: null })
+    renderDept(<Sales />)
+    const cards = await screen.findAllByRole('link', { name: /Paracetamol/ })
+    expect(cards.map(card => /Who pays: Demo HMO/.test(card.textContent!))).toEqual([true, false, false])
+    expect(document.body.textContent!.match(/Who pays/g)).toHaveLength(1)
+  })
+
   it('on the sale’s page says to wait, and never to give the items', async () => {
     session.rest = 'sale-1'
     commerceApi.bill = async () => ok(waiting())

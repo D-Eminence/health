@@ -35,6 +35,7 @@ import { usePaymentSettings } from '../pharmacy/pointOfCare'
 import { billHoldsWork, billNow, billOf, billOwing, counterTakesPayment, paysFirst, summaryOf, type TakenBill } from '../pharmacy/pocFields'
 import { CALLS_PERMISSION } from './calls'
 import { CallsCard } from './CallsCard'
+import { liveBill, StillOnBill, type BilledTest } from './labBill'
 import { LabRequest } from './LabRequest'
 import { useFocusBack, useFocusOnOpened } from './listFocus'
 import { OlderItem, useOlderItem } from './olderItem'
@@ -148,10 +149,41 @@ export function Laboratory() {
     const next = paidInDrawer.current
     paidInDrawer.current = null
     setPaying(null)
-    if (!was || !next) return
+    if (!was) return
+    // Opened as a bill was made, the drawer has no button to give the keyboard back to.
+    if (!next) { focus(was.returnTo, true); return }
     setTaken(current => new Map(current).set(was.listed.billId, { before: current.get(was.listed.billId)?.before ?? was.listed, after: summaryOf(next) }))
     void list.refresh()
     focus(was.returnTo, true)
+  }
+
+  // The bills this page has just put tests on, by work item, until the work list carries them.
+  const [billed, setBilled] = useState<ReadonlyMap<string, NonNullable<WorkItemBill>>>(() => new Map())
+  const listItems = list.items
+  useLayoutEffect(() => {
+    const carried = new Set(listItems?.filter(item => liveBill(billOf(item))).map(item => item.id))
+    setBilled(current => [...current.keys()].some(id => carried.has(id)) ? new Map([...current].filter(([id]) => !carried.has(id))) : current)
+  }, [listItems])
+  function billMade(item: LabWorkItem, bill: Bill, returnTo: string) {
+    const summary = summaryOf(bill)
+    setBilled(current => new Map(current).set(item.id, summary))
+    void list.refresh()
+    if (takes && billOwing(summary)) setPaying({ bill: summary, listed: summary, returnTo })
+    else focus(returnTo, true)
+  }
+  // The tests ended here that were on a bill as they ended, by their order: the page says so beside the ending, once the
+  // bill, read after it, still has the test (labBill.tsx). Its number is on the bill alone, so only for a role that reads bills.
+  const [endedBilled, setEndedBilled] = useState<ReadonlyMap<string, BilledTest>>(() => new Map())
+  function keepBill(routeId: string, workItem?: LabWorkItem) {
+    // One opened by its sample number may be too old for the list.
+    const item = workItem ?? list.items?.find(entry => entry.orderRoute?.id === routeId) ?? (chosen?.orderRoute?.id === routeId ? chosen : undefined)
+    const bill = item && (liveBill(billOf(item)) ?? billed.get(item.id))
+    if (!item || !bill || !permissions.includes('billing.bill.read')) return
+    setEndedBilled(current => new Map(current).set(routeId, { billId: bill.billId, workItemId: item.id }))
+  }
+  const stillOnBill = (routeId: string, className?: string) => {
+    const test = facilityId ? endedBilled.get(routeId) : undefined
+    return test ? <StillOnBill facilityId={facilityId!} test={test} className={className} /> : null
   }
 
   const items = list.items ? notCompleted.shown(list.items) : []
@@ -217,17 +249,20 @@ export function Laboratory() {
   function closeRecord() { navigate(listHref, { replace: true }) }
   function endedHere(item: LabWorkItem, ending: WrongPatientEnding) {
     setEnded({ facilityId: workFacility, ending })
+    keepBill(ending.result.route.id, item)
     said.clear()
     if (workId === item.id) { saysEnded.current = true; closeRecord() }
     void list.refresh()
   }
   function endedLate(ending: WrongPatientEnding) {
     setEnded({ facilityId: workFacility, ending })
+    keepBill(ending.result.route.id)
     if (chosen?.orderRoute?.id === ending.result.route.id) { saysEnded.current = true; closeRecord() }
     void list.refresh()
   }
   function notCompletedHere(ending: Omit<CannotCompleteEnding, 'key'>) {
     notCompleted.add(ending)
+    keepBill(ending.result.route.id)
     setEndedByThisPage(current => new Set(current).add(ending.result.route.id))
     said.clear()
     // As today (Operations.tsx notCompletedHere): where its reads ended at once, nothing of it is shown again; where
@@ -252,6 +287,7 @@ export function Laboratory() {
       className={chosen ? 'hid-ehr-dept-laboratory-said-on-request' : undefined}>
       <DeptEmbedded><div className="staff-stack">{notCompleted.endings.map(ending => <div key={ending.key} hidden={!endingsShown.includes(ending)}>
         <CannotCompleteEnded id={`lab-not-completed-${ending.key}`} ending={ending} onClose={() => closeEnding(ending.key)} />
+        {stillOnBill(ending.result.route.id, 'mt-3')}
       </div>)}</div></DeptEmbedded>
     </div> : null}
     {chosen && takesSample ? <TakeSample key={atCounter!.requestId} facilityId={workFacility} item={chosen} permissions={permissions} backTo={listHref}
@@ -266,6 +302,7 @@ export function Laboratory() {
       }} />
       : chosen ? <LabRequest key={chosen.id} facilityId={workFacility} item={chosen} siblings={askedTogether(chosen, items)} sameDay={sentSameDay(chosen, items)} permissions={permissions} settings={settings}
       taken={taken} onTakePayment={takes ? takePayment : undefined}
+      billed={billed.get(chosen.id) ?? null} onBilled={(bill, returnTo) => billMade(chosen, bill, returnTo)}
       ended={Boolean(chosen.orderRoute && endedByThisPage.has(chosen.orderRoute.id))}
       said={said.rowSaid(chosen.orderRoute?.id)} backTo={listHref} onListChanged={() => void list.refresh()}
       onWithdrawn={() => { setKept({ facilityId: workFacility, item: chosen }); void list.refresh() }}
@@ -292,11 +329,12 @@ export function Laboratory() {
           ? 'use their Access PIN or ask them in the Health ID app' : 'ask them to approve your access in the Health ID app'}.</DeptNotice> : null}
       {mounted && facility ? <DeptEmbedded className="hid-ehr-dept-laboratory-embedded"><IncomingOrders service="lab" facilityId={workFacility}
         facilityName={facility.name} probe={probe} watch={watch} membershipId={facility.membershipId} onFound={onFound} onAnswer={onAnswer}
-        onAccepted={() => void list.refresh()} onEnded={() => void list.refresh()} closedRouteId={notCompleted.lastRouteId}
+        onAccepted={() => void list.refresh()} onEnded={routeId => { keepBill(routeId); void list.refresh() }} besideEnded={routeId => stillOnBill(routeId)} closedRouteId={notCompleted.lastRouteId}
         cannotCompleteBeside="opened" /></DeptEmbedded> : null}
       <SaidAboveTheList service="lab" said={ended} facilityId={workFacility} onClose={() => setEnded(null)} />
+      {ended?.facilityId === workFacility ? stillOnBill((ended.correction ?? ended.ending).result.route.id) : null}
       {lateCorrection ? <DeptEmbedded><LateWrongPatient service="lab" facilityId={workFacility} onEnded={endedLate} onNotCompleted={notCompletedHere}
-        onCorrected={correction => { notCompleted.corrected(correction); setEnded({ facilityId: workFacility, correction }) }} /></DeptEmbedded> : null}
+        onCorrected={correction => { notCompleted.corrected(correction); setEnded({ facilityId: workFacility, correction }); keepBill(correction.result.route.id) }} /></DeptEmbedded> : null}
       <RoutedWorkPaused items={list.items} crossFacilityWork={read.value?.crossFacilityWork} receives={holds} />
       <WorkListCap count={list.items?.length ?? 0}>{cannotServed === true && lateCorrection ? <DeptNotice>{CAP_CANNOT_COMPLETE}</DeptNotice> : null}</WorkListCap>
       <SaidAboveList id="lab-said" text={said.listSaid} />

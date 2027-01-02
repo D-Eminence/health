@@ -320,3 +320,49 @@ describe('Lagos days and times', () => {
     expect(api.lagosTime).toBeUndefined()
   })
 })
+
+describe('who pays a bill (0185)', () => {
+  it('sends the payer with the version read and the key given', async () => {
+    const { fetch, commerce } = await client(answer({ id: BILL, version: 6 }))
+    await commerce.setPayer(FACILITY, BILL, { kind: 'hmo', hmoId: 'e0000000-0000-4000-8000-000000000005', reference: 'AUTH-77' }, 5, 'key-0000000000000004')
+    const [url, sent] = fetch.mock.calls[0]!
+    expect(new URL(String(url)).pathname).toBe(`/api/v1/commercial/bills/${BILL}/payer`)
+    expect(new Headers(sent.headers).get('Idempotency-Key')).toBe('key-0000000000000004')
+    expect(new Headers(sent.headers).get('X-Purpose-Of-Use')).toBe('healthcare-operations')
+    expect(JSON.parse(String(sent.body))).toEqual({ kind: 'hmo', hmoId: 'e0000000-0000-4000-8000-000000000005', reference: 'AUTH-77', expectedVersion: 5 })
+  })
+
+  it('takes the 404 of a server without the route for that alone, not for billing switched off', async () => {
+    const { commerce, billingServed } = await client(problem('API_ROUTE_NOT_FOUND', 404))
+    expect(await commerce.setPayer(FACILITY, BILL, { kind: 'patient' }, 5)).toEqual({ ok: false, notAvailable: true })
+    expect(billingServed(FACILITY)).toBeNull()
+  })
+
+  it.each([
+    ['HMO_NOT_FOUND', 404, 'This HMO is not in use here. Choose one of the HMOs in Payment setup.'],
+    ['PAYER_LOCKED', 409, 'A payment or a waiver was recorded on this bill, so who pays it can’t change now.'],
+    ['PAYER_NOT_REFERRED', 409, 'The referring facility can’t pay this bill: no test it referred is on it, or two facilities referred tests on it. Ask a billing officer who pays before you take any money.'],
+    ['PAYER_DIFFERS', 409, 'This patient’s visit already has a bill, and someone else pays it. A bill has only one payer. Ask a billing officer before you change it.'],
+    ['REFERRAL_CLOSED', 409, 'The referral for this test has closed, so it can’t be billed here now.'],
+    ['WORK_ITEM_ALREADY_BILLED', 409, 'This test is already on a bill. Open that bill instead.'],
+  ])('says %s in plain words', async (code, status, words) => {
+    const { commerce, billingServed } = await client(problem(code, status))
+    expect(await commerce.setPayer(FACILITY, BILL, { kind: 'patient' }, 5)).toMatchObject({ ok: false, code, status, error: words })
+    expect(billingServed(FACILITY)).toBe(true)
+  })
+})
+
+it('learns from each bill whether tests referred here are billed (0186): a missing key is an older server', async () => {
+  const bill = { id: BILL, version: 6, lines: [], payments: [] }
+  const { commerce } = await client(answer({ ...bill, referral: null }), answer(bill), answer({ items: [{ ...bill, referral: { open: true, patientWithheld: false } }], nextPage: null }))
+  const { useReferredBilling } = await import('../../../../ehr-blue/departments/commerce/referredBilling')
+  const { renderHook, act } = await import('@testing-library/react')
+  const { result } = renderHook(() => useReferredBilling())
+  expect(result.current).toBeNull()
+  await act(async () => { await commerce.bill(FACILITY, BILL) })
+  expect(result.current).toBe(true)
+  await act(async () => { await commerce.bill(FACILITY, BILL) })
+  expect(result.current).toBe(false)
+  await act(async () => { await commerce.bills(FACILITY) })
+  expect(result.current).toBe(true)
+})

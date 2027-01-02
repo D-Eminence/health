@@ -16,6 +16,7 @@ import { NotKnownNote, RefundedNote, WaitingNote } from '../commerce/ConfirmNote
 import { namesField } from '../commerce/limits'
 import { naira } from '../commerce/money'
 import { BILLING_OFF, NotSwitchedOn } from '../commerce/NotSwitchedOn'
+import { otherPayer } from '../commerce/payer'
 import { Receipt } from '../commerce/Receipt'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { TakePayment } from '../commerce/TakePayment'
@@ -154,6 +155,7 @@ function SaleCard({ bill, today }: { readonly bill: Bill; readonly today: boolea
           <span className="shrink-0 text-[19px] font-semibold text-ink tabular">{naira(bill.totalKobo)}</span>
         </span>
         <span className="line-clamp-2 text-[14px] font-normal text-ink-2">{what || 'No items'}</span>
+        {otherPayer(bill) ? <span className="text-[14px] font-normal text-ink-2 break-words">Who pays: <span className="font-medium text-ink">{otherPayer(bill)}</span></span> : null}
         <span><Badge size="sm" tone={state.tone}>{state.word}</Badge></span>
       </span>
       <ChevronRight className="mt-1 size-5 shrink-0 text-ink-3" aria-hidden />

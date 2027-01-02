@@ -1,5 +1,5 @@
 import { lagosDay } from '@hid/ui/display'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { HEALTH_ID_PREFIX, isBlankHealthIdInput, isCompleteHealthId, normalizeHealthIdInput } from '@hid/contracts'
 import { isHidApiError } from '@hid/http'
 import { Badge, Button, Card, Field, Input, Select, Textarea } from '@hid/ui'
@@ -94,14 +94,15 @@ export function patientCard(patient: { fullName: string; sex: string | null; dat
  * at once). `closedRouteId` names an order the page ended from its work row because it couldn't be completed (D18): the
  * Accepted panel of that order closes (WB15). `cannotCompleteBeside` says where the page offers that ending: on the row
  * (`panel`, today's pages) or on the order opened from the list (`opened`).
+ * `besideEnded` adds what the page has to say of an order the Accepted panel ended, under its notice.
  */
 export function IncomingOrders({ service, facilityId, facilityName, membershipId, onAccepted, onEnded, probe = false, watch = false,
-  onFound, onAnswer, closedRouteId = null, cannotCompleteBeside = 'panel' }: {
+  onFound, onAnswer, closedRouteId = null, cannotCompleteBeside = 'panel', besideEnded }: {
   service: ReceivingService; facilityId: string; facilityName: string; membershipId?: string; onAccepted: () => void
   onEnded?: (routeId: string) => void; probe?: boolean; watch?: boolean; onFound?: () => void
   /** Each answer, with the Health ID it was asked for (none: every order). */
   onAnswer?: (answer: unknown, healthId?: string) => void
-  closedRouteId?: string | null; cannotCompleteBeside?: CannotCompleteBeside
+  closedRouteId?: string | null; cannotCompleteBeside?: CannotCompleteBeside; besideEnded?: (routeId: string) => ReactNode
 }) {
   const [answer, setAnswer] = useState<IncomingOrderRoutes | null>(null)
   const [missing, setMissing] = useState(false)
@@ -201,6 +202,7 @@ export function IncomingOrders({ service, facilityId, facilityName, membershipId
     </form>
     <div role="status">{notice && <p className="staff-success">{notice}</p>}{loading && !answer && <p className="staff-muted">Loading incoming orders…</p>}</div>
     {ended && <WrongPatientEnded id={`${service}-wrong-patient-ended`} ending={ended} onClose={() => setEnded(null)} />}
+    {ended && besideEnded?.(ended.result.route.id)}
     {accepted && <AcceptedPanel key={accepted.result.route.id} service={service} facilityId={facilityId} title={accepted.title}
       reference={accepted.reference} ordering={accepted.ordering} acceptedWith={accepted.acceptedWith} result={accepted.result}
       cannotCompleteBeside={cannotCompleteBeside} onClose={() => setAccepted(null)} onChanged={onAccepted}

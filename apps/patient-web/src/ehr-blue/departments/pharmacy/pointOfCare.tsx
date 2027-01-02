@@ -11,6 +11,8 @@ import { NOT_SWITCHED_ON, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { TakePayment } from '../commerce/TakePayment'
 import { notShownYet, readBill, unansweredOn, useNotKnownYet, useStillLookedFor } from '../commerce/unanswered'
 import { useBillRead } from '../commerce/useBillRead'
+import { PAYER_NOT_KNOWN, payerNote } from '../commerce/payer'
+import { usePayerUnsure } from '../commerce/payerUnsure'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useFocusById } from '../../../staff/focus'
 import { DrugTile } from './DrugTile'
@@ -126,6 +128,10 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   const canDefer = allowedReasons.length > 0 && permissions.includes('billing.bill.defer')
   const due = bill?.dueKobo ?? summary.dueKobo
   const number = bill?.number
+  /** Said in place of asking the patient, on a bill a facility or an HMO pays. */
+  const payer = bill ? payerNote(bill) : null
+  const unsure = usePayerUnsure(facilityId, summary.billId)
+  const note = unsure ? `${PAYER_NOT_KNOWN}. Don’t take any money before you check the bill.` : payer?.words
   /** Recorded in full, with a transfer still to be confirmed. */
   const waiting = due <= 0 ? waitingForCheckKobo(bill ?? summary) : 0
 
@@ -212,10 +218,13 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
       </div>
       {read.status === 'error' && !bill ? <Alert intent="error" title="Couldn’t load the bill" size="sm"
         action={<Button size="sm" icon={RotateCcw} onClick={read.reload}>Try again</Button>}>{read.error}</Alert> : null}
+      {/* Before "Take payment" is pressed: it stands right below the amount, which the patient would else be asked for. */}
+      {note && !cashier ? <p className="m-0 text-[15px] font-medium text-ink">{note}</p> : null}
       {cashier ? <div className="rounded-lg bg-subtle px-4 py-3 ring-1 ring-inset ring-line">
         <p className="m-0 text-[12px] font-semibold tracking-[.06em] text-ink-3 uppercase">{take ? 'Or send to cashier' : 'Send to cashier'}</p>
         <p className="m-0 mt-1 text-[19px] font-semibold text-ink tabular">Bill {number ?? '…'} · {naira(due)}</p>
-        <p className="m-0 mt-1 text-[14px] text-ink-2">Ask the patient to pay at the cashier with this bill number. Then check again.</p>
+        <p className="m-0 mt-1 text-[14px] text-ink-2">{unsure ? note : payer ? `${payer.words} Give the cashier this bill number. Then check again.`
+          : 'Ask the patient to pay at the cashier with this bill number. Then check again.'}</p>
       </div> : null}
       {!canTake ? null : notKnown ? <NotKnownNote newSale={counterSale} /> : lookedFor ? <NotThereNote /> : null}
       {!counter || canTake ? null : <p className="m-0 text-[14px] text-ink-2">Your role can’t take payments. Ask a colleague who can, then check again.</p>}
@@ -228,7 +237,7 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
       onClose={() => { setPaying(false); goOn(); focus(headingId, true) }} />
     <ConfirmSheet open={deferring} onClose={() => { setDeferring(false); goOn() }} title="Serve now, bill follows" subject={subject}
       effect={<>Serve now and bill afterwards? Bill {number ?? ''} for <strong className="tabular">{naira(due)}</strong> stays open.</>}
-      undo="The bill stays on the patient’s account and shows under Bill follows until it is paid."
+      undo={`The bill stays ${note ? 'open' : 'on the patient’s account'} and shows under Bill follows until it is paid.`}
       confirmLabel="Serve now" busy={deferBusy} onConfirm={() => void defer()}>
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0" aria-describedby={deferError ? 'poc-defer-error' : undefined}>
         <legend className="mb-1 p-0 text-[13px] font-medium text-ink-2">Why now?</legend>

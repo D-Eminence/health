@@ -119,6 +119,13 @@ export function ConfirmSheet({ open, onClose, title, subject, effect, undo, conf
   </Modal>
 }
 
+/** What a ConfirmSheet becomes once what it asked for can't be done any more: what was said, and Close. */
+export function ClosedSheet({ onClose, title, children }: { onClose: () => void; title: string; children: ReactNode }) {
+  return <Modal open onClose={onClose} title={title} size="sm" footer={<Button variant="primary" onClick={onClose}>Close</Button>}>
+    <div className="flex flex-col gap-4">{children}</div>
+  </Modal>
+}
+
 function ageOf(dateOfBirth: string | null | undefined): number | null {
   if (!dateOfBirth) return null
   return ageInYears(dateOfBirth)

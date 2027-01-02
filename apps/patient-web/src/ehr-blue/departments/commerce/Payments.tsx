@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BadgeCheck, Hourglass, Receipt as ReceiptIcon, Search, ShieldCheck, Undo2, UserRound, Wallet } from 'lucide-react'
+import { BadgeCheck, Building2, Hourglass, Receipt as ReceiptIcon, Search, ShieldCheck, Undo2, UserRound, Wallet } from 'lucide-react'
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import { Alert, Badge, Button, Card, CardHeader, FilterTabs, Input, PageHeader, Select } from '../../../kasuwa/ui'
 import { LoadingRows, PageState } from '../../../kasuwa/parts'
@@ -19,6 +19,8 @@ import { naira } from './money'
 import { BILLING_OFF, NotSwitchedOn } from './NotSwitchedOn'
 import { Receipt } from './Receipt'
 import { TakePayment } from './TakePayment'
+import { byPayer, rowsOf, stillOwing, type OwingRow } from './outstandingByPayer'
+import { otherPayer } from './payer'
 import { readBill, useNotKnownYet } from './unanswered'
 import { useCommerceRead } from './useCommerceRead'
 
@@ -196,7 +198,7 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
 
     <TakePayment open={paying !== null} bill={paying} onPaid={remember}
       onClose={() => { setPaying(null); focus('payments-title', true) }} />
-    <BillDrawer facilityId={facilityId} bill={viewing} facilityName={facility?.name} settings={settings.data}
+    <BillDrawer facilityId={facilityId} bill={viewing} facilityName={facility?.name} settings={settings.data} onSettingsStale={settings.reload}
       onChanged={remember} onClose={() => setViewingId(null)} onPay={canTake ? bill => { setViewingId(null); setPaying(bill) } : null} />
   </>
 }
@@ -207,8 +209,8 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
  * was read), after an action is refused because it changed and after one's answer was lost, and the copy read is put in
  * the list's place.
  */
-function BillDrawer({ facilityId, bill, facilityName, settings, onChanged, onClose, onPay }: {
-  readonly facilityId: string; readonly bill: Bill | null; readonly facilityName?: string; readonly settings: PaymentSettings | null
+function BillDrawer({ facilityId, bill, facilityName, settings, onSettingsStale, onChanged, onClose, onPay }: {
+  readonly facilityId: string; readonly bill: Bill | null; readonly facilityName?: string; readonly settings: PaymentSettings | null; readonly onSettingsStale: () => void
   readonly onChanged: (bill: Bill) => void; readonly onClose: () => void; readonly onPay: ((bill: Bill) => void) | null
 }) {
   const [printing, setPrinting] = useState<Payment | null>(null)
@@ -244,7 +246,7 @@ function BillDrawer({ facilityId, bill, facilityName, settings, onChanged, onClo
           <Receipt bill={bill} receipt={receipt.data} facilityName={facilityName} hmos={settings?.hmos} footer={settings?.receiptFooter} onDone={() => setPrinting(null)} />
         </>
         : <Receipt bill={bill} facilityName={facilityName} hmos={settings?.hmos} footer={settings?.receiptFooter} />}
-      <BillActions key={bill.id} bill={bill} settings={settings} onChanged={onChanged} onPrint={setPrinting} onStale={readAgain} />
+      <BillActions key={bill.id} bill={bill} settings={settings} onSettingsStale={onSettingsStale} onChanged={onChanged} onPrint={setPrinting} onStale={readAgain} />
     </div>
   </Drawer>
 }
@@ -273,6 +275,8 @@ function BillCard({ facilityId, bill, onPay, onView }: {
           <Badge size="sm" tone="neutral" className="max-w-full">{SOURCE_LABEL[bill.source] ?? 'Bill'}</Badge>
         </div>
         <p className="m-0 line-clamp-2 text-[13px] text-ink-2">{what || 'No items'}</p>
+        {otherPayer(bill) ? <p className="m-0 break-words text-[13px] text-ink-2"><Building2 className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
+          Who pays: <span className="font-medium text-ink">{otherPayer(bill)}</span></p> : null}
         {(bill.hmoCoveredKobo ?? 0) > 0 ? <p className="m-0 text-[13px] text-ink-2"><ShieldCheck className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
           HMO to pay <span className="font-medium text-ink tabular">{naira(bill.hmoCoveredKobo!)}</span></p> : null}
         {(bill.waivedKobo ?? 0) > 0 ? <p className="m-0 text-[13px] text-ink-2"><BadgeCheck className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
@@ -301,49 +305,53 @@ function BillCard({ facilityId, bill, onPay, onView }: {
   )
 }
 
-/** Outstanding balances (BILL-1 §5): two tables, "Patients who owe" and "HMOs that owe". */
+/**
+ * Outstanding balances (BILL-1 §5): "Patients who owe" and "HMOs that owe" (HMO cover). Where the answer says who pays each
+ * bill (hid-system 0186), the first lists only what the patients pay, and what facilities and HMOs pay stands apart.
+ */
 function Outstanding({ facilityId }: { readonly facilityId: string }) {
   // 25 patients a page, oldest first; the pages read before stay listed as the next one is read (Show more).
   const [page, setPage] = useState(1)
   const [earlier, setEarlier] = useState<readonly OutstandingPage['items'][number][]>([])
   const patients = useCommerceRead<OutstandingPage>(`outstanding:${facilityId}:${page}`, signal => commerce.outstanding(facilityId, { page }, signal))
   const hmos = useCommerceRead<{ items: HmoOwes[] }>(`hmo-owes:${facilityId}`, signal => commerce.hmoReceivables(facilityId, signal))
-  const owing = [...earlier, ...(patients.data?.items ?? [])]
+  const owing = stillOwing([...earlier, ...(patients.data?.items ?? [])])
+  const split = byPayer(owing)
+  const rows: readonly OwingRow[] = split ? split.patients : owing.flatMap((entry, index) => rowsOf(entry, index).map(row => row.nobody ? { ...row, key: `${row.key}-${index}` } : row))
+  // Pages are left also while the next one is read, and where it couldn't be: a part is never shown as the whole.
+  const more = patients.status !== 'ready' || Boolean(patients.data.nextPage)
+  const rest = (where = '') => patients.status === 'loading' ? 'The rest is being read.'
+    : `Choose ${patients.status === 'error' ? 'Try again' : 'Show more'}${where} to read the rest.`
   const [total, setTotal] = useState<number | null>(null)
   useEffect(() => { if (patients.data) setTotal(patients.data.totalDueKobo) }, [patients.data])
   if (patients.status === 'off' || hmos.status === 'off') return <NotSwitchedOn message={BILLING_OFF} />
   return <div className="flex flex-col gap-5">
+    {split && total !== null ? <p className="m-0 text-sm text-ink-2">Still owed on all open bills, whoever pays: <span className="font-semibold text-ink tabular">{naira(total)}</span>. HMO cover is not counted.</p> : null}
     <Card>
       <CardHeader as="h2" title="Patients who owe" icon={UserRound}
-        description={total !== null ? <>Total still owed: <span className="font-semibold text-ink tabular">{naira(total)}</span></> : undefined} />
+        description={split ? 'Only bills the patient or customer pays.' : total !== null ? <>Total still owed: <span className="font-semibold text-ink tabular">{naira(total)}</span></> : undefined} />
       <PageState loading={patients.status === 'loading' && owing.length === 0} error={patients.status === 'error' && owing.length === 0 ? patients.error : null}
         hasData={owing.length > 0 || patients.data !== null} onRetry={patients.reload} what="what patients owe" rows={3}
-        empty={patients.data && owing.length === 0 ? { icon: UserRound, title: 'Nobody owes anything' } : null}>
+        empty={patients.data && rows.length === 0 && !more ? { icon: UserRound, title: split ? 'No patient owes anything' : 'Nobody owes anything' } : null}>
         <div className="overflow-x-auto px-5 pb-4">
-          <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
-            <thead><tr className="text-caption text-ink-3">
-              <th scope="col" className="py-2 pr-3 font-medium">Patient</th><th scope="col" className="py-2 pr-3 font-medium">Bills</th>
-              <th scope="col" className="py-2 pr-3 font-medium">Oldest</th><th scope="col" className="py-2 text-right font-medium">Owed</th>
-            </tr></thead>
-            <tbody>
-              {owing.map((entry, index) => <tr key={entry.patient?.patientId ?? `counter-${index}`} className="border-t border-line align-top">
-                <td className="py-2.5 pr-3 text-ink">{entry.patient?.displayName ?? 'Counter sales'}
-                  {healthIdEnding(entry.patient) ? <span className="block text-caption text-ink-3">{healthIdEnding(entry.patient)}</span> : null}</td>
-                <td className="py-2.5 pr-3 text-ink-2">{entry.bills.map(bill => bill.number).join(', ')}
-                  {entry.bills.some(bill => bill.deferred) ? <span className="block text-caption text-ink-3">Bill follows</span> : null}</td>
-                <td className="py-2.5 pr-3 text-ink-2 tabular">{daysWord(entry.oldestDays)}</td>
-                <td className="py-2.5 text-right font-semibold text-ink tabular">{naira(entry.dueKobo)}</td>
-              </tr>)}
-            </tbody>
-          </table>
+          {rows.length > 0 ? <OwingTable who="Patient" rows={rows} short={split !== null} />
+            : <p className="m-0 py-2 text-sm text-ink-2">No patient owes on the bills read so far. {rest()}</p>}
           {patients.status === 'error' && owing.length > 0 ? <Alert size="sm" intent="error" className="mt-3"
             action={<Button size="sm" onClick={patients.reload}>Try again</Button>}>{patients.error}</Alert> : null}
           {patients.data?.nextPage ? <Button className="mt-3" loading={patients.status === 'loading'}
-            onClick={() => { setEarlier(owing); setPage(patients.data!.nextPage!) }}>Show more</Button> : null}
-          {owing.some(entry => !entry.patient) ? <p className="m-0 mt-3 text-[13px] text-ink-2">Counter sales here can include refunded ones. Don’t ask for that money again: open the bill in Bills and choose Cancel bill.</p> : null}
+            onClick={() => { setEarlier([...earlier, ...patients.data!.items]); setPage(patients.data!.nextPage!) }}>Show more</Button> : null}
+          {rows.some(row => row.nobody === 'sales') ? <p className="m-0 mt-3 text-[13px] text-ink-2">Counter sales here can include refunded ones. Don’t ask for that money again: open the bill in Bills and choose Cancel bill.</p> : null}
+          {rows.some(row => row.nobody === 'closed') ? <p className="m-0 mt-3 text-[13px] text-ink-2">{CLOSED_REFERRALS}</p> : null}
         </div>
       </PageState>
     </Card>
+    {split && split.others.length > 0 ? <Card>
+      <CardHeader as="h2" title="Facilities and HMOs that pay a bill" icon={Building2} description="Don’t ask the patient for this money. HMO cover is listed on its own below." />
+      <div className="overflow-x-auto px-5 pb-4">
+        <OwingTable who="Who pays" rows={split.others} short />
+        {more ? <p className="m-0 mt-3 text-[13px] text-ink-2">This counts only the bills read so far. {rest(' under Patients who owe')}</p> : null}
+      </div>
+    </Card> : null}
     <Card>
       <CardHeader as="h2" title="HMOs that owe" icon={ShieldCheck} description="HMO cover waiting for a claim. Not money received." />
       <PageState loading={hmos.status === 'loading'} error={hmos.status === 'error' ? hmos.error : null} hasData={hmos.data !== null}
@@ -368,4 +376,46 @@ function Outstanding({ facilityId }: { readonly facilityId: string }) {
       </PageState>
     </Card>
   </div>
+}
+
+/** Said under the list: such a bill is a debt still, and once it is cancelled its test can't be put on another. */
+const CLOSED_REFERRALS = 'Closed referrals: the patient isn’t named here any more, but this money can still be owed. Don’t cancel a bill because it has no name: its test can’t be billed again. Find it in Bills by its number, under To pay or Bill follows.'
+/** Who owes, on which bills, since when and how much. `short`: a long list of bill numbers opens a part at a time. */
+function OwingTable({ who, rows, short }: { readonly who: string; readonly rows: readonly OwingRow[]; readonly short: boolean }) {
+  // On a phone the two last columns would be off the screen: how much and since when stand under the name there.
+  const wide = 'hidden @xl:table-cell'
+  return <table className="w-full border-collapse text-left text-sm">
+    <thead><tr className="text-caption text-ink-3">
+      <th scope="col" className="w-1/2 py-2 pr-3 font-medium @xl:w-auto">{who}</th><th scope="col" className="py-2 pr-3 font-medium">Bills</th>
+      <th scope="col" className={`${wide} py-2 pr-3 font-medium`}>Oldest</th><th scope="col" className={`${wide} py-2 text-right font-medium`}>Owed</th>
+    </tr></thead>
+    <tbody>
+      {rows.map(row => <tr key={row.key} className="border-t border-line align-top">
+        <td className="py-2.5 pr-3 text-ink">{row.name}
+          {row.detail ? <span className="block text-caption text-ink-3">{row.detail}</span> : null}
+          <span className="block @xl:hidden"><span className="font-semibold tabular">{naira(row.dueKobo)}</span> <span className="text-caption text-ink-2">· {daysWord(row.oldestDays)}</span></span></td>
+        <td className="py-2.5 pr-3 text-ink-2">{short ? <BillNumbers of={row.name} numbers={row.bills.map(bill => bill.number)} /> : <Numbers of={row.bills.map(bill => bill.number)} />}
+          {row.bills.some(bill => bill.deferred) ? <span className="block text-caption text-ink-3">Bill follows</span> : null}</td>
+        <td className={`${wide} whitespace-nowrap py-2.5 pr-3 text-ink-2 tabular`}>{daysWord(row.oldestDays)}</td>
+        <td className={`${wide} py-2.5 text-right font-semibold text-ink tabular`}>{naira(row.dueKobo)}</td>
+      </tr>)}
+    </tbody>
+  </table>
+}
+
+/** Bill numbers one after another, none broken over two lines. */
+const Numbers = ({ of }: { readonly of: readonly string[] }) => <>{of.map((number, index) =>
+  <Fragment key={number}><span className="whitespace-nowrap">{number}{index < of.length - 1 ? ',' : ''}</span>{' '}</Fragment>)}</>
+
+const FIRST_BILLS = 10
+/** The bills that name no patient come all at once, thousands at a busy facility: the oldest first, then ten times as many at each press. */
+function BillNumbers({ of, numbers }: { readonly of: string; readonly numbers: readonly string[] }) {
+  const [shown, setShown] = useState(FIRST_BILLS)
+  const left = numbers.length - shown
+  // The last press takes the button away: the keyboard then stays on the numbers.
+  const list = useRef<HTMLSpanElement>(null)
+  return <><span ref={list} tabIndex={-1} className="outline-none"><Numbers of={numbers.slice(0, shown)} /></span>
+    {left > 0 ? <span className="mt-1 block"><Button size="sm" onClick={() => { if (shown * 10 >= numbers.length) list.current?.focus(); setShown(shown * 10) }}>
+      Show more bills<span className="sr-only">: {of}</span></Button> <span className="text-caption text-ink-3 tabular">{left.toLocaleString('en-NG')} more</span></span> : null}
+  </>
 }
