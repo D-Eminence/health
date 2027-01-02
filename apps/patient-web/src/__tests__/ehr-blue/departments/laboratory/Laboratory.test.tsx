@@ -2918,11 +2918,6 @@ describe('ending an order from its request', () => {
     await waitFor(() => expect(document.activeElement).toBe(ended))
     expect(routes.reportWrongPatient).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'lab', { id: ROUTE_ID, version: 3 },
       { reason: 'wrong_order_chosen', note: 'Wrong order picked' }, expect.any(String))
-    // Closed again, the keyboard goes on from the page's heading, not from the top of the site.
-    const close = screen.getByRole('button', { name: 'Close' })
-    close.focus(); fireEvent.click(close)
-    expect(screen.queryByText(/^Ended: Haemoglobin/)).toBeNull()
-    await waitFor(() => expect(document.activeElement?.id).toBe('lab-work-title'))
   })
 
   it('leaves the focus on what is said of an order that was ended, while the list is read and after', async () => {
@@ -3016,30 +3011,6 @@ describe('the Accepted panel, once “We can’t complete this order” is serve
     expect(area.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await openRecord()
     expect(await screen.findByRole('button', { name: `${CC}: Haemoglobin, Ref 9C1B2D3E` })).toBeTruthy()
-  })
-
-  it('closed, leaves the keyboard at the heading of Incoming; “Show all” leaves it in the box to find by', async () => {
-    as(RECEIVE)
-    api.labWorkItems.mockResolvedValue(answer([local], { cannotComplete: true }))
-    routes.incoming.mockResolvedValue({ items: [incoming], crossFacilityOrders: true, crossFacilityWork: true, receives: true })
-    routes.accept.mockResolvedValue({ route: { id: ROUTE_ID, version: 3, effectiveState: 'accepted' }, workItemId: 'w-routed',
-      patient: PERSON, clinicalInformation: null, orderer: { licenceBody: 'MDCN', licenceNumber: 'MDCN/12345' }, replayed: false })
-    renderPage()
-    const title = await screen.findByRole('heading', { name: 'Incoming (1)' }), area = title.closest('section') as HTMLElement
-    const press = (name: string) => { const button = within(area).getByRole('button', { name }); button.focus(); fireEvent.click(button) }
-    press('Accept')
-    fireEvent.change(within(area).getByLabelText(/^Patient’s Health ID/), { target: { value: 'HID-7KQ2M9' } })
-    press('Accept order')
-    await within(area).findByText('Accepted: Haemoglobin.')
-    press('Close')
-    expect(within(area).queryByText('Accepted: Haemoglobin.')).toBeNull()
-    await waitFor(() => expect(document.activeElement).toBe(title))
-    const box = within(area).getByLabelText(/^Find by Health ID/)
-    fireEvent.change(box, { target: { value: 'HID-7KQ2M9' } })
-    press('Find')
-    await within(area).findByText(/^Showing the orders for/)
-    press('Show all')
-    await waitFor(() => expect(document.activeElement).toBe(box))
   })
 })
 

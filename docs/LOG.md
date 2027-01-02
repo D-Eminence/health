@@ -4871,5 +4871,5 @@ clinician's pages, the pharmacy, the laboratory and the cash desk. This part is 
 - **The same message again is said again.** Before, a second "Couldn't save" was silent. A message also stays while the keyboard is in it.
 - **Windows high contrast:** boxes, buttons and dialogs have an edge, the keyboard's ring is seen, and what is chosen looks chosen.
 - **Code:** `keyboardPlace.ts` (new), `pageFocus.ts`, `main.tsx`, `index.css`, `kasuwa/interactive.tsx`, `parts.tsx`, `toast.tsx`; "Ended…" messages in
-  `Laboratory.tsx`, `Pharmacy.tsx`, `IncomingOrders.tsx`. **Tests:** `keyboardPlace.test.ts` (new), `kasuwa/SaidAloud.test.tsx` (new) and the pages' own.
+  `Pharmacy.tsx` and `IncomingOrders.tsx`. **Tests:** `keyboardPlace.test.ts` (new), `kasuwa/SaidAloud.test.tsx` (new) and the pages' own.
 - **Order:** any. Nothing is sent or kept that wasn't before.
