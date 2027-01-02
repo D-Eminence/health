@@ -19,6 +19,7 @@ import { birthDateText } from '../parts/format'
 import { PrintHeader } from '../../frame/PrintHeader'
 import { DESK_FIELDS, DESK_HINTS, DESK_LABELS, deskFieldShown, deskProblems, deskValues, emptyDeskForm, type DeskForm } from '../../collected/deskFields'
 import { NIGERIA_STATES } from '../../collected/places'
+import { isFacilityAdmin } from '../outreach/outreachRoles'
 import { ENROLL_WITHOUT_NIN, LINK_REASON_LABEL } from '../registration/registrationText'
 import { OwnRegistrations, readOwnUnfinished, startedOn } from './ownRegistrations'
 import type { MadeHealthId } from './walkIn'
@@ -340,9 +341,11 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
   readonly otcFallback: boolean
   readonly onMade: (made: MadeHealthId) => void
 }) {
-  const { permissions } = useDeptAccess()
+  const { permissions, facility } = useDeptAccess()
   const canWrite = permissions.includes('identity.registration.write')
   const canApprove = permissions.includes('identity.registration.approve')
+  // At a pharmacy's counter the facility's administrator alone makes one, by the owner's answer of 2 January (Q375).
+  const mayMake = canWrite && canApprove && isFacilityAdmin(facility)
   const focus = useFocusAsAnswered()
   const [caps, setCaps] = useState<RegistrationCapabilities | null>(null)
   const [capsError, setCapsError] = useState('')
@@ -412,7 +415,7 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
   const id = (field: keyof Draft) => `${idBase}-new-${FIELD_ID[field]}`
 
   useEffect(() => {
-    if (!canWrite || !canApprove) return
+    if (!mayMake) return
     let active = true
     setCapsError('')
     answerOf(staffApi.registrationCapabilities(facilityId))
@@ -421,7 +424,7 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
       // The button that was pressed to check again is gone.
       .finally(() => { if (active && capsRound) focus([`${idBase}-new-first`, `${idBase}-new-open`, `${idBase}-new-caps`], true) })
     return () => { active = false }
-  }, [facilityId, canWrite, canApprove, capsRound, idBase, focus, answerOf])
+  }, [facilityId, mayMake, capsRound, idBase, focus, answerOf])
 
   // One person has one way back: to the registration of theirs started last, while it is open, and none once their Health ID was
   // sent from here. Identity holds one undecided registration for a NIN, so an earlier one was decided before a later was made.
@@ -455,8 +458,8 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
   // A question that went with this form can't be answered any more; a registration that isn't finished still isn't.
   useLayoutEffect(() => () => hear.current?.({ question: '' }), [])
 
-  if (!canWrite || !canApprove) return <p className="m-0 rounded-lg bg-subtle px-4 py-3 text-[14px] text-ink-2 ring-1 ring-inset ring-line">
-    You can’t make Health IDs here. Ask someone with registration access{otcFallback ? ', or pick No details for over-the-counter items' : ''}.</p>
+  if (!mayMake) return <p className="m-0 rounded-lg bg-subtle px-4 py-3 text-[14px] text-ink-2 ring-1 ring-inset ring-line">
+    Only the administrator makes Health IDs here. Ask them{otcFallback ? ', or pick No details for over-the-counter items' : ''}.</p>
   if (capsError) return <Alert intent="error" title="Can’t make Health IDs right now"
     action={<Button id={`${idBase}-new-caps`} size="sm" onClick={() => setCapsRound(round => round + 1)}>Try again</Button>}>{capsError}</Alert>
   if (!caps) return <p role="status" className="m-0 text-[14px] text-ink-3">Getting ready…</p>

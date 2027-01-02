@@ -5074,3 +5074,18 @@ From the owner's answer of 2 January (Q381).
 - **Code:** `laboratory/calls.ts` (`valueFor`, `toHospital`), `CallPage.tsx`, `personFields.tsx`, `walkInForm.ts`, `asFile.ts`, `handOver.ts`, `stage.ts` (`isChild`),
   `staff/labWalkIns.ts`, the stand-in server. **Tests:** `LabCalls`, `NewRequest`, `GiveResult`.
 - **Order:** any. Only the demo laboratories have these pages today. The words for calls wait for the clinical lead.
+
+## 2027-01-02: at a pharmacy's counter only the administrator makes a Health ID
+
+The owner's answer of 2 January (Q375), for now.
+
+- **"Give them a Health ID" is offered to the facility's administrator alone** on a counter sale, and the form behind it asks
+  nobody else for details. Before, anyone who held both registration rights could make one. A Health ID made here is approved in
+  the same breath, with nobody else to look at it, which is why it is the administrator's for now.
+- **What the others read:** "Only the administrator makes Health IDs here. Ask them." Where the sale has over-the-counter items,
+  the sentence goes on ", or pick No details for over-the-counter items", as before.
+- **Unchanged:** the Registration page, the laboratory's walk-in, and every other way a Health ID is made. Identity still decides
+  every request; this only chooses what the page offers.
+- **Code:** `pharmacy/saleAfter.tsx`, `pharmacy/newHealthId.tsx`, `outreach/outreachRoles.ts` (`isFacilityAdmin`, beside the
+  administrators the Export rule already knew). **Tests:** `NewHealthIdDesk`, `HealthIdForSale`.
+- **Order:** any. Nothing is sent or kept that wasn't before.

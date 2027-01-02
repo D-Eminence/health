@@ -10,9 +10,11 @@ import { formsUsedOn, NewHealthIdForm } from '../../../../ehr-blue/departments/p
  * Registration page does. Every person and number here is fictional.
  */
 
+/** Who is at the counter: the facility's administrator, unless a test says another role (the owner's answer Q375). */
+const role = vi.hoisted(() => ({ is: 'org_admin' }))
 vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext } = await import('../harness')
-  return { useStaff: () => staffContext(fakeFacility(['identity.registration.write', 'identity.registration.approve'])) }
+  return { useStaff: () => staffContext(fakeFacility(['identity.registration.write', 'identity.registration.approve'], { roles: [role.is] })) }
 })
 
 const api = vi.hoisted(() => ({
@@ -29,6 +31,7 @@ const CASE = 'c0000000-0000-4000-8000-000000000001'
 
 beforeEach(() => {
   vi.resetAllMocks()
+  role.is = 'org_admin'
   formsUsedOn.clear()
   ownList.mockResolvedValue({ view: 'mine', nextCursor: null, cases: [] })
   api.registrationCapabilities.mockResolvedValue({ nin: { enabled: true, state: 'test-only' }, newPatientRegistrationRequiresNin: true })
@@ -98,6 +101,32 @@ async function sendFilledForm() {
   fireEvent.click(screen.getByRole('button', { name: 'Create Health ID' }))
   return onMade
 }
+
+describe('only the administrator makes one here (the owner’s answer Q375)', () => {
+  const show = (otcFallback = false) => renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" billId="bill-600"
+    subject="Counter sale · Bill B-000600" subjectPerson={{ name: 'Counter sale' }} otcFallback={otcFallback} onMade={vi.fn()} />)
+
+  it.each(['pharmacist', 'lab_scientist', 'clinician'])('says so to a %s who holds both rights, and asks for nothing', async is => {
+    role.is = is
+    show()
+    expect(await screen.findByText('Only the administrator makes Health IDs here. Ask them.')).toBeTruthy()
+    expect(screen.queryByLabelText(/^First name/)).toBeNull()
+    expect(api.registrationCapabilities).not.toHaveBeenCalled()
+  })
+
+  it('names the other way for over-the-counter items where there is one', async () => {
+    role.is = 'pharmacist'
+    show(true)
+    expect(await screen.findByText('Only the administrator makes Health IDs here. Ask them, or pick No details for over-the-counter items.')).toBeTruthy()
+  })
+
+  it.each(['org_admin', 'org_admin_awaiting_review', 'admin'])('asks the administrator (%s) for the details as before', async is => {
+    role.is = is
+    show()
+    expect(await screen.findByLabelText(/^First name/)).toBeTruthy()
+    expect(screen.queryByText(/^Only the administrator/)).toBeNull()
+  })
+})
 
 describe('NIN checks off at the facility (QA inventory, class A)', () => {
   it('says NIN checks are off at this facility while registration-capabilities answers them off', async () => {

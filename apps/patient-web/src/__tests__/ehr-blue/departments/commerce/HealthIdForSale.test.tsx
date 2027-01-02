@@ -89,8 +89,9 @@ beforeEach(() => {
   commerceApi.attachPatient = attachPatient
   attachPatient.mockResolvedValue(ok({ ...bolas, patient: { patientId: PATIENT, displayName: 'Ada Example', healthIdLast4: 'EMAA' }, version: bolas.version + 1 }))
   session.rest = ''
+  // The facility's administrator is at the counter: only they make a Health ID here (the owner's answer of 2 January, Q375).
   session.facility = fakeFacility(['identity.registration.write', 'identity.registration.approve', 'billing.bill.read', 'billing.bill.create',
-    'billing.catalogue.read', 'pharmacy.walk-in.create', 'pharmacy.dispensing.create'])
+    'billing.catalogue.read', 'pharmacy.walk-in.create', 'pharmacy.dispensing.create'], { roles: ['org_admin'] })
   api.registrationCapabilities.mockResolvedValue({ nin: { enabled: true, state: 'test-only' }, newPatientRegistrationRequiresNin: true })
   api.registrationCase.mockResolvedValue(adas)
   api.approveNewRegistration.mockResolvedValue(made)
@@ -150,6 +151,15 @@ const PUT_ON = 'This sale is under their name at this pharmacy. It doesn’t sho
 const CANT_BE_UNDONE = 'Putting this sale under their name can’t be undone.'
 /** The button that says it is theirs. */
 const YES = 'Yes, put this sale under their name'
+
+describe.each(PLACES)('only the facility’s administrator is offered one on %s (the owner’s answer, Q375)', (_where, bill, subject, open) => {
+  it.each(['pharmacist', 'lab_scientist'])('isn’t offered to a %s, who holds both registration rights', async is => {
+    session.facility = { ...session.facility!, roles: [is] }
+    // The way in is the button itself, so opening the page is as far as it goes.
+    await expect(open()).rejects.toThrow()
+    expect(screen.queryByRole('button', { name: 'Give them a Health ID' })).toBeNull()
+  })
+})
 
 describe.each(PLACES)('someone else’s registration opened by its ID on %s', (_where, bill, subject, open) => {
   it.each(['sent', 'not sent'] as const)('their Health ID, %s, is put on it only when staff say it is theirs, and once', async how => {

@@ -3,6 +3,7 @@ import { UserPlus } from 'lucide-react'
 import { Button } from '../../../kasuwa/ui'
 import { billName, commerce, healthIdEnding, type Bill, type BillPatient, type CommerceResult } from '../commerce/api'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
+import { isFacilityAdmin } from '../outreach/outreachRoles'
 import { useDeptAccess } from '../parts/access'
 import { useAnswers } from '../parts/answers'
 import { MadeHealthIdPanel, MAYBE_ON_IT, NewHealthIdForm, notOnItYet, Refusal, useFocusAsAnswered, type Unfinished } from './newHealthId'
@@ -30,9 +31,14 @@ export const SALE_CHANGED = 'Someone else changed this sale meanwhile. It has be
  */
 export const SALE_MOVED: ReadonlySet<string> = new Set(['VERSION_CONFLICT', 'PRECONDITION_FAILED', 'PAYMENT_REQUIRED', 'PAYMENT_PENDING_CHECK'])
 
-/** Whether a sale can still be given a Health ID: an anonymous counter sale (BILL-1 §3), and the role may make one. */
-function canGiveHealthId(bill: Bill, permissions: readonly string[]): boolean {
-  return !bill.patient && bill.counter !== false && bill.source === 'pharmacy' && permissions.includes('identity.registration.write') && permissions.includes('identity.registration.approve')
+/**
+ * Whether a sale can still be given a Health ID: an anonymous counter sale (BILL-1 §3), and the person may make one. At a
+ * pharmacy's counter that is the facility's administrator alone, by the owner's answer of 2 January (Q375), and for now:
+ * a Health ID made here is approved in the same breath, with nobody else to look at it.
+ */
+function canGiveHealthId(bill: Bill, permissions: readonly string[], admin: boolean): boolean {
+  return !bill.patient && bill.counter !== false && bill.source === 'pharmacy' && admin
+    && permissions.includes('identity.registration.write') && permissions.includes('identity.registration.approve')
 }
 
 /**
@@ -69,7 +75,7 @@ interface GiveHealthIdProps {
 }
 
 function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinished }: GiveHealthIdProps) {
-  const { permissions } = useDeptAccess()
+  const { permissions, facility } = useDeptAccess()
   const [closed, setClosed] = useState(false)
   const [open, setOpen] = useState(false)
   const [made, setMade] = useState<MadeHealthId | null>(null)
@@ -101,7 +107,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
   useLayoutEffect(() => { if (made) onUnfinished?.({ question: adding ? notOnItYet(adding) : '' }) }, [made, adding, onUnfinished])
 
   const close = () => { setClosed(true); focus(closeTo) }
-  if (closed || (!made && !canGiveHealthId(bill, permissions))) return null
+  if (closed || (!made && !canGiveHealthId(bill, permissions, isFacilityAdmin(facility)))) return null
   if (!open) return <Button icon={UserPlus} onClick={() => { setOpen(true); focus(`${idBase}-hid-title`) }} aria-controls={`${idBase}-hid`}>Give them a Health ID</Button>
   return <section id={`${idBase}-hid`} aria-labelledby={`${idBase}-hid-title`} className="flex flex-col gap-4 rounded-xl bg-surface p-5 ring-1 ring-line">
     <h3 id={`${idBase}-hid-title`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Give them a Health ID</h3>
