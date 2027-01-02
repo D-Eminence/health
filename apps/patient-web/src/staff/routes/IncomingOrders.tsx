@@ -119,6 +119,9 @@ export function IncomingOrders({ service, facilityId, facilityName, membershipId
   useEffect(() => {
     if (closedRouteId) setAccepted(current => current?.result.route.id === closedRouteId ? null : current)
   }, [closedRouteId])
+  // What was pressed goes with its message, so the keyboard goes on from the heading.
+  const focus = useFocusById()
+  const titleId = `${service}-incoming-title`
   const sequence = useRef(0)
   // The page's latest onAnswer, so a new one never starts a read.
   const answered = useRef(onAnswer)
@@ -179,7 +182,7 @@ export function IncomingOrders({ service, facilityId, facilityName, membershipId
   const unlisted = answer?.receives === false
   const word = service === 'lab' ? 'lab requests' : 'prescriptions'
   return <section className="staff-section staff-incoming" aria-labelledby={`${service}-incoming-title`}><Card className="staff-card staff-stack">
-    <div className="staff-row"><h2 id={`${service}-incoming-title`} tabIndex={-1}>Incoming{answer ? ` (${items.length})` : ''}</h2>
+    <div className="staff-row"><h2 id={titleId} tabIndex={-1}>Incoming{answer ? ` (${items.length})` : ''}</h2>
       <Button tone="secondary" size="sm" aria-disabled={loading || undefined} className={UNAVAILABLE}
         onClick={() => { if (!loading) void load(filter) }}>Refresh incoming</Button></div>
     <p className="staff-muted">{service === 'lab' ? 'Lab requests' : 'Prescriptions'} that Health ID clinicians at other facilities
@@ -195,15 +198,15 @@ export function IncomingOrders({ service, facilityId, facilityName, membershipId
           onChange={event => setHealthId(normalizeHealthIdInput(event.target.value))} />
       </Field>
       <div className="staff-row"><Button type="submit" tone="secondary" size="sm">Find</Button>
-        {filter && <Button tone="quiet" size="sm" onClick={() => { setHealthId(HEALTH_ID_PREFIX); setFilter(''); setFilterError('') }}>Show all</Button>}</div>
+        {filter && <Button tone="quiet" size="sm" onClick={() => { setHealthId(HEALTH_ID_PREFIX); setFilter(''); setFilterError(''); focus(`${service}-incoming-hid`, true) }}>Show all</Button>}</div>
       {filter && <p className="staff-muted">Showing the orders for {filter} only. This list is not refreshed on its own while it
         shows one patient’s orders: press Refresh incoming, or Show all.</p>}
     </form>
     <div role="status">{notice && <p className="staff-success">{notice}</p>}{loading && !answer && <p className="staff-muted">Loading incoming orders…</p>}</div>
-    {ended && <WrongPatientEnded id={`${service}-wrong-patient-ended`} ending={ended} onClose={() => setEnded(null)} />}
+    {ended && <WrongPatientEnded id={`${service}-wrong-patient-ended`} ending={ended} onClose={() => { setEnded(null); focus(titleId, true) }} />}
     {accepted && <AcceptedPanel key={accepted.result.route.id} service={service} facilityId={facilityId} title={accepted.title}
       reference={accepted.reference} ordering={accepted.ordering} acceptedWith={accepted.acceptedWith} result={accepted.result}
-      cannotCompleteBeside={cannotCompleteBeside} onClose={() => setAccepted(null)} onChanged={onAccepted}
+      cannotCompleteBeside={cannotCompleteBeside} onClose={() => { setAccepted(null); focus(titleId, true) }} onChanged={onAccepted}
       onEnded={ending => { setAccepted(null); setEnded(ending); onEnded?.(accepted.result.route.id); onAccepted() }} />}
     {error && <p className="staff-error" role="alert">{error}</p>}
     {answer && items.length === 0 && <p className="staff-muted">{filter ? `No order for ${filter} is waiting here.`
