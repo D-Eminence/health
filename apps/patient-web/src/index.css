@@ -801,6 +801,10 @@
   :root:has(form [data-form-actions='sticky'] > :nth-child(2)) { scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
   :root:has([data-form-actions='sticky'] [data-save-result]:not(:empty)) { scroll-padding-bottom: calc(276px + env(safe-area-inset-bottom)); }
 }
+/* Share your records: two buttons, one above the other, held above the bottom menu (133 + 64px). */
+@media (max-width: 639px) and (min-height: 32em) {
+  :root:has([data-held-over-menu]) { scroll-padding-bottom: calc(213px + env(safe-area-inset-bottom)); }
+}
 @media (pointer: coarse) and (max-height: 500px) and (min-width: 560px) {
   :root { scroll-padding-top: 8px; scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   :root:has([data-form-actions='sticky'] [data-save-result]:not(:empty)) { scroll-padding-bottom: calc(164px + env(safe-area-inset-bottom)); }

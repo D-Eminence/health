@@ -234,6 +234,27 @@ describe('the source panel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('Haemoglobin')).toBeTruthy()
   })
+  it('keeps the keyboard in the panel on Try again, and closes on Escape also when nothing in it has the focus', async () => {
+    const chatSource = vi.fn<PatientRecordChatApi['chatSource']>().mockRejectedValueOnce(new HidApiError(503, 'Down'))
+      .mockResolvedValueOnce(view)
+    await ask(apiWith(async () => ready, chatSource))
+    fireEvent.click(await screen.findByRole('button', { name: 'View source 1: Full blood count' }))
+    const again = await screen.findByRole('button', { name: 'Try again' })
+    again.focus()
+    fireEvent.click(again)
+    // Try again is gone while it reads: the panel's title has the focus, not the page behind.
+    const panel = screen.getByRole('dialog')
+    expect(document.activeElement).toBe(within(panel).getByRole('heading', { name: 'Full blood count' }))
+    await screen.findByText('Haemoglobin')
+    // Words in the panel were pressed: the browser gives the focus to the page.
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Close' }))
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'View source 1: Full blood count' }))
+  })
   it('opens a source from a service before #167, which sends the raw record, through the patient API', async () => {
     const request = vi.fn(async (spec: RequestSpec) => {
       if (spec.method === 'POST') return ready
@@ -272,5 +293,45 @@ describe('the source panel', () => {
     expect(request.mock.calls.map(([spec]) => [spec.method, spec.path])).toEqual([
       ['GET', '/api/v1/ehr/me/chat/history'], ['POST', '/api/v1/ehr/me/chat'], ['GET', `/api/v1/ehr/me/chat/sources/lab_result/${labId}`],
     ])
+  })
+})
+
+/** Presses a button as the keyboard does, or a finger: what the browser says of its focus (`:focus-visible`) differs. */
+async function pressWith(how: 'keys' | 'finger', button: HTMLElement) {
+  button.matches = (selector: string) => selector === ':focus-visible' ? how === 'keys' : Element.prototype.matches.call(button, selector)
+  button.focus()
+  await act(async () => { fireEvent.click(button) })
+}
+
+describe('where the keyboard goes on after a button that is switched off or gone', () => {
+  const preparing: NovuPatientChatReply = { status: 'preparing', answer: '', sources: [] } as unknown as NovuPatientChatReply
+  it('Send and Ask again hand it on to the question box', async () => {
+    render(<PatientRecordChat api={apiWith(async () => preparing)} />)
+    await waitFor(() => expect(screen.queryByText(/Loading your saved conversation/)).toBeNull())
+    fireEvent.change(box(), { target: { value: 'What was my blood count?' } })
+    await pressWith('keys', screen.getByRole('button', { name: 'Send question' }))
+    expect(document.activeElement).toBe(box())
+    await pressWith('keys', await screen.findByRole('button', { name: 'Ask again' }))
+    expect(document.activeElement).toBe(box())
+  })
+  it('a tap on Send does not open the phone\'s keyboard over the answer', async () => {
+    render(<PatientRecordChat api={apiWith(async () => preparing)} />)
+    await waitFor(() => expect(screen.queryByText(/Loading your saved conversation/)).toBeNull())
+    fireEvent.change(box(), { target: { value: 'What was my blood count?' } })
+    await pressWith('finger', screen.getByRole('button', { name: 'Send question' }))
+    await screen.findByRole('button', { name: 'Ask again' })
+    expect(document.activeElement).not.toBe(box())
+  })
+  it('Try loading it again comes back when it fails again, and hands it on to the question box once it works', async () => {
+    const api = apiWith(async () => ready)
+    api.chatHistory.mockReset().mockRejectedValueOnce(new HidApiError(503, 'Down')).mockRejectedValueOnce(new HidApiError(503, 'Down')).mockResolvedValue(empty)
+    render(<PatientRecordChat api={api} />)
+    const again = await screen.findByRole('button', { name: 'Try loading it again' })
+    // The first failure, which nobody asked for, moves nothing.
+    expect(document.activeElement).toBe(document.body)
+    await pressWith('keys', again)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try loading it again' })))
+    await pressWith('keys', screen.getByRole('button', { name: 'Try loading it again' }))
+    await waitFor(() => expect(document.activeElement).toBe(box()))
   })
 })

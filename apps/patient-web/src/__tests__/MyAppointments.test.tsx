@@ -77,6 +77,40 @@ describe('My appointments', () => {
     expect(reads).toBe(2)
   })
 
+  it('names the tab', async () => {
+    renderPortal(<MyAppointments />, () => json({ items: [], nextCursor: null }))
+    await screen.findByText('No upcoming appointments')
+    expect(document.title).toBe('My appointments · Health ID')
+  })
+
+  it('goes on with the keyboard to the new Try again when it failed again, and to the appointments once they are there', async () => {
+    let reads = 0
+    renderPortal(<MyAppointments />, () => ++reads <= 2 ? problem(500, 'INTERNAL_ERROR', 'Something went wrong.') : json({ items: [item()], nextCursor: null }))
+    for (const _try of [1, 2]) {
+      const again = await screen.findByRole('button', { name: /Try again/ })
+      again.focus()
+      await press(again)
+      if (reads === 2) await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /Try again/ })))
+    }
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('list', { name: 'Upcoming appointments' })))
+  })
+
+  it('Show more goes on to the first new appointment, and says how many came', async () => {
+    let reads = 0
+    renderPortal(<MyAppointments />, () => ++reads === 1 ? json({ items: [item()], nextCursor: 'next' })
+      : json({ items: [item({ appointmentId: 'a2', clinicName: 'Eye clinic' }), item({ appointmentId: 'a3' })], nextCursor: null }))
+    const list = await screen.findByRole('list', { name: 'Upcoming appointments' })
+    // In the page before its words come, or they aren't read.
+    const line = screen.getAllByRole('status').find(element => element.textContent === '')!
+    const more = screen.getByRole('button', { name: 'Show more' })
+    more.focus()
+    await press(more)
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3))
+    expect(document.activeElement).toBe(within(list).getAllByRole('listitem')[1])
+    expect(document.activeElement?.textContent).toContain('Eye clinic')
+    expect(line.isConnected && line.textContent).toBe('2 more appointments')
+  })
+
   it('keeps the tab chosen last when a slow Show more for the other tab answers after it', async () => {
     let releaseMore: ((response: Response) => void) | null = null
     let reads = 0
