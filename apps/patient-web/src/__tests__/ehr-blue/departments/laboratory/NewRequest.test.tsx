@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
@@ -250,6 +250,80 @@ describe('step 2, the patient', () => {
     type('Why is there no adult?', 'Lives alone at school')
     await save()
     expect(sent()).toMatchObject({ guardian: null, noAdultReason: 'Lives alone at school' })
+  })
+})
+
+describe('a result that isn’t given out under 18', () => {
+  const ONE = 'Say this first: “This result goes to the doctor who asked for it, not to you.”', LEAD = 'Not given out here for somebody under 18. Ask the clinical lead.'
+  const HIV = test('t-hiv', 'HIV screening'), OWN = test('t-esr', 'ESR', { private: true })
+  const child = () => { patient(); type('Age in years', '9') }
+  /** The note stands before the first question, so it is said before they agree. */
+  const note = (words: string) => {
+    const at = screen.getByText(words), questions = screen.getByRole('radiogroup', { name: AGREE })
+    expect(at.compareDocumentPosition(questions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    return at.closest('[role=alert], [role=status]')!.textContent
+  }
+  beforeEach(() => { api.labWalkInTests.mockResolvedValue({ items: [FBC, SUGAR, PREG, HIV, OWN], nextPage: null, listVersion: 1 }) })
+
+  it('is said before they agree and pay, with the test’s name', async () => {
+    await toPatient(['Full blood count', 'HIV screening'], 'Yes')
+    patient()
+    expect(screen.queryByText(ONE)).toBeNull()
+    type('Age in years', '9')
+    expect(note(ONE)).toContain('HIV screening')
+    expect(note(ONE)).not.toContain('Full blood count')
+    answer('May we tell Dr Example about the result?', 'Yes')
+    expect(screen.getByText(ONE)).toBeTruthy()
+  })
+
+  it('goes to the clinical lead where the doctor may not be told, or there is no paper', async () => {
+    await toPatient(['HIV screening'], 'Yes')
+    child(); answer('May we tell Dr Example about the result?', 'No')
+    expect(note(LEAD)).toContain('HIV screening')
+    expect(screen.queryByText(ONE)).toBeNull()
+    cleanup()
+    await toPatient(['HIV screening'])
+    child()
+    expect(screen.getByText(LEAD)).toBeTruthy()
+  })
+
+  it('has them agree again when something else is said first', async () => {
+    const agreed = (word: string) => (within(screen.getByRole('radiogroup', { name: AGREE })).getByRole('radio', { name: word }) as HTMLElement).getAttribute('aria-checked')
+    await toPatient(['HIV screening'], 'Yes')
+    child(); answer(AGREE, 'Yes'); answer('May we tell Dr Example about the result?', 'Yes')
+    expect(agreed('Yes')).toBe('true')
+    answer('May we tell Dr Example about the result?', 'No')
+    expect(screen.getByText(LEAD)).toBeTruthy(); expect(agreed('Yes')).toBe('false')
+    answer(AGREE, 'Yes'); answer('May we tell Dr Example about the result?', 'Yes')
+    expect(screen.getByText(ONE)).toBeTruthy(); expect(agreed('Yes')).toBe('false')
+    // Nothing is said first about an everyday test, and it stays agreed.
+    cleanup(); await toPatient(['Full blood count'], 'Yes')
+    child(); answer(AGREE, 'Yes'); answer('May we tell Dr Example about the result?', 'No')
+    expect(agreed('Yes')).toBe('true')
+  })
+
+  it('names several, by the laboratory’s own mark too, and says it to a child who came alone', async () => {
+    await toPatient(['HIV screening', 'ESR'], 'Yes')
+    patient(); type('Age in years', '16'); press('No adult is here')
+    expect(note('Say this first: “These results go to the doctor who asked for them, not to you.”')).toContain('HIV screening, ESR')
+  })
+
+  it('isn’t said of a test that isn’t taken at this age: that one comes off', async () => {
+    api.labWalkInTests.mockResolvedValue({ items: [FBC, HIV, test('t-preg', 'Pregnancy test', { private: true, minAgeYears: 18 })], nextPage: null, listVersion: 1 })
+    await toPatient(['HIV screening', 'Pregnancy test'], 'Yes')
+    child()
+    expect(screen.getByText('Not taken at the counter at this age: Pregnancy test. Go back to take it off.')).toBeTruthy()
+    expect(note(ONE)).not.toContain('Pregnancy test')
+  })
+
+  it('isn’t said of everyday tests, nor to somebody of 18', async () => {
+    await toPatient(['Full blood count', 'Fasting blood sugar'], 'Yes')
+    child()
+    expect(screen.queryByText(/who asked for (it|them), not to you/)).toBeNull(); expect(screen.queryByText(LEAD)).toBeNull()
+    cleanup()
+    await toPatient(['HIV screening'], 'Yes')
+    patient(); type('Age in years', '18')
+    expect(screen.queryByText(ONE)).toBeNull(); expect(screen.queryByText(LEAD)).toBeNull()
   })
 })
 

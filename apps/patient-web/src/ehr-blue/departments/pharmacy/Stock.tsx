@@ -12,6 +12,7 @@ import { BILLING_OFF, NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotS
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
+import { countText } from '../parts/format'
 import { ItemCover } from './pointOfCare'
 import { drugFormFromCatalogue } from './pocFields'
 import { ReceiveStock } from './ReceiveStock'
@@ -123,7 +124,7 @@ function StockList() {
       {read.status === 'error' && lines.length > 0 ? <Alert intent="error" title="Couldn’t refresh stock" size="sm"
         action={<Button size="sm" onClick={read.reload}>Try again</Button>}>{read.error} What is shown may be out of date.</Alert> : null}
       <PageState loading={read.status === 'loading' && lines.length === 0} error={lines.length ? null : read.error} hasData={lines.length > 0} onRetry={read.reload}
-        what="stock" rows={4} empty={read.status === 'ready' && lines.length === 0 ? (q
+        what="stock" rows={4} found={{ asked: `${tab}:${q}`, words: read.status === 'ready' ? `${countText(lines.length, 'item')}${more ? ' shown' : ''}` : null }} empty={read.status === 'ready' && lines.length === 0 ? (q
           ? { icon: Search, title: 'Nothing matches', description: 'Check the spelling, or search by another name.' }
           : tab === 'low' ? { icon: PackagePlus, title: 'Nothing is running low', description: 'Items at or below their reorder level show here.' }
             : tab === 'expiring' ? { icon: CalendarClock, title: 'Nothing expiring soon', description: `Batches expiring in the next ${SOON_DAYS} days show here.` }

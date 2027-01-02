@@ -3,10 +3,11 @@
  * theme toggle. The theme follows the device (prefers-color-scheme); a change made with the toggle holds for the visit
  * only, since this repository persists nothing in browser storage.
  */
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { Moon, Sun, X } from 'lucide-react'
 import { ScreenLayer, useScreenReady } from './screenLayer'
 import { cx } from './ui'
+import { useRadioKeys } from './useRadioKeys'
 
 /*
  * Open dialogs and drawers, newest last: Escape closes only the top one (a confirm opened over a drawer closes alone).
@@ -120,7 +121,7 @@ export function Modal({ open: asked, onClose, title, description, describedBy, c
   return <ScreenLayer className="fixed inset-0 z-[var(--z-dialog)] flex items-end justify-center p-0 sm:items-center sm:p-4">
     <div className="absolute inset-0 animate-fade-in bg-[#101828]/45 backdrop-blur-[2px]" onClick={onClose} />
     <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={describedBy ?? (description ? `${id}-about` : undefined)}
-      className={cx('relative flex max-h-[92dvh] w-full min-w-0 animate-rise flex-col break-words overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:rounded-2xl', widths[size])}>
+      className={cx('hid-dialog relative flex max-h-[92dvh] w-full min-w-0 animate-rise flex-col break-words overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:rounded-2xl', widths[size])}>
       <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
         <div className="min-w-0"><h2 id={`${id}-title`} className="m-0 text-title-2 break-words text-ink">{title}</h2>{description && <p id={`${id}-about`} className="m-0 mt-1 text-[13px] text-ink-3">{description}</p>}</div>
         <button type="button" onClick={onClose} aria-label="Close" className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-3 hover:bg-hover hover:text-ink sm:size-9"><X className="size-4" /></button>
@@ -175,12 +176,13 @@ export function Drawer({ open: asked, onClose, title, description, icon, childre
       className={cx('hid-drawer relative flex w-full flex-col break-words overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:max-h-none sm:rounded-none sm:rounded-l-2xl',
         size === 'lg' ? 'max-h-[96vh] sm:w-[min(760px,100vw_-_2rem)]' : 'max-h-[90vh] sm:w-[min(440px,100vw_-_2rem)]')}>
       <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
-      <div className="flex items-start gap-3 border-b border-line px-5 py-4">
-        {icon}
-        <div className="min-w-0 flex-1"><h2 ref={titleRef} id={titleId} tabIndex={-1} className="m-0 text-title-2 [overflow-wrap:anywhere] text-ink outline-none">{title}</h2>
+      {/* With large text Close goes above the title, and the picture goes: the title keeps room for its words. */}
+      <div className="@container shrink-0 border-b border-line"><div className="flex flex-wrap-reverse items-end gap-3 px-5 py-4 @max-[19rem]:px-3">
+        {icon ? <div className="contents @max-[19rem]:hidden">{icon}</div> : null}
+        <div className="min-w-0 flex-[1_1_8rem]"><h2 ref={titleRef} id={titleId} tabIndex={-1} className="m-0 text-title-2 [overflow-wrap:anywhere] text-ink outline-none">{title}</h2>
           {description && <p className="m-0 mt-1 text-[13px] text-ink-3">{description}</p>}</div>
-        <button type="button" onClick={onClose} aria-label="Close" className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-3 hover:bg-hover hover:text-ink sm:size-9"><X className="size-4" /></button>
-      </div>
+        <button type="button" onClick={onClose} aria-label="Close" className="ml-auto inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-3 hover:bg-hover hover:text-ink sm:size-9"><X className="size-4" /></button>
+      </div></div>
       <div className="@container min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-5">{children}</div>
       {footer && <div className={cx(FOOTER, 'pb-[max(14px,env(safe-area-inset-bottom))]')}>{footer}</div>}
     </div>
@@ -197,13 +199,6 @@ export function Switch({ checked, onChange, label, description, disabled }: { ch
   </button>
 }
 
-/** The keys that move a one-of choice, and where each goes from `at` of `count`. */
-const SEGMENT_KEYS: Readonly<Record<string, (at: number, count: number) => number>> = {
-  ArrowRight: (at, count) => (at + 1) % count, ArrowDown: (at, count) => (at + 1) % count,
-  ArrowLeft: (at, count) => (at - 1 + count) % count, ArrowUp: (at, count) => (at - 1 + count) % count,
-  Home: () => 0, End: (_, count) => count - 1,
-}
-
 /**
  * A choice of one, as a row of segments (role radiogroup). It is one Tab stop, the chosen option; the arrow keys, Home
  * and End move the choice and focus with it, as the ARIA radio group pattern says.
@@ -213,21 +208,11 @@ export function Segmented<T extends string>({ value, onChange, options, size = '
   /** Of the group itself, which can then take the focus: where a form goes to a question without an answer. `errorId`: the words of what is wrong. */
   id?: string; errorId?: string
 }) {
-  const buttons = useRef<Array<HTMLButtonElement | null>>([])
-  const chosen = options.findIndex(o => o.value === value)
-  const stop = chosen >= 0 ? chosen : 0
-  const move = (at: number, event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    const to = SEGMENT_KEYS[event.key]
-    if (!to || options.length === 0) return
-    event.preventDefault()
-    const next = to(at, options.length)
-    onChange(options[next]!.value)
-    buttons.current[next]?.focus()
-  }
+  const radio = useRadioKeys(options.map(o => o.value), value, onChange)
   return <div id={id} tabIndex={id ? -1 : undefined} role="radiogroup" aria-label={ariaLabel} aria-invalid={errorId ? true : undefined} aria-describedby={errorId}
     className={cx('inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-tray p-1', id && 'outline-none focus-visible:shadow-[var(--shadow-focus)]', className)}>
-    {options.map((o, index) => <button key={o.value} ref={element => { buttons.current[index] = element }} type="button" role="radio"
-      aria-checked={value === o.value} tabIndex={index === stop ? 0 : -1} onClick={() => onChange(o.value)} onKeyDown={event => move(index, event)}
+    {options.map((o, index) => <button key={o.value} {...radio(index)} type="button" role="radio"
+      aria-checked={value === o.value} onClick={() => onChange(o.value)}
       className={cx('inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border-0 px-3 font-medium whitespace-nowrap', size === 'sm' ? 'h-9 sm:h-7 text-[12px]' : 'h-10 sm:h-8 text-[13px]',
         value === o.value ? 'bg-surface text-ink shadow-[var(--shadow-xs)] ring-1 ring-line' : 'bg-transparent text-ink-3 hover:text-ink')}>{o.label}</button>)}
   </div>

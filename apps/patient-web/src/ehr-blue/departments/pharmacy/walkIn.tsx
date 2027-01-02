@@ -198,25 +198,25 @@ export function PickCard({ entry, chosen, blockedWhy, onPick }: {
   const { item, stock } = entry
   const out = stock !== null && stock.onHand <= 0
   const why = blockedWhy ?? (out ? 'Out of stock' : null)
-  const label = `${item.name}${item.strength ? ` ${item.strength}` : ''}`
+  // What is read on the card is its name too, after what a press does; the spaces between its parts keep them apart when heard.
   return <li className="@container min-w-0">
     <button type="button" onClick={onPick} aria-disabled={why ? true : undefined}
-      aria-label={`${chosen ? (item.kind === 'drug' ? 'Add one more' : 'Remove') : 'Add'}: ${label}, ${naira(item.prices.cashKobo)}${why ? `. ${why}` : ''}`}
       className={cx('relative flex min-h-24 w-full cursor-pointer flex-col items-start gap-3 rounded-2xl border-0 bg-surface p-3 text-left ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]',
         chosen ? 'ring-2 ring-brand' : 'ring-line hover:bg-subtle', why && 'cursor-not-allowed opacity-70 hover:bg-surface', '@[15rem]:flex-row')}>
       {item.kind === 'lab_test'
         ? <span aria-hidden="true" className="flex size-[72px] shrink-0 items-center justify-center rounded-xl bg-subtle text-ink-3 ring-1 ring-inset ring-line"><FlaskConical className="size-8" strokeWidth={1.6} /></span>
         : <ItemCover imageUrl={item.imageUrl} form={drugFormFromCatalogue(item.form)} />}
       <span className="flex w-full min-w-0 flex-1 flex-col gap-0.5 pr-7">
-        <span className="text-[16px] font-semibold leading-snug text-ink break-words"><Breakable text={item.name} /></span>
-        {item.strength || item.packSize ? <span className="text-[13px] text-ink-2">{[item.strength, item.packSize].filter(Boolean).join(' · ')}</span> : null}
-        <span className="mt-1 text-[17px] font-semibold text-ink tabular">{naira(item.prices.cashKobo)}</span>
+        <span className="text-[16px] font-semibold leading-snug text-ink break-words">
+          <span className="sr-only">{chosen ? (item.kind === 'drug' ? 'Add one more' : 'Remove') : 'Add'}:</span>{' '}<Breakable text={item.name} /></span>{' '}
+        {item.strength || item.packSize ? <span className="text-[13px] text-ink-2">{[item.strength, item.packSize].filter(Boolean).join(' · ')}</span> : null}{' '}
+        <span className="mt-1 text-[17px] font-semibold text-ink tabular">{naira(item.prices.cashKobo)}</span>{' '}
         <span className="flex flex-wrap items-center gap-1.5">
-          {item.kind === 'drug' && item.prescriptionOnly ? <Badge size="sm" tone="violet" className="max-w-full">Prescription only</Badge> : null}
+          {item.kind === 'drug' && item.prescriptionOnly ? <Badge size="sm" tone="violet" className="max-w-full">Prescription only</Badge> : null}{' '}
           {stock ? <span className={cx('text-[13px] font-medium tabular', out ? 'text-danger-ink' : stock.onHand <= stock.reorderLevel ? 'text-warn-ink' : 'text-ink-3')}>
-            {out ? 'Out of stock' : `${stock.onHand} ${stock.unit} in stock${stock.onHand <= stock.reorderLevel ? ', running low' : ''}`}</span> : null}
+            {out ? 'Out of stock' : `${stock.onHand} ${stock.unit} in stock${stock.onHand <= stock.reorderLevel ? ', running low' : ''}`}</span> : null}{' '}
           {chosen ? <Badge size="sm" tone="brand" icon={Check}>{item.kind === 'drug' ? `${chosen} added` : 'Added'}</Badge> : null}
-        </span>
+        </span>{' '}
         {blockedWhy ? <span className="text-[13px] font-medium text-warn-ink">{blockedWhy}</span> : null}
       </span>
       <Plus className="absolute top-4 right-3 size-5 shrink-0 text-ink-3" aria-hidden />

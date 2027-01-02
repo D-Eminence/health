@@ -537,6 +537,42 @@ describe('closing or leaving while it saves', () => {
 })
 
 describe('what stays in the browser, and where focus goes', () => {
+  it('says what was added and what was taken away, and goes on with the keyboard to the next file', async () => {
+    renderDrawer()
+    const line = dialog().querySelector('#own-record-photos [role="status"]')!
+    expect(line.textContent).toBe('')
+    await pick(uploadInput(), photo('first.jpg'), photo('second.jpg'), pdf())
+    await waitFor(() => expect(line.textContent).toBe('3 files added'))
+    const take = async (name: string, left: string) => {
+      const button = screen.getByRole('button', { name: `Remove ${name}` })
+      button.focus()
+      await press(button)
+      expect(line.textContent).toBe(`${name} removed, ${left} left`)
+    }
+    await take('second.jpg', '2 files')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove discharge.pdf' }))
+    // The last in the list: on to the one before it, then to where another is picked.
+    await take('discharge.pdf', '1 file')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove first.jpg' }))
+    await take('first.jpg', 'no files')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Upload a file' }))
+    await pick(cameraInput(), photo('third.jpg'))
+    await waitFor(() => expect(line.textContent).toBe('third.jpg added'))
+  })
+
+  it('says each of two files with the same name as it is taken away', async () => {
+    renderDrawer()
+    const line = dialog().querySelector('#own-record-photos [role="status"]')!
+    await pick(uploadInput(), photo('same.jpg'), photo('same.jpg'))
+    await waitFor(() => expect(line.textContent).toBe('2 files added'))
+    const said: string[] = []
+    for (const _each of [1, 2]) {
+      await press(screen.getAllByRole('button', { name: 'Remove same.jpg' })[0]!)
+      said.push(line.textContent)
+    }
+    expect(said).toEqual(['same.jpg removed, 1 file left', 'same.jpg removed, no files left'])
+  })
+
   it('keeps each photo only as an object URL in memory, lets each go with its file, and stores nothing', async () => {
     storage()
     const stored = [vi.spyOn(Storage.prototype, 'setItem'), vi.spyOn(window.indexedDB ?? { open: () => null }, 'open')]

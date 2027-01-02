@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ToastProvider } from '../../../../kasuwa/toast'
 import { Payments } from '../../../../ehr-blue/departments/commerce/Payments'
 import { TakePayment } from '../../../../ehr-blue/departments/commerce/TakePayment'
 import { Receipt } from '../../../../ehr-blue/departments/commerce/Receipt'
@@ -8,7 +9,7 @@ import { BillBadge } from '../../../../ehr-blue/departments/commerce/BillBadge'
 import { naira } from '../../../../ehr-blue/departments/commerce/money'
 import { BILL_LINE_WORDS, type Bill } from '../../../../ehr-blue/departments/commerce/api'
 import { DEMO_HOSPITAL_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { HMO_ID, LINE_1, LINE_2, TILL_ID, billOf, off, ok, refused, settingsOf, unpaidBill } from './billingFixtures'
+import { HMO_ID, LINE_1, LINE_2, TILL_ID, billOf, keyboardDropped, off, ok, refused, settingsOf, unpaidBill } from './billingFixtures'
 
 /**
  * Payments, Take payment and the receipt against hid-system BILL-1's shapes: names with the last four of the Health ID
@@ -164,6 +165,26 @@ describe('Payments', () => {
     expect(card.textContent).not.toContain('Paid₦0.00')
   })
 
+  it('names each bill’s buttons by whose bill it is, so a list of buttons can be told apart', async () => {
+    commerceApi.bills = async () => ok({ items: [billOf(), unpaidBill({ id: 'bill-2', number: 'B-000413', patient: null, displayName: null })], nextPage: null })
+    renderDept(<Payments />)
+    await screen.findByText('Ada Test')
+    for (const whose of ['Ada Test, B-000412', 'Counter sale, B-000413']) {
+      expect(screen.getByRole('button', { name: `Open bill: ${whose}` }).textContent).toMatch(/^Open bill/)
+      expect(screen.getByRole('button', { name: `Take payment: ${whose}` }).textContent).toMatch(/^Take payment/)
+    }
+  })
+
+  it('says how many bills a search found, or that none matches, once it is read', async () => {
+    commerceApi.bills = async (...args: never[]) => ok({ items: (args[1] as unknown as { q?: string }).q ? [] : [billOf()], nextPage: null })
+    renderDept(<Payments />)
+    await screen.findByText('Ada Test')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zzz' } })
+    expect(await screen.findByText('No bill matches that', { selector: '[role=status]' })).toBeTruthy()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
+    expect(await screen.findByText('1 bill', { selector: '[role=status]' })).toBeTruthy()
+  })
+
   it('offers no Outstanding balances to a cashier', async () => {
     commerceApi.bills = async () => ok({ items: [], nextPage: null })
     renderDept(<Payments />)
@@ -179,7 +200,7 @@ describe('a bill’s actions', () => {
     commerceApi.bills = async () => ok({ items: [bill], nextPage: null })
     renderDept(<Payments />)
     if (tab) fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${tab}`) }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Open bill' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Open bill/ }))
     return screen.findByRole('dialog')
   }
 
@@ -194,6 +215,67 @@ describe('a bill’s actions', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel payment' }))
     await waitFor(() => expect(voidPayment).toHaveBeenCalled())
     expect(voidPayment.mock.calls[0]).toEqual(expect.arrayContaining(['pay-1', 'Refund: Patient returned the items', 5]))
+  })
+
+  it('goes on from “On this bill” once a payment is cancelled, as its button went with it', async () => {
+    as(OFFICER)
+    commerceApi.voidPayment = async () => ok(billOf({ payments: [{ ...billOf().payments[0]!, voided: true }], paidKobo: 0, dueKobo: 450000, version: 6 }))
+    const drawer = await openBill()
+    const refund = within(drawer).getByRole('button', { name: /^Cancel or refund/ })
+    refund.focus()
+    fireEvent.click(refund)
+    const sheet = await screen.findByRole('dialog', { name: 'Cancel this payment?' })
+    fireEvent.change(within(sheet).getByLabelText('Why is it refunded?'), { target: { value: 'Patient returned the items' } })
+    const cancel = within(sheet).getByRole('button', { name: 'Cancel payment' })
+    cancel.focus()
+    fireEvent.click(cancel)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cancel this payment?' })).toBeNull())
+    expect(document.activeElement).toBe(within(drawer).getByRole('heading', { name: 'On this bill' }))
+  })
+
+  /** Asks to cancel the payment and holds the answer back: `answer` lets it come. */
+  async function cancelSlowly(again: Partial<Bill>) {
+    as(OFFICER)
+    let bill = billOf()
+    let answer: (result: unknown) => void = () => undefined
+    commerceApi.bill = async () => ok(bill)
+    commerceApi.voidPayment = () => new Promise(resolve => { answer = resolve })
+    const drawer = await openBill()
+    const refund = within(drawer).getByRole('button', { name: /^Cancel or refund/ })
+    refund.focus()
+    fireEvent.click(refund)
+    const sheet = await screen.findByRole('dialog', { name: 'Cancel this payment?' })
+    fireEvent.change(within(sheet).getByLabelText('Why is it refunded?'), { target: { value: 'Patient returned the items' } })
+    const cancel = within(sheet).getByRole('button', { name: 'Cancel payment' })
+    cancel.focus()
+    fireEvent.click(cancel)
+    await waitFor(() => expect(cancel).toHaveProperty('disabled', true))
+    keyboardDropped()
+    const onThisBill = within(drawer).getByRole('heading', { name: 'On this bill' })
+    bill = billOf({ version: 6, ...again })
+    return { drawer, sheet, refund, onThisBill, wentBehind: vi.spyOn(onThisBill, 'focus'), answer: (result: unknown) => act(async () => answer(result)) }
+  }
+
+  it.each([
+    ['refused because someone changed the bill', refused('VERSION_CONFLICT', 'Someone else changed this. Reload it and try again.'), /Someone else changed this bill meanwhile/],
+    ['left without an answer', refused('UNAVAILABLE', 'Health ID didn’t answer.', 503), /The bill was read again, and it doesn’t show this/],
+  ])('keeps the keyboard in the question while it is open: a cancel %s, and the bill read again under it', async (_why, result, words) => {
+    const { drawer, sheet, refund, wentBehind, answer } = await cancelSlowly({ lines: [...billOf().lines, malaria] })
+    await answer(result)
+    expect((await within(sheet).findAllByText((_, element) => words.test(element?.textContent ?? ''))).length).toBeGreaterThan(0)
+    // The bill read again is on the page, under the question.
+    expect(await within(drawer).findByRole('button', { name: 'Cancel line: Malaria test' })).toBeTruthy()
+    expect(wentBehind).not.toHaveBeenCalled()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cancel this payment?' })).toBeNull())
+    expect(document.activeElement).toBe(refund)
+  })
+
+  it('goes on from “On this bill” where the answer was lost and the bill, read again, says it was saved', async () => {
+    const { onThisBill, answer } = await cancelSlowly({ payments: [{ ...billOf().payments[0]!, voided: true, voidReason: 'Refund: Patient returned the items' }], paidKobo: 0, dueKobo: 450000 })
+    await answer(refused('UNAVAILABLE', 'Health ID didn’t answer.', 503))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cancel this payment?' })).toBeNull())
+    expect(document.activeElement).toBe(onThisBill)
   })
 
   it('refunds at a till with a day per till: the till is asked for, and sent', async () => {
@@ -439,6 +521,26 @@ describe('a bill’s actions', () => {
     await waitFor(() => expect(voidBill).toHaveBeenCalled())
   })
 
+  it('says what was done in one place: “Bill follows” on the bill, and a note for what the bill doesn’t say', async () => {
+    as(OFFICER)
+    const follows = unpaidBill({ status: 'deferred', deferred: { reason: 'emergency', by: 'staff', at: '2026-11-26T09:00:00.000Z' }, version: 6 })
+    commerceApi.deferBill = async () => ok(follows)
+    commerceApi.voidBill = async () => ok(unpaidBill({ status: 'void', version: 7 }))
+    commerceApi.bills = async () => ok({ items: [unpaidBill()], nextPage: null })
+    renderDept(<ToastProvider><Payments /></ToastProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: /^Open bill/ }))
+    const drawer = await screen.findByRole('dialog')
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Emergency: bill follows' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Serve now, bill follows?' })).getByRole('button', { name: 'Bill follows' }))
+    await within(drawer).findByText('An emergency: served first, billed later. It can still be paid.')
+    expect(document.querySelector('[data-notice]')).toBeNull()
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Cancel bill' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Cancel this bill?' })
+    fireEvent.change(within(sheet).getByLabelText('Why?'), { target: { value: 'Made for the wrong person' } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel bill' }))
+    expect((await screen.findByText('Bill cancelled')).closest('[data-notice]')!.textContent).toContain('Bill B-000412')
+  })
+
   it('says why a bill follows for an unknown patient', async () => {
     as(OFFICER)
     const drawer = await openBill(billOf({ status: 'deferred', deferred: { reason: 'unknown_patient', by: 'system', at: '2026-11-26T08:10:00Z' } }), 'Bill follows')
@@ -488,6 +590,23 @@ describe('a bill’s actions', () => {
 })
 
 describe('Take payment', () => {
+  it('moves through the ways to pay with the arrow keys, and is one Tab stop', async () => {
+    commerceApi.bill = async () => ok(unpaidBill())
+    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+    const ways = within(await screen.findByRole('radiogroup', { name: 'How are they paying?' })).getAllByRole('radio')
+    const stops = () => ways.filter(way => way.tabIndex === 0)
+    expect(stops()).toEqual([ways[0]])
+    ways[0]!.focus()
+    fireEvent.keyDown(ways[0]!, { key: 'ArrowRight' })
+    expect(ways[1]!.getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(ways[1])
+    expect(stops()).toEqual([ways[1]])
+    fireEvent.keyDown(ways[1]!, { key: 'Home' })
+    fireEvent.keyDown(ways[0]!, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(ways.at(-1))
+    expect(ways.at(-1)!.getAttribute('aria-checked')).toBe('true')
+  })
+
   it('lists how many of each thing are paid for, one of a thing too, and never cuts off that a quantity must be checked', async () => {
     const lines = unpaidBill().lines.map(line => line.id === LINE_1 ? { ...line, checkQuantity: true } : line)
     commerceApi.bill = async () => ok(unpaidBill({ lines }))

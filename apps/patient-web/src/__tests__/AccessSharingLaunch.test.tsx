@@ -234,6 +234,16 @@ describe('invitations to share (SA-03, SA-12, SA-21, SA-04, SA-05)', () => {
     expect(name.parentElement!.className).toContain('flex-[1_1_12rem]')
   })
 
+  it('puts Decline and Confirm one above the other where two do not fit', async () => {
+    accessPage(path => path === INVITATIONS ? json({ items: [invitation({ status: 'accepted', offer })], limits: LIMITS })
+      : path === HISTORY ? json({ items: [] }) : json([]), { at: '/access?tab=granted', parityB4: true })
+    const region = await screen.findByRole('region', { name: 'Invitations to share' })
+    const decline = await within(region).findByRole('button', { name: /^Decline/ })
+    // At twice the usual text the words ran out of both buttons at 320px. Two across only while 7rem each fits.
+    expect(decline.parentElement!.className).toContain('grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))]')
+    expect(decline.parentElement!.className).not.toContain('grid-cols-2')
+  })
+
   it('says a confirmed share has ended once it no longer gives access, and that it is shared while it does', async () => {
     accessPage(path => path === INVITATIONS ? json({ items: [
       invitation({ invitationId: 'inv-1', status: 'confirmed', consentGrantId: 'g-ended', acceptedAt: '2026-10-28T08:00:00Z' }),

@@ -1,10 +1,12 @@
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { staffApi } from '../../../staff/api'
-import type { LabCall, LabCalls, WalkInCall, WalkInRow } from '../../../staff/labWalkIns'
+import type { LabCall, LabCalls, ValueFor, WalkInCall, WalkInRequest, WalkInRow } from '../../../staff/labWalkIns'
 import type { Tone } from '../../../kasuwa/ui'
 import { useCommerceRead, type CommerceRead } from '../commerce/useCommerceRead'
 import { useTabReturn } from '../commerce/useTabReturn'
+import { surelyPrivate } from './asFile'
+import { isChild } from './stage'
 import { walkInAnswer } from './walkInAnswer'
 
 /*
@@ -35,7 +37,7 @@ export function callGroups(calls: readonly LabCall[]): CallGroup[] {
   const groups = new Map<string, LabCall[]>()
   for (const call of calls) {
     const alone = isReleased(call) ? null : call.workItemId
-    const key = JSON.stringify([call.requestId, call.about, call.state ?? null, inDoubt(call), call.sensitive, call.say, call.warned, call.tries, call.lastTry?.at ?? null, call.carriedOnBy, alone])
+    const key = JSON.stringify([call.requestId, call.about, call.state ?? null, inDoubt(call), call.sensitive, call.valueFor ?? null, call.say, call.warned, call.tries, call.lastTry?.at ?? null, call.carriedOnBy, alone])
     const group = groups.get(key)
     if (group) group.push(call)
     else groups.set(key, [call])
@@ -173,6 +175,28 @@ export function triedWords({ tries, lastTry }: LabCall, now = Date.now()): strin
   const last = lastTry ? `last at ${formatTimeOrDateTime(lastTry.at, now)}${lastTry.person ? `: ${whoText(lastTry.person)}` : ''}` : ''
   return `${[tries === 1 ? 'Tried once' : `Tried ${tries} times`, last].filter(Boolean).join(', ')}.`
 }
+
+const testOf = (call: LabCall, request: WalkInRequest | null) => request?.tests.find(({ workItemId }) => workItemId === call.workItemId)
+/** Who hears the value, as the server says it of the call, or of the test in its request. A word not known here says nothing. */
+const serversWord = (call: LabCall, request: WalkInRequest | null): ValueFor | null =>
+  [call, testOf(call, request)].map(of => of?.valueFor).find(word => word === 'them' || word === 'in_person' || word === 'doctor') ?? null
+/**
+ * Who hears the value, by the server's word. Until it has one: under 18 the doctor alone, where the test is known to be private by
+ * its name, by what the server says of the test, or by what the result says (`told`, once it was read).
+ */
+export function valueFor(call: LabCall, request: WalkInRequest | null, told: boolean): ValueFor {
+  const word = serversWord(call, request), test = testOf(call, request)
+  if (word) return word
+  if (request && isChild(request) && (call.sensitive || test?.sensitive || test?.private || told || surelyPrivate(call.testName))) return 'doctor'
+  return call.sensitive ? 'in_person' : 'them'
+}
+/** Under 18, without the server's word: who hears the value isn't known before the result is read. */
+export const isWatched = (call: LabCall, request: WalkInRequest | null) => serversWord(call, request) === null && request !== null && isChild(request)
+/** What the adult with a child hears then, or the child alone: that it is urgent and where to go, not which test it is, and not that anything is kept from them. */
+export const toHospital = (adult: boolean, name: string) => [
+  adult ? `One of these tests needs a doctor now. Please take ${name} to the nearest hospital emergency department now.`
+    : 'One of your tests needs a doctor now. Please go to the nearest hospital emergency department now.',
+  'Ask the doctor there to call us on {phone}.']
 
 /** What to say, with the laboratory's own number in its place. */
 export const saidWords = (say: readonly string[], phone: string | null) => say.map(sentence => sentence.replaceAll('{phone}', phone?.replaceAll(' ', '\u00a0') ?? 'the laboratory’s number'))

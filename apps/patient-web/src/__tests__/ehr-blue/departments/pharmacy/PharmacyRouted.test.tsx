@@ -9,7 +9,7 @@ import { forgetLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import {
-  accepted, confirmPatient, CREATE, DISPENSING_READ, expectNoFullPatientIds, fillDispensing, otherActions, pickCard, PRESCRIPTIONS,
+  accepted, cardOf, confirmPatient, CREATE, DISPENSING_READ, expectNoFullPatientIds, fillDispensing, otherActions, pickCard, PRESCRIPTIONS,
   pressDispense, prescriptionCard, READ, RECEIVE, REVERSE, ROUTE_ID, routeCard, routed, row, showTab, tick,
 } from './fixtures'
 
@@ -80,12 +80,12 @@ function renderPage() {
 }
 async function renderList() {
   renderPage()
-  await screen.findByRole('button', { name: NAME })
+  await screen.findByRole('button', { name: cardOf(NAME) })
 }
 const back = () => screen.getByRole('button', { name: 'Back to prescriptions' })
 async function openRouted() {
   await renderList()
-  fireEvent.click(screen.getByRole('button', { name: NAME }))
+  fireEvent.click(screen.getByRole('button', { name: cardOf(NAME) }))
 }
 
 describe('a prescription from another facility', () => {
@@ -136,14 +136,14 @@ describe('a prescription from another facility', () => {
     showTab('All')
     expect(within(row(NAME)).getByText('Cancelled by Demo Hospital: stop work.')).toBeTruthy()
     expect(within(row('Paracetamol 500 mg tablets')).getByText('This order has lapsed: no more work can be recorded on it.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: NAME }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(NAME) }))
     expect(within(prescriptionCard()).getByText('Cancelled by Demo Hospital: stop work.')).toBeTruthy()
     expect(screen.queryByRole('form')).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Other actions' })).toBeNull()
     expect(screen.getByText('This order is closed')).toBeTruthy()
     expect(screen.getByText('No more work can be recorded on it.')).toBeTruthy()
     fireEvent.click(back())
-    fireEvent.click(screen.getByRole('button', { name: 'Paracetamol 500 mg tablets' }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf('Paracetamol 500 mg tablets') }))
     expect(within(prescriptionCard()).getByText('Nothing was released within 30 days of accepting it, so this order has lapsed: no more work can be recorded on it.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Reverse dispensing' })).toBeNull()
   })
@@ -154,7 +154,7 @@ describe('work between facilities paused', () => {
     api.pharmacyWorkItems.mockResolvedValue(answer([routed()], { crossFacilityWork: false }))
     await renderList()
     expect(screen.getByText('Work on orders from other facilities is paused by Health ID.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: NAME }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(NAME) }))
     expect(screen.getAllByText('Work on orders from other facilities is paused by Health ID.').filter(notice => !notice.closest('[hidden]'))).toHaveLength(1)
   })
 
@@ -170,7 +170,7 @@ describe('work between facilities paused', () => {
     working([READ, CREATE])
     api.pharmacyWorkItems.mockResolvedValue(answer([accepted], { crossFacilityWork: false }))
     renderPage()
-    await screen.findByRole('button', { name: 'Amoxicillin 500 mg capsule' })
+    await screen.findByRole('button', { name: cardOf('Amoxicillin 500 mg capsule') })
     expect(screen.queryByText(/paused by Health ID/)).toBeNull()
   })
 })
@@ -203,7 +203,7 @@ describe('Incoming, at a pharmacy that receives prescriptions', () => {
     fireEvent.click(within(incoming).getByRole('button', { name: 'Accept order' }))
     await waitFor(() => expect(routes.accept).toHaveBeenCalledWith(DEMO_PHARMACY_ID, 'pharmacy', { id: ROUTE_ID, version: 1 },
       { kind: 'health_id', value: 'HID-ZDEMAAA2' }, 'Patient at the counter with their card', expect.any(String), undefined))
-    expect(await screen.findByRole('button', { name: NAME })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: cardOf(NAME) })).toBeTruthy()
     expect(api.pharmacyWorkItems).toHaveBeenCalledTimes(2)
   })
 
@@ -216,7 +216,7 @@ describe('Incoming, at a pharmacy that receives prescriptions', () => {
       fullName: 'Patient One', sex: 'female', dateOfBirth: '1990-01-01', healthIdLast4: 'AAA2' }, clinicalInformation: null,
     instructions: null, orderer: { licenceBody: null, licenceNumber: null }, replayed: false })
     renderPage()
-    await screen.findByRole('button', { name: NAME })
+    await screen.findByRole('button', { name: cardOf(NAME) })
     const incoming = (await screen.findByRole('heading', { name: 'Incoming (1)' })).closest('section') as HTMLElement
     fireEvent.click(within(incoming).getByRole('button', { name: 'Accept' }))
     fireEvent.change(within(incoming).getByLabelText(/^Patient’s Health ID/), { target: { value: 'HID-ZDEMAAA2' } })
@@ -265,7 +265,7 @@ describe('Incoming, at a pharmacy that receives prescriptions', () => {
   it('is not read for a member who doesn’t receive prescriptions', async () => {
     working([READ, CREATE])
     renderPage()
-    await screen.findByRole('button', { name: NAME })
+    await screen.findByRole('button', { name: cardOf(NAME) })
     expect(routes.incoming).not.toHaveBeenCalled()
     expect(screen.queryByRole('heading', { name: /^Incoming/ })).toBeNull()
   })
@@ -300,7 +300,7 @@ describe('this isn’t the order’s patient, from the record', () => {
     expect(screen.queryByRole('button', { name: /isn’t the order’s patient/ })).toBeNull()
     fireEvent.click(back())
     working(PHARMACIST)
-    fireEvent.click(screen.getByRole('button', { name: 'Amoxicillin 500 mg capsule' }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf('Amoxicillin 500 mg capsule') }))
     expect(screen.queryByRole('button', { name: /isn’t the order’s patient/ })).toBeNull()
   })
 
@@ -314,7 +314,7 @@ describe('this isn’t the order’s patient, from the record', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Prescriptions' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Prescription' })).toBeNull()
     await waitFor(() => expect(document.activeElement).toBe(ended))
-    await waitFor(() => expect(screen.queryByRole('button', { name: NAME })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: cardOf(NAME) })).toBeNull())
     expect(screen.getByText(/^Ended: Amoxicillin 250 mg capsules/)).toBeTruthy()
     const close = screen.getByRole('button', { name: 'Close' })
     close.focus(); fireEvent.click(close)
@@ -350,7 +350,7 @@ describe('this isn’t the order’s patient, from the record', () => {
     const said = (await screen.findByText('This order was not found here. Refresh the list.')).closest('[role="alert"]')
     expect(said?.id).toBe('pharmacy-said')
     expect(screen.getByRole('heading', { level: 1, name: 'Prescriptions' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: NAME })).toBeNull()
+    expect(screen.queryByRole('button', { name: cardOf(NAME) })).toBeNull()
     await waitFor(() => expect(document.activeElement).toBe(said))
   })
 })
@@ -383,7 +383,7 @@ describe('we can’t complete this order, once served', () => {
     // Its reads ended at once: the record closes.
     expect(screen.getByRole('heading', { level: 1, name: 'Prescriptions' })).toBeTruthy()
     await waitFor(() => expect(document.activeElement).toBe(ended))
-    await waitFor(() => expect(screen.queryByRole('button', { name: NAME })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: cardOf(NAME) })).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: `Close: ${NAME}, Ref 9C1B2D3E` }))
     expect(screen.queryByText(/^Ended: Amoxicillin 250 mg capsules/)).toBeNull()
   })
@@ -425,7 +425,7 @@ describe('we can’t complete this order, once served', () => {
     fireEvent.change(within(incoming).getByLabelText(/^Reason for accepting/), { target: { value: 'Patient at the counter with their card' } })
     fireEvent.click(within(incoming).getByRole('button', { name: 'Accept order' }))
     await within(incoming).findByText(`Accepted: ${NAME}.`)
-    const listed = await screen.findByRole('button', { name: NAME })
+    const listed = await screen.findByRole('button', { name: cardOf(NAME) })
     fireEvent.click(within(incoming).getByRole('button', { name: 'This isn’t the order’s patient' }))
     expect(within(incoming).getByText('If you can’t complete it for another reason, don’t use this: close this, open the order '
       + 'from the list below, and use “We can’t complete this order” there.')).toBeTruthy()
@@ -458,7 +458,7 @@ describe('correct an order that has ended', () => {
   it('is not offered against an answer without lateCorrection', async () => {
     api.pharmacyWorkItems.mockResolvedValue(answer([routed()]))
     renderPage()
-    await screen.findByRole('button', { name: NAME })
+    await screen.findByRole('button', { name: cardOf(NAME) })
     expect(screen.queryByText('Correct an order that has ended')).toBeNull()
     expect(routes.findCorrectable).not.toHaveBeenCalled()
   })

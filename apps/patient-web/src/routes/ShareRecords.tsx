@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FocusEvent, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { isHidApiError, plainErrorText } from '@hid/http'
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock, Eye, Lock, Mail, PenLine, Search, Share2, Stethoscope } from 'lucide-react'
@@ -251,10 +251,11 @@ function ShareFlow() {
   // The step's buttons, given as [secondary, primary]: a row on the right with the primary rightmost from 640px; on
   // phones stacked full width, the primary last, held at the bottom of the screen above the tab bar (thumb reach),
   // ending 8px or more before the Support chat launcher where it is on the page (the card is 16px in from the edge).
+  // With enlarged text they would cover most of a phone's screen, and go by with the page.
   const frame = (key: string, body: ReactNode, footer?: ReactNode) => <Card key={key} as="div" className={footer ? 'overflow-visible!' : undefined}>
     {number && <Stepper at={number} />}
-    <div className="flex flex-col gap-5 p-5">{body}</div>
-    {footer && <div data-form-actions="" className="flex flex-col gap-2 rounded-b-xl border-t border-line bg-surface px-5 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto max-sm:sticky max-sm:bottom-[calc(64px+env(safe-area-inset-bottom))] max-sm:z-[var(--z-sticky)] max-sm:[:root:has(.hid-chat-launcher)_&]:pr-[60px]">{footer}</div>}
+    <div className="flex flex-col gap-5 p-5" onFocus={clearOfButtons}>{body}</div>
+    {footer && <div data-form-actions="" data-held-over-menu="" className="flex flex-col gap-2 rounded-b-xl border-t border-line bg-surface px-5 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto [@media(min-height:32em)]:@min-[17rem]:max-sm:sticky max-sm:bottom-[calc(64px+env(safe-area-inset-bottom))] max-sm:z-[var(--z-sticky)] max-sm:[:root:has(.hid-chat-launcher)_&]:pr-[60px]">{footer}</div>}
   </Card>
 
   if (step === 'search') {
@@ -400,6 +401,17 @@ const TELL_THEM = 'If you have an allergy, tell them yourself too.'
 
 /** A text button in the check step: its tap area 44px high without moving the row; still while the share is sending. */
 const CHANGE = '-mx-2 -my-3 min-h-11 cursor-pointer border-0 bg-transparent px-2 text-[13px] font-semibold text-brand-ink hover:underline disabled:cursor-not-allowed disabled:text-ink-3 disabled:no-underline'
+/**
+ * Keyboard: the whole of what has the focus (a choice's tile, with its radio out of sight in it) comes out from under the held
+ * buttons. The room for them is the page's scroll-padding (index.css), which Safari doesn't keep to for Tab. A frame later, once
+ * the browser itself has scrolled. A button that is tapped doesn't move. (A radio reached with the arrow keys isn't
+ * :focus-visible in Safari.)
+ */
+function clearOfButtons(event: FocusEvent<HTMLElement>) {
+  const { target } = event
+  if (target.matches(':focus-visible, [type=radio]')) requestAnimationFrame(() => (target.closest('label') ?? target).scrollIntoView?.({ block: 'nearest' }))
+}
+
 const TILE = 'flex cursor-pointer items-center gap-3 rounded-xl p-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand'
 const TILE_ON = 'bg-brand-soft ring-[1.5px] ring-brand'
 const TILE_OFF = 'bg-surface ring-1 ring-line hover:bg-subtle'

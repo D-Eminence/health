@@ -96,6 +96,7 @@ export interface WalkInRequestTest {
   readonly workItemId: string; readonly testName: string; readonly private: boolean
   /** Not told by phone, and not given to somebody who collects it. */
   readonly sensitive?: boolean
+  readonly valueFor?: ValueFor | null
   readonly tube: string | null
   readonly sample: WalkInSample | null
   readonly takeAgain: boolean; readonly checkAgain: boolean; readonly notForAge: boolean
@@ -234,6 +235,11 @@ export type SwapAnswered = { readonly swap?: WalkInRequest['swap'] } | undefined
 
 export type CalledPerson = 'patient' | 'guardian' | 'outside_doctor' | 'hospital_doctor' | 'second_contact' | 'other'
 export type CallHow = 'phone' | 'in_person' | 'message' | 'handed_on'
+/**
+ * Who hears the value of a result: `them`, the patient or the adult with a child; `in_person`, they too, and never by phone;
+ * `doctor`, nobody but the doctor on the paper, as for a private test under 18.
+ */
+export type ValueFor = 'them' | 'in_person' | 'doctor'
 /** Somebody who must be told something of a test, until they are reached. The server writes the list in the order to work through it. */
 export interface LabCall {
   readonly requestId: string; readonly number: string
@@ -246,6 +252,7 @@ export interface LabCall {
   readonly swapOpen: boolean
   /** Neither the test nor its result is said by phone. */
   readonly sensitive: boolean
+  readonly valueFor?: ValueFor | null
   readonly since: string | null; readonly dueAt: string | null; readonly lateAt: string | null; readonly late: boolean
   readonly name: string
   readonly resultId: string | null; readonly resultVersion: number | null

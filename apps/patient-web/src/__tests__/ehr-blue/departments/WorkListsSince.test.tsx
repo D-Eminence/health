@@ -9,7 +9,7 @@ import { forgetWrongPatientServed } from '../../../wrongPatientServed'
 import { Laboratory } from '../../../ehr-blue/departments/laboratory/Laboratory'
 import { Pharmacy } from '../../../ehr-blue/departments/pharmacy/Pharmacy'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from './harness'
-import { accepted, AMOXICILLIN, PRESCRIPTIONS, READ } from './pharmacy/fixtures'
+import { accepted, AMOXICILLIN, cardOf, PRESCRIPTIONS, READ } from './pharmacy/fixtures'
 
 /**
  * Q123 A (hid-system #298): the lab and pharmacy work lists answer `since`, the Lagos calendar day 90 days back, and the
@@ -60,7 +60,7 @@ async function openPharmacy(answer: Record<string, unknown>) {
   network.pharmacy = answer
   session.facility = fakeFacility([READ], { id: DEMO_PHARMACY_ID, name: 'Demo Pharmacy', roles: ['pharmacist'] })
   const view = renderDept(<Pharmacy />, { route: PRESCRIPTIONS })
-  await screen.findByRole('button', { name: AMOXICILLIN })
+  await screen.findByRole('button', { name: cardOf(AMOXICILLIN) })
   return view
 }
 

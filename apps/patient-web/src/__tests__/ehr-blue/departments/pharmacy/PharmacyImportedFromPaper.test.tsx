@@ -4,7 +4,7 @@ import { HidApiError } from '@hid/http'
 import type { PharmacyImport } from '../../../../staff/api'
 import { Pharmacy } from '../../../../ehr-blue/departments/pharmacy/Pharmacy'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { accepted, AMOXICILLIN, CREATE, PATIENT_A, pickCard, PRESCRIPTIONS, READ, showTab, Where } from './fixtures'
+import { accepted, AMOXICILLIN, cardOf, CREATE, PATIENT_A, pickCard, PRESCRIPTIONS, READ, showTab, Where } from './fixtures'
 
 /**
  * A prescription shows the medicines read from the patient's paper records ("Medicines imported from paper (unverified)") before
@@ -47,7 +47,7 @@ async function openRecord() {
   renderDept(<><Pharmacy /><Where /></>, { route: PRESCRIPTIONS })
   await waitFor(() => expect(screen.queryByRole('status', { name: 'Loading prescriptions' })).toBeNull())
   showTab('All')
-  fireEvent.click(await screen.findByRole('button', { name: AMOXICILLIN }))
+  fireEvent.click(await screen.findByRole('button', { name: cardOf(AMOXICILLIN) }))
   await screen.findByRole('heading', { name: 'Pick and hand over' })
 }
 

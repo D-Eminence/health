@@ -141,7 +141,7 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
         <input ref={picker} type="file" accept="image/jpeg,image/png" className="sr-only" disabled={busy !== null}
           aria-label={photo.url ? 'Change the photo on your card' : 'Add a photo to your card'} onChange={event => void choose(event)} />
       </label> : undefined} face={face} />}
-    <Button size="sm" variant="ghost" icon={back ? RotateCcw : QrIcon} className="self-center" aria-pressed={back}
+    <Button size="sm" variant="ghost" icon={back ? RotateCcw : QrIcon} className="self-center"
       onClick={() => setBack(value => !value)}>{back ? 'Show the front' : 'Show QR code'}</Button>
 
     {/* Under the card, where it has room and covers nothing: the advice to copy the Health ID by hand (R2-HCS-23). */}
@@ -152,9 +152,9 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
     {editable && photo.url && <Button size="sm" variant="ghost" icon={Trash2} className="self-center" disabled={busy !== null}
       onClick={() => { setPrepared(null); setOpen(true) }}>Remove photo</Button>}
 
-    {links.length > 0 && <div className="flex gap-2">
-      {links.includes('share') && <Button to={shareTo} variant={sharePrimary ? 'primary' : 'secondary'} icon={Share2} className="flex-1">Share records</Button>}
-      {links.includes('profile') && <Button to="/profile" icon={UserRound} className="flex-1">View profile</Button>}
+    {links.length > 0 && <div className="flex flex-wrap gap-2">
+      {links.includes('share') && <Button to={shareTo} variant={sharePrimary ? 'primary' : 'secondary'} icon={Share2} className="flex-[1_1_8rem]">Share records</Button>}
+      {links.includes('profile') && <Button to="/profile" icon={UserRound} className="flex-[1_1_8rem]">View profile</Button>}
     </div>}
 
     {allergies && <AllergyList text={allergies} open={allergiesOpen} onClose={() => setAllergiesOpen(false)}
