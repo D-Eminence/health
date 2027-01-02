@@ -5034,3 +5034,16 @@ From the same walk as parts 1 and 2. What was wrong on single pages:
   `pharmacy/` (`Pharmacy`, `PharmacyQueue`, `Sales`, `Sell`, `Stock`, `saleAfter`, `walkIn`); `kasuwa/` (`interactive`, `parts`, `toast`, `useRadioKeys`);
   `staff/focus.ts`. **Tests:** beside each.
 - **Order:** any. Nothing is sent or kept that wasn't before.
+
+## 2027-01-02: Health information asks before an old allergy is taken out
+
+From the owner's answer of 2 January (Q381).
+
+- **Who it is for:** a patient with details from their old Health ID account who hasn't saved Health information yet. The form starts from the old answers, and the
+  first save ends the old list.
+- **What changes:** where the old answer names an allergy and the box is empty at the save, the page asks "Save that you have none?" and shows what the old list
+  says. "Yes, I have none" saves; "Go back" goes to the box. Until now it asked that only for an old answer too long for the box.
+- **Not asked** where anything else stands in the box, where the old answer says that there is none ("None", "NKDA" and the like), or once Health information was saved.
+- **The question is read out as it opens,** with the old answer and what the save does. The page asks of as much as the Health ID card shows as an allergy.
+- **Code:** `routes/HealthInformation.tsx`. **Tests:** `CardHealthDetails`, `HealthInformation`.
+- **Order:** any. Nothing else is sent or kept than before.
