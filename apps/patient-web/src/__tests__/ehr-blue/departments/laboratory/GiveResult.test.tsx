@@ -1668,7 +1668,7 @@ describe('for somebody under 18', () => {
     ['Widal test', 'Salmonella typhi O 1:80\nParatyphi A S. typhi H 1:40'], ['Widal test', 'S. Para A S. Para B negative'],
     ['FBC with differential', 'Hb 11.2'], ['Blood film for malaria parasite', 'No malaria parasites seen'], ['Blood group & Rhesus', 'O positive'],
     // Two capitals beside each other that are no genotype.
-    ...['Bottle A S. aureus, bottle B no growth', 'Group A S. pyogenes grown', 'Toxin A C. difficile positive', 'CIP S C S CN R', 'S S R S', 'R S S', 'I S S', 'A S T 450, A L T 300', 'A S O titre 400', 'A C R 45', 'Protein S S 30', 'Group A C-reactive protein 48']
+    ...['Bottle A S. aureus, bottle B no growth', 'Group A S. pyogenes grown', 'Toxin A C. difficile positive', 'CIP S C S CN R', 'S S R S', 'R S S', 'I S S', 'A S T 450, A L T 300', 'A S O titre 400', 'A C R 45', 'Protein S S 30', 'Group A C-reactive protein 48', 'S. C Reactive protein 12', 'S C reactive protein 48']
       .map(value => ['Urine culture', value]),
   ])('its own words, and ones this page doesn’t know, don’t keep an everyday result from them: %s, %s', async (testName, value) => {
     has(testName, { of: typed(value) }); await open()

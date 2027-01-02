@@ -4973,7 +4973,8 @@ clinician's pages, the pharmacy, the laboratory and the cash desk. This part is 
   doctor who asked for it, not to you." Without a paper, or where the doctor may not be told: "Ask the clinical lead." Where another sentence is said
   because of an answer, they are asked again whether they agree.
 - **A genotype with something between its letters** ("O positive, A S", "A - S") is known as one, where the line ends after it, or a mark, or a word in small
-  letters, with or without a capital ("A S repeat sample", "A S Repeat"): "Bottle A S. aureus", "A S T 450" and a row of "S S R S" are none. Three more everyday names, also as "&", "FBC" and in the singular: "Blood group and Rhesus", "Full blood count with
+  letters, with or without a capital ("A S repeat sample", "A S Repeat"): "Bottle A S. aureus", "A S T 450", a row of "S S R S"
+  and "S. C Reactive protein" are none. Three more everyday names, also as "&", "FBC" and in the singular: "Blood group and Rhesus", "Full blood count with
   differential", "Blood film for malaria parasites".
 - **Code:** `laboratory/calls.ts` (`valueFor`, `toHospital`), `CallPage.tsx`, `personFields.tsx`, `walkInForm.ts`, `asFile.ts`, `handOver.ts`, `stage.ts` (`isChild`),
   `staff/labWalkIns.ts`, the stand-in server. **Tests:** `LabCalls`, `NewRequest`, `GiveResult`.

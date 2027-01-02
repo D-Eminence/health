@@ -26,9 +26,10 @@ const GENOTYPE_ALONE = /^[^\S\n]*(?:a[- /]?a|a[- /]?s|a[- /]?c|s[- /]?s|s[- /]?c
 const GENOTYPE = /\b(?:A[-/]?[ASC]|S[-/]?[SC]|C[-/]?C)\b/
 /**
  * The same with something between its letters ("O positive, A S", "A - S"): only where the line ends after it, or a mark, or a word in small
- * letters ("A S repeat sample", "A S Repeat"), and not after an S, an I or an R alone, so "Bottle A S. aureus", "A S T 450" and "S S R S" stay what they are.
+ * letters ("A S repeat sample", "A S Repeat"), and not after an S, an I or an R alone, nor before "reactive", so "Bottle A S. aureus",
+ * "A S T 450", "S S R S" and "S. C Reactive protein" stay what they are.
  */
-const GENOTYPE_APART = /(?:^|[^SIR\s]|[\p{L}\p{N}][SIR])[^\S\n]*\b(?:A[^\S\n]*[-‐–/.]?[^\S\n]*[ASC]|S[^\S\n]*[-‐–/.]?[^\S\n]*[SC]|C[^\S\n]*[-‐–/.]?[^\S\n]*C)[^\S\n]*(?:$|[,;()]|\.[^\S\n]*$|[^\S\n]+\p{Lu}?\p{Ll})/mu
+const GENOTYPE_APART = /(?:^|[^SIR\s]|[\p{L}\p{N}][SIR])[^\S\n]*\b(?:A[^\S\n]*[-‐–/.]?[^\S\n]*[ASC]|S[^\S\n]*[-‐–/.]?[^\S\n]*[SC]|C[^\S\n]*[-‐–/.]?[^\S\n]*C)[^\S\n]*(?:$|[,;()]|\.[^\S\n]*$|(?![^\S\n]+[Rr]eactive\b)[^\S\n]+\p{Lu}?\p{Ll})/mu
 /** The words of everyday results, units and ranges. A word that isn't here keeps the result on paper too: no list has every spelling. */
 const WORDS = new Set([...TESTS, `
   above absent absolute and at below between both by few for found from high in is less level low many moderate more neg negative nil no none normal not numerous occasional of
