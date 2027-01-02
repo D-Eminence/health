@@ -302,6 +302,56 @@ describe('an Enter that was meant for what was there before', () => {
   })
 })
 
+describe('a list that one key changes', () => {
+  beforeEach(() => { page('<h1 id="h1">Blood sugar</h1><label>Value <input id="value"></label><label>Unit <select id="unit"><option>mmol/L</option><option>mg/dL</option></select></label><fieldset><legend>Taken</legend><label><input type="radio" id="fasting" name="when"> Fasting</label></fieldset><button id="send">Send</button>')
+  })
+  const off = async (control: HTMLSelectElement | HTMLInputElement) => { control.blur(); control.disabled = true; control.setAttribute('aria-busy', 'true'); await settled() }
+  const on = async (control: HTMLSelectElement | HTMLInputElement) => { control.disabled = false; control.removeAttribute('aria-busy'); await settled() }
+
+  it.each(['unit', 'fasting'])('isn’t given the keyboard back where a key was pressed while it was off: %s', async id => {
+    const control = at(id) as HTMLSelectElement
+    control.focus(); await off(control)
+    expect(has()).toBe('nothing')
+    key('m')
+    await on(control)
+    expect(has()).toBe('h1')
+  })
+
+  it('has it back as before where nothing was typed meanwhile', async () => {
+    const unit = at('unit') as HTMLSelectElement
+    unit.focus(); await off(unit); await on(unit)
+    expect(has()).toBe('unit')
+  })
+
+  it('takes no key so soon after it has it back, and takes them a moment later', async () => {
+    const unit = at('unit') as HTMLSelectElement
+    unit.focus(); await off(unit); await on(unit)
+    expect([has(), key('m'), key('ArrowDown')]).toEqual(['unit', false, false])
+    later(600)
+    expect([key('m'), key('ArrowDown')]).toEqual([true, true])
+  })
+
+  it('leaves a button and a box as they were: what is typed there is seen', async () => {
+    const send = at('send') as HTMLButtonElement
+    press('send'); send.blur(); send.disabled = true; send.setAttribute('aria-busy', 'true'); await settled()
+    key('m'); send.disabled = false; send.removeAttribute('aria-busy'); await settled()
+    expect(has()).toBe('send')
+    const value = at('value') as HTMLInputElement
+    value.focus(); await off(value); key('9'); await on(value)
+    expect([has(), key('9')]).toEqual(['value', true])
+  })
+
+  it('keeps the page’s own handing on, and what the person does themselves', async () => {
+    const unit = at('unit') as HTMLSelectElement
+    unit.focus(); await off(unit); key('m'); at('value').focus(); await on(unit)
+    expect(has()).toBe('value')
+    unit.focus(); await off(unit); key('m'); await on(unit)
+    expect(has()).toBe('h1')
+    unit.focus()
+    expect([has(), key('m')]).toEqual(['unit', true])
+  })
+})
+
 describe('a slow answer', () => {
   const said = () => document.querySelector('[role="status"]')!.textContent
   const works = (id: string, text: string) => { const control = at(id) as HTMLButtonElement; control.textContent = text; control.disabled = true; control.setAttribute('aria-busy', 'true') }

@@ -6,6 +6,8 @@ import { Alert, Badge, Button, Card, IconChip, Input, SectionHeader, cx, type Ic
 import { FormPage } from '../../../kasuwa/parts'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { staffApi } from '../../../staff/api'
+import { useFocusById } from '../../../staff/focus'
+import { waitingHere } from '../../../pageFocus'
 import { ChartProvider, useAccessEnded } from '../parts/chart'
 import { formatWhen } from '../parts/format'
 import { opensInProduct, productOf } from '../../frame/product'
@@ -25,6 +27,9 @@ import { canUseWaitingList } from '../../departments/waiting/waitingRules'
 import { PinAccess } from '../consent/PinAccess'
 import { PatientPage, accessLabel } from './PatientPage'
 import { SharedWithYouCard } from './SharingCards'
+
+/** What a lookup that opened no record says in the Health ID card, one at a time. */
+const LOOKUP_ANSWERS = ['patient-lookup-refused', 'patient-lookup-unknown', 'patient-lookup-failed']
 
 /** How long the Health ID field rests, after a whole Health ID arrived in it at once, before it is looked up by itself. */
 export const AUTO_LOOKUP_MS = 600
@@ -146,6 +151,7 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
   const openPatient = useOpenPatient()
   const landing = useOpenedPatientHref()
   const title = useRef<HTMLHeadingElement>(null)
+  const focus = useFocusById()
   // Registration stays in the EHR only (the owner's decision): on a single product's site (lab., pharmacy., outreach.,
   // migrate.) Find a patient offers no "Register a patient", whatever the role holds. The product is decided as the
   // frame decides it (frame/product.ts), so this page and the menu always agree.
@@ -330,8 +336,14 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
     setProblem(null)
     lookedUp.current = foundHid
     // What the lookup says (a refusal and the ways in, or no such patient) shows in the Health ID card: it is brought
-    // into view. An allowed lookup has left the page by then.
-    void open(foundHid).then(() => searchBox.current?.scrollIntoView?.({ block: 'nearest' }))
+    // into view, and the focus goes with it: what to do next is the next stop. An allowed lookup has left the page by then.
+    // Whoever went on to another box meanwhile stays there, and hears it.
+    const here = waitingHere()
+    void open(foundHid).then(() => {
+      if (!here()) return
+      searchBox.current?.scrollIntoView?.({ block: 'nearest' })
+      focus(LOOKUP_ANSWERS)
+    })
   }
 
   function openShared(sharedHid: string) {
@@ -406,8 +418,9 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
       <Card>
         <form ref={searchBox} noValidate className="flex flex-col gap-2 p-5" onSubmit={event => { event.preventDefault(); search() }}>
           <label htmlFor="patient-hid" className="text-[13px] font-medium text-ink-2">Health ID</label>
-          <div className="flex gap-2">
-            <div className="min-w-0 flex-1"><Input id="patient-hid" icon={IdCard} value={hid} placeholder="HID-ADA2345" autoComplete="off" spellCheck={false}
+          {/* With large text Find goes under the box, which would have no room for its letters beside it. */}
+          <div className="flex flex-wrap gap-2">
+            <div className="min-w-0 flex-[1_1_7rem]"><Input id="patient-hid" icon={IdCard} value={hid} placeholder="HID-ADA2345" autoComplete="off" spellCheck={false}
               required aria-required="true" aria-invalid={problem ? true : undefined} aria-describedby={problem ? 'patient-hid-hint patient-hid-problem' : 'patient-hid-hint'}
               onKeyDown={event => { pasting.current = false; repeating.current = event.repeat }} onPaste={() => { pasting.current = true }}
               onChange={event => {
@@ -439,7 +452,7 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
         {unknown ? <div className="border-t border-line p-5">
           <div className="flex flex-wrap items-start gap-3">
             <IconChip icon={UserPlus} tone="brand" />
-            <div role="alert" className="min-w-0 flex-[1_1_16rem]"><p className="m-0 text-title-3 text-ink">No patient has the Health ID {unknown}</p>
+            <div role="alert" className="min-w-0 flex-[1_1_16rem]"><p id="patient-lookup-unknown" tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">No patient has the Health ID {unknown}</p>
               <p className="m-0 mt-0.5 text-[13px] text-ink-3">{registers ? 'Check it with the patient. If they’re new, register them and they get a Health ID.' : 'Check it with the patient and try again.'}</p></div>
             {registers ? <Button variant="primary" icon={UserPlus} to="/provider/registration">Register a new patient</Button> : null}
           </div>
@@ -449,7 +462,7 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
         {refused ? <div className="border-t border-line p-5">
           <div className="flex items-start gap-3">
             <IconChip icon={Lock} tone="warn" />
-            <div role="alert" className="min-w-0"><p className="m-0 text-title-3 text-ink">You don’t have access to {refused.hid} yet</p>
+            <div role="alert" className="min-w-0"><p id="patient-lookup-refused" tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">You don’t have access to {refused.hid} yet</p>
               {/* Today's sentence for a lookup Health ID did not allow (Patients.tsx:145), or why else it was refused. */}
               <p className="m-0 mt-0.5 text-[13px] text-ink-3">{refused.message}</p></div>
           </div>
@@ -476,7 +489,7 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
           </ul>
         </div> : null}
         {/* Today's error is the sentence alone (Patients.tsx:271): no title of its own (parity 13c). */}
-        {error ? <div className="border-t border-line p-5"><Alert intent="error">{error}</Alert></div> : null}
+        {error ? <div id="patient-lookup-failed" tabIndex={-1} className="border-t border-line p-5 outline-none"><Alert intent="error">{error}</Alert></div> : null}
         {/* Mounted throughout, so what an access step says is announced. */}
         <div role="status" className="empty:hidden">{notice ? <p className="m-0 border-t border-line px-5 py-3 text-[13px] text-ink-2">{notice}</p> : null}</div>
       </Card>

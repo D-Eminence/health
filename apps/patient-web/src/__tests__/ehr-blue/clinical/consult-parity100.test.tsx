@@ -149,8 +149,13 @@ describe('rows 3 and 3b: the Vitals card on the consultation page', () => {
     fireEvent.change(within(form).getByLabelText(labelled('Reason for correction')), { target: { value: 'Repeat reading' } })
     const readsBefore = readsOf('vitals').length
     const checksBefore = api.lookupPatient.mock.calls.length
-    fireEvent.click(within(form).getByRole('button', { name: 'Save correction' }))
+    const save = within(form).getByRole('button', { name: 'Save correction' })
+    act(() => save.focus())
+    fireEvent.click(save)
     expect(await vitalsCard.findByText('Vital correction saved.')).toBeTruthy()
+    // The button went with the form: the focus is on the card's title, beside what is said (walk, 41).
+    expect(document.activeElement?.textContent).toBe('Vitals')
+    expect(document.activeElement?.closest('h2')).not.toBeNull()
     expect(api.correctVital).toHaveBeenCalledTimes(1)
     const [facility, patient, encounter, vital, body, key] = api.correctVital.mock.calls[0]!
     expect([facility, patient, encounter, vital]).toEqual([FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'vital-1'])

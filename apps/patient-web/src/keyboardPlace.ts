@@ -36,6 +36,13 @@ const HEADING = 'h1,h2,h3,h4,h5,h6'
 const TYPED_IN = 'input:not([type=button],[type=submit],[type=checkbox],[type=radio]),textarea'
 /** Keys that move the page under somebody who reads on. */
 const READS_ON = /^(Arrow|Page|Home$|End$)/
+/**
+ * A control that one key changes at once, with nothing to see first: a unit, a kind, a yes or no. A key pressed while it was off was
+ * meant for what was on the screen then, and on one of these it would choose another answer.
+ */
+const CHANGED_BY_KEY = 'select,input[type=radio],input[type=range],[role=radio],[role=option],[role=tab],[role=slider],[role=switch],[role=menuitemradio]'
+/** What changes it: a letter, a digit or any single key, an arrow, Home, End, a page. */
+const changesIt = (key: string) => READS_ON.test(key) || key.length === 1
 
 interface Place {
   readonly element: HTMLElement
@@ -96,6 +103,8 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   let placing = false
   let placedAt = -Infinity
   let swallowed = false
+  /** Whether a key was pressed while the place was lost: it went nowhere, and must not choose an answer on the way back. */
+  let typedLost = false
   let timer: number | undefined
   let timerMs = 0
   let waiting: number | undefined
@@ -143,6 +152,8 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
     }
     return { layer, row, headings: over.map(heading => ({ element: heading, like: likeOf(heading) })) }
   }
+  /** Whether the keyboard may go back on it: not on one that a key changes, where a key was pressed while it was away. */
+  const mayPlace = (element: HTMLElement) => !typedLost || !element.matches(CHANGED_BY_KEY)
   const onScreen = (element: Element) => { const { top, bottom } = element.getBoundingClientRect(); return bottom > 0 && top < page.innerHeight }
 
   function put(to: HTMLElement, scrolls = true) {
@@ -169,7 +180,7 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
     timer = undefined
     if (seek && page.performance.now() > seek.until) seek = null
     const sought = seek && drawnAnew(seek.like, null)
-    if (sought) { lost = null; seek = null; put(sought, !reading); return }
+    if (sought && mayPlace(sought)) { lost = null; seek = null; put(sought, !reading); return }
     if (lost === null) return
     const from = lost
     let under = from
@@ -177,23 +188,23 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
       if (!off(from.element)) {
         lost = null
         // Where the browser never took it away nothing is put back. The answer may stand where the page has just scrolled to.
-        if (document.activeElement !== from.element) put(from.element, false)
-        return
-      }
-      if (from.element.getAttribute('aria-busy') === 'true') return
+        if (document.activeElement === from.element) return
+        if (mayPlace(from.element)) { put(from.element, false); return }
+        // A key was pressed while it was off: on this one it would choose another answer. The heading above instead.
+      } else if (from.element.getAttribute('aria-busy') === 'true') return
       // Off for good once its work is done: on to the heading. Else it may come on again.
-      if (!wasBusy) return
+      else if (!wasBusy) return
     } else {
       // Its own dialog, drawer or notice went with it: back to where the person was before.
       const layer = from.layer
       const before = layer && !shown(layer) ? [...places].reverse().find(place => place.layer !== layer && !layer.contains(place.element)) : undefined
       // What is under a dialog can't be read on; what is beside a notice can.
-      if (before && usable(before.element)) { lost = null; put(before.element, !reading || !layer!.matches('[data-notice]')); return }
+      if (before && usable(before.element) && mayPlace(before.element)) { lost = null; put(before.element, !reading || !layer!.matches('[data-notice]')); return }
       // Pressed, it went because of that: one like it is another one. Not pressed, the page was drawn anew around it.
       if (before || !from.pressed) {
         const was = before ?? from, in_ = was.layer && shown(was.layer) ? was.layer : null
         const again = drawnAnew(was.like, in_)
-        if (again) { lost = null; seek = null; put(again, !reading); return }
+        if (again && mayPlace(again)) { lost = null; seek = null; put(again, !reading); return }
         if (!in_) seek ??= { like: was.like, until: page.performance.now() + SEEK_MS }
       }
       under = before ?? from
@@ -223,7 +234,7 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
     if (lost === null) {
       const last = places.at(-1)
       const at = document.activeElement
-      if (last && (nowhere() || at === last.element) && (!shown(last.element) || off(last.element))) { lost = last; wasBusy = last.element.getAttribute('aria-busy') === 'true' }
+      if (last && (nowhere() || at === last.element) && (!shown(last.element) || off(last.element))) { lost = last; wasBusy = last.element.getAttribute('aria-busy') === 'true'; typedLost = false }
     }
     if (lost !== null) soon(SETTLE_MS)
     else if (seek !== null) soon(SEEK_EVERY_MS)
@@ -239,7 +250,7 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   const onFocus = (event: FocusEvent) => {
     const element = event.target
     if (!(element instanceof page.HTMLElement) || element === document.body) return
-    if (!placing) { lent = null; lost = null; seek = null; reading = false }
+    if (!placing) { lent = null; lost = null; seek = null; reading = false; typedLost = false }
     const kept = [...places.filter(place => place.element !== element), { element, ...standsIn(element), beside: null, like: likeOf(element), pressed: false }]
     places = kept.filter((place, at) => {
       // What an earlier page or dialog showed isn't kept; what is drawn anew under a dialog meanwhile is found by its like.
@@ -250,9 +261,12 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   const onKey = (event: KeyboardEvent) => {
     const { key } = event, on = document.activeElement
     // The space bar writes in a box, and Enter in a large one.
-    swallowed = isLent(on) && ((key === 'Enter' && !on!.matches('textarea')) || (key === ' ' && !on!.matches(TYPED_IN))) && (event.repeat || page.performance.now() - placedAt < TWICE_MS)
-      && on!.matches('a[href],button,input,select,textarea,summary,[role]')
+    const soonAfter = isLent(on) && (event.repeat || page.performance.now() - placedAt < TWICE_MS)
+    swallowed = soonAfter && (((key === 'Enter' && !on!.matches('textarea')) || (key === ' ' && !on!.matches(TYPED_IN))) && on!.matches('a[href],button,input,select,textarea,summary,[role]')
+      // On a list the keyboard was just put back on, a key so soon was meant for what was on the screen before.
+      || (changesIt(key) && !event.ctrlKey && !event.metaKey && !event.altKey && on!.matches(CHANGED_BY_KEY)))
     if (swallowed) { event.preventDefault(); event.stopPropagation(); return }
+    if (key !== 'Tab' && key.length > 0 && !/^(Shift|Control|Alt|Meta|CapsLock)$/.test(key)) typedLost = true
     if (!byTouch || key === 'Tab') { byPointer = false; byTouch = false }
     // The space bar turns a page where it presses nothing.
     if (READS_ON.test(key) || (key === ' ' && !on?.matches('button,input,select,textarea,summary,[role]'))) reading = true
@@ -262,7 +276,7 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   }
   // Firefox presses a button as the space bar comes up.
   const onKeyUp = (event: KeyboardEvent) => { if (swallowed) { swallowed = false; event.preventDefault() } }
-  const onPointer = (event: PointerEvent) => { byPointer = true; byTouch = event.pointerType === 'touch'; lent = null; lost = null; seek = null }
+  const onPointer = (event: PointerEvent) => { byPointer = true; byTouch = event.pointerType === 'touch'; lent = null; lost = null; seek = null; typedLost = false }
   const onMove = () => { reading = true }
   // Enter and the space bar click a button too.
   const onPress = (event: MouseEvent) => {

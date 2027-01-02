@@ -250,6 +250,8 @@ function CheckDesk({ facilityId }: { readonly facilityId: string }) {
           <Step n={3} title={STEP_CONFIRM}>
             <fieldset name="attestations" className="hid-ehr-dept-inperson-group" {...problems.group('in-person-attestations')}>
               <legend className="hid-ehr-sr-only">{CONFIRM_LEGEND}</legend>
+              {/* Above the statements: under the last one it is off a phone's screen, or under its bar. */}
+              {statementsError ? <p id="in-person-attestations-error" className="hid-ehr-error">{statementsError}</p> : null}
               <div className="hid-ehr-dept-inperson-checks">
                 {ATTESTATIONS.map(([key, label]) => (
                   <label key={key} className="hid-ehr-dept-inperson-choice">
@@ -259,7 +261,6 @@ function CheckDesk({ facilityId }: { readonly facilityId: string }) {
                   </label>
                 ))}
               </div>
-              {statementsError ? <p id="in-person-attestations-error" className="hid-ehr-error">{statementsError}</p> : null}
             </fieldset>
           </Step>
 
