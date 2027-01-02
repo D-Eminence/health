@@ -6,7 +6,7 @@ import { PharmacyRecord } from '../../../../ehr-blue/departments/pharmacy/Pharma
 import { changedAfterOf, inTab, lastChangeText, queueOrder, statusOf } from '../../../../ehr-blue/departments/pharmacy/pharmacyText'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import {
-  accepted, ALL, AMOXICILLIN, dispensed, expectNoFullPatientIds, METFORMIN, PRESCRIPTIONS, recordStatus, reversed, routeCard, routed,
+  accepted, ALL, AMOXICILLIN, cardOf, dispensed, expectNoFullPatientIds, METFORMIN, PRESCRIPTIONS, recordStatus, reversed, routeCard, routed,
   row, SALBUTAMOL, showTab, Where,
 } from './fixtures'
 
@@ -178,8 +178,8 @@ describe('the card', () => {
   it('is found by searching for the change', async () => {
     await renderList([changedItem({ change: 'cancelled' }), { ...reversed }])
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search Pharmacy' }), { target: { value: 'cancelled' } })
-    expect(screen.getByRole('button', { name: METFORMIN })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: SALBUTAMOL })).toBeNull()
+    expect(screen.getByRole('button', { name: cardOf(METFORMIN) })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: cardOf(SALBUTAMOL) })).toBeNull()
   })
 })
 

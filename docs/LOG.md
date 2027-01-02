@@ -5013,3 +5013,24 @@ Follows the keyboard helper of 2 January (#532).
 - **Unchanged:** a button, a box and anything else keep the keyboard as before, and what is typed in a box is seen.
 - **Code:** `keyboardPlace.ts`. **Tests:** `keyboardPlace.test.ts`.
 - **Order:** any. Nothing is sent or kept.
+
+## 2027-01-02: the whole site by keyboard and by ear: the cash desk, the pharmacy and the laboratory's lists
+
+From the same walk as parts 1 and 2. What was wrong on single pages:
+
+- **Staff pages:** short notes such as "Payment setup saved", "Price saved", "Payment cancelled" and "Handed over" are shown and read out. What the page or the drawer
+  says already isn't said a second time.
+- **Payments:** each bill's buttons carry the bill's name and number for a screen reader ("Open bill: Ada Okafor, B-000412"); nothing changes to the eye. After a payment
+  is cancelled the keyboard goes on from "On this bill"; while the question is open it stays inside it, also when the save is refused or its answer is lost.
+- **Take payment, Payment setup, End of day:** the ways to pay, where people pay, who closes the day and the tills are one Tab stop each, and the arrow keys, Home and End
+  move the choice. A wrong amount when a till is opened takes the keyboard to its box.
+- **Payment setup:** a save that can't go takes the keyboard to the first wrong part. Once saved it goes to the page's title, but whoever typed or pressed something
+  meanwhile stays there and keeps what they entered. An HMO or till added, taken off or already in the list is said. The steps are headings under the page's title.
+- **Searches** on Sales, Stock, Products and prices, Payments, Prescriptions, Sell, the laboratory's Results and its Work list say how many were found, or that nothing
+  matches, a moment after the typing ends.
+- **Sell:** Enter answers a search in the same words, and once. "See basket" takes the keyboard to the basket.
+- **Prescriptions:** going back from one puts the keyboard on its card. Cards are named by what is read on them. A sale handed over goes on from the sale's title.
+- **Code:** `EhrBlueApp`; `commerce/` (`BillActions`, `EndOfDay`, `PaymentSetup`, `Payments`, `PriceList`, `TakePayment`); `laboratory/` (`Laboratory`, `Results`);
+  `pharmacy/` (`Pharmacy`, `PharmacyQueue`, `Sales`, `Sell`, `Stock`, `saleAfter`, `walkIn`); `kasuwa/` (`interactive`, `parts`, `toast`, `useRadioKeys`);
+  `staff/focus.ts`. **Tests:** beside each.
+- **Order:** any. Nothing is sent or kept that wasn't before.

@@ -4,7 +4,7 @@ import { Banknote, BadgeCheck, CreditCard, Landmark, Printer, ShieldCheck, Walle
 import { Drawer } from '../../../kasuwa/interactive'
 import { Alert, Button, Field, Input, Select, Textarea, cx, type Icon } from '../../../kasuwa/ui'
 import { LoadingRows } from '../../../kasuwa/parts'
-import { useToast } from '../../../kasuwa/toast'
+import { useRadioKeys } from '../../../kasuwa/useRadioKeys'
 import { focusLost } from '../../../pageFocus'
 import { useFocusById } from '../../../staff/focus'
 import { staffSessionGeneration } from '../../../staff/session'
@@ -191,7 +191,6 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const told = useRef<number | null>('billId' in given ? null : given.version)
   /** The box the server refused, by its field, until it is typed in again. */
   const [refusedBox, setRefusedBox] = useState<Box | null>(null)
-  const toast = useToast()
 
   const canWaive = permissions.includes('billing.payment.waive')
   // Refused because no day is open (TILL_DAY_NOT_OPEN): where to open one, from where the drawer was opened.
@@ -201,6 +200,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const allowed = useMemo(() => (settings.data?.methods ?? []).filter(method => PAYMENT_ORDER.includes(method) && (method !== 'waiver' || canWaive)), [settings.data, canWaive])
   const [picked, setPicked] = useState<PaymentMethod | null>(null)
   const method: PaymentMethod | null = picked && allowed.includes(picked) ? picked : allowed[0] ?? null
+  const pick = (option: PaymentMethod) => { setPicked(option); setTried(false); setProblem(null); setLineRefusal(null); setRefusedBox(null) }
+  const radio = useRadioKeys(allowed, method, pick)
 
   const due = bill?.dueKobo ?? 0
   const [amountText, setAmountText] = useState('')
@@ -348,10 +349,6 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
       paymentId: made?.id, reading: loads ? 'loading' : 'done', change: awaits ? null : sent.change, given: sent.given, awaits, noChange: false,
       pending: way === 'transfer' && (made ? made.status === 'pending_check' : waitingForCheckKobo(saved) > 0) })
     if (loads) void loadReceipt(made?.id, awaits)
-    // Not over the next customer's drawer, once this one was closed.
-    if (taker === 'you' && shown.current) toast.success({ title: way === 'transfer' ? 'Transfer recorded' : way === 'waiver' ? 'Waiver recorded' : way === 'hmo' ? 'HMO cover recorded' : 'Payment recorded',
-      message: `Bill ${saved.number}${way === 'transfer' ? '. It shows “Waiting for check” until someone else confirms the money arrived.'
-        : way === 'hmo' ? '. Recorded as owed by the HMO, not paid.' : ''}` })
   }
   /**
    * Reads the bill again before anything more is sent, and looks on it for the payments whose answer never came. 'shown'
@@ -569,12 +566,12 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                         <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
                           <legend className="mb-2 text-[13px] font-medium text-ink-2">How are they paying?</legend>
                           <div role="radiogroup" aria-label="How are they paying?" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-2">
-                            {allowed.map(option => {
+                            {allowed.map((option, index) => {
                               const I = METHOD_ICON[option]
                               const on = option === method
                               return (
-                                <button key={option} type="button" role="radio" aria-checked={on} data-autofocus={on ? '' : undefined}
-                                  onClick={() => { setPicked(option); setTried(false); setProblem(null); setLineRefusal(null); setRefusedBox(null) }}
+                                <button key={option} {...radio(index)} type="button" role="radio" aria-checked={on} data-autofocus={on ? '' : undefined}
+                                  onClick={() => pick(option)}
                                   className={cx('flex min-h-[64px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-lg border-0 px-3 py-2.5 text-left ring-1 ring-inset transition-shadow',
                                     on ? 'bg-surface text-ink ring-2 ring-brand shadow-[var(--shadow-xs)]' : 'bg-surface text-ink-2 ring-line hover:ring-line-strong')}>
                                   <span className="flex items-center gap-2 text-sm font-semibold"><I className={cx('size-[18px]', on ? 'text-brand' : 'text-ink-3')} aria-hidden />{METHOD_LABEL[option]}</span>

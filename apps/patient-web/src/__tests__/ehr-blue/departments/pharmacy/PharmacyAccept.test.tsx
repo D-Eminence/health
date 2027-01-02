@@ -5,7 +5,7 @@ import type { PharmacyWorkItem } from '../../../../staff/api'
 import { Pharmacy } from '../../../../ehr-blue/departments/pharmacy/Pharmacy'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import {
-  accepted, ALL, AMOXICILLIN, dispensed, facts, METFORMIN, PRESCRIPTIONS, recorded, reversed, row, SALBUTAMOL, showTab, Where,
+  accepted, ALL, AMOXICILLIN, cardOf, dispensed, facts, METFORMIN, PRESCRIPTIONS, recorded, reversed, row, SALBUTAMOL, showTab, Where,
 } from './fixtures'
 
 /**
@@ -83,7 +83,7 @@ async function openList() {
 }
 async function openRecord(name: string) {
   await openList()
-  fireEvent.click(await screen.findByRole('button', { name }))
+  fireEvent.click(await screen.findByRole('button', { name: cardOf(name) }))
 }
 const acceptButton = () => within(screen.getByRole('heading', { name: ACCEPT_HEADING }).closest('section') as HTMLElement)
   .getByRole('button', { name: /^(Accept|Saving…)$/ })
@@ -100,7 +100,7 @@ describe('today’s answers, with no pharmacyStep', () => {
       expect(within(row(name)).queryByText(/^Accepted \d{2}:\d{2}$/)).toBeNull()
     }
     expect(within(row(AMOXICILLIN)).getByText('To dispense')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: AMOXICILLIN }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(AMOXICILLIN) }))
     expect(screen.queryByRole('heading', { name: ACCEPT_HEADING })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
     expect(within(screen.getByRole('form', { name: 'Dispense' })).getByRole('button', { name: 'Dispense' })).toBeTruthy()
@@ -126,7 +126,7 @@ describe('the step on the list and the record', () => {
     expect(document.body.innerHTML).not.toContain(ACCEPTANCE.acceptedByMembershipId)
     // The list names no one, so it asks no one's name.
     expect(api.facilityStaffNames).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: METFORMIN }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(METFORMIN) }))
     const drug = screen.getByText('Pick', { selector: 'p' }).parentElement as HTMLElement
     expect(await within(drug).findByText(`Accepted by ${PHARMACIST} 10:52`)).toBeTruthy()
     expect(api.facilityStaffNames).toHaveBeenCalledTimes(1)
@@ -356,7 +356,7 @@ describe('a withdrawn item (ORD-2)', () => {
     await openList()
     expect(within(row(AMOXICILLIN)).getByText(words)).toBeTruthy()
     expect(within(row(AMOXICILLIN)).getByText('Not dispensable')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: AMOXICILLIN }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(AMOXICILLIN) }))
     expect(screen.queryByRole('heading', { name: ACCEPT_HEADING })).toBeNull()
     expect(screen.queryByRole('form', { name: 'Dispense' })).toBeNull()
     expect(screen.getByRole('alert').textContent).toBe(`Not dispensable${words}. It can no longer be dispensed here.`)

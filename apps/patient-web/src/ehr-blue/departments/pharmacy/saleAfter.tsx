@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { UserPlus } from 'lucide-react'
 import { Button } from '../../../kasuwa/ui'
-import { useToast } from '../../../kasuwa/toast'
 import { billName, commerce, healthIdEnding, type Bill, type BillPatient, type CommerceResult } from '../commerce/api'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useDeptAccess } from '../parts/access'
@@ -78,7 +77,6 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
   // One key per Health ID put on this sale: a retry after a lost answer sends the same request.
   const key = useRef('')
   const stillUnsure = useStillUnsure()
-  const toast = useToast()
   const focus = useFocusAsAnswered()
   const answerOf = useAnswers()
 
@@ -90,7 +88,6 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
     if (result.ok) {
       setAttach({ kind: 'done' })
       onAttached(result.data)
-      toast.success({ title: 'This sale is now under their name', message: `${hid} · Bill ${bill.number}` })
       return
     }
     const taken = await answerOf(onOneAlready(facilityId, bill.id, result))
