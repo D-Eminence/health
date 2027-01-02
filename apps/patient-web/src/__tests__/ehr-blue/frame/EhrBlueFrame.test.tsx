@@ -361,10 +361,14 @@ describe('the blue frame', () => {
     try {
       const type = (value: string) => fireEvent.change(box, { target: { value } })
       const pause = () => act(() => { vi.advanceTimersByTime(1000) })
+      const go = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
       type('bl')
+      go(300)
       type('blood')
+      // No pause yet: 300 ms after each word.
+      go(300)
       expect(line.textContent).toBe('')
-      pause()
+      go(700)
       expect(line.textContent).toBe('No page matches. Try another word.')
       type('requests')
       pause()

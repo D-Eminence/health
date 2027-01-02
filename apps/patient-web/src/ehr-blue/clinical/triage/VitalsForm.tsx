@@ -66,8 +66,9 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
   const [errors, setErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState<ReactNode>(null)
   const [busy, setBusy] = useState(false)
-  /** The mark of the box just left, said then and not at each digit. */
+  /** The mark of the box just left, said then and not at each digit, and not again when the box is only passed. */
   const [marked, setMarked] = useState<{ readonly label: string; readonly flag: FlagLevel } | null>(null)
+  const typed = useRef(false)
   const sending = useRef(false)
   const controls = useRef(new Map<string, HTMLElement>())
   const order = ['visit', ...VITAL_FIELDS.map(field => field.name), 'reason']
@@ -144,6 +145,7 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
 
   const change = (name: VitalMeasurement, value: string) => {
     setMarked(null)
+    typed.current = true
     setValues(values => ({ ...values, [name]: value }))
     clear(name, VALUES, ...(name === 'systolicMmhg' || name === 'diastolicMmhg' ? ['systolicMmhg', 'diastolicMmhg'] : []))
   }
@@ -186,7 +188,10 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
                 value={values[field.name] ?? ''}
                 aria-describedby={[errors[VALUES] ? groupErrorId : '', flag ? flagId : ''].filter(Boolean).join(' ') || undefined}
                 onChange={event => change(field.name, event.target.value)}
-                onBlur={() => setMarked(flag ? { label: fieldLabel(field), flag } : null)}
+                onBlur={() => {
+                  if (typed.current) setMarked(flag ? { label: fieldLabel(field), flag } : null)
+                  typed.current = false
+                }}
               />
               {flag ? <span id={flagId} className="contents"><Flag level={flag} /></span> : null}
               </span>
