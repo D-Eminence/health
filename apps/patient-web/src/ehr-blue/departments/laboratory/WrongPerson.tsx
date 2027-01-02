@@ -280,6 +280,8 @@ function Ended({ answer, now: { request, results }, known, unsaid, urgent }: {
   const of = (ids: readonly string[]) => namesOf(request.tests.filter(test => ids.includes(test.workItemId)))
   const asked = { walkIn: true, doctor: outside !== null, adult: isAdult(details) }
   const back = request.tests.filter(test => answer.withdrawn.includes(test.workItemId))
+  // Somebody else may have marked it, or phoned about it.
+  const markedAs = (test: WalkInRequestTest) => urgent(test) || (answer.critical?.includes(test.workItemId) ? (test.resultVersion ?? 1) > 1 ? 'once' as const : true : false)
   // As after any result that was another person's. What can't wait comes before all else, with its test; the rest once, and the new request is one for all.
   const first = mayNotBeSaved(request.tests, unsaid), rest = new Set<string>()
   // Not where only an earlier version was critical, and what was corrected since is not: nobody is sent to a hospital for that.
@@ -288,10 +290,10 @@ function Ended({ answer, now: { request, results }, known, unsaid, urgent }: {
     const result = results.get(test.workItemId), read = result ?? known.get(test.workItemId) ?? NOT_READ
     // Where nothing says whether it was released, it may have been: more people are to be told then.
     const released = result ? result.currentReleasedVersion != null : test.giveOut?.paper !== 'RESULT_NOT_RELEASED'
-    const now = criticalSteps(read, ['other_person'], asked, urgent(test)).steps
-    toHospital ||= urgent(test) || isCritical(read.revisions.find(revision => revision.version === read.currentVersion)) || isCritical(read.revisions.filter(revision => revision.releaseStatus === 'released').at(-1))
+    const said = markedAs(test), now = criticalSteps(read, ['other_person'], asked, said).steps
+    toHospital ||= said !== false || isCritical(read.revisions.find(revision => revision.version === read.currentVersion)) || isCritical(read.revisions.filter(revision => revision.releaseStatus === 'released').at(-1))
     if (!unsaid.includes(test.workItemId)) first.push(...now.map(step => back.length > 1 ? `${test.testName}: ${step}` : step))
-    for (const step of stepsFor(read, new Set(['other_person']), released, asked, urgent(test), false).slice(now.length)) rest.add(step)
+    for (const step of stepsFor(read, new Set(['other_person']), released, asked, said !== false, false).slice(now.length)) rest.add(step)
   }
   if (toHospital) first.push(IF_NOT_FOUND(asked.adult))
   const withButton = (words: string, button: ReactNode) => <li><div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="min-w-0 flex-[1_1_14rem]">{words}</span>{button}</div></li>

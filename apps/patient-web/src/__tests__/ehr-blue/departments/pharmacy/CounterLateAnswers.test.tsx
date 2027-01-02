@@ -315,6 +315,19 @@ describe('a search on Sell answered by Enter', () => {
     expect(heard()).toEqual(['Nothing called “zzz”'])
     expect(screen.getByText('Nothing called “zzz”', { selector: 'h2, h3, p:not([role])' })).toBeTruthy()
   })
+
+  it('leaves it to the list to say that it couldn’t be read', async () => {
+    commerceApi.catalogueItems = async (...args: never[]) => (args[1] as unknown as { q?: string }).q === 'qq' ? { ok: false, error: 'Try again in a minute.' } : ok({ items: [PARACETAMOL], nextPage: null })
+    renderDept(<Sell />)
+    await screen.findByRole('button', { name: /^Add: Paracetamol 500 mg/ })
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'qq' } })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect((await screen.findByRole('alert')).textContent).toContain('Try again in a minute.')
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1000)) })
+    expect(screen.getAllByText(/Try again in a minute\./)).toHaveLength(1)
+    expect(screen.getAllByRole('status').map(line => line.textContent).filter(Boolean)).toEqual([])
+  })
 })
 
 describe('See basket, on a small screen', () => {

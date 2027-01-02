@@ -172,7 +172,8 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
     enterFor.current = null
     const match = exactMatch(search.list, text)
     if (!match) {
-      const words = search.list.length ? `${countText(search.list.length, 'item')}. Tap the one you want.` : search.error ?? nothingHere
+      // A list that couldn't be read says so itself.
+      const words = search.list.length ? `${countText(search.list.length, 'item')}. Tap the one you want.` : search.error ? '' : nothingHere
       // The same words again would change nothing here, so then the search says them.
       setAnswered(words === said ? null : search.q)
       setSaid(words)

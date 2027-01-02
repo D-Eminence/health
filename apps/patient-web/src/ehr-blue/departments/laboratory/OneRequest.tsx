@@ -12,7 +12,7 @@ import { useEveryMinute, useLasting } from './calls'
 import { CancelTests } from './CancelTests'
 import { MaySwapped } from './MaySwapped'
 import { Said } from './GiveResult'
-import { needsDoctor, whyNot } from './handOver'
+import { isChild, needsDoctor, whyNotHere } from './handOver'
 import { HandOvers } from './HandOvers'
 import { requestBanner } from './LabRequest'
 import { Owing } from './Owing'
@@ -26,17 +26,18 @@ const person = ({ name, relation }: NonNullable<WalkInRequest['details']['guardi
 
 
 /** Where a test stands, in the words the other pages have for it, and the page that goes on with it: the samples have one page for all, below. */
-function standing(test: WalkInRequestTest, handOvers: WalkInRequest['handOvers'] = []): { readonly text: string; readonly to: string | null; readonly go: string } {
+function standing(request: WalkInRequest, test: WalkInRequestTest): { readonly text: string; readonly to: string | null; readonly go: string } {
   const work = workHref(test.workItemId)
   if (test.ended) return { text: `${ENDED}.`, to: null, go: '' }
   if (waitsForSample(test)) return { text: test.notForAge ? 'Not for this age.' : test.takeAgain ? 'A new sample is needed.' : 'Waiting for the sample.', to: null, go: '' }
   if (!test.resultId) return { text: 'Being tested.', to: work, go: 'Open the test' }
-  const why = whyNot(test, 'paper')
-  if (why) return { text: why, to: work, go: 'Open the test' }
+  const why = whyNotHere(request, test)
+  // A child's may be held by what it says, so nothing about paper is said here.
+  const critical = needsDoctor(test), child = isChild(request), now = critical ? child ? 'Needs a doctor now.' : CRITICAL_ON_PAPER : ''
+  if (why) return { text: [child ? now : '', why].filter(Boolean).join(' '), to: work, go: 'Open the test' }
   // A hand-over doesn't say which result it was: one that was corrected may not have been given to anybody yet.
-  const gone = test.resultVersion === 1 && handOvers.some(of => of.workItemIds?.includes(test.workItemId) && !of.wrongAddress)
-  const critical = needsDoctor(test)
-  return { text: [critical ? CRITICAL_ON_PAPER : '', gone ? 'Given out before.' : critical ? '' : 'Ready to give out.'].filter(Boolean).join(' '), to: `/provider/laboratory/results/${encodeURIComponent(test.workItemId)}`, go: 'Give the result' }
+  const gone = test.resultVersion === 1 && request.handOvers?.some(of => of.workItemIds?.includes(test.workItemId) && !of.wrongAddress)
+  return { text: [now, gone ? 'Given out before.' : child ? 'Under 18: open it to see whether it can be given out here.' : critical ? '' : 'Ready to give out.'].filter(Boolean).join(' '), to: `/provider/laboratory/results/${encodeURIComponent(test.workItemId)}`, go: 'Give the result' }
 }
 
 /**
@@ -79,7 +80,7 @@ export function OneRequest({ facilityId, requestId, permissions, onRead }: {
     <Card aria-labelledby="lab-request-tests">
       <CardHeader as="h2" titleId="lab-request-tests" title={tests.length === 1 ? 'Test' : 'Tests'} />
       <ul aria-labelledby="lab-request-tests" className="m-0 list-none divide-y divide-line p-0">
-        {tests.map(test => { const { text, to, go } = standing(test, request.handOvers); return <li key={test.workItemId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
+        {tests.map(test => { const { text, to, go } = standing(request, test); return <li key={test.workItemId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
           <div className="min-w-0 flex-[1_1_14rem]">
             <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{test.testName}</p>
             <p className="m-0 text-[14px] text-ink-2">{text}{test.sample && !test.ended ? ` Drawn ${formatDateTime(test.sample.collectedAt)}.` : ''}</p>
