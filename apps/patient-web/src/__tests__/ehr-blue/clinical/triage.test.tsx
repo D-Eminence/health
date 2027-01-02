@@ -5,7 +5,7 @@ import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { TriageWorkspace, triageStatus } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
 import { DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient, allowedLookup, labelled, patientBanner, renderPage } from './harness'
 import { consultationLabel } from '../../../plainLabels'
-import { AGE_ESTIMATED, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
+import { AGE_ESTIMATED, MARKS_BEFORE_18_BY_AGE, MARKS_BY_A_CHILDS_AGE, MARKS_WITHOUT_AN_AGE, NO_MARKS_BEFORE_18, NO_MARKS_FOR_A_CHILD } from '../../../ehr-blue/clinical/triage/ranges'
 import { ENTER_ONE, VITAL_FIELDS, fieldLabel, vitalName } from '../../../ehr-blue/clinical/triage/vitals'
 import { ALLERGIES_NOT_SHOWN, ALLERGIES_UNREAD, NOTHING_REPORTED } from '../../../ehr-blue/clinical/patients/AllergiesCard'
 import { parseAllergyList } from '../../../staff/allergies'
@@ -1309,7 +1309,7 @@ describe('High and Low go by the age when the reading was taken', () => {
     weightKg: '20.000', heightCm: '110.00',
   }
   const FIRST = { ...CORRECTIONS[0]!, replacementValues: { systolicMmhg: 85, diastolicMmhg: 50, pulseBpm: 140, weightKg: 20, heightCm: 111 } }
-  const SAID = [NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE]
+  const SAID = [MARKS_BY_A_CHILDS_AGE, MARKS_BEFORE_18_BY_AGE, NO_MARKS_FOR_A_CHILD, NO_MARKS_BEFORE_18, MARKS_WITHOUT_AN_AGE]
 
   function bornOn(dateOfBirth: string | undefined) {
     const patient = activePatient()
@@ -1332,11 +1332,15 @@ describe('High and Low go by the age when the reading was taken', () => {
   const IN_THE_FORM = ['High', 'High', 'High', 'High', 'High', 'Critical', 'BMI']
   /** In a saved reading, in its order: blood pressure, pulse, temperature, SpO₂, breathing. */
   const SAVED = ['High', 'High', 'High', 'Critical', 'High', 'BMI']
-  /** For a child only the temperature and the oxygen are marked. */
-  const FEVER_AND_OXYGEN = ['High', 'Critical', 'no BMI']
+  /** At 6 a pulse of 130 is in range, and everything else is not. No child has a BMI. */
+  const AT_6 = { typed: ['High', 'High', 'High', 'High', 'Critical', 'no BMI'], saved: ['High', 'High', 'Critical', 'High', 'no BMI'] }
+  /** At 5, 30 breaths a minute are in range too. */
+  const AT_5 = { typed: ['High', 'High', 'High', 'Critical', 'no BMI'], saved: ['High', 'High', 'Critical', 'no BMI'] }
+  /** At 17 the pulse is high too, as for an adult. */
+  const AT_17 = { typed: ['High', 'High', 'High', 'High', 'High', 'Critical', 'no BMI'], saved: ['High', 'High', 'High', 'Critical', 'High', 'no BMI'] }
 
   it.each([
-    ['a child', '2020-04-12', FEVER_AND_OXYGEN, FEVER_AND_OXYGEN, [NO_MARKS_FOR_A_CHILD]],
+    ['a child', '2020-04-12', AT_6.typed, AT_6.saved, [MARKS_BY_A_CHILDS_AGE]],
     ['an adult', '1990-04-12', IN_THE_FORM, SAVED, []],
     ['someone whose age isn’t known', undefined, IN_THE_FORM, SAVED, [MARKS_WITHOUT_AN_AGE]],
   ])('on Record vitals, in the form and in the earlier vitals, for %s', async (_who, dateOfBirth, typed, earlier, sentence) => {
@@ -1361,12 +1365,12 @@ describe('High and Low go by the age when the reading was taken', () => {
     vitals = []
     open('/new')
     const form = (await screen.findByRole('button', { name: 'Save record' })).closest('form')!
-    expect(said()).toEqual([NO_MARKS_FOR_A_CHILD])
-    expect(said(form)).toEqual([NO_MARKS_FOR_A_CHILD])
+    expect(said()).toEqual([MARKS_BY_A_CHILDS_AGE])
+    expect(said(form)).toEqual([MARKS_BY_A_CHILDS_AGE])
     fireEvent.change(within(form).getByLabelText(labelled('Visit')), { target: { value: ENCOUNTER_ID } })
     fireEvent.click(within(form).getByRole('button', { name: 'Save record' }))
     await within(form).findByText(ENTER_ONE)
-    expect(describing(within(form).getByRole('group', { name: 'Vital measurements' }))).toEqual([ENTER_ONE, NO_MARKS_FOR_A_CHILD])
+    expect(describing(within(form).getByRole('group', { name: 'Vital measurements' }))).toEqual([ENTER_ONE, MARKS_BY_A_CHILDS_AGE])
   })
 
   it('on Record vitals, above the earlier vitals where there is no form to say it', async () => {
@@ -1376,11 +1380,11 @@ describe('High and Low go by the age when the reading was taken', () => {
     open('/new')
     const context = screen.getByRole('region', { name: 'Allergies and earlier vitals' })
     await within(context).findByText(/^Vitals · Final · /)
-    expect(shown(context)).toEqual(FEVER_AND_OXYGEN)
-    expect(said()).toEqual([NO_MARKS_FOR_A_CHILD])
+    expect(shown(context)).toEqual(AT_6.saved)
+    expect(said()).toEqual([MARKS_BY_A_CHILDS_AGE])
   })
 
-  it('on Record vitals, for an adult whose earlier vitals are from before 18: the form marks all, the old reading its temperature and oxygen alone', async () => {
+  it('on Record vitals, for an adult whose earlier vitals are from before 18: the form goes by an adult’s limits, the old reading by those for 17', async () => {
     bornOn('2006-04-12')
     vitals = [{ ...MARKED, recordedAt: '2023-10-30T08:05:00.000Z' }]
     open('/new')
@@ -1388,13 +1392,13 @@ describe('High and Low go by the age when the reading was taken', () => {
     typeAll(form)
     expect(shown(within(form).getByRole('group', { name: 'Vital measurements' }))).toEqual(IN_THE_FORM)
     const context = screen.getByRole('region', { name: 'Allergies and earlier vitals' })
-    expect(shown(context)).toEqual(FEVER_AND_OXYGEN)
-    expect(said()).toEqual([NO_MARKS_BEFORE_18])
-    expect(said(context)).toEqual([NO_MARKS_BEFORE_18])
+    expect(shown(context)).toEqual(AT_17.saved)
+    expect(said()).toEqual([MARKS_BEFORE_18_BY_AGE])
+    expect(said(context)).toEqual([MARKS_BEFORE_18_BY_AGE])
   })
 
   it.each([
-    ['a child', '2020-04-12', FEVER_AND_OXYGEN, [NO_MARKS_FOR_A_CHILD]],
+    ['a child', '2020-04-12', AT_6.saved, [MARKS_BY_A_CHILDS_AGE]],
     ['an adult', '1990-04-12', SAVED, []],
     ['someone whose age isn’t known', undefined, SAVED, [MARKS_WITHOUT_AN_AGE]],
   ])('in the list and its quick view, for %s', async (_who, dateOfBirth, marks, sentence) => {
@@ -1417,7 +1421,7 @@ describe('High and Low go by the age when the reading was taken', () => {
     staff.activePatient = { ...patient, lookup: { ...patient.lookup, patient: { ...patient.lookup.patient, dateOfBirth: '2020-07-01', recordKind: 'unknown' } } }
     vitals = [MARKED]
     open()
-    expect(await screen.findByText(`${NO_MARKS_FOR_A_CHILD} ${AGE_ESTIMATED}`)).toBeTruthy()
+    expect(await screen.findByText(`${MARKS_BY_A_CHILDS_AGE} ${AGE_ESTIMATED}`)).toBeTruthy()
   })
 
   it('finds no child’s reading by "BMI 16", "high" or the sentence, as none of them is in its row', async () => {
@@ -1434,19 +1438,19 @@ describe('High and Low go by the age when the reading was taken', () => {
     expect(screen.getByRole('link', { name: vitalName(VITAL) })).toBeTruthy()
   })
 
-  it('in the list of an adult with a reading from before 18: only the later one is marked in full, and the sentence is about the other', async () => {
+  it('in the list of an adult with a reading from before 18: the later one goes by an adult’s limits and has a BMI, and the sentence is about the other', async () => {
     bornOn('2006-04-12')
     vitals = [MARKED, { ...MARKED, id: NEW_ID, createdAt: '2023-10-30T08:05:00.000Z', recordedAt: '2023-10-30T08:05:00.000Z' }]
     open()
     const table = await screen.findByRole('table', { name: 'Triage & Vitals' })
     const row = (createdAt: string) => within(table).getByRole('link', { name: vitalName({ createdAt }) }).closest('tr')!
     expect(shown(row(VITAL.createdAt))).toEqual(SAVED)
-    expect(shown(row('2023-10-30T08:05:00.000Z'))).toEqual(FEVER_AND_OXYGEN)
-    expect(said()).toEqual([NO_MARKS_BEFORE_18])
+    expect(shown(row('2023-10-30T08:05:00.000Z'))).toEqual(AT_17.saved)
+    expect(said()).toEqual([MARKS_BEFORE_18_BY_AGE])
     // Its quick view says it; the later reading's has nothing to say.
     fireEvent.click(screen.getByRole('button', { name: `Quick view ${vitalName({ createdAt: '2023-10-30T08:05:00.000Z' })}` }))
     const drawer = await screen.findByRole('dialog', { name: 'Record quick view' })
-    expect(said(drawer)).toEqual([NO_MARKS_BEFORE_18])
+    expect(said(drawer)).toEqual([MARKS_BEFORE_18_BY_AGE])
     fireEvent.keyDown(drawer, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record quick view' })).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: `Quick view ${vitalName(VITAL)}` }))
@@ -1454,8 +1458,8 @@ describe('High and Low go by the age when the reading was taken', () => {
   })
 
   it.each([
-    ['a child', '2020-04-12', { current: ['no BMI'], first: FEVER_AND_OXYGEN, typed: FEVER_AND_OXYGEN }, [NO_MARKS_FOR_A_CHILD]],
-    ['an adult now, for a reading from before 18', '2008-06-01', { current: ['no BMI'], first: FEVER_AND_OXYGEN, typed: FEVER_AND_OXYGEN }, [NO_MARKS_BEFORE_18]],
+    ['a child of 6, by the limits for 5 as it was taken then', '2020-04-12', { current: ['no BMI'], first: AT_5.saved, typed: AT_5.typed }, [MARKS_BY_A_CHILDS_AGE]],
+    ['an adult now, for a reading from before 18', '2008-06-01', { current: ['Low', 'High', 'no BMI'], first: AT_17.saved, typed: AT_17.typed }, [MARKS_BEFORE_18_BY_AGE]],
     ['an adult', '1990-04-12', { current: ['Low', 'High', 'BMI'], first: SAVED, typed: IN_THE_FORM }, []],
     ['someone whose age isn’t known', undefined, { current: ['Low', 'High', 'BMI'], first: SAVED, typed: IN_THE_FORM }, [MARKS_WITHOUT_AN_AGE]],
   ])('on a corrected record’s page, in the saved record, the earlier versions and the correction, for %s', async (_who, dateOfBirth, marks, sentence) => {

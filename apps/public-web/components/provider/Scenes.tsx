@@ -241,7 +241,7 @@ export function ApiScene() {
       <Stage seconds={10}>
       <span className="api-stripes" aria-hidden="true" />
       <Glass className="scene-a">
-        <figure className="api-card" aria-label="An example Health ID API request">
+        <figure className="api-card" aria-label="How a Health ID API request could look">
           <div className="api-card-bar" aria-hidden="true"><span className="browser-dots browser-dots--colour"><i /><i /><i /></span><span>patient-lookup.ts</span></div>
           <pre className="api-card-code">{lines.map(({ line, start }, index) => (
             <span key={index} className={line.startsWith('//') ? 'api-line api-c' : 'api-line'}><span className="api-ln" aria-hidden="true">{index + 1}</span><Typed text={line} start={start} speed={speed} />{'\n'}</span>

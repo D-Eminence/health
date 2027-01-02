@@ -9,7 +9,7 @@ export const ABOUT_PRODUCTS = [
   { slug: 'pharmacy', name: 'Health ID Pharmacy', summary: 'Prescription work items, dispensing records and reversals.' },
   { slug: 'migrate', name: 'Health ID Migrate', summary: 'Document-level OCR extraction, validation and controlled publication.' },
   { slug: 'outreach', name: 'Health ID Outreach', summary: 'Campaign members and field registration cases linked to existing identities.' },
-  { slug: 'api', name: 'Health ID API', summary: 'Infrastructure for connecting existing healthcare systems to the Health ID ecosystem.' },
+  { slug: 'api', name: 'Health ID API', summary: 'Coming soon: connect existing healthcare systems to the Health ID ecosystem.' },
 ].map(product => ({ ...product, mark: findProduct(product.slug)?.mark ?? 'ID' }))
 
 export const ABOUT_MODULES: readonly HealthIDModule[] = ABOUT_PRODUCTS.flatMap(product => {
@@ -21,7 +21,7 @@ export const FRAGMENTATION = ['Patients repeat the same information.', 'Records 
 export const APPROACH = [
   { title: 'Use Health ID as your clinical system.', label: 'Use Health ID', body: 'Facilities can use Health ID EHR and add supported laboratory, pharmacy and document workflows.' },
   { title: 'Use a product independently.', label: 'Add Health ID modules', body: 'Laboratories, pharmacies, outreach teams, and migration projects can use selected Health ID products without adopting the full EMR.' },
-  { title: 'Connect an existing system.', label: 'Connect your existing system', body: 'Organizations that already have healthcare software can connect through Health ID APIs and integrations.' },
+  { title: 'Connect an existing system.', label: 'Connect your existing system', body: 'Coming soon: organizations that already have healthcare software will be able to connect it through the Health ID API.' },
 ]
 export const FOLDER_SECTIONS = ['Encounters', 'Clinical notes', 'Vitals', 'Diagnoses', 'Prescriptions', 'Lab requests', 'Documents']
 export const MIGRATION_STEPS = ['Source Document', 'OCR Job', 'Extraction', 'Human Validation', 'Patient Confirmation', 'Publication', 'Clinical Record']
@@ -37,7 +37,7 @@ export const AUDIENCES = [
   { title: 'Pharmacies', body: 'Prescription work items and documented dispensing.' },
   { title: 'Outreach Organizations', body: 'Healthcare programs beyond facility walls.' },
   { title: 'Care networks', body: 'Supported identity lookup and access checks across authorised facilities.' },
-  { title: 'Health-Tech Companies', body: 'API access and integration into the wider ecosystem.' },
+  { title: 'Health-Tech Companies', body: 'API access to the wider ecosystem, coming soon.' },
 ]
 export const TEAM: readonly { name: string; role: string; bio?: string; linkedin?: string; photo?: string }[] = [
   { name: 'Ibrahim Umar', role: 'Lead Software Developer', bio: 'Leads software development for the Health ID platform.', linkedin: 'https://www.linkedin.com/in/ibrahim-umar-eminence', photo: '/brand/team-ibrahim.jpeg' },

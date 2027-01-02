@@ -58,7 +58,7 @@ export const HEALTH_ID_MODULES: readonly HealthIDModule[] = [
   {
     slug: 'api', name: 'Health ID API', shortName: 'API',
     statement: 'Connect the systems you already use.',
-    description: 'Keep existing healthcare software while connecting patient identity and authorised records through Health ID.',
+    description: 'Coming soon: keep existing healthcare software and connect patient identity and authorised records through Health ID.',
     href: ROUTES.product('api'), cta: 'Explore API', visual: null,
   },
 ]

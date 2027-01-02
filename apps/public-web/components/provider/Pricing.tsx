@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Section, TextLink } from '@hid/ui'
 import { HeroDemoButton } from '@/components/shared/HeroDemoButton'
 import { PRICING } from '@/content/provider'
+import { API_REQUEST_CTA } from '@/content/site'
 import { formatPublicPrice, readPublicPrices, type PublicPrice } from '@/lib/commercial-api'
 import { isApplicationProduct, providerApplicationHref, PROVIDER_SETUP_CTA } from '@/lib/provider-application'
 
@@ -87,7 +88,7 @@ export function PricingSection({ headingAs = 'h1' }: { headingAs?: 'h1' | 'h2' }
                   </ul>
                   {isApplicationProduct(slug)
                     ? <HeroDemoButton href={providerApplicationHref(slug)} className="mt-auto self-start">{PROVIDER_SETUP_CTA}</HeroDemoButton>
-                    : <HeroDemoButton className="mt-auto self-start">Book a demo</HeroDemoButton>}
+                    : <HeroDemoButton className="mt-auto self-start">{slug === 'api' ? API_REQUEST_CTA : 'Book a demo'}</HeroDemoButton>}
                 </div>
               </li>
             ))}

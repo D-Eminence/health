@@ -162,6 +162,9 @@ export function productSignInHref(slug: string): string {
 /** The outreach product's main way in: an organiser signs up to run outreach (health#221). */
 export const OUTREACH_SIGN_UP_CTA = 'Start running outreach'
 
+/** The API can't be connected to yet (owner, 2027-01-02): its page asks for interest, and this label opens the request form for it. */
+export const API_REQUEST_CTA = 'Request access'
+
 /**
  * Where an outreach organiser signs up: /provider/enroll on the outreach product site of this build's deployment, the
  * address that site gives the organiser sign-up (health#221, productHostname.ts outreachSignUpHref), and absolute for

@@ -1,16 +1,18 @@
 /**
  * The keyboard never falls out of the page. A browser that takes away the control somebody is on, or switches it off while an
- * answer is awaited, leaves the focus on the page itself: the next Tab starts again from the top, and a screen reader says
- * nothing. Pages that know where the work goes on move the focus themselves, and they come first. Where none did, this puts it:
+ * answer is awaited, leaves the focus on the page itself: a screen reader says nothing, and the next Tab often starts again
+ * from the top. Pages that know where the work goes on move the focus themselves, and they come first. Where none did, this puts it:
  *
  * - back on the button or box that was switched off, once it is on again;
  * - where a dialog, drawer or notice went away with the focus: on what had it before, also where that was drawn anew meanwhile;
  * - else on the heading the control stood under: the nearest one that is still there. In or under a long list that one may be
- *   screens away: then on the row it stood in, or the last one before it ("Show more"). Never on another control: whoever presses Enter twice
- *   must not act on the next patient.
+ *   screens away: then on the row it stood in, the one beside that where it went too, or the last one before it ("Show more"). Never on
+ *   another control: whoever presses Enter twice must not act on the next patient.
  *
- * What is drawn anew is the same only if its words, its address and the row it stands in are, and there is one of it. A place put
- * here counts as lost (`isLent`) until the person does something, so a page that moves the focus later still does.
+ * What is drawn anew is the same only if its words or its label, its address and the row it stands in are, and there is one of it. A place
+ * put here counts as lost (`isLent`) until the person does something, so a page that moves the focus later still does. It never leaves the
+ * dialog on top, and the screen stays where somebody went on reading. An Enter that follows at once, or is still held, was meant for what
+ * was there before: it does nothing.
  *
  * While a slow answer is awaited, what the button says by then ("Signing in…") is said once, also where Enter was pressed in a
  * box: the button is off, so nothing else would.
@@ -22,12 +24,18 @@ const SETTLE_MS = 60
 const SLOW_MS = 1500
 /** How long a page may take to read its data again before the heading has to do. */
 const SEEK_MS = 8000
-/** How many places are remembered: a dialog over a drawer over a page, each with a few stops. */
+/** How often a page that is still reading its data is searched meanwhile. */
+const SEEK_EVERY_MS = 250
+/** An Enter so soon after the focus was put somewhere was meant for what was there before. */
+const TWICE_MS = 500
+/** How many places are remembered, and the last one of each dialog, drawer or notice besides. */
 const KEPT = 12
 const LAYER = '[role="dialog"],[role="alertdialog"],[data-notice]'
 const ROW = 'li,tr,article,[role="row"],[role="listitem"]'
 const HEADING = 'h1,h2,h3,h4,h5,h6'
 const TYPED_IN = 'input:not([type=button],[type=submit],[type=checkbox],[type=radio]),textarea'
+/** Keys that move the page under somebody who reads on. */
+const READS_ON = /^(Arrow|Page|Home$|End$)/
 
 interface Place {
   readonly element: HTMLElement
@@ -37,6 +45,8 @@ interface Place {
   readonly headings: readonly { readonly element: HTMLElement; readonly like: string }[]
   /** The row it stood in, else the last one of the list it stood below. */
   readonly row: HTMLElement | null
+  /** Once that row is gone: the one after it, and the one before it. */
+  beside: readonly (Node | null)[] | null
   readonly like: string
   /** Whether it was pressed while it had the focus: then it went because of that, and its like is another one. */
   pressed: boolean
@@ -48,11 +58,21 @@ export const isLent = (element: Element | null): boolean => element !== null && 
 
 const words = (element: Element, most = 120) => (element.getAttribute('aria-label') ?? element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, most)
 
+/** A box's label, and what stands in it while it is empty. */
+function labelOf(element: Element): string {
+  const by = (element.getAttribute('aria-labelledby') ?? '').split(/\s+/).map(id => id && document.getElementById(id))
+  const labels = [...by, ...Array.from((element as HTMLInputElement).labels ?? [])]
+  return [...labels.map(label => label ? words(label) : ''), element.getAttribute('placeholder') ?? ''].join(' ').trim()
+}
 /** What tells a control or heading from the others, also once the page is drawn anew. An id made up for one drawing is none. */
+function ownOf(element: Element): string {
+  const type = /^[a-z-]+$/.exec(element.getAttribute('type') ?? '')
+  return [element.tagName + (type ? `[type=${type[0]}]` : ''), element.getAttribute('role'), element.getAttribute('href'), element.getAttribute('name'),
+    /^[a-z]/i.test(element.id) ? element.id : '', element.matches('input,select,textarea') ? labelOf(element) : words(element)].join('\n')
+}
 function likeOf(element: Element): string {
   const row = element.closest(ROW)
-  return [element.tagName, element.getAttribute('role'), element.getAttribute('href'), element.getAttribute('name'), /^[a-z]/i.test(element.id) ? element.id : '',
-    words(element), row && row !== element ? words(row, 80) : ''].join('\n')
+  return `${ownOf(element)}\n${row && row !== element ? words(row, 80) : ''}`
 }
 
 export function keepKeyboardPlace(page: Window & typeof globalThis): () => void {
@@ -69,8 +89,15 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   /** What to go on to when it comes: a control drawn anew after its page has read its data. */
   let seek: { readonly like: string; readonly until: number } | null = null
   let byPointer = false
+  /** With a finger: what the phone's own keyboard sends is no sign of somebody who moves by keyboard. */
+  let byTouch = false
+  /** Whether the person read on since they last pressed something or moved the focus: the screen is theirs then. */
+  let reading = false
   let placing = false
+  let placedAt = -Infinity
+  let swallowed = false
   let timer: number | undefined
+  let timerMs = 0
   let waiting: number | undefined
   const said = document.createElement('p')
   said.className = 'sr-only'
@@ -78,43 +105,61 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   document.body.append(said)
   /** When the person last pressed something: a list that reads itself again says nothing. */
   let pressedAt = -Infinity
+  /** The button whose words are said now. */
+  let saying: HTMLElement | null = null
+  const works = (control: Element) => off(control) || (control.getAttribute('aria-busy') === 'true' && control.getAttribute('aria-disabled') === 'true')
+  function quiet() { page.clearTimeout(waiting); said.textContent = ''; saying = null }
   function saySoon(control: HTMLElement) {
-    page.clearTimeout(waiting)
-    said.textContent = ''
-    waiting = page.setTimeout(() => { if (shown(control) && off(control)) said.textContent = words(control) || 'Please wait' }, SLOW_MS)
+    quiet()
+    waiting = page.setTimeout(() => { if (shown(control) && works(control)) { said.textContent = words(control) || 'Please wait'; saying = control } }, SLOW_MS)
   }
 
   const layerOf = (element: Element) => element.closest(LAYER)
-  function headingsOver(element: HTMLElement): Place['headings'] {
-    const layer = layerOf(element), over: HTMLElement[] = []
-    for (const heading of (layer ?? document).querySelectorAll<HTMLElement>(HEADING)) {
-      if (!(heading.compareDocumentPosition(element) & page.Node.DOCUMENT_POSITION_FOLLOWING)) break
-      // The heading of another row says nothing of this one.
-      const row = heading.closest(ROW)
-      if (layerOf(heading) === layer && shown(heading) && (!row || row.contains(element))) over.unshift(heading)
+  /** The rows and headings before it, the nearest first, and those it stands in; not what is inside another row. */
+  function* before(element: Element, layer: Element | null): Generator<HTMLElement> {
+    for (let at: Element | null = element; at && at !== layer; at = at.parentElement) {
+      if (at !== element && at.matches(`${HEADING},${ROW}`)) yield at as HTMLElement
+      for (let one = at.previousElementSibling; one; one = one.previousElementSibling) {
+        if (!one.matches(ROW)) yield* Array.from(one.querySelectorAll<HTMLElement>(`${HEADING},${ROW}`)).reverse()
+        if (one.matches(`${HEADING},${ROW}`)) yield one as HTMLElement
+      }
     }
-    return over.slice(0, 6).map(heading => ({ element: heading, like: likeOf(heading) }))
   }
-
-  function rowOf(element: HTMLElement): HTMLElement | null {
-    const layer = layerOf(element)
-    const over = [...(layer ?? document).querySelectorAll<HTMLElement>(`${HEADING},${ROW}`)].filter(one => one.compareDocumentPosition(element) & page.Node.DOCUMENT_POSITION_FOLLOWING && layerOf(one) === layer && shown(one))
-    // The row it is in comes last. A heading after one says that the list was over, and is the nearer one.
-    const last = over.reverse().find(one => one.matches(ROW) || !one.closest(ROW))
-    return last?.matches(ROW) ? last : null
+  function standsIn(element: HTMLElement): Pick<Place, 'layer' | 'headings' | 'row'> {
+    const layer = layerOf(element), over: HTMLElement[] = []
+    let row = element.closest<HTMLElement>(ROW)
+    if (row && layerOf(row) !== layer) row = null
+    let listOver = row !== null
+    for (const one of before(element, layer)) {
+      // The heading of another row says nothing of this one.
+      const its = one.closest(ROW)
+      const apart = its !== null && !its.contains(element)
+      if ((apart && (listOver || its !== one)) || layerOf(one) !== layer || !shown(one)) continue
+      // A heading after the list says that the list was over, and is the nearer one.
+      if (!listOver) { if (apart) row = one; listOver = true }
+      if (one.matches(HEADING) && over.push(one) === 6) break
+    }
+    return { layer, row, headings: over.map(heading => ({ element: heading, like: likeOf(heading) })) }
   }
   const onScreen = (element: Element) => { const { top, bottom } = element.getBoundingClientRect(); return bottom > 0 && top < page.innerHeight }
 
-  function put(element: HTMLElement, scrolls = true) {
+  function put(to: HTMLElement, scrolls = true) {
+    // Nothing under the dialog on top, which may have gone on without the one that closed over it.
+    const top = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].filter(shown).at(-1)
+    const element = !top || top.contains(to) || to.closest('[data-notice]') ? to : [...top.querySelectorAll<HTMLElement>(HEADING)].find(shown) ?? top
+    // A phone's keyboard stays down, over the answer it would cover.
+    if (byPointer && element.matches(TYPED_IN)) return
     if (!element.matches('a[href],button,input,select,textarea,summary,[tabindex]')) element.setAttribute('tabindex', '-1')
     placing = true
     element.focus({ preventScroll: byPointer || !scrolls })
     placing = false
-    if (document.activeElement === element) lent = element
+    if (document.activeElement === element) { lent = element; placedAt = page.performance.now() }
   }
-  /** The one control or heading drawn like it, in the same dialog or on the page. */
+  /** The one control or heading drawn like it, in the same dialog or on the page. What nothing tells from others isn't found. */
   function drawnAnew(like: string, layer: Element | null): HTMLElement | null {
-    const found = [...document.querySelectorAll<HTMLElement>(like.slice(0, like.indexOf('\n')))].filter(element => layerOf(element) === layer && usable(element) && likeOf(element) === like)
+    const own = like.slice(0, like.lastIndexOf('\n')), kind = own.slice(0, own.indexOf('\n'))
+    if (!own.slice(kind.length).trim()) return null
+    const found = [...document.querySelectorAll<HTMLElement>(kind)].filter(element => ownOf(element) === own && layerOf(element) === layer && usable(element) && likeOf(element) === like)
     return found.length === 1 ? found[0]! : null
   }
 
@@ -122,16 +167,15 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
     timer = undefined
     if (seek && page.performance.now() > seek.until) seek = null
     const sought = seek && drawnAnew(seek.like, null)
-    if (sought) { lost = null; seek = null; put(sought); return }
+    if (sought) { lost = null; seek = null; put(sought, !reading); return }
     if (lost === null) return
     const from = lost
     let under = from
     if (shown(from.element)) {
       if (!off(from.element)) {
         lost = null
-        // A phone's keyboard stays down: a box that is on again doesn't bring it back over the answer. And the answer may
-        // stand where the page has just scrolled to.
-        if (!(byPointer && from.element.matches(TYPED_IN))) put(from.element, false)
+        // The answer may stand where the page has just scrolled to.
+        put(from.element, false)
         return
       }
       if (from.element.getAttribute('aria-busy') === 'true') return
@@ -141,12 +185,13 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
       // Its own dialog, drawer or notice went with it: back to where the person was before.
       const layer = from.layer
       const before = layer && !shown(layer) ? [...places].reverse().find(place => place.layer !== layer && !layer.contains(place.element)) : undefined
-      if (before && usable(before.element)) { lost = null; put(before.element); return }
+      // What is under a dialog can't be read on; what is beside a notice can.
+      if (before && usable(before.element)) { lost = null; put(before.element, !reading || !layer!.matches('[data-notice]')); return }
       // Pressed, it went because of that: one like it is another one. Not pressed, the page was drawn anew around it.
       if (before || !from.pressed) {
         const was = before ?? from, in_ = was.layer && shown(was.layer) ? was.layer : null
         const again = drawnAnew(was.like, in_)
-        if (again) { lost = null; seek = null; put(again); return }
+        if (again) { lost = null; seek = null; put(again, !reading); return }
         if (!in_) seek ??= { like: was.like, until: page.performance.now() + SEEK_MS }
       }
       under = before ?? from
@@ -155,24 +200,35 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
     const heading = under.headings.map(over => shown(over.element) ? over.element : drawnAnew(over.like, layer)).find(over => over !== null)
       // Another page by now: its own heading.
       ?? layer as HTMLElement | null ?? [...document.querySelectorAll<HTMLElement>('h1')].find(over => shown(over) && !layerOf(over))
-    const row = under.row && shown(under.row) && !(heading && onScreen(heading)) ? under.row : null
+    const row = heading && onScreen(heading) ? undefined : [under.row, ...under.beside ?? []].find((one): one is HTMLElement => one instanceof page.HTMLElement && one.matches(ROW) && shown(one))
     // Without any yet, the page is still coming: its next change looks again.
-    if (row ?? heading) { lost = null; put((row ?? heading)!) }
+    if (row ?? heading) { lost = null; put((row ?? heading)!, !reading) }
   }
-  const soon = () => { timer ??= page.setTimeout(resolve, SETTLE_MS) }
+  function soon(ms: number) {
+    if (timer !== undefined && timerMs <= ms) return
+    page.clearTimeout(timer); timerMs = ms; timer = page.setTimeout(resolve, ms)
+  }
 
   /** After every change of the page: is what had the focus gone, hidden or off? */
   function look(changes: readonly MutationRecord[]) {
+    for (const place of places) {
+      const { row } = place
+      if (!row || row.isConnected || place.beside) continue
+      const went = changes.find(({ removedNodes }) => Array.from(removedNodes).includes(row))
+      place.beside = went ? [went.nextSibling, went.previousSibling] : []
+    }
+    if (saying && !(shown(saying) && works(saying))) quiet()
     if (lost === null) {
       const last = places.at(-1)
       const at = document.activeElement
       if (last && (nowhere() || at === last.element) && (!shown(last.element) || off(last.element))) { lost = last; wasBusy = last.element.getAttribute('aria-busy') === 'true' }
     }
-    if (lost !== null || seek !== null) soon()
+    if (lost !== null) soon(SETTLE_MS)
+    else if (seek !== null) soon(SEEK_EVERY_MS)
     // "Cancel" beside it is off too: the one that works, else the one that was pressed.
     const last = places.at(-1)
-    const works = changes.find(({ target }) => target instanceof page.HTMLButtonElement && target.disabled && target.getAttribute('aria-busy') === 'true')?.target ?? (last?.pressed && off(last.element) ? last.element : null)
-    if (works && page.performance.now() - pressedAt < 1000) saySoon(works as HTMLElement)
+    const busy = changes.find(({ target }) => target instanceof page.HTMLButtonElement && works(target) && target.getAttribute('aria-busy') === 'true')?.target ?? (last?.pressed && off(last.element) ? last.element : null)
+    if (busy && page.performance.now() - pressedAt < 1000) saySoon(busy as HTMLElement)
   }
 
   const watcher = new page.MutationObserver(look)
@@ -181,24 +237,39 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   const onFocus = (event: FocusEvent) => {
     const element = event.target
     if (!(element instanceof page.HTMLElement) || element === document.body) return
-    if (!placing) { lent = null; lost = null; seek = null }
-    places = [...places.filter(place => place.element !== element || place.layer !== null), { element, layer: layerOf(element), headings: headingsOver(element), row: rowOf(element), like: likeOf(element), pressed: false }].slice(-KEPT)
+    if (!placing) { lent = null; lost = null; seek = null; reading = false }
+    const kept = [...places.filter(place => place.element !== element), { element, ...standsIn(element), beside: null, like: likeOf(element), pressed: false }]
+    places = kept.filter((place, at) => {
+      // What an earlier page or dialog showed isn't kept; what is drawn anew under a dialog meanwhile is found by its like.
+      if (!place.element.isConnected && (place.layer ? !place.layer.isConnected : layerOf(element) === null)) return false
+      return kept.length - at <= KEPT || !kept.some((other, later) => later > at && other.layer === place.layer)
+    })
   }
   const onKey = (event: KeyboardEvent) => {
-    byPointer = false
+    const { key } = event, on = document.activeElement
+    // The space bar writes in a box.
+    swallowed = isLent(on) && (key === 'Enter' || (key === ' ' && !on!.matches(TYPED_IN))) && (event.repeat || page.performance.now() - placedAt < TWICE_MS)
+      && on!.matches('a[href],button,input,select,textarea,summary,[role]')
+    if (swallowed) { event.preventDefault(); event.stopPropagation(); return }
+    if (!byTouch || key === 'Tab') { byPointer = false; byTouch = false }
+    if (READS_ON.test(key)) reading = true
     // Before the browser's own Tab starts from the top.
-    if (event.key === 'Tab' && lost !== null && timer !== undefined) { page.clearTimeout(timer); resolve() }
+    if (key === 'Tab' && lost !== null && timer !== undefined) { page.clearTimeout(timer); resolve() }
     lent = null; seek = null
   }
-  const onPointer = () => { byPointer = true; lent = null; lost = null; seek = null }
+  // Firefox presses a button as the space bar comes up.
+  const onKeyUp = (event: KeyboardEvent) => { if (swallowed) { swallowed = false; event.preventDefault() } }
+  const onPointer = (event: PointerEvent) => { byPointer = true; byTouch = event.pointerType === 'touch'; lent = null; lost = null; seek = null }
+  const onMove = () => { reading = true }
   // Enter and the space bar click a button too.
   const onPress = (event: MouseEvent) => {
     pressedAt = page.performance.now()
+    reading = false
     const last = places.at(-1)
     if (last && event.target instanceof page.Node && last.element.contains(event.target)) last.pressed = true
   }
-  const listeners = [['focusin', onFocus], ['keydown', onKey], ['pointerdown', onPointer], ['click', onPress]] as const
-  for (const [kind, heard] of listeners) document.addEventListener(kind, heard as EventListener, true)
+  const listeners = [['focusin', onFocus], ['keydown', onKey], ['keyup', onKeyUp], ['pointerdown', onPointer], ['wheel', onMove], ['touchmove', onMove], ['click', onPress]] as const
+  for (const [kind, heard] of listeners) document.addEventListener(kind, heard as EventListener, { capture: true, passive: kind === 'wheel' || kind === 'touchmove' })
   return () => {
     watcher.disconnect(); page.clearTimeout(timer); page.clearTimeout(waiting); said.remove(); lent = null
     for (const [kind, heard] of listeners) document.removeEventListener(kind, heard as EventListener, true)
