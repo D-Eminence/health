@@ -43,6 +43,26 @@ function fillValidRequest() {
 }
 
 describe('DemoDialog', () => {
+  it('opened by "Request access", promises no demo and has the API chosen; "Book a demo" after it is a demo again', async () => {
+    submit.mockResolvedValueOnce(undefined)
+    render(<><a href="#demo">Book a demo</a><a href="#demo">Request access</a><DemoDialog /></>)
+    fireEvent.click(screen.getByRole('link', { name: 'Request access' }))
+    expect(screen.getByRole('dialog', { name: 'Request access' })).toBeDefined()
+    expect(screen.getByText(/Health ID API is coming soon/)).toBeDefined()
+    expect(field('service').value).toBe('api')
+
+    fillValidRequest()
+    fireEvent.change(field('service'), { target: { value: 'api' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }))
+    expect(await screen.findByText('Request received')).toBeDefined()
+    expect(submit.mock.calls[0]![0]).toMatchObject({ productCode: 'api', ctaLabel: 'Request access' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Book a demo' }))
+    expect(screen.getByRole('dialog', { name: 'Book a demo' })).toBeDefined()
+    expect(field('service').value).toBe('')
+  })
+
   it('sends the request to the commercial API with the book-demo check and one idempotency key', async () => {
     submit.mockResolvedValueOnce(undefined)
     openDialog()

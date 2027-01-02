@@ -190,9 +190,9 @@ export const MODULES: readonly HealthModule[] = [
   {
     slug: 'api',
     tab: 'API',
-    statement: 'Keep the system you already paid for. Connect it to the network.',
+    statement: 'Keep the system you already paid for. Connecting it is coming soon.',
     caption:
-      'The gateway exposes supported identity, clinical and audit endpoints for approved integrations with facility-scoped access.',
+      'Coming soon: identity, clinical and audit routes for approved software, each request tied to a facility.',
     panelTitle: 'Integration',
     workflows: [
       {
@@ -202,10 +202,10 @@ export const MODULES: readonly HealthModule[] = [
     ],
     panelBadge: 'facility.api.v1',
     rows: [
-      { label: 'Identity lookup', value: 'Connected', tone: 'ok' },
-      { label: 'Authorisation check', value: 'Available', tone: 'ok' },
-      { label: 'Supported record routes', value: 'Available', tone: 'ok' },
-      { label: 'Audit events', value: 'Recorded', tone: 'active' },
+      { label: 'Identity lookup', value: 'Planned', tone: 'pending' },
+      { label: 'Authorisation check', value: 'Planned', tone: 'pending' },
+      { label: 'Record routes', value: 'Planned', tone: 'pending' },
+      { label: 'Audit events', value: 'Planned', tone: 'pending' },
     ],
   },
 ]
