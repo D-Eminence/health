@@ -912,8 +912,10 @@ export function Enrollment() {
   const atField = fieldError && (stage === 'holder_code' ? holderCodeError : ['nin', 'contact', 'otp', 'password'].includes(stage))
   const problem = atField ? <span role={errorAlert ? 'alert' : undefined}><span className="sr-only">Error: </span>{error}</span> : undefined
   /** What was wrong with a field goes as soon as it is put right, not at the next press of the button. */
-  const putRight = (field: EnrollmentProfileField | null, right: boolean) => { if (right && fieldError && (stage === 'nin' || profileError === field)) clearError() }
+  const putRight = (field: EnrollmentProfileField | null, right: boolean) => { if (right && fieldError && (stage === 'nin' || profileError === field)) { clearError(); setNoNinOffered(noNinOffered) } }
   const stepProps = { focusTarget: stepFocus.target, busy, invalid, errorId, problem }
+  // Offered with the notice that no more NINs are taken today, and still there while the NIN itself is put right.
+  const withoutNin = noNinOffered ? <Button size="sm" className="self-start" disabled={busy} onClick={() => { clearError(); setNin(''); setSignupRestarted(true); setSignupServed(true) }}>Sign up without a NIN</Button> : undefined
 
   // Google's own step: on the NIN step, the chosen path's start is also where the step's focus goes (useStepFocus).
   const googleSection = <section className="flex flex-col gap-3" aria-label="Google enrollment">
@@ -950,8 +952,7 @@ export function Enrollment() {
         {/* Once it is signed out elsewhere, as asked, the browser's session and the enrollment are checked again. */}
         <Button size="sm" className="self-start" onClick={() => { retriedCheck.current = true; retrySessionCheck(); setCheckKey(value => value + 1) }}>Check again</Button>
       </div>}
-      {error && !atField && <Alert intent="error" id="enroll-error" live={errorAlert} action={noNinOffered
-        ? <Button size="sm" disabled={busy} onClick={() => { clearError(); setNin(''); setSignupRestarted(true); setSignupServed(true) }}>Sign up without a NIN</Button> : undefined}>{error === ENDED_HERE && registration !== 'open' ? ENDED : error}</Alert>}
+      {error && !atField ? <Alert intent="error" id="enroll-error" live={errorAlert} action={withoutNin}>{error === ENDED_HERE && registration !== 'open' ? ENDED : error}</Alert> : withoutNin}
       {/* Kept mounted, so a notice set with a step change is a change of a live region, not a new one. */}
       <div role="status" className="empty:hidden">{notice && <Alert intent="success" size="sm" live={false} id="enroll-notice">{notice}</Alert>}</div>
       {/* Not at a NIN step that offers no start, where Google is not offered either. */}

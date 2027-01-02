@@ -4908,6 +4908,32 @@ coordinator's points on health#460.
 - **Order:** this page first, then the server that reads them.
 - **Code:** `packages/contracts/src/stagingChat.ts`, `ChatSource.tsx`, `routes/StagingChat.tsx`. **Tests:** `patient-evidence-chat.test.ts`, `StagingChat.test.tsx`.
 
+## 2027-01-02: under 18, the laboratory's counter goes by the kind of test
+
+- **Under 18 an everyday result goes on paper to the parent or guardian, as before. Any other isn't given out at the counter:** HIV, syphilis, hepatitis, other
+  infections passed on by sex, pregnancy, genotype, and every test the page's list of everyday ones doesn't know. The page says "Not given out here for somebody
+  under 18. Send it to the doctor who asked for the test.", or "Ask the clinical lead." where no doctor asked or the doctor isn't to be told. There is nothing to
+  print or share then.
+- **One result on each paper under 18:** what another result says only its own page shows. The request's page says "Under 18: open it to see whether it can be given
+  out here." instead of "Ready to give out."
+- **One list:** `asFile.ts`, which already keeps these tests off the file. An everyday test counts as private too where its result names something private, or
+  where the server calls it private or sensitive. A blood count in its usual words ("MCH 28 pg, normocytic", "Hb 11.2 (normal)") stays an everyday one.
+- **More everyday tests,** from the clinical reader's list: sodium, potassium, chloride, bicarbonate, calcium, the single liver tests, cholesterol and the other lipids,
+  neutrophils, lymphocytes, MCV, red cell count, CRP, blood group, microscopy and culture of urine and stool; and "(random)", "(RDT)", "(film)", "routine",
+  "(total)" beside a name. An adult's may leave as a file too, as there is one list.
+- **More that counts as private:** a genotype in capitals anywhere ("O positive, AS"), or alone on its line; the germs of infections passed on by sex; short names for
+  an HIV, syphilis or pregnancy test.
+- **A result that needs a doctor now** is handed over as before where the page only doesn't know the test: "on paper, and call their parent or guardian". One known
+  to be private isn't: the page shows the call there is to make about it. The server's own reasons against giving a result out stay as they are.
+- **With "Send it to the doctor" stand the doctor's name and phone,** and "Phone them to agree how they get it on paper. Don't say the result by phone."
+- **The paper of somebody under 18** leaves out the medicines, "Pregnant" and the last period, as a file does for everybody.
+- **Somebody whose age nobody knows,** with an adult named for them, counts as under 18 here.
+- **"Wrong person":** a result that the server says was marked as needing a doctor now (`critical`) is treated like a "Yes" given on the page; of a corrected one
+  the page says "This result needed a doctor now." Where the server doesn't say it, all is as before.
+- **Code:** `laboratory/asFile.ts`, `handOver.ts` (`whyNotHere`), `GiveResult.tsx`, `handOverPaper.tsx`, `Results.tsx`, `OneRequest.tsx`, `WrongPerson.tsx`, `staff/labWalkIns.ts`. **Tests:** `GiveResult`,
+  `Requests` and `WrongPerson`.
+- **Order:** any. Only the demo laboratories have these pages today.
+
 ## 2027-01-02: the whole site by keyboard and by ear, part 1: what every page shares
 
 A walk through the site as somebody who can't use a mouse or can't see the screen: sign-up, sign-in, the card, sharing, booking, the front desk, the
@@ -4925,4 +4951,29 @@ clinician's pages, the pharmacy, the laboratory and the cash desk. This part is 
 - **Windows high contrast:** boxes, buttons and dialogs have an edge, the keyboard's ring is seen, and what is chosen looks chosen.
 - **Code:** `keyboardPlace.ts` (new), `pageFocus.ts`, `main.tsx`, `index.css`, `kasuwa/interactive.tsx`, `parts.tsx`, `toast.tsx`; "Ended…" messages in
   `Pharmacy.tsx` and `IncomingOrders.tsx`. **Tests:** `keyboardPlace.test.ts` (new), `kasuwa/SaidAloud.test.tsx` (new), `DialogFocus.test.tsx` and the pages' own.
+- **Order:** any. Nothing is sent or kept that wasn't before.
+
+## 2027-01-02: the whole site by keyboard and by ear: sign-in, sign-up and the patient's pages
+
+From the same walk as parts 1 and 2. What was wrong on single pages:
+
+- **Sign-in, sign-up and reset:** the card stays inside the screen on small phones and with large text. In the list of hospitals, the one the arrow keys are on is
+  brought into view.
+- **Sign-up with a NIN:** a NIN that is too short, a missing birth date or gender, a short password, a contact already used and a wrong code are said once, right under
+  the field. What was missing or too short goes as soon as it is put right, and "Sign up without a NIN", once offered, stays meanwhile. The button is no longer off
+  without a word.
+- **Codes:** a wrong code is read with each of the six boxes, and the sign-up says when a new code can be asked for.
+- **Reset (patients, staff, admin):** a short new password sent with Enter is said at once, also after another one was refused.
+- **My appointments:** "Show more" by keyboard goes on to the first new appointment; by finger or mouse the page stays where the person reads. How many came is said.
+- **Share your records:** what has the keyboard is never under the held buttons; with large text or on a low screen they go by with the page.
+- **Record chat:** after Send, "Ask again" and "Try loading it again" by keyboard the focus goes on to the question box, unless the person went on to something else. The
+  source panel keeps the keyboard, closes with Escape, and leaves the keys to a dialog open over it.
+- **Add a record:** which file was added or removed is said, and how many are left. After "Remove" the keyboard goes to the next file, or to "Upload a file".
+- **Phone menu and buttons:** with large text, names, the email and the words on buttons go on to the next line instead of being cut. At 320 px the person's card in the
+  menu is taller for the same reason.
+- **Names:** the Health ID card's button says what it shows next, without "pressed"; the logo's link and the staff bell hold the words that are shown; the tab of My
+  appointments has its own name.
+- **Code:** `Enrollment`, `enrollment/` (`NinStep`, `PasswordStep`, `ContactStep`, `ContactCodeStep`, `HolderCodeStep`, `HospitalPicker`, `Signup`), `Recovery`,
+  `WorkEmailRecovery`, `MyAppointments`, `ShareRecords`, `PatientRecordChat`, `ChatSourceDrawer`, `AddRecord`, `HealthIdCard`, `AppShell`, `ui.tsx`, `actionFocus.ts`,
+  `authLayout.css`, `index.css`. **Tests:** beside each.
 - **Order:** any. Nothing is sent or kept that wasn't before.

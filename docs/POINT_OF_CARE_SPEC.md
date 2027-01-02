@@ -145,7 +145,8 @@ is refused. The types are in `apps/patient-web/src/staff/labWalkIns.ts`.
   asks (`NOT_ASKED`), and a `yes` on a request that another one named (`USE_WRONG_PERSON`): that one needs a new sample.
 - `POST /api/v1/lab/walk-in-requests/:id/wrong-person` (`lab.walk-in.create` and `lab.result.entered-in-error`) with an `Idempotency-Key` and
   `{ reason, criticalAnswers: [{ workItemId, critical }] }`: the whole request was made for somebody else. It ends each test that is open, takes back each
-  result, and answers `{ ended, withdrawn, linesStay, refundDueKobo, swapQuestion }`. `criticalAnswers` has one answer for each result nobody had
+  result, and answers `{ ended, withdrawn, linesStay, refundDueKobo, swapQuestion }`, and `critical`: those taken back that had been marked as needing a
+  doctor now. `criticalAnswers` has one answer for each result nobody had
   checked; where one is missing it is refused and named (`CRITICAL_ANSWER_NEEDED`). Refused too where a test has ended already (`WORK_ENDED`). With
   `swapQuestion` the page leads to whose sample it is.
 - `GET /api/v1/lab/work-items/:id` opens a test that the work list doesn't go back to.
@@ -203,6 +204,9 @@ the laboratory's device and opens that device's own share list, or saves it ther
 needed (an earlier plan, `result-shares` with a link by email or SMS, was never built and is dropped). Who may share:
 `lab.result.share`. On paper only: what may be critical, a patient under 18, and every test that isn't on the page's list of
 everyday ones. "Tell the patient it's ready" shares words alone, with no name, test or value.
+Under 18, a test that isn't on that list isn't given out at the counter at all: the page sends it to the doctor who asked for it, or
+has the clinical lead asked. One that needs a doctor now is still handed over, on paper, unless it is known to be private: then the page leads to
+the call about it. Under 18 each paper has one result, and leaves out the medicines, pregnancy and the last period.
 
 ## 7. End of day
 
