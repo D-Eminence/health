@@ -131,8 +131,8 @@ export function WithdrawWindow({ execution, sample, hidden, subject, asked, prob
   const correction = correctionWaiting(result)
   const critical = criticalWarning(result, asked, marked)
   const phone = whomToPhone(asked, released)
-  // Not once it was sent and not answered: the same answer is sent again then, and it was given to a value that could be seen.
-  const unseen = askCritical && hidden !== null && !problem?.unknown
+  // Not while an answer is on its way, or was sent and not answered: the same one is sent again then, and it was given to a value that could be seen.
+  const unseen = askCritical && hidden !== null && !(needsDoctor !== null && (busy || problem?.unknown))
   const waiting = busy || checking
   const ends = useEndsForWrongPerson()
   const close = () => { if (!busy) onClose() }

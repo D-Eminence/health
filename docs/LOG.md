@@ -4844,11 +4844,11 @@ coordinator's points on health#460.
 
 ## 2027-01-02: laboratory, four sentences after the clinical read of "Wrong person"
 
-- **When nobody can tell whose sample it was,** and the result needs a doctor now (answered "Yes", or flagged critical as it stands), the page says whom to
-  phone: the person named on the request, or the adult named for a child, without giving the result. It also says so where a colleague ended the request first
-  and that "Yes" may not be saved. It doesn't where only an earlier version was critical: nobody is sent to a hospital for a value that was corrected.
-- **A result that can't be shown:** "If you can't see it, answer Yes." stands at the question, on this page and where one result is withdrawn. Not after a press that wasn't
-  answered: then the same answer is sent again.
+- **When nobody can tell whose sample it was,** and the result needs a doctor now (answered "Yes", marked so at the check, or flagged critical as it stands or as it was
+  released), the page says whom to phone: the person named on the request, or the adult named for a child, without giving the result. It also says so where a
+  colleague ended the request first and that "Yes" may not be saved. It doesn't where only an earlier version was critical: nobody is sent to a hospital for a value that was corrected.
+- **A result that can't be shown:** "If you can't see it, answer Yes." stands at the question, on this page and where one result is withdrawn. Not while an
+  answer is sent again after a press that got none.
 - **Where one result is withdrawn because it belongs to another person,** the window also says what to choose if only this result is on the wrong request.
   That reason can now mean another person's result, so at the laboratory's counter its steps say what to do then: find that person, and, if it was released,
   phone the clinical lead and the data protection officer.

@@ -551,6 +551,24 @@ describe('whoever takes a walk-in’s result back', () => {
     expect([text().includes('Press again'), text().includes(SAYS), screen.getByRole('radiogroup', { name: QUESTION }).getAttribute('aria-describedby')]).toEqual([true, false, null])
   })
 
+  it('is told so again where the value is a colleague’s newer one by then, and can’t be seen', async () => {
+    const SAYS = 'If you can’t see it, answer Yes.', two = entered({ currentVersion: 2, revisions: [revision(), revision({ version: 2, numericValue: 8.4 })] })
+    await open()
+    const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
+    reason(); answer('No'); api.withdrawLabResult.mockRejectedValueOnce(unreachable()); reads(two); await click(WITHDRAW, sheet)
+    expect([chosen(), text().includes(SAYS)]).toEqual([[false, false], false])
+    answer('Yes'); api.withdrawLabResult.mockRejectedValueOnce(unreachable()); api.labExecutions.mockRejectedValue(unreachable()); await click(WITHDRAW, sheet)
+    expect([within(sheet).queryByText('8.4'), chosen(), text().includes(SAYS)]).toEqual([null, [false, false], true])
+  })
+
+  it('isn’t told so while the same answer is sent again', async () => {
+    await open()
+    const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
+    reason(); answer('No'); api.withdrawLabResult.mockRejectedValueOnce(unreachable()); api.labExecutions.mockRejectedValue(unreachable()); await click(WITHDRAW, sheet)
+    api.withdrawLabResult.mockReturnValueOnce(hold().held); await click(WITHDRAW, sheet)
+    expect([locked(), text().includes('If you can’t see it, answer Yes.')]).toEqual([[true, true], false])
+  })
+
   it('isn’t told so where nothing is asked: a colleague answered at the check', async () => {
     await open(checked())
     const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
@@ -711,6 +729,18 @@ describe('whoever takes a walk-in’s result back', () => {
       'If it was another person’s result: Find out whose sample it was, and phone that patient’s clinician now, or the patient if no doctor asked for it.'])
     // It never left the laboratory.
     expect(steps().join(' ')).not.toContain('data protection')
+  })
+
+  it('hears it without an “if” where a colleague withdrew it first as another person’s', async () => {
+    const PRIVATE = 'Phone the clinical lead and the data protection officer now. Do not write any patient’s name in a message.'
+    const urgent = entered({ status: 'released', verificationStatus: 'verified', currentReleasedVersion: 1 }, { abnormalFlag: 'critical_candidate', verificationStatus: 'verified', releaseStatus: 'released' })
+    await open(urgent)
+    await click(new RegExp(`^${WITHDRAW}`)); const sheet = await screen.findByRole('dialog', { name: SHEET })
+    fireEvent.click(screen.getByRole('radio', { name: 'Wrong test, or entered twice' }))
+    const done = { ...answered(urgent), alreadyWithdrawn: true, withdrawal: { ...answered(urgent).withdrawal, reason: 'other_person', byYou: false } }
+    api.withdrawLabResult.mockResolvedValueOnce(done); reads({ ...done.result, withdrawal: done.withdrawal } as LabResult)
+    await click(WITHDRAW, sheet)
+    expect([steps().filter(step => step === PRIVATE).length, text().includes('If it was another person’s result')]).toEqual([1, false])
   })
 
   it('hears the same where no answer came, and it is withdrawn by then', async () => {
