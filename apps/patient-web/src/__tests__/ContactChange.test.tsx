@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { PatientProfile } from '../api'
 import { ProfilePage } from '../routes/Portal'
-import { enterCode } from './codeBoxes'
+import { codeBoxesOf, enterCode } from './codeBoxes'
 import { described, json, openContactDetails, openSection, press, problem, profile, renderPortal, shownText, type Handler, type Sent } from './portalHarness'
 
 /**
@@ -184,6 +184,7 @@ describe('changing the email', () => {
     await enterCode(await screen.findByRole('textbox', { name: /Digit 1 of 6/ }), '000000')
     const first = await screen.findByRole('textbox', { name: /Digit 1 of 6/ })
     await waitFor(() => expect(described(first)).toContain('That code is wrong or has expired.'))
+    for (const box of codeBoxesOf(first)) expect(described(box)).toContain('That code is wrong or has expired.')
     await waitFor(() => expect(document.activeElement).toBe(first))
     expect((first as HTMLInputElement).value).toBe('')
     expect(changes(sent).filter(request => request.path.endsWith('/verify'))).toHaveLength(1)

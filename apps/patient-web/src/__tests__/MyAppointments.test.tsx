@@ -4,7 +4,7 @@ import { MyAppointments, appointmentStatus, appointmentWhen } from '../routes/My
 import { notificationAction, notificationTitle } from '../routes/notificationTitles'
 import { forgetMyAppointmentsServed, myAppointmentsServed } from '../appointmentsServed'
 import type { PatientNotification } from '../api'
-import { json, press, problem, renderPortal } from './portalHarness'
+import { json, press, pressWith, problem, renderPortal } from './portalHarness'
 
 /*
  * "My appointments" in the portal (hid-system APPT-1 route 12, 0156): read only, Upcoming and Past, every time in Lagos
@@ -75,6 +75,77 @@ describe('My appointments', () => {
     expect(await screen.findByRole('list', { name: 'Upcoming appointments' })).toBeDefined()
     // Sent once, then once more on Try again: the read is never tried again by itself.
     expect(reads).toBe(2)
+  })
+
+  it('names the tab', async () => {
+    renderPortal(<MyAppointments />, () => json({ items: [], nextCursor: null }))
+    await screen.findByText('No upcoming appointments')
+    expect(document.title).toBe('My appointments · Health ID')
+  })
+
+  it('goes on with the keyboard to the new Try again when it failed again, and to the appointments once they are there', async () => {
+    let reads = 0
+    renderPortal(<MyAppointments />, () => ++reads <= 2 ? problem(500, 'INTERNAL_ERROR', 'Something went wrong.') : json({ items: [item()], nextCursor: null }))
+    for (const _try of [1, 2]) {
+      const again = await screen.findByRole('button', { name: /Try again/ })
+      again.focus()
+      await press(again)
+      if (reads === 2) await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /Try again/ })))
+    }
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('list', { name: 'Upcoming appointments' })))
+  })
+
+  it('Show more goes on to the first new appointment, and says how many came', async () => {
+    let reads = 0
+    renderPortal(<MyAppointments />, () => ++reads === 1 ? json({ items: [item()], nextCursor: 'next' })
+      : json({ items: [item({ appointmentId: 'a2', clinicName: 'Eye clinic' }), item({ appointmentId: 'a3' })], nextCursor: null }))
+    const list = await screen.findByRole('list', { name: 'Upcoming appointments' })
+    // In the page before its words come, or they aren't read.
+    const line = screen.getAllByRole('status').find(element => element.textContent === '')!
+    await pressWith('keys', screen.getByRole('button', { name: 'Show more' }))
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3))
+    expect(document.activeElement).toBe(within(list).getAllByRole('listitem')[1])
+    expect(document.activeElement?.textContent).toContain('Eye clinic')
+    expect(line.isConnected && line.textContent).toBe('2 more appointments')
+  })
+
+  /** Two appointments a page, `pages` of them; each after the first is held back until `answer()`. */
+  function pagesHeldBack(pages: number) {
+    let page = 0
+    const held: Array<() => void> = []
+    renderPortal(<MyAppointments />, () => {
+      const at = ++page
+      const answer = json({ items: [item({ appointmentId: `p${at}a`, clinicName: `Clinic ${at}` }), item({ appointmentId: `p${at}b` })], nextCursor: at < pages ? `page-${at + 1}` : null })
+      return at === 1 ? answer : new Promise<Response>(resolve => { held.push(() => resolve(answer)) })
+    })
+    return async () => { await waitFor(() => expect(held).toHaveLength(1)); await act(async () => { held.pop()!(); await new Promise(resolve => setTimeout(resolve, 20)) }) }
+  }
+
+  it('Show more by finger or mouse moves nobody: the page stays where the person reads', async () => {
+    const answer = pagesHeldBack(2)
+    const list = await screen.findByRole('list', { name: 'Upcoming appointments' })
+    await pressWith('finger', screen.getByRole('button', { name: 'Show more' }))
+    await answer()
+    expect(within(list).getAllByRole('listitem')).toHaveLength(4)
+    expect(screen.getByText('2 more appointments')).toBeDefined()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('Show more by keyboard leaves alone who went on, and says the same number again the next time', async () => {
+    const answer = pagesHeldBack(4)
+    const list = await screen.findByRole('list', { name: 'Upcoming appointments' })
+    await pressWith('keys', screen.getByRole('button', { name: 'Show more' }))
+    const past = screen.getByRole('button', { name: 'Past' })
+    past.focus()
+    await answer()
+    const line = screen.getByText('2 more appointments')
+    expect(document.activeElement).toBe(past)
+    await pressWith('keys', screen.getByRole('button', { name: 'Show more' }))
+    // Emptied first, or the same words are no change and nothing is heard.
+    expect(line.textContent).toBe('')
+    await answer()
+    expect(line.textContent).toBe('2 more appointments')
+    expect(document.activeElement).toBe(within(list).getAllByRole('listitem')[4])
   })
 
   it('keeps the tab chosen last when a slow Show more for the other tab answers after it', async () => {

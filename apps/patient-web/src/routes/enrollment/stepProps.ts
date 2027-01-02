@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 /**
  * What every enrollment stage receives from the page (routes/Enrollment.tsx),
  * which keeps the state, the requests, focus and the error. A stage only shows
@@ -11,4 +13,6 @@ export interface StepProps {
   invalid: true | undefined
   /** The id of the error describing the stage's field, when it is about the field. */
   errorId: string | undefined
+  /** That error, said at the field. */
+  problem: ReactNode
 }

@@ -6,6 +6,7 @@ import { Alert, Button, buttonClass } from '../../../kasuwa/ui'
 import { useStaff } from '../../../staff/App'
 import type { StaffLoginChallenge, StaffSession } from '../../../staff/api'
 import { getEnvironment } from '../../../staff/env'
+import { useFocusById } from '../../../staff/focus'
 import { STAFF_MFA_NOTICE } from '../../../staff/routes/SignIn'
 import { StaffMfaSteps, type StaffMfaLook } from '../../../staff/routes/StaffMfaSteps'
 import { PageLink } from '../../../staff/clinician/ClinicianSignUpEntry'
@@ -66,6 +67,7 @@ export function BlueSignIn() {
   const [challenge, setChallenge] = useState<StaffLoginChallenge | null>(null)
   // Back at the password step from a later one, its heading takes focus in the commit that shows it.
   const heading = useRef<HTMLHeadingElement & HTMLParagraphElement>(null)
+  const focus = useFocusById()
   const [returned, setReturned] = useState(0)
   useLayoutEffect(() => { if (returned) heading.current?.focus() }, [returned])
   const siteKey = getEnvironment().turnstileSiteKey
@@ -89,6 +91,8 @@ export function BlueSignIn() {
     } catch (caught) {
       setError(passwordRefusal(caught))
       setNoFacility(isHidApiError(caught) && caught.code === 'NO_ACTIVE_FACILITY_MEMBERSHIP')
+      // The button was off while it ran, and stays off until the human check is done again.
+      focus('blue-sign-in-password', true)
     } finally {
       setToken('')
       setTurnstileResetKey(value => value + 1)

@@ -135,6 +135,18 @@ describe('emergency access by name and date of birth', () => {
     expect(screen.getByText('NIN Not Verified')).toBeTruthy()
   })
 
+  it('says that one patient was found, and what comes next, in a line that was there before the search (walk, 25)', async () => {
+    open()
+    byName()
+    const lines = screen.getAllByRole('status')
+    await searchFor()
+    await screen.findByText('Bola Fictional')
+    const said = screen.getByText('1 patient found: Bola Fictional. Check that it is them, then tick the box below.')
+    expect(lines).toContain(said.closest('[role="status"]'))
+    // Out of sight while empty, never out of the page: a hidden line is not read when its words come.
+    expect(said.closest('[role="status"]')!.className).not.toMatch(/hidden/)
+  })
+
   it('never chooses the one card for the clinician: Open stays off until they tick that it is the patient in front of them', async () => {
     open()
     await searchFor()

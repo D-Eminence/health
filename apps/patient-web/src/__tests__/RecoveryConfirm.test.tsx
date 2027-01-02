@@ -42,6 +42,8 @@ describe('the new password, typed once', () => {
     expect(password.getAttribute('aria-invalid')).toBe('true')
     expect(described(password)).toContain(SHORT)
     expect(document.activeElement).toBe(password)
+    // Read with the box the focus went to, not a second time.
+    expect(screen.queryByRole('alert')).toBeNull()
 
     api.recoveryComplete.mockResolvedValue({ completed: true })
     fireEvent.change(password, { target: { value: '8 chars.' } })
@@ -74,9 +76,26 @@ describe('the new password, typed once', () => {
   it('sends nothing when Enter is pressed with a short password either', async () => {
     const password = await toPassword()
     fireEvent.change(password, { target: { value: 'short' } })
+    password.focus()
     await act(async () => { fireEvent.submit(password.closest('form')!) })
     expect(api.recoveryComplete).not.toHaveBeenCalled()
-    expect(screen.getByText(SHORT)).toBeTruthy()
+    // The focus stays where it was, so the words under the box must speak for themselves.
+    expect(screen.getByRole('alert').textContent).toBe(SHORT)
+  })
+
+  it('says that the next one is too short, no longer why the last one was refused', async () => {
+    const password = await toPassword()
+    api.recoveryComplete.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'PASSWORD_TOO_COMMON' }))
+    fireEvent.change(password, { target: { value: 'password1' } })
+    password.focus()
+    await act(async () => { fireEvent.submit(password.closest('form')!) })
+    expect(screen.getByRole('alert').textContent).toBe('This password is too easy to guess. Choose another one.')
+    fireEvent.change(password, { target: { value: 'xy' } })
+    await act(async () => { fireEvent.submit(password.closest('form')!) })
+    expect(screen.getByRole('alert').textContent).toBe(SHORT)
+    expect(described(password)).toContain(SHORT)
+    expect(described(password)).not.toContain('too easy to guess')
+    expect(api.recoveryComplete).toHaveBeenCalledTimes(1)
   })
 
   // The server counts an emoji as one character, where JavaScript's length gives 2: it would refuse four of them.

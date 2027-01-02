@@ -13,6 +13,7 @@ import { isDemoFacility } from '../blueFacilities'
 import { healthIdProblem } from '../clinical/consent/access'
 import { useStaff } from '../../staff/App'
 import { roleNames } from '../../staff/staffAccess'
+import { usePausedWords } from '../../pausedWords'
 import { useAccessRequests, useReloadAccessRequests } from './attention'
 import { sampleModule, sampleRecords } from './sample/store'
 import { useBluePages, useSampleHref } from './pageContext'
@@ -39,6 +40,8 @@ export function typedHealthId(query: string): string | null {
   return /^hid/i.test(trimmed) || /\d/.test(trimmed) ? normalized : null
 }
 
+const NO_PAGE = 'No page matches. Try another word.'
+
 export function WorkspaceSearch({ pages }: { readonly pages: readonly EhrBluePage[] }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -62,6 +65,7 @@ export function WorkspaceSearch({ pages }: { readonly pages: readonly EhrBluePag
   const canFind = pages.some(page => basePath(page.path) === 'patients')
   const hid = canFind ? typedHealthId(query) : null
   const close = () => { setOpen(false); setQuery('') }
+  const said = usePausedWords(!words ? '' : hid ? `Find patient ${hid}` : found.length > 0 ? `${found.length} ${found.length === 1 ? 'page' : 'pages'}` : NO_PAGE)
   const go = (to: string, state?: unknown) => { close(); navigate(to, state === undefined ? undefined : { state }) }
   const { pathname, search } = useLocation()
   // Enter takes the first offer: the patient when the text is a Health ID, otherwise the first page. The page that is open
@@ -103,8 +107,10 @@ export function WorkspaceSearch({ pages }: { readonly pages: readonly EhrBluePag
             {found.map(page => <a key={page.path} className={row} href={pageHrefOf(page)} onClick={followLink(pageHrefOf(page))}>
               <span className="min-w-0 flex-1">{page.label}<span className="block text-[12px] text-ink-3">{page.group || 'Home'}{page.status === 'sample' ? ' · sample' : ''}</span></span>
             </a>)}
-          </nav> : <p className="m-0 px-3 text-[13px] text-ink-3">No page matches. Try another word.</p>}
+          </nav> : <p className="m-0 px-3 text-[13px] text-ink-3">{NO_PAGE}</p>}
         </section>
+        {/* Always there, so that what the words typed give is said. */}
+        <p role="status" className="sr-only">{said}</p>
       </form>
     </Drawer>
   </>
@@ -137,7 +143,7 @@ export function NotificationsButton() {
   return <>
     <EhrButton variant="secondary" icon={<EhrIcon name="bell" />} onClick={() => { setOpen(true); reload() }}
       aria-label={pending > 0 ? `Notifications, ${pending} waiting` : 'Notifications'}>
-      <span className="hid-ehr-blue-label">Notifications</span>{pending > 0 ? <span className="hid-ehr-blue-count" aria-hidden="true">{pending}</span> : null}
+      <span className="hid-ehr-blue-label">Notifications</span>{' '}{pending > 0 ? <span className="hid-ehr-blue-count" aria-hidden="true">{pending}</span> : null}
     </EhrButton>
     <Drawer open={open} title="Notifications" onClose={() => setOpen(false)}>
       <div className="flex flex-col gap-5">

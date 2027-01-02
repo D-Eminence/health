@@ -103,6 +103,17 @@ describe('a section of the profile', () => {
     expect(completion.compareDocumentPosition(heading('About you')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('turns the card with a button whose words say what it shows next, and nothing else', async () => {
+    renderPortal(<ProfilePage />, gateway(), {}, { parityB3: true })
+    await allShown()
+    const turn = screen.getByRole('button', { name: 'Show QR code' })
+    // "Show QR code, pressed" and then "Show the front, pressed" said the opposite of what was shown.
+    expect(turn.getAttribute('aria-pressed')).toBeNull()
+    await click(turn)
+    expect(screen.getByRole('button', { name: 'Show the front' })).toBe(turn)
+    expect(turn.getAttribute('aria-pressed')).toBeNull()
+  })
+
   it.each(SECTIONS)('%s opens on a click on its heading, alone, and closes on another', async name => {
     renderPortal(<ProfilePage />, gateway(), {}, { parityB3: true })
     await allShown()

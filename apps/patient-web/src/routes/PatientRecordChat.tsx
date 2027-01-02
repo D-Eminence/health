@@ -15,6 +15,8 @@ import { originText } from '../ChatSource'
 import { ChatSourceDrawer, chatSourceDate } from '../ChatSourceDrawer'
 import { CHECKING_ANSWER, novuAskFailure } from '../chatErrors'
 import { useGoneSource, type ChatExchange } from '../goneSource'
+import { focusLost } from '../pageFocus'
+import { withKeys } from './actionFocus'
 
 export interface PatientRecordChatApi {
   chat(question: string, signal?: AbortSignal): Promise<NovuPatientChatReply>
@@ -30,7 +32,8 @@ const suggestions = [
   { title: 'Compare my lab results', detail: 'Changes across previous visits', question: 'Compare my laboratory results across visits and show the records supporting the changes.' },
 ]
 type Exchange = ChatExchange<NovuPatientChatReply>
-type FocusRequest = { to: 'composer' } | { to: 'opener'; key: string }
+/** `ifLost`: only when nothing else has the focus by then. */
+type FocusRequest = ({ to: 'composer' } | { to: 'reload' } | { to: 'opener'; key: string }) & { ifLost?: true }
 
 function NoteIcon() {
   return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>
@@ -110,6 +113,9 @@ export function PatientRecordChat({ api }: { api: PatientRecordChatApi }) {
   const flight = useRef<AbortController | null>(null)
   const nextId = useRef(0)
   const input = useRef<HTMLTextAreaElement>(null)
+  const reload = useRef<HTMLButtonElement>(null)
+  /** How 'Try loading it again' was pressed, until the answer is in. */
+  const reloadedBy = useRef<'keys' | 'tap' | null>(null)
   const history = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
   const openers = useRef(new Map<string, HTMLButtonElement>())
@@ -118,14 +124,20 @@ export function PatientRecordChat({ api }: { api: PatientRecordChatApi }) {
   useEffect(() => {
     const controller = new AbortController()
     setHistoryStatus('loading'); setHistoryError('')
+    // 'Try loading it again' is gone while it loads: the keyboard goes on to the question box, or to the button when it failed again.
+    const goOn = (to: 'composer' | 'reload') => {
+      const by = reloadedBy.current
+      reloadedBy.current = null
+      if (by && (to === 'reload' || by === 'keys')) setFocusRequest({ to, ifLost: true })
+    }
     api.chatHistory(controller.signal).then(saved => {
       if (controller.signal.aborted) return
       setExchanges(saved.exchanges.map((exchange, index) => ({ id: index, question: exchange.question, reply: exchange.reply })))
       nextId.current = saved.exchanges.length
-      setHistoryStatus('ready')
+      setHistoryStatus('ready'); goOn('composer')
     }, () => {
       if (controller.signal.aborted) return
-      setHistoryStatus('error'); setHistoryError('Your saved conversation could not be loaded. Please try again.')
+      setHistoryStatus('error'); setHistoryError('Your saved conversation could not be loaded. Please try again.'); goOn('reload')
     })
     return () => controller.abort()
   }, [api, historyAttempt])
@@ -140,8 +152,9 @@ export function PatientRecordChat({ api }: { api: PatientRecordChatApi }) {
   }, [draft])
   // Focus moves only here, after the commit that shows its target.
   useLayoutEffect(() => {
-    if (!focusRequest) return
+    if (!focusRequest || (focusRequest.ifLost && !focusLost())) return
     if (focusRequest.to === 'composer') input.current?.focus()
+    else if (focusRequest.to === 'reload') reload.current?.focus()
     else openers.current.get(focusRequest.key)?.focus()
   }, [focusRequest])
 
@@ -183,6 +196,8 @@ export function PatientRecordChat({ api }: { api: PatientRecordChatApi }) {
     const controller = new AbortController(); flight.current = controller
     const id = nextId.current++
     followLatest.current = true
+    // Send and Ask again are off while the answer is read: the keyboard goes on to the question box. Not after a tap: the phone's own keyboard would cover the answer.
+    if (withKeys()) setFocusRequest({ to: 'composer' })
     setExchanges(current => [...current, { id, question }].slice(-10))
     setDraft(current => again === undefined || current.trim() === question ? '' : current)
     setBusy(true)
@@ -215,7 +230,7 @@ export function PatientRecordChat({ api }: { api: PatientRecordChatApi }) {
       <div className="record-chat-coverage"><p>Your latest 10 questions and answers are kept for 30 days. New conversation deletes them.</p>
         {historyStatus === 'loading' && <p role="status">Loading your saved conversation…</p>}
         {historyError && <p role="alert">{historyError}</p>}
-        {historyStatus === 'error' && <button type="button" className="record-chat-reset" onClick={() => setHistoryAttempt(current => current + 1)}>Try loading it again</button>}
+        {historyStatus === 'error' && <button ref={reload} type="button" className="record-chat-reset" onClick={() => { reloadedBy.current = withKeys() ? 'keys' : 'tap'; setHistoryAttempt(current => current + 1) }}>Try loading it again</button>}
         {resetting && <p role="status">Deleting your saved conversation…</p>}
       </div>
       <div ref={history} className="record-chat-history" onScroll={() => {

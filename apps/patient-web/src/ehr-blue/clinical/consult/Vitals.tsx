@@ -1,6 +1,6 @@
 import { isHidApiError } from '@hid/http'
 import { EhrButton, EhrCard } from '@hid/ui/ehr'
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Flag } from '../../../kasuwa/parts'
 import { Badge } from '../../../kasuwa/ui'
@@ -12,7 +12,7 @@ import { formatWhen } from '../parts/format'
 import { ErrorBox, Loading } from '../parts/Notices'
 import { useWorkspaceHref } from '../parts/Workspace'
 import { marksNote, type VitalsAge } from '../triage/ranges'
-import { RELOAD_FAILED, recordKey, refusedFieldErrors } from '../triage/records'
+import { RELOAD_FAILED, recordKey, refusedFieldErrors, useFocusAfterChange } from '../triage/records'
 import {
   CHANGED_SINCE, CLOSE_CORRECTION, CORRECTION_FAILED, CORRECTION_HINT, CORRECTION_SAVED, CORRECTION_UNREAD,
   CORRECT_LABEL, EIE_ALREADY, EIE_CHANGED, EIE_CLOSE, EIE_DONE, EIE_LABEL, LOADING_CORRECTION, RELOAD_FIRST,
@@ -64,10 +64,12 @@ export function VitalsCard({ chart, encounterId, list, canRecord }: {
   const note = marksNote(vitals.map(vital => readingAge(chart.facts, vital)))
   const canCorrect = chart.canWrite && chart.can('ehr.vital.write')
   const [said, setSaid] = useState<{ readonly text: string; readonly error: boolean } | null>(null)
+  const titleId = useId()
+  const focusTitle = useFocusAfterChange(titleId)
 
   return (
     <EhrCard
-      title={VITALS_TITLE}
+      title={<span id={titleId} className="hid-ehr-clinical-consult-focus" tabIndex={-1}>{VITALS_TITLE}</span>}
       // Today's Add vitals saves to the encounter shown (Clinical.tsx:1898): the form opens with this visit chosen. Only
       // its record id goes, in router state, as Home's order link and the OCR hand-off do; never in the address.
       actions={canRecord ? <Link className="hid-ehr-clinical-link" to={href.to('triage', 'new')} state={fromHere(href(encounterId), 'Back to consultation', { visitId: encounterId })}>{RECORD_VITALS}</Link> : undefined}
@@ -112,6 +114,7 @@ export function VitalsCard({ chart, encounterId, list, canRecord }: {
                     key={`${vital.id}-${String(vital.rowVersion)}`}
                     chart={chart} encounterId={encounterId} vital={vital} age={age} corrections={read} list={list} canCorrect={canCorrect && !retracted}
                     onSaid={(text, error) => setSaid(text ? { text, error } : null)}
+                    onClosed={focusTitle}
                   />
                 ) : null}
               </li>
@@ -152,7 +155,7 @@ function SummaryLine({ lead, values, age }: { lead?: string; values: VitalValues
  * values are known: nothing is corrected from values not seen. Beside it, on Novu, "Mark as entered in error"
  * (EHR-C8b, EnteredInErrorForm), after which the visit's vitals are read again too.
  */
-function VitalActions({ chart, encounterId, vital, age, corrections, list, canCorrect, onSaid }: {
+function VitalActions({ chart, encounterId, vital, age, corrections, list, canCorrect, onSaid, onClosed }: {
   chart: Chart
   encounterId: string
   vital: ClinicalRecord
@@ -161,6 +164,8 @@ function VitalActions({ chart, encounterId, vital, age, corrections, list, canCo
   list: RecordList<ClinicalRecord>
   canCorrect: boolean
   onSaid: (text: string, error: boolean) => void
+  /** Its form went after a change: the focus goes to the card's title, beside what is said. */
+  onClosed: () => void
 }) {
   const [opened, setOpened] = useState<'correct' | 'withdraw' | null>(null)
   const open = opened === 'correct'
@@ -174,6 +179,7 @@ function VitalActions({ chart, encounterId, vital, age, corrections, list, canCo
 
   const withdrawn = async (outcome: Withdrawal) => {
     setOpened(null)
+    onClosed()
     onSaid(outcome === 'changed' ? '' : outcome === 'done' ? EIE_DONE : EIE_ALREADY, false)
     const failed = await list.reload()
     if (outcome === 'changed') onSaid(`${EIE_CHANGED}${reloadSentence(failed === null ? { items: [] } : { failed }, 'vitals', true)}`, true)
@@ -200,6 +206,7 @@ function VitalActions({ chart, encounterId, vital, age, corrections, list, canCo
         const nowRetracted = WITHDRAWN_CODES.has(caught.code) || items.some(item => item.id === vital.id && isRetracted(item))
         onSaid(`${nowRetracted ? RETRACTED_SINCE : CHANGED_SINCE}${reloadSentence(reloaded, 'vitals', true)}`, true)
         setOpened(null)
+        onClosed()
         return
       }
       return {
@@ -212,6 +219,7 @@ function VitalActions({ chart, encounterId, vital, age, corrections, list, canCo
     }
     attempt.current = null
     setOpened(null)
+    onClosed()
     onSaid(CORRECTION_SAVED, false)
     const failed = await list.reload()
     if (failed !== null) onSaid(`${RELOAD_FAILED} ${failed}`.trim(), true)

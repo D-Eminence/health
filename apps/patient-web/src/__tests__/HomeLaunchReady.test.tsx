@@ -278,7 +278,8 @@ describe('HCS-09: Home while it loads', () => {
     // All at once: the request, what is left to do, then the tiles.
     await waitFor(() => expect(tiles()).not.toBeNull())
     const alert = screen.getByText('Lagos General wants to see your records')
-    const checklist = screen.getByRole('heading', { name: 'Finish your Health ID' })
+    // Right under the page's h1: no level is left out.
+    const checklist = screen.getByRole('heading', { level: 2, name: 'Finish your Health ID' })
     expect(alert.compareDocumentPosition(checklist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(checklist.compareDocumentPosition(tiles()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByRole('status', { name: 'Loading your overview' })).toBeNull()

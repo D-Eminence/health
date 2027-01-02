@@ -243,6 +243,32 @@ describe('provider and platform password recovery', () => {
     expect(password.getAttribute('aria-invalid')).toBeNull()
   })
 
+  it('says a short new password at once when it is sent with Enter, where the focus stays', async () => {
+    await toPassword()
+    const password = screen.getByLabelText('New password')
+    fireEvent.change(password, { target: { value: '7 chars' } })
+    password.focus()
+    await act(async () => { fireEvent.submit(password.closest('form')!) })
+    expect(screen.getByRole('alert').textContent).toBe('Use at least 8 characters.')
+    expect(document.activeElement).toBe(password)
+    expect(principal.complete).not.toHaveBeenCalled()
+  })
+
+  it('says that the next new password is too short, no longer why the last one was refused', async () => {
+    await toPassword()
+    const password = screen.getByLabelText('New password')
+    principal.complete.mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'PASSWORD_TOO_COMMON' }))
+    fireEvent.change(password, { target: { value: 'password1' } })
+    password.focus()
+    await act(async () => { fireEvent.submit(password.closest('form')!) })
+    expect(screen.getByRole('alert').textContent).toBe('This password is too easy to guess. Choose another one.')
+    fireEvent.change(password, { target: { value: 'xy' } })
+    await act(async () => { fireEvent.submit(password.closest('form')!) })
+    expect(screen.getByRole('alert').textContent).toBe('Use at least 8 characters.')
+    expect(described(password)).not.toContain('too easy to guess')
+    expect(principal.complete).toHaveBeenCalledTimes(1)
+  })
+
   it.each(['Use a different email', 'Start again for a new code'])("'%s' puts focus on the work email field", async name => {
     await toPassword()
     await press(name)
@@ -366,8 +392,11 @@ describe('patient enrollment', () => {
     await press('Send code')
     await waitFor(() => expect(contact.getAttribute('aria-invalid')).toBe('true'))
     expect(document.activeElement).toBe(contact)
-    // The page's error, which a kasuwa Alert opens with its intent, read as the field's description.
+    // The page's error, which opens with its intent as a kasuwa Alert does, read as the field's description.
     expect(described(contact)).toBe('Error: This email address or phone number is already used by a Health ID. Use another one, or sign in.')
+    // It stands by the field, once: above the step it can be off the screen.
+    const error = screen.getByText(/This email address or phone number is already used/)
+    expect(error.closest('form')).toBe(contact.closest('form'))
   })
 
   it("'Request another code' cannot be used while a code is being checked", async () => {

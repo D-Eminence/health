@@ -303,7 +303,7 @@ export function ContactDetails({ profile, onChanged }: { profile: PatientProfile
       <Hint id="contact-code-hint">We sent it to {step.pending.change.maskedContact}. It works for {minutes(step.pending.change.expiresInSeconds)}.</Hint>
       <CodeBoxes id="contact-code" label={verifying ? 'Code from your email' : 'Code from your new email'} value={code} busy={busy} inputRef={fieldRef('code')}
         onChange={value => { setCode(value); if (error?.field === 'code') setError(null) }}
-        invalid={invalid('code')} describedBy={describedBy('contact-code-hint', errorFor('code'))} />
+        invalid={invalid('code')} describedBy={describedBy('contact-code-hint', errorFor('code'))} errorId={errorFor('code')} />
       {error?.field === 'code' && <Problem id="contact-error" alert={error.alert}>{error.message}</Problem>}
       {otherProblem}
       <Actions>
