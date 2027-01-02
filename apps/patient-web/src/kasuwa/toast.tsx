@@ -33,7 +33,11 @@ const noop = Object.assign(() => null, { success: () => null, error: () => null,
 const ToastContext = createContext<ToastApi>(noop)
 export const useToast = () => useContext(ToastContext)
 
-export function ToastProvider({ children }: { children: ReactNode }) {
+export function ToastProvider({ children, connection = true }: {
+  children: ReactNode
+  /** Says "You're offline" and "Back online". Off for the staff pages: Outreach keeps its entries on the phone without signal and says so itself. */
+  connection?: boolean
+}) {
   const [toasts, setState] = useState<Toast[]>([])
   const list = useRef<Toast[]>([])
   const set = useCallback((fn: (t: Toast[]) => Toast[]) => { list.current = fn(list.current); setState(list.current) }, [])
@@ -76,10 +80,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     let offlineId: string | null = null
     const offline = () => { offlineId = api.warning({ title: 'You’re offline', message: 'Changes won’t save until you’re back online.' }, { duration: 0 }) }
     const online = () => { if (offlineId) api.dismiss(offlineId); offlineId = null; api.success('Back online') }
-    addEventListener('offline', offline); addEventListener('online', online)
+    if (connection) { addEventListener('offline', offline); addEventListener('online', online) }
     const all = timers.current
     return () => { removeEventListener('offline', offline); removeEventListener('online', online); all.forEach(clearTimeout) }
-  }, [api])
+  }, [api, connection])
 
   return <ToastContext.Provider value={api}>
     {children}

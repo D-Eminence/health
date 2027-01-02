@@ -128,6 +128,9 @@ export function AppointmentDetail({ facilityId, appointmentId }: { readonly faci
   // "Any clinician in the clinic" only when the card names a clinic; else in the department (as "Clinic: No clinic" says).
   const inClinic = card.clinicName !== null
   const toggle = (which: Exclude<Open, null>) => setOpen(value => value === which ? null : which)
+  const opener = (which: Exclude<Open, null>) => `appointment-${which}-button`
+  /** Left as it is: the question goes, and the focus is back on what asked it. */
+  const leave = (which: Exclude<Open, null>) => { setOpen(null); focus(opener(which)) }
 
   return (
     <DeptPage eyebrow="Appointments" title={card.fullName} onBack={() => navigate(BASE)} backLabel="Back to appointments"
@@ -161,13 +164,13 @@ export function AppointmentDetail({ facilityId, appointmentId }: { readonly faci
       {writes || checksIn ? (
         <DeptSection title="Actions" headingId="appointment-actions-title">
           <div className="hid-ehr-dept-appointments-action-row">
-            {checksIn ? <EhrButton aria-expanded={open === 'check-in'} onClick={() => toggle('check-in')}>Check in</EhrButton> : null}
-            {writes ? <EhrButton variant="secondary" aria-expanded={open === 'reschedule'} onClick={() => toggle('reschedule')}>Reschedule</EhrButton> : null}
-            {noShow ? <EhrButton variant="secondary" aria-expanded={open === 'no-show'} onClick={() => toggle('no-show')}>Mark no-show</EhrButton> : null}
-            {writes ? <EhrButton variant="secondary" aria-expanded={open === 'cancel'} onClick={() => toggle('cancel')}>Cancel appointment</EhrButton> : null}
+            {checksIn ? <EhrButton id={opener('check-in')} aria-expanded={open === 'check-in'} onClick={() => toggle('check-in')}>Check in</EhrButton> : null}
+            {writes ? <EhrButton variant="secondary" id={opener('reschedule')} aria-expanded={open === 'reschedule'} onClick={() => toggle('reschedule')}>Reschedule</EhrButton> : null}
+            {noShow ? <EhrButton variant="secondary" id={opener('no-show')} aria-expanded={open === 'no-show'} onClick={() => toggle('no-show')}>Mark no-show</EhrButton> : null}
+            {writes ? <EhrButton variant="secondary" id={opener('cancel')} aria-expanded={open === 'cancel'} onClick={() => toggle('cancel')}>Cancel appointment</EhrButton> : null}
           </div>
           {open === 'check-in' ? (
-            <CheckInForm facilityId={facilityId} card={card} busy={busy} searches={canSearch(permissions)} onCancel={() => setOpen(null)}
+            <CheckInForm facilityId={facilityId} card={card} busy={busy} searches={canSearch(permissions)} onCancel={() => leave('check-in')}
               onSend={matchRef => act('check-in', async () => {
                 const body = { appointmentId: card.appointmentId, rowVersion: card.rowVersion, matchRef: matchRef ?? null }
                 const answer = await appointmentsApi.checkIn(facilityId, card, keyFor('check-in', body), matchRef)
@@ -175,13 +178,13 @@ export function AppointmentDetail({ facilityId, appointmentId }: { readonly faci
               }, `${card.fullName} is checked in and on the waiting list.`)} />
           ) : null}
           {open === 'reschedule' ? (
-            <RescheduleForm facilityId={facilityId} card={card} busy={busy} onCancel={() => setOpen(null)}
+            <RescheduleForm facilityId={facilityId} card={card} busy={busy} onCancel={() => leave('reschedule')}
               onSend={change => act('reschedule', () => appointmentsApi.reschedule(facilityId, card,
                 change, keyFor('reschedule', { card: [card.appointmentId, card.rowVersion], change })),
               MOVED_DONE)} />
           ) : null}
           {open === 'cancel' ? (
-            <ReasonForm id="appointment-cancel" title="Cancel appointment" action="Cancel appointment" busy={busy} onCancel={() => setOpen(null)}
+            <ReasonForm id="appointment-cancel" title="Cancel appointment" action="Cancel appointment" busy={busy} onCancel={() => leave('cancel')}
               hint={CANCEL_HINT}
               onSend={reason => act('cancel', () => appointmentsApi.cancel(facilityId, card, reason,
                 keyFor('cancel', { card: [card.appointmentId, card.rowVersion], reason })), CANCELLED_DONE)} />
@@ -192,7 +195,7 @@ export function AppointmentDetail({ facilityId, appointmentId }: { readonly faci
                 ? 'If they arrive later today, they can still be checked in.'
                 : 'To see them another day, book a new appointment.'}</p>
               <div className="hid-ehr-dept-form-actions">
-                <EhrButton variant="quiet" onClick={() => setOpen(null)}>Keep it booked</EhrButton>
+                <EhrButton variant="quiet" onClick={() => leave('no-show')}>Keep it booked</EhrButton>
                 <EhrButton busy={busy} onClick={() => void act('no-show', () => appointmentsApi.noShow(facilityId, card,
                   keyFor('no-show', [card.appointmentId, card.rowVersion])), 'Marked as a no-show.').catch(() => {})}>Mark no-show</EhrButton>
               </div>

@@ -2,6 +2,7 @@ import { isHidApiError, plainErrorText } from '@hid/http'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { staffApi, type ClinicalRecord, type Encounter, type Page, type RecordKind, type RecordsRequest } from '../../../staff/api'
 import { usesNovuBackend } from '../../../backendContract'
+import { focusLost } from '../../../pageFocus'
 import { refusalSentences, refusalText, refusedFields } from '../../../staff/fieldProblem'
 import type { Chart } from '../parts/chart'
 import { visitClassLabel, visitStatusLabel } from '../../../plainLabels'
@@ -324,9 +325,7 @@ export function useVisitRecord(chart: Chart, key: string, kind: RecordKind, keep
 export function useFocusAfterChange(id: string) {
   const [requested, setRequested] = useState(0)
   useLayoutEffect(() => {
-    if (!requested) return
-    const active = document.activeElement
-    if (!active || active === document.body || !active.isConnected) document.getElementById(id)?.focus()
+    if (requested && focusLost()) document.getElementById(id)?.focus()
   }, [id, requested])
   return useCallback(() => setRequested(count => count + 1), [])
 }

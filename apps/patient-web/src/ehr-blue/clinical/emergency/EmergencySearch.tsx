@@ -127,10 +127,12 @@ export function EmergencyNameSearch({ idBase, facilityId, reason, onReasonMissin
         <Button icon={Search} disabled={!facilityId} aria-busy={searching || undefined} aria-disabled={searching || undefined}
           onClick={() => void search()}>{searching ? 'Searching…' : 'Search'}</Button>
       </div>
-      <div role="status" className="empty:hidden">
+      {/* Never hidden, only out of sight while empty: what comes into it is then said. */}
+      <div role="status" className="empty:sr-only">
         {error ? <p className="m-0 text-[13px] font-medium text-danger-ink">{error}</p> : null}
         {answer && cards.length === 0 ? <p className="m-0 text-[13px] text-ink-2">{noCardText(answer)}</p> : null}
         {cards.length > 1 ? <p className="m-0 text-[13px] font-medium text-danger-ink">{SEVERAL_MATCH}</p> : null}
+        {single ? <p className="m-0 text-[13px] text-ink-2">1 patient found: {single.fullName}. Check that it is them, then tick the box below.</p> : null}
       </div>
       {/* Focused when the form is sent without the patient confirmed, so what is missing is said there. */}
       <fieldset id={fieldId('patient')} tabIndex={-1} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0 outline-none empty:hidden"

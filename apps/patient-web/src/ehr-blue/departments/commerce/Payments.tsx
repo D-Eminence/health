@@ -7,6 +7,7 @@ import { LoadingRows, PageState } from '../../../kasuwa/parts'
 import { Drawer, Segmented } from '../../../kasuwa/interactive'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
+import { countText } from '../parts/format'
 import {
   commerce, DEFERRED_LABEL, SOURCE_LABEL, billName, healthIdEnding, searchTextRefused, BILLING_WORDS,
   type Bill, type BillSource, type HmoOwes, type ListPage, type OutstandingPage, type Payment, type PaymentSettings, type ReceiptData,
@@ -173,6 +174,7 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
     {refused ? <p id="payments-search-refused" role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{BILLING_WORDS.BILLING_SEARCH_TEXT_NOT_ALLOWED}</p> : null}
     <PageState loading={read.status === 'loading' && all.length === 0} error={read.status === 'error' && all.length === 0 ? read.error : null}
       hasData={all.length > 0 || read.data !== null} onRetry={read.reload} what="bills" rows={4}
+      found={{ asked: `${view}:${source}:${searched}`, words: read.status === 'ready' ? `${countText(shown.length, 'bill')}${more ? ' shown' : ''}` : null }}
       empty={shown.length === 0 ? more ? {
         // Older bills are still to be read: "nothing" would not be true.
         icon: ReceiptIcon, title: 'None among the newest bills', description: 'Show older bills to look further back.',
@@ -294,8 +296,8 @@ function BillCard({ facilityId, bill, onPay, onView }: {
         </div>
       </div>
       <div className="flex flex-wrap gap-2 border-t border-line px-4 py-3 [&>*]:flex-[1_1_auto] [&>*]:whitespace-nowrap">
-        <Button onClick={onView}>Open bill</Button>
-        {onPay ? <Button variant="soft" icon={Wallet} onClick={onPay}>Take payment</Button> : null}
+        <Button onClick={onView}>Open bill<span className="sr-only">: {billName(bill)}, {bill.number}</span></Button>
+        {onPay ? <Button variant="soft" icon={Wallet} onClick={onPay}>Take payment<span className="sr-only">: {billName(bill)}, {bill.number}</span></Button> : null}
       </div>
     </Card>
   )

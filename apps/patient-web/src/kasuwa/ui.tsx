@@ -65,11 +65,16 @@ const BUTTON_VARIANT = {
   ghost: 'text-ink-2 hover:bg-hover hover:text-ink',
   danger: 'text-danger-ink hover:bg-danger-soft',
   destructive: 'bg-danger-fill text-white shadow-[var(--shadow-xs)] hover:bg-danger-fill-hover',
-  // A text button ("Send a new code", "Use a different NIN"): its words' size, but never under 24px tall (WCAG 2.5.8).
-  link: 'text-brand-ink hover:underline underline-offset-4 !h-auto min-h-6 !px-0',
+  // A text button ("Send a new code", "Use a different NIN"): its words' size, but never under 24px tall (WCAG 2.5.8). Words
+  // that don't fit on a line go on to the next, as in any text.
+  link: 'text-brand-ink hover:underline underline-offset-4 !h-auto min-h-6 !px-0 !whitespace-normal text-left',
 } as const
 // 44px on phones (Fitts, WCAG 2.5.5), a little tighter where a pointer is precise.
 const BUTTON_SIZE = { sm: 'h-9 sm:h-8 px-3 text-[13px] rounded-sm', md: 'h-11 sm:h-10 px-4 text-sm rounded-md', lg: 'h-12 px-5 text-[15px] rounded-lg' } as const
+// With enlarged text on a phone the words of a button may not fit on one line: they go on to the next, and the button grows
+// with them. 15rem is 240px at the usual text size, narrower than any page on a phone, so nothing changes there.
+const BUTTON_ENLARGED = { sm: '@max-[15rem]:min-h-9', md: '@max-[15rem]:min-h-11', lg: '@max-[15rem]:min-h-12' } as const
+const BUTTON_WRAPS = '@max-[15rem]:h-auto @max-[15rem]:py-1.5 @max-[15rem]:whitespace-normal'
 const ICON_SIZE = { sm: 'size-3.5', md: 'size-4', lg: 'size-[18px]' } as const
 export type ButtonVariant = keyof typeof BUTTON_VARIANT
 export type ButtonSize = keyof typeof BUTTON_SIZE
@@ -79,7 +84,7 @@ export type ButtonSize = keyof typeof BUTTON_SIZE
 const BUTTON_COARSE = 'pointer-coarse:min-h-12'
 
 export function buttonClass({ variant = 'secondary', size = 'md', block, className }: { variant?: ButtonVariant; size?: ButtonSize; block?: boolean; className?: string } = {}) {
-  return cx(BUTTON_BASE, BUTTON_SIZE[size], variant !== 'link' && BUTTON_COARSE, BUTTON_VARIANT[variant], block && 'w-full', className)
+  return cx(BUTTON_BASE, BUTTON_SIZE[size], variant !== 'link' && `${BUTTON_WRAPS} ${BUTTON_ENLARGED[size]} ${BUTTON_COARSE}`, BUTTON_VARIANT[variant], block && 'w-full', className)
 }
 
 type ButtonProps = {

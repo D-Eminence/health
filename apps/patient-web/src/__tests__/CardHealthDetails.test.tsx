@@ -510,13 +510,13 @@ describe('the health form, until the first save', () => {
     const WRITE_FIRST = 'Write every allergy in the Allergies box, then tick “I have written every allergy I have.” If you have no allergy, leave the box empty and tick it. Then save again.'
     const tick = (shown: ReturnType<typeof within>) => shown.getByRole('checkbox', { name: 'I have written every allergy I have.' }) as HTMLInputElement
     const write = (shown: ReturnType<typeof within>, label: string, value: string) => { fireEvent.change(shown.getByLabelText(label), { target: { value } }) }
-    const opened = async (content: Record<string, string>) => {
+    const opened = async (content: Record<string, string>, health: HealthProfile = never) => {
       const saves: unknown[] = []
-      await renderPortal(<ProfilePage />, gateway({ health: never, old: { content, updatedAt: null } }, (path, method, body) => {
+      await renderPortal(<ProfilePage />, gateway({ health, old: { content, updatedAt: null } }, (path, method, body) => {
         if (path !== HEALTH || method !== 'PUT') return problem(404, 'NOT_FOUND', path)
         const { expectedVersion, ...fields } = body as HealthProfile & { expectedVersion: number }
         saves.push(fields)
-        return json({ ...never, ...fields, rowVersion: expectedVersion + 1, updatedAt: '2026-12-29T10:00:00.000Z' })
+        return json({ ...health, ...fields, rowVersion: expectedVersion + 1, updatedAt: '2026-12-29T10:00:00.000Z' })
       }), {}, { parityB3: true })
       const shown = await form()
       await shown.findByLabelText('Allergies')
@@ -627,16 +627,66 @@ describe('the health form, until the first save', () => {
       } finally { now.mockRestore() }
     })
 
-    it('asks nothing more once a save made somewhere else is shown', async () => {
+    it('asks nothing of an old allergy where health information was saved here before', async () => {
+      const { shown, saves, save } = await opened({ allergies: 'Penicillin' }, { ...never, allergies: 'Latex', rowVersion: 3, updatedAt: '2026-12-20T09:00:00.000Z' })
+      write(shown, 'Allergies', '')
+      await save()
+      await waitFor(() => expect(saves).toHaveLength(1))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it.each(['', ' \n ', 'None'])('asks also where an old allergy that fits was taken out and the box holds only %j', async nothing => {
+      const { shown, saves, save } = await opened({ allergies: ' Penicillin\n', blood_group: 'O+' })
+      write(shown, 'Allergies', nothing)
+      await save()
+      const asked = within(await screen.findByRole('dialog', { name: 'Your old Health ID lists allergies. Save that you have none?' }))
+      // The box doesn't show it any more, so the question does.
+      expect(asked.getByText('Your old Health ID has “Penicillin”.')).toBeTruthy()
+      expect(asked.getByText('After you save, your old list of allergies no longer counts.')).toBeTruthy()
+      // Both are said as the question opens, in that order.
+      expect((screen.getByRole('dialog').getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent))
+        .toEqual(['Your old Health ID has “Penicillin”.', 'After you save, your old list of allergies no longer counts.'])
+      expect(saves).toEqual([])
+      await press(asked.getByRole('button', { name: 'Go back' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      await waitFor(() => expect(document.activeElement).toBe(shown.getByLabelText('Allergies')))
+      expect(saves).toEqual([])
+      await save()
+      await press(await screen.findByRole('button', { name: 'Yes, I have none' }))
+      await waitFor(() => expect(saves).toEqual([sent({ bloodGroup: 'O+', allergies: nothing.trim() || null })]))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it.each([
+      ['left as it is', { allergies: 'Penicillin' }, null],
+      ['changed', { allergies: 'Penicillin' }, 'Latex'],
+      ['never there', {}, null],
+      ['only that there is none', { allergies: 'None' }, ''],
+      ['a longer way to say that there is none', { allergies: 'No known drug allergies' }, ''],
+      ['a dash for none', { allergies: '-' }, ''],
+      ['N/A for none', { allergies: 'N/A' }, ''],
+      ['nothing but spaces and a new line', { allergies: ' \n ' }, ''],
+      ['of something else, taken out', { allergies: 'Latex', current_medications: 'Metformin' }, null],
+    ])('doesn’t ask where the old answer was %s', async (_what, content: Record<string, string>, written) => {
+      const { shown, saves, save } = await opened({ blood_group: 'O+', ...content })
+      if (written !== null) write(shown, 'Allergies', written)
+      if (content.current_medications) write(shown, 'Current medications', '')
+      await save()
+      await waitFor(() => expect(saves).toHaveLength(1))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it.each([['long', whole], ['short', 'Penicillin']])('asks nothing more of a %s old allergy once a save made somewhere else is shown', async (size, text) => {
       const read = (data: HealthProfile) => ({ data, error: null, loading: false, reload: async () => undefined, replace: () => undefined })
-      const old = { content: { allergies: whole }, updatedAt: null }
+      const old = { content: { allergies: text }, updatedAt: null }
       function SavedElsewhere() {
         const [data, setData] = useState(never)
         return <><button type="button" onClick={() => setData(own)}>Saved elsewhere</button><HealthInformationCard resource={read(data)} fromHid1={old} /></>
       }
       await renderPortal(<SavedElsewhere />, gateway({ health: never, old: null }), {}, { parityB3: true })
       const other = screen.getByRole('button', { name: 'Saved elsewhere' })
-      fireEvent.click(tick(within(document.body)))
+      if (size === 'long') fireEvent.click(tick(within(document.body)))
+      else write(within(document.body), 'Allergies', '')
       await press(screen.getByRole('button', { name: 'Save health information' }))
       expect(screen.getByRole('dialog')).toBeTruthy()
       await press(other)

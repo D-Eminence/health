@@ -137,6 +137,82 @@ describe('Allergies card', () => {
       { expectedRowVersion: 1, reason: 'Recorded for the wrong patient' }))
   })
 
+  it('goes to the first box as a form opens, and back to the button that opened it on Cancel or once it is saved (walk, 42)', async () => {
+    api.addAllergy.mockResolvedValue(here)
+    render(<AllergiesCard chart={chartWith(['ehr.note.read', 'ehr.note.write'])} />)
+    /** Presses it as the keyboard does: with the focus on it. */
+    const press = (button: HTMLElement) => { act(() => button.focus()); fireEvent.click(button) }
+    const cancel = () => press(screen.getByRole('button', { name: 'Cancel' }))
+    press(await screen.findByRole('button', { name: 'Mark as entered in error' }))
+    expect(document.activeElement).toBe(screen.getByLabelText('Why was this recorded in error?'))
+    cancel()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Mark as entered in error' }))
+    press(screen.getByRole('button', { name: 'Add allergy' }))
+    expect(document.activeElement).toBe(screen.getByLabelText('Medicine or substance'))
+    cancel()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add allergy' }))
+    press(screen.getByRole('button', { name: 'Add allergy' }))
+    fireEvent.change(screen.getByLabelText('Medicine or substance'), { target: { value: 'Latex' } })
+    fireEvent.change(screen.getByLabelText('Severity'), { target: { value: 'moderate' } })
+    press(screen.getByRole('button', { name: 'Record allergy' }))
+    expect(await screen.findByText('Allergy to Latex recorded.')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add allergy' }))
+  })
+
+  it('says a missing reason at its box, and once it is marked says so where the form was (walk, 42)', async () => {
+    api.markAllergyEnteredInError.mockResolvedValue({ ...here, status: 'entered_in_error' })
+    render(<AllergiesCard chart={chartWith(['ehr.note.read', 'ehr.note.write'])} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark as entered in error' }))
+    const send = () => screen.getAllByRole('button', { name: 'Mark as entered in error' })[0]!
+    act(() => send().focus())
+    fireEvent.click(send())
+    const reason = screen.getByLabelText('Why was this recorded in error?')
+    expect(document.activeElement).toBe(reason)
+    expect(reason.getAttribute('aria-invalid')).toBe('true')
+    expect(described(reason)).toBe('Say why this allergy was recorded in error.')
+    fireEvent.change(reason, { target: { value: 'Recorded for the wrong patient' } })
+    api.allergies.mockResolvedValue({ recorded: [elsewhere], patientReported: { allergies: 'Peanuts', updatedAt: null } })
+    fireEvent.click(send())
+    const said = await screen.findByText('The allergy to Penicillin was marked as entered in error.')
+    expect(document.activeElement).toBe(said)
+    // Not in the colour of a refusal.
+    expect(said.className).not.toContain('danger')
+    // The focus reads it out: no line says it too.
+    expect(screen.getAllByText(said.textContent!)).toEqual([said])
+    await waitFor(() => expect(screen.queryByText('Penicillin')).toBeNull())
+    expect(document.activeElement).toBe(said)
+  })
+
+  it('leaves somebody in the box they went on to while an allergy is marked, and says it in a line that was there (walk, 42)', async () => {
+    let answer: (marked: unknown) => void = () => {}
+    api.markAllergyEnteredInError.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    render(<AllergiesCard chart={chartWith(['ehr.note.read', 'ehr.note.write'])} />)
+    await markHere()
+    await waitFor(() => expect(api.markAllergyEnteredInError).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: 'Add allergy' }))
+    const substance = screen.getByLabelText('Medicine or substance')
+    expect(document.activeElement).toBe(substance)
+    const lines = screen.getAllByRole('status')
+    await act(async () => answer({ ...here, status: 'entered_in_error' }))
+    const words = 'The allergy to Penicillin was marked as entered in error.'
+    expect(screen.queryByLabelText('Why was this recorded in error?')).toBeNull()
+    expect(document.activeElement).toBe(substance)
+    expect(lines.filter(line => line.textContent === words)).toHaveLength(1)
+  })
+
+  it('says a mark the server refused, and a missing reason at its box only (walk, 42)', async () => {
+    api.markAllergyEnteredInError.mockRejectedValue(new HidApiError(503, 'Service unavailable', { code: 'SERVICE_UNAVAILABLE' }))
+    render(<AllergiesCard chart={chartWith(['ehr.note.read', 'ehr.note.write'])} />)
+    await markHere('')
+    expect(described(screen.getByLabelText('Why was this recorded in error?'))).toBe('Say why this allergy was recorded in error.')
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Why was this recorded in error?'), { target: { value: 'Recorded for the wrong patient' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mark as entered in error' })[0]!)
+    const refused = await screen.findByRole('alert')
+    expect(refused.textContent).toMatch(/\S/)
+    expect(described(screen.getByLabelText('Why was this recorded in error?'))).toBe(refused.textContent)
+  })
+
   /** Opens the mark form on the allergy recorded here, gives a reason and sends it. */
   async function markHere(reason = 'Recorded for the wrong patient') {
     fireEvent.click(await screen.findByRole('button', { name: 'Mark as entered in error' }))

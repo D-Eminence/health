@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { OWN_FACILITY_NOT_FOUND, OWN_FACILITY_REFUSED, OWN_FACILITY_TITLE, dropOfferedHealthId } from '../../../ehr-blue/clinical/consent/access'
@@ -149,6 +149,62 @@ describe('Search by name on Find a patient', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open' }))
     await waitFor(() => expect(api.lookupPatient).toHaveBeenCalledWith(FACILITY_ID, PATIENT_HID, 'direct-care'))
     await waitFor(() => expect(staff.setActivePatient).toHaveBeenCalledWith({ hid: PATIENT_HID, lookup: allowedLookup, purpose: 'direct-care' }))
+  })
+
+  it.each([
+    ['is refused', () => api.lookupPatient.mockResolvedValue(deniedLookup), new RegExp(`^You don’t have access to ${PATIENT_HID} yet`)],
+    ['finds no patient', () => api.lookupPatient.mockRejectedValue(new HidApiError(404, 'Not found', { code: 'PATIENT_NOT_FOUND' })), new RegExp(`^No patient has the Health ID ${PATIENT_HID}`)],
+    ['fails', () => api.lookupPatient.mockRejectedValue(new HidApiError(500, 'Internal server error', { code: 'INTERNAL_ERROR' })), /\S/],
+  ])('goes to what the lookup says when a card’s Open %s, so that what to do is the next stop (walk, 30)', async (_what, answer, words) => {
+    answer()
+    open()
+    fillAndSearch({ last: 'Fictional', hid: PATIENT_HID })
+    const button = await screen.findByRole('button', { name: 'Open' })
+    act(() => button.focus())
+    fireEvent.click(button)
+    await waitFor(() => expect(document.activeElement).not.toBe(button))
+    const there = document.activeElement as HTMLElement
+    expect(there.id).toMatch(/^patient-lookup-/)
+    expect(there.textContent).toMatch(words)
+    expect(there.getAttribute('tabindex')).toBe('-1')
+  })
+
+  it('leaves somebody in the box they went on to while a card’s Open is looked up, where they are on the page (walk, 30)', async () => {
+    let answer: (found: unknown) => void = () => {}
+    api.lookupPatient.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    open()
+    fillAndSearch({ last: 'Fictional', hid: PATIENT_HID })
+    const button = await screen.findByRole('button', { name: 'Open' })
+    act(() => button.focus())
+    fireEvent.click(button)
+    await waitFor(() => expect(api.lookupPatient).toHaveBeenCalled())
+    const box = screen.getByLabelText('Last name')
+    act(() => box.focus())
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    try {
+      await act(async () => answer(deniedLookup))
+      expect((await screen.findByRole('alert')).textContent).toContain(`You don’t have access to ${PATIENT_HID} yet`)
+      expect(document.activeElement).toBe(box)
+      expect(scrolled).not.toHaveBeenCalled()
+    } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') }
+  })
+
+  /** The row of a box and the button beside it, and the box's part of the row: with large text the button must go under it. */
+  function expectRoomFor(box: HTMLElement, button: HTMLElement) {
+    const part = box.closest('[class*="flex-["]')!
+    expect(part.className).toContain('flex-[1_1_7rem]')
+    expect(part.parentElement!.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'flex-wrap']))
+    expect(part.parentElement!.contains(button)).toBe(true)
+  }
+
+  it('lets the button go under a Health ID box that large text leaves no room in (walk, 26)', async () => {
+    open()
+    expectRoomFor(screen.getByLabelText('Health ID'), screen.getByRole('button', { name: 'Find' }))
+    fillAndSearch({ first: 'Ada', last: 'Fictional', born: '1990-04-12' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }))
+    const hid = await screen.findByLabelText('Ada Fictional’s Health ID')
+    expectRoomFor(hid, within(hid.closest('form')!).getByRole('button', { name: 'Open' }))
   })
 
   it('without a Health ID in the search, asks for the one on the patient’s card and checks its last four first', async () => {

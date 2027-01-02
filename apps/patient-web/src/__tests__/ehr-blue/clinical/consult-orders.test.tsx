@@ -4988,6 +4988,10 @@ describe('Live, View released results: a released result as classic’s Revision
       currentVersion: 1, currentReleasedVersion: 1, revisions: [item] })),
   })
 
+  /** The same answer with the result at that place withdrawn by the laboratory. */
+  const withdrawing = (answer: ReturnType<typeof released>, at: number) => ({ ...answer, results: answer.results.map((result, index) => index !== at ? result
+    : { ...result, status: 'entered_in_error', verificationStatus: 'entered_in_error', withdrawal: { at: '2026-11-11T13:00:00.000Z', reason: 'other_person', releasedAt: '2026-11-11T12:45:05.000Z' } }) })
+
   async function view(answer: ReturnType<typeof released>) {
     staff.permissions = [...READ_WRITE, 'lab.result.released.read']
     setLists([], [labRequest({ status: 'active', rowVersion: 3, testDisplay: 'Malaria parasites, blood film' })])
@@ -5006,12 +5010,23 @@ describe('Live, View released results: a released result as classic’s Revision
     expect(text).toContain('Entered 11 Nov 2026, 13:31 · verified')
   })
 
-  it.each([['abnormal', 'abnormal'], ['high', 'high'], ['low', 'low'], ['critical_candidate', 'critical candidate'], ['normal', 'normal'], ['unknown', 'unknown']])(
+  it.each([['abnormal', 'abnormal'], ['high', 'high'], ['low', 'low'], ['critical_candidate', 'Possibly critical'], ['normal', 'normal'], ['unknown', 'unknown']])(
     'writes the %s flag after the value in Lab’s words, as classic’s line (labRevisions.tsx:47)', async (flag, words) => {
       await view(released(revision(flag)))
       const value = screen.getByText(`Plasmodium falciparum seen (++) · ${words}`)
       expect(value.querySelector('svg')).toBeNull()
     })
+
+  it.each([
+    ['one', () => released(revision('normal')), '1 released result for Malaria parasites, blood film.'],
+    ['one that may be critical', () => released(revision('critical_candidate')), '1 released result for Malaria parasites, blood film. Possibly critical.'],
+    ['several', () => released(revision('normal'), revision('critical_candidate'), revision('high')), '3 released results for Malaria parasites, blood film. Possibly critical: 1.'],
+    ['one withdrawn among others', () => withdrawing(released(revision('normal'), revision('critical_candidate'), revision('high')), 2), '2 released results for Malaria parasites, blood film. Possibly critical: 1. Withdrawn: 1.'],
+    ['all withdrawn', () => withdrawing(released(revision('critical_candidate')), 0), 'Malaria parasites, blood film: Withdrawn.'],
+  ])('says what came once the results are read: %s (walk, 46)', async (_what, answer, words) => {
+    await view(answer())
+    await waitFor(() => expect(screen.getAllByRole('status').map(line => line.textContent)).toContain(words))
+  })
 
   it('says a revision was checked by the same scientist who entered it, with their reason where Lab sends one (owner decision 33.3)', async () => {
     await view(released(
@@ -5491,7 +5506,7 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
     const TAKEN_BACK = labAnswer({ status: 'entered_in_error', verificationStatus: 'entered_in_error', currentReleasedVersion: null, revisions: [],
       withdrawal: { at: AT_1040, reason: 'other_person', releasedAt: AT_1040, wasCritical: true } })
     const CRITICAL_GONE = 'A critical result was withdrawn: it was not this patient’s. Look again at anything done because of it.'
-    const VALUE = /7\.1|g\/dL|critical candidate/
+    const VALUE = /7\.1|g\/dL|possibly critical/i
     const BELOW = 'Read when and why below, under “Released results”.'
     /** The notice above both cards, which a phone shows first: its lines, or null. */
     const notice = () => {

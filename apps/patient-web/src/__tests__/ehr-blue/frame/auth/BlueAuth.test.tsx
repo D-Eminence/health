@@ -382,6 +382,18 @@ describe('BlueSignIn: a security check that gives no token', () => {
     expect(submit().disabled).toBe(false)
   })
 
+  it('goes back to the password after a refusal, as the button that sent it is off until the check is done again (walk, 31)', async () => {
+    const { widgets } = await shown()
+    type()
+    act(() => { widgets[0]!.options.callback!('first-token') })
+    staff.login.mockRejectedValueOnce(new HidApiError(401, 'Email or password is incorrect.', { code: 'INVALID_CREDENTIALS' }))
+    act(() => submit().focus())
+    fireEvent.click(submit())
+    expect((await screen.findByRole('alert')).textContent).toBe('That email address or password isn’t right. Try again.')
+    expect(submit().disabled).toBe(true)
+    expect(document.activeElement).toBe(password())
+  })
+
   it('Try again renders a new widget in place, keeps what was typed, and keeps focus with the check', async () => {
     const { widgets, remove, turnstile } = await shown()
     type()

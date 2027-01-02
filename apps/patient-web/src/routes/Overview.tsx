@@ -277,7 +277,7 @@ export function Overview() {
         {notes.map(item => <Alert key={item.id} intent="info" icon={ATTENTION_ICON[item.id]} title={item.text} action={<Button to={item.to} size="sm">{ATTENTION_ACTION[item.id] ?? 'Open'}</Button>}>{ATTENTION_HINT[item.id]}</Alert>)}
 
         {checklist.length > 0 && completion && <Card>
-          <CardHeader title="Finish your Health ID" description={`${completion.percent}% done · ${completion.missing.length} to go`} icon={IdCard} iconTone="brand" />
+          <CardHeader as="h2" title="Finish your Health ID" description={`${completion.percent}% done · ${completion.missing.length} to go`} icon={IdCard} iconTone="brand" />
           <div className="h-1 bg-tray" role="progressbar" aria-label="Health ID completion" aria-valuenow={completion.percent} aria-valuemin={0} aria-valuemax={100}><div className="h-full bg-brand-fill" style={{ width: `${completion.percent}%` }} /></div>
           <ul className={cx('m-0 grid list-none gap-1.5 bg-tray p-1.5', left.length > 1 && 'grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))]')}>
             {/* Only what is left: done steps are the progress bar's, not a list to read past. */}
