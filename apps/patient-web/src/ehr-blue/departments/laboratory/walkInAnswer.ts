@@ -15,6 +15,9 @@ export const WALK_IN_WORDS: Readonly<Record<string, string>> = {
   TEST_NOT_FOR_AGE: 'Not taken at the counter at this age.',
   GUARDIAN_NEEDED: 'Under 18: who is the adult?',
   WALK_IN_REQUEST_NOT_FOUND: 'This request isn’t at this laboratory.',
+  // Nothing was saved: the numbers themselves can't be read at the moment, so the correction was never looked at.
+  WALK_IN_PHONES_UNREADABLE: 'Phone numbers can’t be read now, so nothing was saved. Try again in a moment.',
+  WALK_IN_PHONES_UNAVAILABLE: 'Phone numbers can’t be searched now. Search by name or number instead.',
   WORK_ENDED: 'This test was cancelled or ended.',
   SAMPLE_CHECKS_NEEDED: 'Answer each check first.',
   SAMPLE_TIME_NOT_ALLOWED: 'The time of this sample can’t be right. Check it, and the date and time of this device.',
@@ -38,7 +41,7 @@ export const WALK_IN_WORDS: Readonly<Record<string, string>> = {
   TIME_NOT_ALLOWED: 'This time can’t be right. Check it, and the date and time of this device.',
 }
 /** Said before the server looks for the key, so these say nothing of what became of a press before. */
-export const WALK_IN_BEFORE_THE_KEY: ReadonlySet<string> = new Set(['WALK_IN_ACCESS_DENIED'])
+export const WALK_IN_BEFORE_THE_KEY: ReadonlySet<string> = new Set(['WALK_IN_ACCESS_DENIED', 'WALK_IN_PHONES_UNREADABLE'])
 
 /** What a refusal names in `errors`, [{ field, messages }]: the ids it is about, or the fields that are missing or wrong. */
 function namedIn(details: unknown, fields: boolean): string[] {

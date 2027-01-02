@@ -65,7 +65,7 @@ export const tooYoungFor = (tests: readonly WalkInTest[]) => `Not taken at the c
 /** An age in the unit that says it: a baby's in days or months, so that no newborn is "0 years". */
 function ageProblem({ age, unit }: Draft): string | undefined {
   const value = wholeNumber(age)
-  if (unit === 'years') return value >= 1 && value <= 130 ? undefined : value === 0 ? 'Under one year: choose Months or Days.' : 'Type their age in years, like 34.'
+  if (unit === 'years') return value >= 1 && value <= 120 ? undefined : value === 0 ? 'Under one year: choose Months or Days.' : 'Type their age in years, like 34.'
   if (unit === 'months') return value >= 1 && value <= 120 ? undefined : value === 0 ? 'Under one month: choose Days.'
     : value > 120 ? 'Over 10 years: choose Years.' : 'Type their age in months, like 6.'
   return value <= 366 ? undefined : value > 366 ? 'Over a year: choose Months or Years.' : 'Type their age in days, like 5.'
@@ -105,7 +105,7 @@ export function patientProblems(draft: Draft, half: (box: Box) => boolean = () =
   else if (half('born') || (draft.born && !isDay(draft.born))) missing.born = 'Type the whole date, with a four-digit year.'
   else if (!draft.born) missing.born = 'Type their date of birth, or choose Age.'
   else if (draft.born > today) missing.born = 'The date of birth can’t be after today.'
-  else if ((ageInYears(draft.born) ?? 0) > 130) missing.born = 'That is more than 130 years ago. Check the year.'
+  else if ((ageInYears(draft.born) ?? 0) > 120) missing.born = 'That is more than 120 years ago. Check the year.'
   const young = tooYoung(draft)
   if (young.length > 0) missing[draft.by === 'birth' ? 'born' : 'age'] ??= tooYoungFor(young)
   if (!draft.noPhone && !phoned(draft.phone)) missing.phone = `${A_PHONE} The laboratory calls it about the result.`

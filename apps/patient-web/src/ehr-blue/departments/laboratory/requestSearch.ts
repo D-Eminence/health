@@ -27,7 +27,9 @@ export function searchedFor(typed: string): string | null {
   const number = /^(L ?-? ?)?(\d{1,9})$/i.exec(text)
   if (number) return number[1] ? `L-${number[2]}` : number[2]!
   const phone = normalizePhone(text)
-  if (/^[+\d][\d ().-]*$/.test(text) && /^\+\d{10,15}$/.test(phone)) return phone
+  // Ten digits or more, or a country code and eight: the server's own rule, so that a short number isn't asked for in vain.
+  const enough = text.trim().startsWith('+') ? /^\+\d{8,15}$/ : /^\+\d{10,15}$/
+  if (/^[+\d][\d ().-]*$/.test(text) && enough.test(phone)) return phone
   return (text.match(/\p{L}/gu) ?? []).length >= 3 ? text : null
 }
 
