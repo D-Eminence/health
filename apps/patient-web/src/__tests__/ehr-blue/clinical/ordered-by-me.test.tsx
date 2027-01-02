@@ -341,6 +341,22 @@ describe('Ordered by me', () => {
     plainWords()
   })
 
+  it('leaves somebody in the box they went on to while “Load more” is read (walk, 43)', async () => {
+    orders.list.mockResolvedValueOnce(page([order()], { nextCursor: 'cursorAAAAAAAAAAAAAA1' }))
+    open()
+    const more = await screen.findByRole('button', { name: 'Load more' })
+    let answer: (added: unknown) => void = () => {}
+    orders.list.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    act(() => more.focus())
+    fireEvent.click(more)
+    fireEvent.click(screen.getByRole('button', { name: 'Look further back' }))
+    const from = screen.getByLabelText('Show orders from')
+    expect(document.activeElement).toBe(from)
+    await act(async () => answer(page([prescription()])))
+    expect(screen.getByRole('heading', { name: 'Amoxicillin 500 mg capsule' })).toBeTruthy()
+    expect(document.activeElement).toBe(from)
+  })
+
   it('gives the focus back to “Look further back” when its form goes (walk, 43)', async () => {
     open()
     await screen.findByRole('listitem', { name: 'Full blood count' })

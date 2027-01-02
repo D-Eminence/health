@@ -6,6 +6,7 @@ import { FilterTabs } from '../../../kasuwa/ui'
 import { useStaff } from '../../../staff/App'
 import { myOrdersApi, type MyOrder, type MyOrdersKindFilter, type MyOrdersPage } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
+import { waitingHere } from '../../../pageFocus'
 import { useDeptAccess } from '../../departments/parts/access'
 import { DeptNotice } from '../../departments/parts/DeptNotice'
 import { DeptPage, DeptSection, DeptUnavailable } from '../../departments/parts/DeptPage'
@@ -132,6 +133,7 @@ function MyOrdersDesk({ facilityId, facilityName, lab, prescriptions }: {
   async function loadMore() {
     const cursor = list?.nextCursor
     if (!cursor || loading) return
+    const here = waitingHere()
     const run = ++sequence.current
     setLoading('more'); setMoreProblem('')
     try {
@@ -145,7 +147,7 @@ function MyOrdersDesk({ facilityId, facilityName, lab, prescriptions }: {
       setLoading(null)
       // On to the first one added; the button goes after the last page.
       setBefore(list.items.length)
-      focus([orderHeading(list.items.length), 'my-orders-title'])
+      if (here()) focus([orderHeading(list.items.length), 'my-orders-title'])
     } catch (caught) {
       if (run !== sequence.current || cancelled(caught)) return
       setLoading(null)

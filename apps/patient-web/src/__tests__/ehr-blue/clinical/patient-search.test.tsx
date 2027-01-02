@@ -169,10 +169,31 @@ describe('Search by name on Find a patient', () => {
     expect(there.getAttribute('tabindex')).toBe('-1')
   })
 
+  it('leaves somebody in the box they went on to while a card’s Open is looked up, where they are on the page (walk, 30)', async () => {
+    let answer: (found: unknown) => void = () => {}
+    api.lookupPatient.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    open()
+    fillAndSearch({ last: 'Fictional', hid: PATIENT_HID })
+    const button = await screen.findByRole('button', { name: 'Open' })
+    act(() => button.focus())
+    fireEvent.click(button)
+    await waitFor(() => expect(api.lookupPatient).toHaveBeenCalled())
+    const box = screen.getByLabelText('Last name')
+    act(() => box.focus())
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    try {
+      await act(async () => answer(deniedLookup))
+      expect((await screen.findByRole('alert')).textContent).toContain(`You don’t have access to ${PATIENT_HID} yet`)
+      expect(document.activeElement).toBe(box)
+      expect(scrolled).not.toHaveBeenCalled()
+    } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') }
+  })
+
   /** The row of a box and the button beside it, and the box's part of the row: with large text the button must go under it. */
   function expectRoomFor(box: HTMLElement, button: HTMLElement) {
     const part = box.closest('[class*="flex-["]')!
-    expect(part.className).toContain('flex-[1_1_12rem]')
+    expect(part.className).toContain('flex-[1_1_7rem]')
     expect(part.parentElement!.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'flex-wrap']))
     expect(part.parentElement!.contains(button)).toBe(true)
   }

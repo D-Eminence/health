@@ -7,6 +7,7 @@ import {
 } from '../../../staff/api'
 import { ninStatusLabel, type PatientSearchCard } from '../../../staff/patientSearch'
 import { useFocusById } from '../../../staff/focus'
+import { waitingHere } from '../../../pageFocus'
 import { birthDateProblem } from '../../../typedDate'
 import { noCardText, searchRefusal } from '../../clinical/patients/searchWords'
 import { useDeptAccess } from '../parts/access'
@@ -393,9 +394,9 @@ export function CheckInSearch({ facilityId, onCheckedIn }: {
   const [said, setSaid] = useState<string | null>(null)
   const [cards, setCards] = useState<readonly PatientSearchCard[]>([])
   const [checking, setChecking] = useState<string | null>(null)
-  /** Why one of the patients found could not be checked in: said on their card, where the button was pressed. */
-  const [refused, setRefused] = useState<{ readonly matchRef: string; readonly text: string } | null>(null)
-  useEffect(() => { if (refused) document.getElementById('waiting-found-refused')?.scrollIntoView?.({ block: 'nearest' }) }, [refused])
+  /** Why one of the patients found could not be checked in: said on their card, where the button was pressed, and brought into view for whoever is still there. */
+  const [refused, setRefused] = useState<{ readonly matchRef: string; readonly text: string; readonly here: boolean } | null>(null)
+  useEffect(() => { if (refused?.here) document.getElementById('waiting-found-refused')?.scrollIntoView?.({ block: 'nearest' }) }, [refused])
   const focus = useFocusById()
 
   function change(next: Partial<SearchValues>) { setValues(previous => ({ ...previous, ...next })) }
@@ -432,6 +433,7 @@ export function CheckInSearch({ facilityId, onCheckedIn }: {
     if (checking) return
     // A card's expiry is left to ehr-api (CHECK_IN_NEEDS_SEARCH after 10 minutes): its time is the server's, and a
     // device clock running fast must never block check-in.
+    const here = waitingHere()
     setChecking(card.matchRef); setError(''); setRefused(null)
     try {
       const result = await visitQueueApi.checkIn(facilityId, { matchRef: card.matchRef })
@@ -444,7 +446,7 @@ export function CheckInSearch({ facilityId, onCheckedIn }: {
         searchAgain(refusal(caught, CHECK_IN_INVALID, CHECK_IN_INVALID))
         return
       }
-      setRefused({ matchRef: card.matchRef, text: refusal(caught, 'The patient could not be checked in. Try again.') })
+      setRefused({ matchRef: card.matchRef, text: refusal(caught, 'The patient could not be checked in. Try again.'), here: here() })
     } finally { setChecking(null) }
   }
 

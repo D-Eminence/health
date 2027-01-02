@@ -6,6 +6,7 @@ import {
   appointmentsApi, type AppointmentCard, type AppointmentClinic, type AppointmentList, type AppointmentStatus,
 } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
+import { waitingHere } from '../../../pageFocus'
 import { useBluePage } from '../../frame/pageContext'
 import { useDeptAccess } from '../parts/access'
 import { DeptNotice } from '../parts/DeptNotice'
@@ -112,6 +113,7 @@ function DayList({ facilityId, filters, onFilters }: {
   const focus = useFocusById()
 
   const load = useCallback(async (cursor?: string) => {
+    const here = waitingHere()
     reading.current?.abort()
     reading.current = null
     if (!isDay(filters.day) || filters.statuses.length === 0) { setLoading(false); setMore(false); setError(null); return }
@@ -130,7 +132,7 @@ function DayList({ facilityId, filters, onFilters }: {
       setList(previous => ({ key, items: cursor && previous?.key === key ? [...previous.items, ...answer.items] : answer.items,
         nextCursor: answer.nextCursor }))
       // On to the first one added; the button goes after the last page.
-      if (cursor && answer.items[0]) focus(rowId(answer.items[0]))
+      if (cursor && answer.items[0] && here()) focus(rowId(answer.items[0]))
     } catch (caught) {
       if (signal.aborted || (isHidApiError(caught) && caught.code === 'REQUEST_CANCELLED')) return
       learnFrom(caught)

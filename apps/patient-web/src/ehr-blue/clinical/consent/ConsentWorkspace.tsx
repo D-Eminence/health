@@ -9,6 +9,7 @@ import { accessLevelLabel } from '../../../plainLabels'
 import { formatWhen } from '../parts/format'
 import { Workspace, useClinical, useWorkspaceHref } from '../parts/Workspace'
 import type { EhrBluePageStatus } from '../types'
+import { waitingHere } from '../../../pageFocus'
 import { usePausedWords } from '../../../pausedWords'
 import { SharedWithYouCard } from '../patients/SharingCards'
 import { ACCESS_CLOSED, CLOSE_GRANT, CLOSE_REASON, OPEN_SHARED, actionUnavailable, administratorOf } from './access'
@@ -53,25 +54,28 @@ function RequestList() {
   // The request whose close was refused: said in its row, where the button was pressed, while the row is there.
   const [refusedRow, setRefusedRow] = useState<string | null>(null)
   const refusal = useRef<HTMLDivElement>(null)
-  const [settled, setSettled] = useState(0)
+  /** After each close: whether the person is still where they pressed, or nowhere. */
+  const [settled, setSettled] = useState<{ readonly here: () => boolean } | null>(null)
   // A close already on its way is not sent again by a second press.
   const sending = useRef(false)
   const title = useRef<HTMLHeadingElement>(null)
 
   // Closing, or a refresh after a refused close, can take the row's Close access away: focus goes to the page heading,
   // unless it is somewhere already, as today's does (AccessRequests.tsx:65-66, 101). What happened is announced, and a
-  // refusal under its button is brought into view.
+  // refusal under its button is brought into view, unless the person went on to something else meanwhile.
   useLayoutEffect(() => {
     if (!settled) return
+    const stayed = settled.here()
     const focused = document.activeElement
     if (!focused || focused === document.body || !focused.isConnected) title.current?.focus()
-    refusal.current?.scrollIntoView?.({ block: 'nearest' })
+    if (stayed) refusal.current?.scrollIntoView?.({ block: 'nearest' })
   }, [settled])
 
   /** Today's Close access from the list (AccessRequests.tsx:83-98): the same close as the request's page, at once. */
   async function closeAccess(request: AccessRequest) {
     if (!facility || !request.consentGrantId || closeUnavailable || sending.current) return
     const grantId = request.consentGrantId
+    const here = waitingHere()
     sending.current = true
     setClosing(request.accessRequestId)
     setFailure('')
@@ -93,7 +97,7 @@ function RequestList() {
     }
     if (refused) { setFailure(refused); setRefusedRow(request.accessRequestId) }
     else setNotice(ACCESS_CLOSED)
-    setSettled(value => value + 1)
+    setSettled({ here })
   }
 
   /**

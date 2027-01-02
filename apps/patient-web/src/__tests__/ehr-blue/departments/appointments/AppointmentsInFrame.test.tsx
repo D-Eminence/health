@@ -887,6 +887,26 @@ describe('Appointments in the frame', () => {
     expect(said?.textContent).toBe(`2 appointments on ${dayText(today())}`)
   })
 
+  it('leaves somebody where they went while “Show more” is read (walk, 28)', async () => {
+    const desk = deskAt()
+    const held = later()
+    const second = card({ appointmentId: 'a0000000-0000-4000-8000-00000000a002', fullName: 'Second Bookperson' })
+    const sent = serve({
+      [SESSION]: [sessionAt(desk, [desk])], [CLINICS]: [clinics], [STAFF]: [staff], [NAMES]: [names],
+      [LIST]: [() => json({ items: [card()], nextCursor: 'next' }), held.answer],
+    })
+    await openStaffApp('/provider/appointments')
+    const more = await screen.findByRole('button', { name: 'Show more' })
+    act(() => more.focus())
+    fireEvent.click(more)
+    const first = within(screen.getByRole('listitem', { name: 'Testa Bookperson' })).getByRole('link')
+    act(() => first.focus())
+    await waitFor(() => expect(sent.filter(call => call.route === LIST)).toHaveLength(2))
+    await held.release(json({ items: [second], nextCursor: null }))
+    expect(screen.getByRole('heading', { name: /^Second Bookperson/ })).toBeDefined()
+    expect(document.activeElement).toBe(first)
+  })
+
   it('says a day without appointments in a line that was there before it (walk, 33)', async () => {
     const desk = deskAt()
     const held = later()

@@ -7,6 +7,7 @@ import { FormPage } from '../../../kasuwa/parts'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { staffApi } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
+import { waitingHere } from '../../../pageFocus'
 import { ChartProvider, useAccessEnded } from '../parts/chart'
 import { formatWhen } from '../parts/format'
 import { opensInProduct, productOf } from '../../frame/product'
@@ -336,7 +337,10 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
     lookedUp.current = foundHid
     // What the lookup says (a refusal and the ways in, or no such patient) shows in the Health ID card: it is brought
     // into view, and the focus goes with it: what to do next is the next stop. An allowed lookup has left the page by then.
+    // Whoever went on to another box meanwhile stays there, and hears it.
+    const here = waitingHere()
     void open(foundHid).then(() => {
+      if (!here()) return
       searchBox.current?.scrollIntoView?.({ block: 'nearest' })
       focus(LOOKUP_ANSWERS)
     })
@@ -416,7 +420,7 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
           <label htmlFor="patient-hid" className="text-[13px] font-medium text-ink-2">Health ID</label>
           {/* With large text Find goes under the box, which would have no room for its letters beside it. */}
           <div className="flex flex-wrap gap-2">
-            <div className="min-w-0 flex-[1_1_12rem]"><Input id="patient-hid" icon={IdCard} value={hid} placeholder="HID-ADA2345" autoComplete="off" spellCheck={false}
+            <div className="min-w-0 flex-[1_1_7rem]"><Input id="patient-hid" icon={IdCard} value={hid} placeholder="HID-ADA2345" autoComplete="off" spellCheck={false}
               required aria-required="true" aria-invalid={problem ? true : undefined} aria-describedby={problem ? 'patient-hid-hint patient-hid-problem' : 'patient-hid-hint'}
               onKeyDown={event => { pasting.current = false; repeating.current = event.repeat }} onPaste={() => { pasting.current = true }}
               onChange={event => {

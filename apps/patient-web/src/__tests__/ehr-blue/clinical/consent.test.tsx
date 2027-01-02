@@ -272,6 +272,26 @@ describe('What the list says (walk, 29 and 33)', () => {
     } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') }
   })
 
+  it('leaves the page where it is when the person went on to another box before a close was refused', async () => {
+    let refuse: (why: unknown) => void = () => {}
+    api.closeGrant.mockReturnValue(new Promise((_, reject) => { refuse = reject }))
+    open()
+    const button = within(await list()).getByRole('button', { name: /^Close access/ })
+    act(() => button.focus())
+    fireEvent.click(button)
+    const box = screen.getByRole('searchbox', { name: 'Search' })
+    act(() => box.focus())
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    try {
+      await act(async () => refuse(new HidApiError(500, 'Internal server error', { code: 'INTERNAL_ERROR' })))
+      // Heard all the same.
+      expect(button.closest('li')!.contains(await screen.findByRole('alert'))).toBe(true)
+      expect(scrolled).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(box)
+    } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') }
+  })
+
   it('says how many requests what was typed gives, once the typing pauses and not at each letter', async () => {
     open()
     await list()
@@ -279,9 +299,12 @@ describe('What the list says (walk, 29 and 33)', () => {
     vi.useFakeTimers()
     try {
       fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'nothing' } })
+      act(() => { vi.advanceTimersByTime(300) })
       fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'nothing like it' } })
+      // No pause yet: 300 ms after each word.
+      act(() => { vi.advanceTimersByTime(300) })
       expect(line.textContent).toBe('3 requests')
-      act(() => { vi.advanceTimersByTime(1000) })
+      act(() => { vi.advanceTimersByTime(700) })
       expect(line.textContent).toBe('No matching requests')
       fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'Medication review' } })
       act(() => { vi.advanceTimersByTime(1000) })

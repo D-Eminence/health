@@ -491,4 +491,36 @@ describe('Waiting list in the frame', () => {
     fireEvent.click(within(result).getByRole('button', { name: 'Check in Testa Queueperson' }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
+
+  it('leaves the page where it is when the person went on to another box before a check-in was refused (walk, 29)', async () => {
+    const desk = facility(REAL_FACILITY, 'Fictional Clinic', FRONT_DESK, ['receptionist'])
+    let answer: (response: Response) => void = () => {}
+    const sent = serve({
+      [SESSION]: [sessionAt(desk, [desk])],
+      [LIST]: [listOf()],
+      [SEARCH]: [found('2999-01-01T00:00:00.000Z')],
+      [CHECK_IN]: [() => new Promise<Response>(resolve => { answer = resolve })],
+    })
+    await openStaffApp('/provider/waiting-list')
+    const first = await screen.findByRole('textbox', { name: 'First name' })
+    fireEvent.change(first, { target: { value: 'Testa' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Last name' }), { target: { value: 'Queueperson' } })
+    fireEvent.change(screen.getByLabelText('Date of birth'), { target: { value: '1990-01-02' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Find patient' }))
+    const result = await screen.findByRole('listitem', { name: 'Testa Queueperson' })
+    const button = within(result).getByRole('button', { name: 'Check in Testa Queueperson' })
+    act(() => button.focus())
+    fireEvent.click(button)
+    act(() => first.focus())
+    await waitFor(() => expect(sent.some(call => call.route === CHECK_IN)).toBe(true))
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    try {
+      await act(async () => answer(problem(500, 'INTERNAL_ERROR', 'Internal server error')))
+      // Heard all the same.
+      expect(result.contains(await screen.findByRole('alert'))).toBe(true)
+      expect(scrolled).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(first)
+    } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') }
+  })
 })
