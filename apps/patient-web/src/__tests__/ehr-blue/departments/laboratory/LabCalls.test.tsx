@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
@@ -1024,6 +1024,307 @@ describe('one call', () => {
     await tell('Said the child’s name and date of birth', 'Said the result', 'They read it back')
     await click('Save')
     expect(sent()[2]).toMatchObject({ person: 'guardian', how: 'in_person', reached: true })
+  })
+
+  describe('about somebody under 18 whose test is private', () => {
+    const KEMI = { person: 'guardian' as const, name: 'Kemi Example', phone: '+2348031230000' }
+    const CHILD = { name: 'Tope Example', dateOfBirth: '2018-03-04', guardian: { name: 'Kemi Example', relation: 'mother' } }
+    const about = (more: Partial<LabCall> = {}) => call({ name: 'Tope Example', people: [KEMI, DOCTOR], ...more })
+    const result = (textValue: string, unit: string | null = null) => api.labResultHistory.mockResolvedValue({ id: 'result-1', executionId: 'execution-1', status: 'released', verificationStatus: 'verified', currentVersion: 2, currentReleasedVersion: 2,
+      revisions: [{ ...revision(2, 0), resultType: 'text', numericValue: null, textValue, unit, referenceRange: null }] })
+    const TO_KEMI = ['One of these tests needs a doctor now. Please take Tope Example to the nearest hospital emergency department now.', 'Ask the doctor there to call us on 0809 999 0000.']
+    const KEPT = 'Don’t say the test or the result.'
+    /** What stood on the page at any time, as said to whoever speaks. */
+    const watch = () => { const seen: string[] = []; const all = new MutationObserver(() => seen.push(document.body.textContent ?? '')); all.observe(document.body, { childList: true, subtree: true, characterData: true }); return seen }
+    const nothingSaid = () => { expect(screen.queryByText('Your potassium is high. Go to a hospital now.')).toBeNull(); expect(screen.queryByRole('checkbox', { name: 'Said the result' })).toBeNull(); expect(screen.queryByRole('checkbox', { name: 'They read it back' })).toBeNull() }
+
+    it.each<[string, Partial<LabCall>, string]>([
+      ['by its name', { testName: 'HIV screening' }, 'By phone'], ['by its name, in person', { testName: 'Genotype' }, 'In person'], ['by the server’s sensitive', { testName: 'Widal test', sensitive: true }, 'In person'],
+      ['by the server’s own word', { valueFor: 'doctor' }, 'By phone'], ['by the server’s own word, in person', { valueFor: 'doctor', sensitive: true }, 'In person'],
+    ])('says to the adult only to go to hospital: known %s', async (_known, more, how) => {
+      await open(about(more), { details: CHILD })
+      pick('Kemi Example, the adult with the child'); pick(how); if (how === 'By phone') spoke()
+      for (const sentence of TO_KEMI) expect(screen.getByText(sentence)).toBeTruthy()
+      expect(screen.getByText(KEPT)).toBeTruthy(); nothingSaid()
+      // That something is kept from them isn't said either.
+      expect(screen.queryByText('Talk in private first.')).toBeNull()
+      expect(api.labResultHistory).not.toHaveBeenCalled()
+      tick('Said the child’s name and date of birth')
+      await click('Save')
+      expect(sent()[2]).toMatchObject({ about: 'critical', person: 'guardian', reached: true, identityChecked: true, valueSaid: false, readBack: false })
+      expect(screen.getByText('Saved. Nothing more to call about here.')).toBeTruthy()
+    })
+
+    it('knows it by what the result says, and never shows that on the way there', async () => {
+      result('O positive, AS')
+      await open(about({ testName: 'Blood group' }), { details: CHILD })
+      const seen = watch()
+      pick('Kemi Example, the adult with the child'); spoke()
+      expect(await screen.findByText(KEPT)).toBeTruthy()
+      expect(screen.getByText(TO_KEMI[0]!)).toBeTruthy(); nothingSaid()
+      expect(seen.join(' ')).not.toContain('O positive')
+      expect(seen.join(' ')).not.toContain('Your potassium')
+      tick('Said the child’s name and date of birth')
+      await click('Save')
+      expect(sent()[2]).toMatchObject({ person: 'guardian', reached: true, valueSaid: false, readBack: false })
+    })
+
+    it('says it to a child who came alone as their own', async () => {
+      await open(about({ testName: 'HIV screening', people: [{ person: 'patient', name: 'Tope Example', phone: '+2348031230000' }] }), { details: { ...CHILD, dateOfBirth: '2010-03-04', guardian: null } })
+      pick('Tope Example, the patient'); spoke()
+      expect(screen.getByText('One of your tests needs a doctor now. Please go to the nearest hospital emergency department now.')).toBeTruthy()
+      expect(screen.getByText(TO_KEMI[1]!)).toBeTruthy(); expect(screen.getByText(KEPT)).toBeTruthy(); nothingSaid()
+    })
+
+    it.each<[string, Partial<LabCall>]>([['by its name', { testName: 'HIV screening' }], ['by the server', { valueFor: 'doctor', sensitive: true }], ['by what it says', { testName: 'Blood group' }]])('gives the value to the doctor on the paper, by phone too, and has it read back: known %s', async (_known, more) => {
+      result('Reactive, AS')
+      await open(about(more), { details: CHILD })
+      pick('Dr Demo Outside, the doctor on the paper'); spoke()
+      expect(await screen.findByText(/Reactive, AS/)).toBeTruthy()
+      expect(screen.queryByText(/^Don’t say/)).toBeNull()
+      await tell('Said who they are, and the patient’s name and date of birth', 'Said the result', 'They read it back')
+      fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Are you contacting the patient now?' })).getByRole('radio', { name: 'Yes' }))
+      await click('Save')
+      expect(sent()[2]).toMatchObject({ person: 'outside_doctor', how: 'phone', reached: true, valueSaid: true, readBack: true, doctorIsContactingPatient: true })
+    })
+
+    it('talks in private with that doctor too, where they are there', async () => {
+      await open(about({ testName: 'HIV screening' }), { details: CHILD })
+      pick('Dr Demo Outside, the doctor on the paper'); pick('In person')
+      expect(screen.getByText('Talk in private first.')).toBeTruthy()
+    })
+
+    it('hides it again from the adult after the doctor was chosen first', async () => {
+      result('O positive, AS')
+      await open(about({ testName: 'Blood group' }), { details: CHILD })
+      pick('Dr Demo Outside, the doctor on the paper')
+      expect(await screen.findByText(/O positive, AS/)).toBeTruthy()
+      pick('Kemi Example, the adult with the child')
+      expect(screen.queryByText(/O positive, AS/)).toBeNull()
+      expect(screen.getByText(TO_KEMI[0]!)).toBeTruthy()
+    })
+
+    it('names the test to a hospital’s doctor who rings, and not the value', async () => {
+      await open(about({ testName: 'HIV screening' }), { details: CHILD })
+      pick('A hospital’s doctor who rings us'); spoke()
+      expect(screen.getByText('You may name the test. Don’t say the value.')).toBeTruthy()
+      // What is said to them stays as it was.
+      expect(screen.getByText('Your potassium is high. Go to a hospital now.')).toBeTruthy()
+      expect(screen.queryByRole('checkbox', { name: 'Said the result' })).toBeNull()
+      tick('Said who they are, and the patient’s name and date of birth'); type('Who rang, and from which hospital?', 'Dr Example, Demo Hospital')
+      await click('Save')
+      expect(sent()[2]).toMatchObject({ person: 'hospital_doctor', reached: true, valueSaid: false, readBack: false })
+    })
+
+    it.each<[string, Partial<LabCall>, string]>([['an everyday test', {}, '6.9'], ['one nobody put on the list', { testName: 'Spinal fluid culture' }, 'Gram positive cocci'], ['one the server says is for them', { testName: 'Sickle cell screen for HIV clinic', valueFor: 'them' }, 'Positive']])('says the value of %s, as for anybody', async (_what, more, value) => {
+      if (value !== '6.9') result(value)
+      await open(about(more), { details: CHILD })
+      pick('Kemi Example, the adult with the child'); spoke()
+      expect(await screen.findByText(new RegExp(value.replace('.', '\\.')))).toBeTruthy()
+      expect(screen.getByText('Your potassium is high. Go to a hospital now.')).toBeTruthy()
+      await tell('Said the child’s name and date of birth', 'Said the result', 'They read it back')
+      await click('Save')
+      expect(sent()[2]).toMatchObject({ person: 'guardian', valueSaid: true, readBack: true })
+    })
+
+    it.each(['Blood group', 'Genotype'])('leaves somebody of 18 or older as it was, also with an adult still named: %s', async testName => {
+      result('O positive, AS')
+      await open(about({ testName }), { details: { ...CHILD, dateOfBirth: '2008-12-31' } })
+      pick('Kemi Example, the adult with the child'); spoke()
+      expect(await screen.findByText(/O positive, AS/)).toBeTruthy()
+      expect(screen.getByRole('checkbox', { name: 'Said the result' })).toBeTruthy()
+    })
+
+    it('goes by the server’s word for an adult: in person only', async () => {
+      await open(call({ valueFor: 'in_person' }))
+      pick('Ada Example (fictional), the patient')
+      expect(screen.getByText('Don’t say the test or the result by phone.')).toBeTruthy()
+      pick('In person')
+      expect(screen.getByText('Talk in private first.')).toBeTruthy()
+      expect(await screen.findByRole('checkbox', { name: 'Said the result' })).toBeTruthy()
+    })
+
+    it('goes by what it knows itself where the server’s word is a new one', async () => {
+      await open(about({ testName: 'HIV screening', valueFor: 'nobody' as never }), { details: CHILD })
+      pick('Kemi Example, the adult with the child')
+      expect(screen.getByText(KEPT)).toBeTruthy()
+    })
+
+    it('keeps all of a call to itself where one of its tests is private', async () => {
+      const both = [about(), about({ workItemId: 'w-2', testName: 'HIV screening', resultId: 'result-2' })]
+      await open(both[0], { details: CHILD }); calls(...both); await later()
+      await waitFor(() => expect(screen.getByText(/Potassium, HIV screening/)).toBeTruthy())
+      pick('Kemi Example, the adult with the child'); spoke()
+      expect(screen.getByText(TO_KEMI[0]!)).toBeTruthy(); nothingSaid()
+      tick('Said the child’s name and date of birth')
+      await click('Save')
+      expect(sent()[2]).toMatchObject({ tests: [{ workItemId: 'w-1' }, { workItemId: 'w-2' }], valueSaid: false, readBack: false })
+    })
+
+    it('makes two calls of two tests where the server says it of each', () => {
+      expect(callGroups([about({ valueFor: 'them' }), about({ workItemId: 'w-2', valueFor: 'doctor' })]).map(({ calls: of }) => of.length)).toEqual([1, 1])
+      expect(callGroups([about({ valueFor: 'doctor' }), about({ workItemId: 'w-2', valueFor: 'doctor' })]).map(({ calls: of }) => of.length)).toEqual([2])
+    })
+
+    it('warns before the check with the server’s words, without the test and the value', async () => {
+      await open(about({ testName: 'HIV screening', state: 'check_first', since: ago(40), say: ['A test may show something dangerous. We are checking it.'] }), { warn: true, details: CHILD })
+      pick('Kemi Example, the adult with the child'); spoke()
+      expect(screen.getByText('A test may show something dangerous. We are checking it.')).toBeTruthy()
+      expect(screen.getByText(KEPT)).toBeTruthy(); nothingSaid()
+      tick('The test was repeated', 'Said the child’s name and date of birth')
+      await click('Save')
+      expect(sent()[2]).toMatchObject({ about: 'warning', testRepeated: true, reached: true, valueSaid: false, readBack: false })
+    })
+
+    it('says no test by phone of a changed result either', async () => {
+      await open(about({ testName: 'HIV screening', about: 'correction', state: null, say: ['A result we gave you has changed.'] }), { details: CHILD })
+      pick('Kemi Example, the adult with the child')
+      expect(screen.getByText('A result we gave you has changed.')).toBeTruthy(); expect(screen.getByText(KEPT)).toBeTruthy()
+    })
+
+    it('takes the ticks away when the server says meanwhile that they don’t hear it', async () => {
+      await open(about({ valueFor: 'them' }), { details: CHILD })
+      pick('Kemi Example, the adult with the child'); spoke(); await tell('Said the child’s name and date of birth', 'Said the result', 'They read it back')
+      calls(about({ valueFor: 'doctor' })); await later()
+      expect(await screen.findByText(TO_KEMI[0]!)).toBeTruthy()
+      expect(screen.getByText('What there is to tell changed while this page was open. Look at it again, then tick what you did.')).toBeTruthy()
+      expect((screen.getByRole('checkbox', { name: 'Said the child’s name and date of birth' }) as HTMLInputElement).checked).toBe(false)
+    })
+
+    const SAID = ['Said the child’s name and date of birth', 'Said the result', 'They read it back']
+    const CHANGED = 'What there is to tell changed while this page was open. Look at it again, then tick what you did.'
+    const KEMI_ROW = 'Kemi Example, the adult with the child', DOCTOR_ROW = 'Dr Demo Outside, the doctor on the paper'
+    const wait = (ms: number) => act(async () => { await new Promise(done => { setTimeout(done, ms) }) })
+    const ticked = () => screen.getAllByRole('checkbox').map(box => (box as HTMLInputElement).checked)
+
+    it('takes the result away at once when the server says that it isn’t for them', async () => {
+      await open(about(), { details: CHILD })
+      pick(KEMI_ROW); spoke(); await tell(...SAID)
+      api.saveLabCall.mockRejectedValueOnce(refusal(422, 'VALUE_NOT_FOR_THEM'))
+      // The list is slow to answer.
+      let answer = (_: { items: LabCall[] }) => {}
+      api.labCalls.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
+      await click('Save')
+      expect(screen.queryByText(/6\.9/)).toBeNull(); nothingSaid()
+      expect(screen.getByText(TO_KEMI[0]!)).toBeTruthy(); expect(screen.getByText(CHANGED)).toBeTruthy()
+      // And it stays away where the list doesn't say who hears it.
+      await act(async () => { answer({ items: [about()] }) }); await later()
+      expect(screen.queryByText(/6\.9/)).toBeNull(); nothingSaid()
+      calls(about({ valueFor: 'them' })); await later(); await wait(50)
+      expect(screen.queryByText(/6\.9/)).toBeNull(); nothingSaid()
+      spoke(); tick('Said the child’s name and date of birth')
+      await click('Save')
+      expect(sent(1)[2]).toMatchObject({ person: 'guardian', reached: true, valueSaid: false, readBack: false })
+    })
+
+    it('never asks for the result to be said where it says not to say it', async () => {
+      await open(about({ testName: 'HIV screening' }), { details: CHILD })
+      pick(KEMI_ROW); spoke(); tick('Said the child’s name and date of birth')
+      api.saveLabCall.mockRejectedValueOnce(refusal(422, 'READ_BACK_NEEDED'))
+      await click('Save')
+      expect(screen.queryByText('Say the result and ask them to read it back.')).toBeNull()
+      expect(screen.getByText('This call can’t be saved here yet. Still don’t say the result. Write down that you called, and tell whoever leads the laboratory.')).toBeTruthy()
+    })
+
+    it.each<[string, Partial<LabCall>, Record<string, unknown>]>([['under 18', { testName: 'HIV screening', valueFor: 'doctor' }, CHILD], ['of 18 or older', {}, { name: 'Tope Example' }]])('doesn’t offer the doctor who isn’t to be told: somebody %s', async (_who, more, details) => {
+      await open(about(more), { details: { ...details, tellDoctor: false } })
+      await waitFor(() => expect(screen.queryByRole('radio', { name: DOCTOR_ROW })).toBeNull())
+      expect(screen.getByRole('radio', { name: KEMI_ROW })).toBeTruthy()
+      cleanup()
+      await open(about(more), { details: { ...details, tellDoctor: true } })
+      expect(screen.getByRole('radio', { name: DOCTOR_ROW })).toBeTruthy()
+    })
+
+    it('has them look again when it turns out that the doctor isn’t to be told', async () => {
+      await open(about(), { details: { ...CHILD, tellDoctor: true } })
+      pick(DOCTOR_ROW); spoke(); await tell('Said who they are, and the patient’s name and date of birth', 'Said the result', 'They read it back')
+      api.labWalkInRequest.mockResolvedValue({ ...walkInRequest({ sex: 'female', ...CHILD, tellDoctor: false }), laboratory: null }); await later()
+      await waitFor(() => expect(screen.queryByRole('radio', { name: DOCTOR_ROW })).toBeNull())
+      expect(screen.getByText(CHANGED)).toBeTruthy()
+      await click('Save')
+      expect(api.saveLabCall).not.toHaveBeenCalled()
+    })
+
+    it('saves a call as one where nothing was said while the result can’t be read', async () => {
+      api.labResultHistory.mockRejectedValue(refusal(503, 'UNAVAILABLE'))
+      await open(about(), { details: CHILD })
+      pick(KEMI_ROW); spoke(); await wait(50)
+      expect(screen.getByText(TO_KEMI[0]!)).toBeTruthy(); nothingSaid()
+      tick('Said the child’s name and date of birth')
+      await click('Save')
+      expect(screen.queryByText('The result isn’t shown yet. Say it first, then save.')).toBeNull()
+      expect(sent()[2]).toMatchObject({ person: 'guardian', reached: true, identityChecked: true, valueSaid: false, readBack: false })
+    })
+
+    it('says that the call wasn’t saved when the server refuses the value, and keeps it from them for a newer result too', async () => {
+      await open(about(), { details: CHILD })
+      pick(KEMI_ROW); spoke(); await tell(...SAID)
+      api.saveLabCall.mockRejectedValueOnce(refusal(422, 'VALUE_NOT_FOR_THEM'))
+      await click('Save'); await wait(100)
+      expect(screen.getByText('Don’t say this result to them.')).toBeTruthy()
+      // The laboratory releases a newer version of the same test: it is still not for them.
+      calls(about({ resultVersion: 3 })); await later(); await wait(50)
+      expect(screen.queryByText(/6\.9/)).toBeNull(); nothingSaid()
+    })
+
+    it('takes “still don’t say the result” away once the result is there and is for them', async () => {
+      let answer = (_: unknown) => {}
+      const good = await api.labResultHistory() as unknown
+      api.labResultHistory.mockImplementation(() => new Promise(resolve => { answer = resolve }) as never)
+      await open(about(), { details: CHILD })
+      pick(KEMI_ROW); spoke(); tick('Said the child’s name and date of birth')
+      api.saveLabCall.mockRejectedValueOnce(refusal(422, 'READ_BACK_NEEDED'))
+      await click('Save'); await wait(50)
+      expect(screen.getByText(/^This call can’t be saved here yet/)).toBeTruthy()
+      await act(async () => { answer(good) })
+      expect(await screen.findByText(/6\.9/)).toBeTruthy()
+      expect(screen.queryByText(/^This call can’t be saved here yet/)).toBeNull()
+    })
+
+    it.each(['while the result is on its way', 'when the result can’t be read'])('says only to go to hospital %s', async when => {
+      let answer = (_: unknown) => {}
+      const good = await api.labResultHistory() as unknown
+      if (when.startsWith('while')) api.labResultHistory.mockImplementation(() => new Promise(resolve => { answer = resolve }) as never)
+      else api.labResultHistory.mockRejectedValue(refusal(503, 'UNAVAILABLE'))
+      await open(about(), { details: CHILD })
+      const seen = watch()
+      pick(KEMI_ROW); spoke(); await wait(50)
+      expect(screen.getByText(TO_KEMI[0]!)).toBeTruthy(); nothingSaid()
+      expect(seen.join(' ')).not.toContain('Your potassium')
+      if (!when.startsWith('while')) return
+      await act(async () => { answer(good) })
+      expect(await screen.findByText('Your potassium is high. Go to a hospital now.')).toBeTruthy()
+      expect(screen.queryByText(TO_KEMI[0]!)).toBeNull(); expect(screen.getByText(/6\.9/)).toBeTruthy()
+    })
+
+    it.each<[string, Record<string, unknown>]>([['private', { private: true }], ['sensitive', { sensitive: true }], ['for the doctor', { valueFor: 'doctor' }]])('goes by what the request says of the test: %s', async (_what, of) => {
+      await open(about(), { details: CHILD, more: { tests: [{ workItemId: 'w-1', testName: 'Potassium', private: false, ...of }] } })
+      pick(KEMI_ROW); spoke(); await wait(50)
+      expect(screen.getByText(TO_KEMI[0]!)).toBeTruthy(); expect(screen.getByText(KEPT)).toBeTruthy(); nothingSaid()
+      expect(api.labResultHistory).not.toHaveBeenCalled()
+    })
+
+    it('takes somebody of an age nobody knows who came without an adult for a child', async () => {
+      await open(about({ testName: 'HIV screening', people: [{ person: 'patient', name: 'Tope Example', phone: '+2348031230000' }] }), { details: { name: 'Tope Example', dateOfBirth: null, age: null, guardian: null, noAdultReason: 'Lives alone at school' } })
+      pick('Tope Example, the patient'); spoke()
+      expect(screen.getByText('One of your tests needs a doctor now. Please go to the nearest hospital emergency department now.')).toBeTruthy(); nothingSaid()
+    })
+
+    it('says that it changed when the server calls it sensitive meanwhile', async () => {
+      await open(about(), { details: CHILD })
+      pick(KEMI_ROW); spoke(); await tell(...SAID)
+      calls(about({ sensitive: true })); await later()
+      expect(await screen.findByText(TO_KEMI[0]!)).toBeTruthy(); expect(screen.getByText(CHANGED)).toBeTruthy()
+      expect(ticked()).toEqual([false])
+    })
+
+    it('leaves the ticks where the server says what the page knew', async () => {
+      await open(about({ testName: 'HIV screening' }), { details: CHILD })
+      pick(KEMI_ROW); spoke(); tick('Said the child’s name and date of birth')
+      calls(about({ testName: 'HIV screening', valueFor: 'doctor' })); await later()
+      await waitFor(() => expect(api.labCalls.mock.calls.length).toBeGreaterThan(1)); await wait(50)
+      expect(screen.queryByText(CHANGED)).toBeNull(); expect(ticked()).toEqual([true])
+    })
   })
 
   it('takes a call made earlier, up to 7 days back', async () => {
