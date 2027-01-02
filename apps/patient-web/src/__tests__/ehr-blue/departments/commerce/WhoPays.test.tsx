@@ -5,7 +5,7 @@ import { Receipt } from '../../../../ehr-blue/departments/commerce/Receipt'
 import { TakePayment } from '../../../../ehr-blue/departments/commerce/TakePayment'
 import { PaymentStep } from '../../../../ehr-blue/departments/pharmacy/pointOfCare'
 import type { Bill, BillLine, BillPayer } from '../../../../ehr-blue/departments/commerce/api'
-import { forgetPayerUnsure } from '../../../../ehr-blue/departments/commerce/payerUnsure'
+import { forgetPayerUnsure, holdPayerUnsure } from '../../../../ehr-blue/departments/commerce/payerUnsure'
 import { DEMO_HOSPITAL_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { billOf, HMO_ID, off, ok, refused, settingsOf, unpaidBill } from './billingFixtures'
 import { HMO_WHOLE_BILL } from '../../../../ehr-blue/departments/commerce/payer'
@@ -428,18 +428,32 @@ it('the counter sends nobody to ask the patient for what somebody else pays', as
 })
 
 describe('the counter that takes the payment itself', () => {
-  const at = async (payer?: BillPayer) => {
+  const at = async (payer?: BillPayer, wherePaid: 'counter' | 'cashier' = 'counter') => {
     const bill = referredBill({ payer: payer ?? PATIENT })
     commerceApi.bill = async () => ok(bill)
-    renderDept(<PaymentStep facilityId={DEMO_HOSPITAL_ID} settings={settingsOf({ wherePaid: 'counter' })} permissions={[...CASHIER, 'billing.bill.defer']} subject={null} verb="dispense" headingId="h"
+    renderDept(<PaymentStep facilityId={DEMO_HOSPITAL_ID} settings={settingsOf({ wherePaid })} permissions={[...CASHIER, 'billing.bill.defer']} subject={null} verb="dispense" headingId="h"
       summary={{ billId: bill.id, status: bill.status, dueKobo: bill.dueKobo }} onCleared={() => {}} />)
-    await screen.findByText(`Bill ${bill.number}`)
+    await screen.findByText(new RegExp(`^Bill ${bill.number}`))
   }
   it('names who pays beside the amount, before Take payment is pressed', async () => {
     await at(HMO)
     expect(screen.queryByText(/^(Or s|S)end to cashier$/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Take payment' })).toBeTruthy()
     expect(screen.getByText('Demo HMO pays this bill. Don’t ask the patient for this money.')).toBeTruthy()
+  })
+  it('names nobody while the last choice of who pays was never answered, until the bill is read again', async () => {
+    const UNKNOWN = 'We don’t know yet who pays this bill. Don’t take any money before you check the bill.'
+    await at(HMO)
+    act(() => holdPayerUnsure(DEMO_HOSPITAL_ID, unpaidBill().id))
+    expect(screen.getByText(UNKNOWN)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Demo HMO')
+    document.body.innerHTML = ''
+    await at(HMO, 'cashier')
+    act(() => holdPayerUnsure(DEMO_HOSPITAL_ID, unpaidBill().id))
+    expect(screen.getByText(UNKNOWN)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/Demo HMO|Ask the patient/)
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    expect(await screen.findByText(/^Demo HMO pays this bill\. Don’t ask the patient for this money\./)).toBeTruthy()
   })
   it('says nothing of it where the patient pays', async () => {
     await at()
@@ -454,7 +468,7 @@ describe('the counter that takes the payment itself', () => {
 })
 
 describe('what a closed referral’s bill can’t have back', () => {
-  const ONCE = 'A cancelled bill can’t be opened again. Its referral has closed, so its test can’t be put on another bill.', LINE = 'If this is the referred test, it can’t be put on a bill again: its referral has closed.'
+  const ONCE = 'A cancelled bill can’t be opened again. The referral has closed, so the referred test can’t be put on another bill.', LINE = 'If this is the referred test, it can’t be put on a bill again: its referral has closed.'
   const sheetOf = async (bill: Bill, name: string) => {
     as(OFFICER)
     const drawer = await openBill(bill)
@@ -465,6 +479,9 @@ describe('what a closed referral’s bill can’t have back', () => {
     expect(await sheetOf(referredBill({ referral: { open: false, patientWithheld: true } }), 'Cancel bill')).toContain(ONCE)
     document.body.innerHTML = ''
     expect(await sheetOf(referredBill(), 'Cancel bill')).not.toContain('referral has closed')
+    document.body.innerHTML = ''
+    // The referred test is off it already: what is left can be billed again.
+    expect(await sheetOf(testOff({ referral: { open: false, patientWithheld: true } }), 'Cancel bill')).not.toContain('referral has closed')
     document.body.innerHTML = ''
     expect(await sheetOf(unpaidBill(), 'Cancel bill')).not.toContain('referral has closed')
   })
@@ -534,6 +551,15 @@ describe('Outstanding, by who pays', () => {
     expect(rowOf('Counter sales')).toBeTruthy()
     expect(screen.queryByText('Chidi Test')).toBeNull()
     expect(document.body.textContent).not.toMatch(/closed referral|whoever pays|Facilities and HMOs/i)
+  })
+
+  it('draws the bills without a patient of two pages apart where an older server sends them on both', async () => {
+    const warned = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await show({ totalDueKobo: 300000, items: [{ patient: null, bills: [owed('B-5', 250000)], dueKobo: 250000, oldestDays: 4 }] },
+      { totalDueKobo: 300000, items: [{ patient: null, bills: [owed('B-6', 50000)], dueKobo: 50000, oldestDays: 2 }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    await waitFor(() => expect(screen.getAllByText('Counter sales')).toHaveLength(2))
+    expect(warned.mock.calls.filter(call => /same key/.test(String(call[0])))).toEqual([])
   })
 
   const CANCEL = 'Counter sales here can include refunded ones. Don’t ask for that money again: open the bill in Bills and choose Cancel bill.'

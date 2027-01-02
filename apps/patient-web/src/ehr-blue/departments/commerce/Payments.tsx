@@ -317,7 +317,7 @@ function Outstanding({ facilityId }: { readonly facilityId: string }) {
   const hmos = useCommerceRead<{ items: HmoOwes[] }>(`hmo-owes:${facilityId}`, signal => commerce.hmoReceivables(facilityId, signal))
   const owing = stillOwing([...earlier, ...(patients.data?.items ?? [])])
   const split = byPayer(owing)
-  const rows: readonly OwingRow[] = split ? split.patients : owing.flatMap((entry, index) => rowsOf(entry, index))
+  const rows: readonly OwingRow[] = split ? split.patients : owing.flatMap((entry, index) => rowsOf(entry, index).map(row => row.nobody ? { ...row, key: `${row.key}-${index}` } : row))
   // Pages are left also while the next one is read, and where it couldn't be: a part is never shown as the whole.
   const more = patients.status !== 'ready' || Boolean(patients.data.nextPage)
   const rest = (where = '') => patients.status === 'loading' ? 'The rest is being read.'

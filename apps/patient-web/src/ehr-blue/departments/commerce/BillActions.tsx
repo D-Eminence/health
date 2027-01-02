@@ -382,7 +382,7 @@ function ActionSheet({ bill, sheet, tills, hmos = [], onStale, onSettingsStale, 
   const words = sheet.kind === 'void-payment' && !moneyVoid ? WAIVER_WORDS
     // Not the patient's to pay: what comes off the cover goes back on the bill, not on the patient.
     : sheet.kind === 'cancel-cover' && otherPayer(bill) ? { ...SHEET_WORDS['cancel-cover'], effect: 'The amount goes back on what is owed on this bill.' }
-    : bill.referral?.open === false && sheet.kind === 'void-bill' ? { ...SHEET_WORDS['void-bill'], undo: `${SHEET_WORDS['void-bill'].undo} ${CLOSED_ONCE}` }
+    : bill.referral?.open === false && referredTest(bill) !== 'off' && sheet.kind === 'void-bill' ? { ...SHEET_WORDS['void-bill'], undo: `${SHEET_WORDS['void-bill'].undo} ${CLOSED_ONCE}` }
     : bill.referral?.open === false && sheet.kind === 'cancel-line' && labWork(sheet.line) ? { ...SHEET_WORDS['cancel-line'], undo: CLOSED_LINE }
       : SHEET_WORDS[sheet.kind]
   let subject: ReactNode = <p className="m-0 text-sm text-ink-2">{billName(bill)} · Bill {bill.number}</p>
@@ -433,7 +433,7 @@ const WAIVER_WORDS = { title: 'Cancel this waiver?', confirm: 'Cancel waiver',
   effect: 'The waiver stays on the bill as cancelled, with your name and the reason. What it waived goes back on what is owed.',
   undo: 'It can’t be undone: record the waiver again if it was right. The person who recorded it can’t cancel it.' }
 /** Of a bill whose referral has closed: what is cancelled here is lost for good. */
-const CLOSED_ONCE = 'Its referral has closed, so its test can’t be put on another bill.'
+const CLOSED_ONCE = 'The referral has closed, so the referred test can’t be put on another bill.'
 /** The bill doesn't say which of its lab tests is the referred one. */
 const CLOSED_LINE = 'If this is the referred test, it can’t be put on a bill again: its referral has closed.'
 const SHEET_WORDS: Readonly<Record<Sheet['kind'], { title: string; confirm: string; effect: string; undo: string }>> = {
