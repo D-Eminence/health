@@ -46,7 +46,7 @@ beforeEach(() => {
   vi.stubGlobal('innerHeight', SCREEN)
   vi.stubGlobal('innerWidth', 320)
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) { return place(this) })
-  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) { return this.matches('[data-scrolls]') ? 2000 : 0 })
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) { return this.matches('[data-scrolls],[data-cuts]') ? 2000 : 0 })
   vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(() => scrolled)
   Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: at })
   Object.defineProperty(document, 'scrollingElement', { configurable: true, value: document.documentElement })
@@ -111,6 +111,16 @@ describe('what has the keyboard isn\u2019t left under a held bar', () => {
     vi.stubGlobal('innerWidth', 100)
     const box = page(720); focus(box)
     expect(place(box).bottom).toBe(692)
+  })
+
+  // A part that only cuts off what sticks out is no scroller: the page has to move, or the box stays under the bar.
+  it('takes a part that only cuts off what sticks out for no scroller', () => {
+    const box = put(`
+      <section data-held style="position: sticky" data-top="0" data-height="100"><p>Patient One</p></section>
+      <div data-cuts style="overflow-y: hidden" data-top="60" data-height="760">${BOX}</div>
+      <div data-held style="position: fixed" data-top="700" data-height="100"><button type="button">Save</button></div>`, 720)
+    focus(box)
+    expect([place(box).bottom, scrolled]).toEqual([692, 78])
   })
 
   it('lets a region taller than the screen be', () => {

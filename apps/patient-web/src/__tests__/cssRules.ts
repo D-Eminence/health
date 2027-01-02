@@ -48,7 +48,7 @@ export function parse(css: string, context: string[] = []): Rule[] {
 export function appliesAt(context: string[], width: number): boolean {
   if (context.some(prelude => prelude.startsWith('@container') && /\(min-width:/.test(prelude))) return false
   return context.filter(prelude => prelude.startsWith('@media') || prelude.startsWith('@container')).every(prelude =>
-    [...prelude.matchAll(/\((max|min)-width:\s*(\d+)(px|em)\)/g)].every(([, bound, size, unit]) => {
+    [...prelude.matchAll(/\((max|min)-width:\s*(\d+(?:\.\d+)?)(px|em)\)/g)].every(([, bound, size, unit]) => {
       const px = Number(size) * (unit === 'em' ? 16 : 1)
       return bound === 'max' ? width <= px : width >= px
     }))
