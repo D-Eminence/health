@@ -5292,16 +5292,24 @@ text size in their browser saw no change at all. Pixels don't answer that settin
 Area 2 of the large finding from the walk, after area 1 (the shared parts, health#551). Same rule: a size in pixels ignores
 the browser's text setting, so the page never grows for the person who asked for bigger words.
 
-- **Written in rem now:** 223 text sizes in the patient's pages, the shell and the staff sign-in and registration screens,
-  and all 128 in the two stylesheets of those pages. Each is the size it is today at the usual setting.
+- **Written in rem now:** 226 text sizes in the patient's pages, the shell and the staff sign-in and registration screens,
+  all 127 in the two stylesheets of those pages, and the record chat's own 47. Each is the size it is today at the usual
+  setting.
 - **The line boxes and the room kept below go with them:** the two line heights in the patient stylesheet, the space the
   page keeps clear of the bottom menu and of the buttons held above it, and where the sticky bar sits on the menu. These
   all clear things whose height follows the text, so they follow it too.
 - **Paper keeps its pixels:** a printed page is measured in real millimetres and doesn't answer a browser setting.
 - **Nothing looks different at the usual text size:** every box inside `main` on seven pages is within one pixel of today's,
   32 of 600 differing by exactly 1 px from rounding.
-- **Measured at 100, 150 and 200 %** on eleven patient and staff pages: no line box smaller than its own letters, no text
-  over text, the same buttons with spilling words as today, and no page wider than the screen.
+- **Measured at 100, 150 and 200 %** on eleven patient and staff pages at 390 px: no line box smaller than its own
+  letters, no text over text, the same buttons with spilling words as today, and no page wider than the screen. The
+  sign-in, reset and sign-up screens were measured the same way at 320 and 390 px, in Chromium and in Safari 15.4.
+- **The bottom menu's names shrink into their own box instead of running into each other.** At a doubled text size on a
+  320 px phone "Records" is wider than its quarter of the menu; it is shortened with an ellipsis now, and the whole name
+  is still what a screen reader says.
+- **Two pixel floors stay on purpose:** a box an iPhone would zoom must not fall under 16 px, and the room kept below the
+  page must not fall under what the Support chat launcher needs, whose height is fixed. Both are written as `max(...)`.
+- **Paper keeps its pixels,** the allergies printed under the Health ID card included.
 - **Order: after health#551.** On its own, this branch crowds the bottom menu's four labels at 200 % on the staff pages,
   because the staff shell's line token is still in pixels until area 1 is in. With area 1 in, nothing is crowded.
 - **Left for later:** area 3, the staff departments' own pages (581 places).
