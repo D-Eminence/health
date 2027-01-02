@@ -1,8 +1,9 @@
 import { EhrButton, EhrCard } from '@hid/ui/ehr'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Badge } from '../../../kasuwa/ui'
 import { staffApi, type ClinicalRecord, type DiagnosisUpdate } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
+import { useFocusAfterChange } from '../triage/records'
 import type { Chart } from '../parts/chart'
 import { SubHeading } from '../parts/Detail'
 import { formatWhen, statusWords } from '../parts/format'
@@ -64,17 +65,25 @@ export function DiagnosesCard({ chart, encounterId, list, canWrite, onSaved, onR
   encounterId: string
   list: RecordList<ClinicalRecord>
   canWrite: boolean
+  /** Clears what the page says of an earlier change; what is saved here is said in the card. */
   onSaved: (message: string) => void
   /** The list's read after a change failed (`first`: its first page): the page says the change was saved. */
   onReloadFailed: (failure: string, first: boolean) => void
 }) {
   const [changing, setChanging] = useState<string | null>(null)
   const [added, setAdded] = useState(0)
+  // What was saved, said in the card: the page's own line is screens above it.
+  const [said, setSaid] = useState('')
+  const titleId = useId()
+  const focusTitle = useFocusAfterChange(titleId)
   const attempt = useRef<{ signature: string; key: string } | null>(null)
   const { facilityId, patientId } = chart
 
+  const begin = () => { setSaid(''); onSaved('') }
   const afterChange = async (message: string, first: boolean) => {
-    onSaved(message)
+    setSaid(message)
+    // The form is gone, or drawn anew.
+    focusTitle()
     const failure = await list.reload(first)
     if (failure !== null) onReloadFailed(failure, first)
   }
@@ -89,7 +98,7 @@ export function DiagnosesCard({ chart, encounterId, list, canWrite, onSaved, onR
     }
     const signature = JSON.stringify(body)
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: crypto.randomUUID() }
-    onSaved('')
+    begin()
     try {
       await chart.verify()
       await staffApi.createRecord(facilityId, patientId, encounterId, 'diagnoses', body, attempt.current.key)
@@ -122,7 +131,7 @@ export function DiagnosesCard({ chart, encounterId, list, canWrite, onSaved, onR
     const submit = async (values: FormValues): Promise<SubmitOutcome> => {
       const expectedRowVersion = rowVersion(record.rowVersion)
       if (expectedRowVersion === null) return { formError: 'Reload the diagnosis before changing it.' }
-      onSaved('')
+      begin()
       try {
         await chart.verify()
         await staffApi.updateDiagnosis(facilityId, patientId, encounterId, record.id, { expectedRowVersion, changeReason: text(values.reason), ...changes(values) })
@@ -139,8 +148,9 @@ export function DiagnosesCard({ chart, encounterId, list, canWrite, onSaved, onR
   }
 
   return (
-    <EhrCard title="Diagnoses">
+    <EhrCard title={<span id={titleId} className="hid-ehr-clinical-consult-focus" tabIndex={-1}>Diagnoses</span>}>
       {list.error ? <ErrorBox>{list.error}</ErrorBox> : null}
+      <div className="hid-ehr-clinical-status" role="status">{said}</div>
       <ListPaging list={list} />
       {list.items === null ? (list.loading ? <Loading label="Loading records…" /> : null) : list.items.length === 0 ? (
         <p>No diagnoses for this consultation.</p>

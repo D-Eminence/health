@@ -1,7 +1,7 @@
 import { EhrButton, EhrField, EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Encounter, VitalMeasurement, VitalMeasurements } from '../../../staff/api'
-import { Flag } from '../../../kasuwa/parts'
+import { Flag, type FlagLevel } from '../../../kasuwa/parts'
 import { typedVital, vitalProblem } from '../../../vitalNumber'
 import { ErrorBox } from '../parts/Notices'
 import type { FieldErrors, SubmitOutcome } from '../parts/RecordForm'
@@ -66,6 +66,9 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
   const [errors, setErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState<ReactNode>(null)
   const [busy, setBusy] = useState(false)
+  /** The mark of the box just left, said then and not at each digit, and not again when the box is only passed. */
+  const [marked, setMarked] = useState<{ readonly label: string; readonly flag: FlagLevel } | null>(null)
+  const typed = useRef(false)
   const sending = useRef(false)
   const controls = useRef(new Map<string, HTMLElement>())
   const order = ['visit', ...VITAL_FIELDS.map(field => field.name), 'reason']
@@ -141,6 +144,8 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
   }
 
   const change = (name: VitalMeasurement, value: string) => {
+    setMarked(null)
+    typed.current = true
     setValues(values => ({ ...values, [name]: value }))
     clear(name, VALUES, ...(name === 'systolicMmhg' || name === 'diastolicMmhg' ? ['systolicMmhg', 'diastolicMmhg'] : []))
   }
@@ -171,6 +176,7 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
           {VITAL_FIELDS.map(field => {
             // Flagged as typed against the range for the age (ranges.ts): a prompt to look again, not a diagnosis.
             const flag = vitalFlag(field.name, typedVital(values[field.name] ?? ''), age)
+            const flagId = `${id}-${field.name}-mark`
             return (
             <EhrField key={field.name} label={fieldLabel(field)} error={errors[field.name]}>
               <span className="hid-ehr-clinical-triage-input">
@@ -180,14 +186,19 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
                 inputMode="decimal"
                 autoComplete="off"
                 value={values[field.name] ?? ''}
-                aria-describedby={errors[VALUES] ? groupErrorId : undefined}
+                aria-describedby={[errors[VALUES] ? groupErrorId : '', flag ? flagId : ''].filter(Boolean).join(' ') || undefined}
                 onChange={event => change(field.name, event.target.value)}
+                onBlur={() => {
+                  if (typed.current) setMarked(flag ? { label: fieldLabel(field), flag } : null)
+                  typed.current = false
+                }}
               />
-              {flag ? <Flag level={flag} /> : null}
+              {flag ? <span id={flagId} className="contents"><Flag level={flag} /></span> : null}
               </span>
             </EhrField>
             )
           })}
+          <p role="status" className="hid-ehr-sr-only">{marked ? <>{marked.label}: <Flag level={marked.flag} /></> : null}</p>
           {errors[VALUES] ? <p id={groupErrorId} className="hid-ehr-clinical-field-error hid-ehr-clinical-triage-group-error">{errors[VALUES]}</p> : null}
           {bmi ? <p className="hid-ehr-clinical-note hid-ehr-clinical-form-full">BMI {bmi} kg/m² · worked out from weight and height, not saved</p> : null}
         </div>

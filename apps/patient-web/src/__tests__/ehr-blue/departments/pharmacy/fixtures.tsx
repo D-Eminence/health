@@ -92,9 +92,13 @@ export function expectNoFullPatientIds() {
   }
 }
 
-/** A prescription's card in the list, found by its medicine (the card's one button is named by it). */
+/** A card's button, by its medicine: its name is what is read on the card, "To dispense Amoxicillin 500 mg · Capsule …". */
+export const cardOf = (medicine: string) => (name: string, button: Element) => /^pharmacy-.*-name$/.test(button.id)
+  && medicine.toLowerCase().split(' ').every(word => name.toLowerCase().includes(word))
+
+/** A prescription's card in the list, found by its medicine. */
 export function row(name: string): HTMLElement {
-  const card = screen.getByRole('button', { name }).closest('li')
+  const card = screen.getByRole('button', { name: cardOf(name) }).closest('li')
   if (!card) throw new Error(`No card for ${name}`)
   return card
 }

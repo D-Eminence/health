@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { dropOfferedHealthId } from '../../../ehr-blue/clinical/consent/access'
@@ -75,6 +75,18 @@ describe('Check in from Search by name', () => {
     expect(await within(list).findByText('Testa Queueperson is checked in and waiting. See the Waiting list.')).toBeTruthy()
     expect(queue.checkIn).toHaveBeenCalledWith(FACILITY_ID, { matchRef: MATCH_REF })
     expect(nameSearch().textContent).not.toMatch(/psr_|unverified/i)
+  })
+
+  it('goes on to what the check-in did, which stands where its button was (walk, 32)', async () => {
+    queue.checkIn.mockResolvedValue({ outcome: 'checked_in', entry: { fullName: 'Testa Queueperson' } })
+    search()
+    const list = await screen.findByRole('list', { name: 'Patients found' })
+    const button = within(list).getByRole('button', { name: 'Check in Testa Queueperson' })
+    act(() => button.focus())
+    fireEvent.click(button)
+    const said = await within(list).findByText('Testa Queueperson is checked in and waiting. See the Waiting list.')
+    expect(button.isConnected).toBe(false)
+    expect(document.activeElement).toBe(said)
   })
 
   it('says a refused check-in in the waiting list’s words', async () => {

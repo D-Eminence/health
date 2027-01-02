@@ -6,7 +6,7 @@ import { useNotPrinted } from '../../../../print/notPrinted'
 import type { PdfLost } from '../../../../print/printPaper'
 import { staffApi, type LabOrderReleasedResults, type LabResultRevision } from '../../../../staff/api'
 import { BEING_CORRECTED, LAB_CORRECTING, NOT_PRINTED, correctionOf, revisionValue, sameScientistCheck, skipsVersions } from '../../../../staff/labRevisions'
-import { NEVER_RELEASED, VERSION_WITHDRAWN, WITHDRAWN, criticalWithdrawn, isWithdrawn, neverReleased, withdrawnByLab, withdrawnVersion } from '../../../../staff/labWithdrawal'
+import { NEVER_RELEASED, VERSION_WITHDRAWN, WITHDRAWN, criticalWithdrawn, isCritical, isWithdrawn, neverReleased, withdrawnByLab, withdrawnVersion } from '../../../../staff/labWithdrawal'
 import { labPaperLines, type LabPaperLine } from '../../parts/clinicalPrint'
 import { codeText, MoreDetails } from '../../parts/MoreDetails'
 import { Banner, ErrorBox } from '../../parts/Notices'
@@ -19,7 +19,7 @@ function dateText(value: string | null | undefined) {
 
 /**
  * Today's RevisionList (staff/labRevisions.tsx) in the design's list style, line for line: the value and Lab's flag
- * in its words ("· critical candidate", "· high"), entry and release in classic's dates, the reference range and
+ * in plain words ("· Possibly critical", "· high"), entry and release in classic's dates, the reference range and
  * correction reason, and the self-check (owner decision 33.3): "Checked by the same scientist who entered it", with the
  * scientist's reason where Lab sends one. Of a version that was withdrawn, only that and its times, never its value.
  */
@@ -44,7 +44,7 @@ function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
               <strong>Version {revision.version}</strong>
               <EhrBadge tone={revision.releaseStatus === 'released' ? 'positive' : 'caution'}>{revision.releaseStatus.replaceAll('_', ' ')}</EhrBadge>
             </div>
-            <p className={revision.resultType === 'text' ? 'whitespace-pre-line' : undefined}>{revisionValue(revision)} · {revision.abnormalFlag.replaceAll('_', ' ')}</p>
+            <p className={revision.resultType === 'text' ? 'whitespace-pre-line' : undefined}>{revisionValue(revision)} · {isCritical(revision) ? POSSIBLY_CRITICAL : revision.abnormalFlag.replaceAll('_', ' ')}</p>
             <p>Entered {dateText(revision.enteredAt)} · {revision.verificationStatus.replaceAll('_', ' ')}</p>
             {revision.releasedAt ? <p>Released {dateText(revision.releasedAt)}</p> : null}
             {revision.referenceRange ? <p>Reference range: {revision.referenceRange}</p> : null}
@@ -55,6 +55,19 @@ function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
       })}
     </ul>
   )
+}
+
+/** Lab's critical_candidate, as the laboratory's pages and the printed result say it. */
+const POSSIBLY_CRITICAL = 'Possibly critical'
+
+/** What came, in a line: how many results stand, how many of them are possibly critical as last released, and how many were withdrawn. */
+function cameText(released: LabOrderReleasedResults): string {
+  const stand = released.results.filter(result => !isWithdrawn(result))
+  const critical = stand.filter(({ revisions }) => isCritical(revisions.filter(revision => revision.releaseStatus === 'released' && !withdrawnVersion(revision)).at(-1))).length
+  const withdrawn = released.results.length - stand.length
+  if (stand.length === 0) return `${nameOf(released)}: ${WITHDRAWN}.`
+  return [`${stand.length === 1 ? '1 released result' : `${stand.length} released results`} for ${nameOf(released)}.`,
+    critical ? `${POSSIBLY_CRITICAL}${stand.length > 1 ? `: ${critical}` : ''}.` : '', withdrawn ? `${WITHDRAWN}: ${withdrawn}.` : ''].filter(Boolean).join(' ')
 }
 
 /** A result paper's print, started in the press that asked for it: printed once the paper is ready, or dropped. */
@@ -191,13 +204,16 @@ export function ReleasedResults({ facilityId, requestId, revision, withdrew = fa
         ) : null}
       </p>
       <div role="status">{loading ? <p>Loading released results…</p> : checking ? <p>Reading the results again before printing…</p> : null}</div>
+      {/* A line of its own, always there, so that a print's own words don't have it said again. */}
+      <p role="status" className="hid-ehr-sr-only">{released && !loading && released.results.length > 0 ? cameText(released) : ''}</p>
       {released && canPrint(released) ? notPrinted : null}
       {error ? <ErrorBox>{error}</ErrorBox> : null}
       {released && withdrew && neverReleased(released.results) ? (
         <Banner title={NEVER_RELEASED}>
           {released.results.length > 0 ? released.results.length === 1 ? 'The result below stands.' : 'The results below stand.' : null}
         </Banner>
-      ) : released?.results.length === 0 ? <p>No result released yet.</p> : null}
+      ) : null}
+      <div role="status">{released?.results.length === 0 && !(withdrew && neverReleased(released.results)) ? <p>No result released yet.</p> : null}</div>
       {released && released.results.length > 0 ? (
         <>
           {/* The test by name; a test released with no name shows its code (it is all there is). */}

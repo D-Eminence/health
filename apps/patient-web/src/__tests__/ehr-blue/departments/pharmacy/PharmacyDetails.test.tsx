@@ -7,7 +7,7 @@ import { durationText, labelText, matchesItem, prescribedQuantity, queueOrder } 
 import { recordFacts } from '../../../../ehr-blue/departments/pharmacy/PharmacyRecord'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import {
-  accepted, AMOXICILLIN, confirmPatient, CREATE, dispensed, facts, fillDispensing, PATIENT, pickCard, PRESCRIPTIONS, pressDispense, READ,
+  accepted, AMOXICILLIN, cardOf, confirmPatient, CREATE, dispensed, facts, fillDispensing, PATIENT, pickCard, PRESCRIPTIONS, pressDispense, READ,
   row, showTab, tick, Where,
 } from './fixtures'
 
@@ -63,22 +63,22 @@ async function renderQueue(items: PharmacyWorkItem[]) {
 async function openRecord(items: PharmacyWorkItem[], name: string) {
   await renderQueue(items)
   showTab('All')
-  fireEvent.click(await screen.findByRole('button', { name }))
+  fireEvent.click(await screen.findByRole('button', { name: cardOf(name) }))
   await screen.findByRole('heading', { name: 'Pick and hand over' })
 }
 
 const cardNames = () => within(screen.getByRole('list', { name: 'Prescriptions' })).getAllByRole('listitem')
-  .map(card => within(card).getAllByRole('button')[0]!.getAttribute('aria-label'))
+  .map(card => within(card).getAllByRole('button')[0]!.textContent)
 
 describe('with today\'s backend (none of the new fields)', () => {
   it('keeps first come, first served, marks no priority, and starts the dispensing form as before', async () => {
     const later = item('w-later', 'Paracetamol 500 mg tablet', '2026-10-08T10:00:00.000Z')
     await renderQueue([later, accepted])
-    expect(cardNames()).toEqual([AMOXICILLIN, 'Paracetamol 500 mg tablet'])
+    expect(cardNames()).toEqual([expect.stringContaining('Amoxicillin capsule 500 mg · Capsule'), expect.stringContaining('Paracetamol tablet 500 mg · Tablet')])
     for (const card of within(screen.getByRole('list', { name: 'Prescriptions' })).getAllByRole('listitem')) {
       expect(card.textContent).not.toMatch(/Urgent|Stat|ASAP|Routine| for \d/)
     }
-    fireEvent.click(screen.getByRole('button', { name: AMOXICILLIN }))
+    fireEvent.click(screen.getByRole('button', { name: cardOf(AMOXICILLIN) }))
     await screen.findByRole('heading', { name: 'Pick and hand over' })
     expect(Object.keys(facts())).toEqual(['Medicine', 'Dose', 'How often', 'Route', 'Instructions', 'Dispensed', 'Accepted'])
     const form = screen.getByRole('form', { name: 'Dispense' })
@@ -99,7 +99,7 @@ describe('priority', () => {
       item('w-stat', 'Stat medicine', '2026-10-08T10:00:00.000Z', { priority: 'stat' }),
     ])
     // Routine and unset keep first come, first served after the urgent ones.
-    expect(cardNames()).toEqual(['Stat medicine', 'Asap medicine', 'Urgent medicine', 'Routine medicine', 'Unset medicine'])
+    expect(cardNames()).toEqual(['Stat medicine', 'Asap medicine', 'Urgent medicine', 'Routine medicine', 'Unset medicine'].map(name => expect.stringContaining(name)))
     expect(within(row('Stat medicine')).getByText('Stat')).toBeTruthy()
     expect(within(row('Asap medicine')).getByText('ASAP')).toBeTruthy()
     expect(within(row('Urgent medicine')).getByText('Urgent')).toBeTruthy()
@@ -126,7 +126,7 @@ describe('priority', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to prescriptions' }))
     const search = await screen.findByRole('searchbox', { name: 'Search Pharmacy' })
     fireEvent.change(search, { target: { value: 'urgent' } })
-    expect(cardNames()).toEqual(['Urgent medicine'])
+    expect(cardNames()).toEqual([expect.stringContaining('Urgent medicine')])
   })
 })
 
@@ -208,7 +208,7 @@ describe('the patient on this facility\'s own work', () => {
     await renderQueue([{ ...accepted, patient: PATIENT }])
     expect(within(row(AMOXICILLIN)).getByText('Patient One')).toBeTruthy()
     expect(within(row(AMOXICILLIN)).getByText('Born 1 Jan 1990')).toBeTruthy()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: AMOXICILLIN })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: cardOf(AMOXICILLIN) })) })
     await screen.findByRole('heading', { name: 'Pick and hand over' })
     expect(screen.getAllByText('Health ID ending AAA2').length).toBeGreaterThan(0)
     expect(within(pickCard()).getByText('Check that the person is Patient One, or is collecting for them, before you hand anything over.')).toBeTruthy()

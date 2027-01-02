@@ -314,6 +314,67 @@ describe('Ordered by me', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
   })
 
+  it('goes on to the first order “Load more” added, and says how many are shown in a line that was there (walk, 43)', async () => {
+    orders.list.mockResolvedValueOnce(page([order()], { nextCursor: 'cursorAAAAAAAAAAAAAA1' }))
+    open()
+    const lines = screen.getAllByRole('status')
+    await screen.findByRole('listitem', { name: 'Full blood count' })
+    const said = lines.find(line => line.textContent === '1 order shown.')!
+    expect(said).toBeDefined()
+    orders.list.mockResolvedValueOnce(page([prescription()]))
+    const more = screen.getByRole('button', { name: 'Load more' })
+    act(() => more.focus())
+    fireEvent.click(more)
+    const added = await screen.findByRole('heading', { name: 'Amoxicillin 500 mg capsule' })
+    expect(document.activeElement).toBe(added)
+    expect(said.textContent).toBe('1 more, 2 shown.')
+    // A tab starts again from the top.
+    orders.list.mockResolvedValueOnce(page([prescription()]))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Show' })).getByRole('button', { name: 'Prescriptions' }))
+    // Nothing of the list before it is said as the new one's.
+    expect(said.textContent).toBe('')
+    await waitFor(() => expect(said.textContent).toBe('1 order shown.'))
+    orders.list.mockResolvedValueOnce(page([]))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Open only' }))
+    expect(lines).toContain((await screen.findByText('No open orders')).closest('[role="status"]'))
+    expect(said.textContent).toBe('')
+    plainWords()
+  })
+
+  it('leaves somebody in the box they went on to while “Load more” is read (walk, 43)', async () => {
+    orders.list.mockResolvedValueOnce(page([order()], { nextCursor: 'cursorAAAAAAAAAAAAAA1' }))
+    open()
+    const more = await screen.findByRole('button', { name: 'Load more' })
+    let answer: (added: unknown) => void = () => {}
+    orders.list.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    act(() => more.focus())
+    fireEvent.click(more)
+    fireEvent.click(screen.getByRole('button', { name: 'Look further back' }))
+    const from = screen.getByLabelText('Show orders from')
+    expect(document.activeElement).toBe(from)
+    await act(async () => answer(page([prescription()])))
+    expect(screen.getByRole('heading', { name: 'Amoxicillin 500 mg capsule' })).toBeTruthy()
+    expect(document.activeElement).toBe(from)
+  })
+
+  it('gives the focus back to “Look further back” when its form goes (walk, 43)', async () => {
+    open()
+    await screen.findByRole('listitem', { name: 'Full blood count' })
+    const opener = screen.getByRole('button', { name: 'Look further back' })
+    fireEvent.click(opener)
+    const cancel = screen.getByRole('button', { name: 'Cancel' })
+    act(() => cancel.focus())
+    fireEvent.click(cancel)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Look further back' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Look further back' }))
+    fireEvent.change(screen.getByLabelText('Show orders from'), { target: { value: earliestSince(lagosToday()) } })
+    const show = screen.getByRole('button', { name: 'Show orders' })
+    act(() => show.focus())
+    fireEvent.click(show)
+    await waitFor(() => expect(orders.list).toHaveBeenCalledTimes(2))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Look further back' }))
+  })
+
   it('starts again from the top when the list changed under its cursor, and says so', async () => {
     orders.list.mockResolvedValueOnce(page([order()], { nextCursor: 'cursorAAAAAAAAAAAAAA1' }))
     open()

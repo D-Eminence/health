@@ -5,7 +5,7 @@ import { drugOf } from '../../../../ehr-blue/departments/pharmacy/drugForm'
 import { Pharmacy } from '../../../../ehr-blue/departments/pharmacy/Pharmacy'
 import { waitingText } from '../../../../ehr-blue/departments/pharmacy/PharmacyQueue'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { accepted, AMOXICILLIN, dispensed, PRESCRIPTIONS, READ, reversed, row, Where } from './fixtures'
+import { accepted, AMOXICILLIN, cardOf, dispensed, PRESCRIPTIONS, READ, reversed, row, Where } from './fixtures'
 
 /**
  * Pharmacy launch readiness: what the pharmacist picks from is never misread, and the queue says only what it knows, in
@@ -58,7 +58,7 @@ function renderPage() {
 
 async function renderList() {
   renderPage()
-  await screen.findByRole('button', { name: AMOXICILLIN })
+  await screen.findByRole('button', { name: cardOf(AMOXICILLIN) })
 }
 
 /** The queue's tabs as they read, each label with its count when it has one. */

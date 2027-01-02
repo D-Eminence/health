@@ -30,6 +30,16 @@ beforeEach(() => {
   session.facility = fakeFacility(['pharmacy.stock.read'], { id: DEMO_PHARMACY_ID, name: 'Demo Pharmacy', roles: ['pharmacist'] })
 })
 
+describe('what a search found', () => {
+  it('is said, with how many items, once the typing stops', async () => {
+    commerceApi.stock = async (...args: never[]) => ({ ok: true, data: { items: (args[1] as unknown as { q?: string }).q ? [AMOXICILLIN] : [AMOXICILLIN, { ...AMOXICILLIN, catalogueItemId: 'cat-para', name: 'Paracetamol' }], nextPage: null } })
+    renderDept(<StockPage />, { route: '/provider/pharmacy/stock' })
+    await screen.findByText('Paracetamol')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'amox' } })
+    expect(await screen.findByText('1 item', { selector: '[role=status]' })).toBeTruthy()
+  })
+})
+
 describe('an item’s movements', () => {
   it('names each kind in words, and never shows a kind or reason code it has no word for', async () => {
     commerceApi.stock = async () => ({ ok: true, data: { items: [AMOXICILLIN], nextPage: null } })

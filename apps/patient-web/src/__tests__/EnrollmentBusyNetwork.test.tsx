@@ -84,6 +84,25 @@ describe('the NIN route on a busy network', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('still offers it while the NIN is put right', async () => {
+    api.enrollmentStart.mockRejectedValue(limited('day'))
+    await typeNin()
+    api.enrollmentAvailability.mockResolvedValue({ open: true, signup: true })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continue' })) })
+    await screen.findByRole('button', { name: 'Sign up without a NIN' })
+    const nin = screen.getByLabelText('National Identification Number (NIN)')
+    fireEvent.click(screen.getByRole('button', { name: 'Complete check' }))
+    fireEvent.change(nin, { target: { value: '1234567890' } })
+    await act(async () => { fireEvent.submit(nin.closest('form')!) })
+    expect(screen.getByText('Enter the 11 digits of your NIN.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sign up without a NIN' })).toBeTruthy()
+    fireEvent.change(nin, { target: { value: '12345678901' } })
+    expect(screen.queryByText('Enter the 11 digits of your NIN.')).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign up without a NIN' })) })
+    expect(await screen.findByRole('heading', { name: 'Your details' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Sign up without a NIN' })).toBeNull()
+  })
+
   it('says the same when a code is asked for on a busy network', async () => {
     api.enrollmentStart.mockResolvedValue({ stage: 'contact' })
     api.enrollmentContact.mockRejectedValue(limited())

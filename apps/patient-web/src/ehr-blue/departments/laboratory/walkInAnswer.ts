@@ -33,6 +33,7 @@ export const WALK_IN_WORDS: Readonly<Record<string, string>> = {
   RESULT_WITHDRAWN: 'This result was taken back.',
   SWAP_OPEN: 'It may be someone else’s sample. Warn them without the value.',
   VALUE_NOT_BY_PHONE: 'This result isn’t told by phone.',
+  VALUE_NOT_FOR_THEM: 'Don’t say this result to them.',
   READ_BACK_NEEDED: 'Say the result and ask them to read it back.',
   TIME_NOT_ALLOWED: 'This time can’t be right. Check it, and the date and time of this device.',
 }

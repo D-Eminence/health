@@ -94,6 +94,12 @@ export async function press(button: HTMLElement) {
   await act(async () => { fireEvent.click(button) })
 }
 
+/** Presses a button as the keyboard does, or a finger: what the browser says of its focus (`:focus-visible`) differs. */
+export async function pressWith(how: 'keys' | 'finger', button: HTMLElement) {
+  button.matches = (selector: string) => selector === ':focus-visible' ? how === 'keys' : Element.prototype.matches.call(button, selector)
+  await press(button)
+}
+
 /**
  * Presses the button named `name` the moment it is on the page: after the render
  * that shows it commits and before React runs that render's effects, as a fast

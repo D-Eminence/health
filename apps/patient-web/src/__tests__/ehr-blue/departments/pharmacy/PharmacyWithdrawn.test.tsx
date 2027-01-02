@@ -5,7 +5,7 @@ import { Pharmacy } from '../../../../ehr-blue/departments/pharmacy/Pharmacy'
 import { PharmacyRecord } from '../../../../ehr-blue/departments/pharmacy/PharmacyRecord'
 import { inTab, queueOrder, statusOf, withdrawnReasonOf } from '../../../../ehr-blue/departments/pharmacy/pharmacyText'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { accepted, ALL, AMOXICILLIN, dispensed, METFORMIN, PRESCRIPTIONS, recordStatus, row, showTab, Where } from './fixtures'
+import { accepted, ALL, AMOXICILLIN, cardOf, dispensed, METFORMIN, PRESCRIPTIONS, recordStatus, row, showTab, Where } from './fixtures'
 
 /**
  * This hospital's own pharmacy item withdrawn by the prescribing team before it was dispensed (hid-system 0133, D8 and
@@ -71,7 +71,7 @@ describe('the card', () => {
     renderDept(<><Pharmacy /><Where /></>, { route: PRESCRIPTIONS })
     await screen.findByRole('navigation', { name: 'Show prescriptions' })
     showTab('All')
-    const card = (await screen.findByRole('button', { name: AMOXICILLIN })).closest('li') as HTMLElement
+    const card = (await screen.findByRole('button', { name: cardOf(AMOXICILLIN) })).closest('li') as HTMLElement
     expect(within(card).getByText('Not dispensable')).toBeTruthy()
     expect(within(card).queryByText('Withdrawn')).toBeNull()
     expect(within(card).getAllByText('Changed or stopped by the prescribing team')).toHaveLength(1)
@@ -84,7 +84,7 @@ describe('the card', () => {
     renderDept(<><Pharmacy /><Where /></>, { route: PRESCRIPTIONS })
     await screen.findByRole('navigation', { name: 'Show prescriptions' })
     showTab('All')
-    const card = (await screen.findByRole('button', { name: AMOXICILLIN })).closest('li') as HTMLElement
+    const card = (await screen.findByRole('button', { name: cardOf(AMOXICILLIN) })).closest('li') as HTMLElement
     expect(within(card).getByText('Not dispensable')).toBeTruthy()
     expect(within(card).getByText('Withdrawn by the prescribing team')).toBeTruthy()
     expect(document.body.textContent).not.toContain('something_new')
