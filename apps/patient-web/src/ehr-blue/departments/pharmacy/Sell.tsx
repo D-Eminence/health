@@ -318,7 +318,7 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
           <CustomerPart customer={customer} open={customerOpen} hidError={hidError} detailsError={detailsError}
             onOpen={next => { setCustomerOpen(next); setHidError(''); setDetailsError(null); focus(next === 'hid' ? 'sell-hid' : next === 'details' ? 'sell-name' : 'sell-customer-add') }}
             onChange={next => { setCustomer(next); setHidError(''); setDetailsError(null) }} />
-          <div className="flex items-baseline justify-between gap-3 border-t border-line px-5 py-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-line px-5 py-4">
             <span className="text-[0.9375rem] text-ink-2">Total</span>
             <span className="text-[1.75rem] font-semibold leading-none text-ink tabular" aria-live="polite">{naira(total)}</span>
           </div>

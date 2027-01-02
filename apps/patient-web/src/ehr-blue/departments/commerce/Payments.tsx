@@ -274,7 +274,7 @@ function BillCard({ facilityId, bill, onPay, onView }: {
           </div>
           <Badge size="sm" tone="neutral" className="max-w-full">{SOURCE_LABEL[bill.source] ?? 'Bill'}</Badge>
         </div>
-        <p className="m-0 line-clamp-2 text-[0.8125rem] text-ink-2">{what || 'No items'}</p>
+        <p className="m-0 line-clamp-2 text-[0.8125rem] text-ink-2 [overflow-wrap:anywhere]">{what || 'No items'}</p>
         {(bill.hmoCoveredKobo ?? 0) > 0 ? <p className="m-0 text-[0.8125rem] text-ink-2"><ShieldCheck className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
           HMO to pay <span className="font-medium text-ink tabular">{naira(bill.hmoCoveredKobo!)}</span></p> : null}
         {(bill.waivedKobo ?? 0) > 0 ? <p className="m-0 text-[0.8125rem] text-ink-2"><BadgeCheck className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
@@ -286,7 +286,7 @@ function BillCard({ facilityId, bill, onPay, onView }: {
         <div className="mt-auto flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="m-0 text-caption text-ink-3">{amountWord(bill)}</p>
-            <p className="m-0 text-[1.375rem] leading-8 font-semibold tracking-[-0.01em] text-ink tabular">{naira(amountShown(bill))}</p>
+            <p className="m-0 text-[1.375rem] leading-8 font-semibold tracking-[-0.01em] break-words text-ink tabular">{naira(amountShown(bill))}</p>
           </div>
           {refunded ? <Badge size="sm" tone="neutral" icon={Undo2}>Refunded</Badge>
             : waiting > 0 ? <Badge size="sm" tone="info" icon={Hourglass}>{WAITING_FOR_CHECK}</Badge>

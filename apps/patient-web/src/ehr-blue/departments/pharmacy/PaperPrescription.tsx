@@ -142,7 +142,7 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
       {linesError ? <p role="alert" className="m-0 text-[0.875rem] font-medium text-danger-ink">{linesError}</p> : null}
       {lines.length > 0 ? <div className="flex items-baseline justify-between gap-3 border-t border-line pt-3">
         <span className="text-[0.9375rem] text-ink-2">Total</span>
-        <span className="text-[1.5rem] font-semibold text-ink tabular" aria-live="polite">{naira(total)}</span>
+        <span className="text-[1.5rem] leading-tight font-semibold text-ink tabular" aria-live="polite">{naira(total)}</span>
       </div> : null}
     </Step>
 

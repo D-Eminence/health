@@ -250,7 +250,7 @@
   .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg [data-col='updated'] { grid-area: updated; color: var(--ehr-faint); font-size: 0.75rem; }
   .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg [data-col='updated'][data-label]:not(:first-child):not(:empty)::before { content: 'Updated '; display: inline; color: inherit; font-size: inherit; font-weight: 400; }
   .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg [data-col='open'] { grid-area: open; margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--ehr-line); }
-  .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg .hid-ehr-clinical-row-actions { display: flex; justify-content: space-between; gap: 8px; }
+  .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg .hid-ehr-clinical-row-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
   .hid-ehr .hid-ehr-clinical-list-table.hid-ehr-table-stack-lg .hid-ehr-clinical-row-actions > * { display: inline-flex; min-height: 44px; align-items: center; }
 }
 

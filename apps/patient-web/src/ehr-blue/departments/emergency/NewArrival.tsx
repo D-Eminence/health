@@ -333,7 +333,7 @@ function Wristband({ made }: { readonly made: UnknownPatientMade }) {
           <PrintHeader facility={facility?.name} stacked />
           <p className="m-0 text-[1.125rem] font-semibold">Unknown patient {made.label}</p>
           <p className="m-0 text-[0.875rem]">Health ID</p>
-          <p className="m-0 text-[1.625rem] font-semibold tracking-[.06em]">{made.hid}</p>
+          <p className="m-0 text-[1.625rem] leading-tight font-semibold tracking-[.06em]">{made.hid}</p>
         </div>
       </section>
     </DeptSection>

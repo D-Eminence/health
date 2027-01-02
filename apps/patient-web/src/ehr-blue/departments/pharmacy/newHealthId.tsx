@@ -1207,7 +1207,7 @@ export function MadeHealthIdPanel({ idBase, made }: { readonly idBase: string; r
         <PrintHeader facility={facility?.name} stacked />
         <p className="m-0 text-[0.875rem]">{madeFor}</p>
         <p className="m-0 text-[1.125rem] font-semibold">{made.name}</p>
-        <p className="m-0 text-[1.625rem] font-semibold tracking-[.06em]">{made.hid}</p>
+        <p className="m-0 text-[1.625rem] leading-tight font-semibold tracking-[.06em]">{made.hid}</p>
         {made.email || unsent.slip ? <p className="m-0 text-[0.8125rem]">{made.email
           ? `To sign in: open the email sent to ${made.email}, set a password, then sign in to Health ID with that email.` : unsent.slip}</p> : null}
         <p className="m-0 text-[0.8125rem]">Show this Health ID at any facility so they can see your records.</p>

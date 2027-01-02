@@ -5321,8 +5321,12 @@ the browser's text setting, so the page never grows for the person who asked for
 
 Area 3 of the large finding from the walk, after the shared parts (health#551, live) and the patient's pages (health#552).
 
-- **Written in rem now:** 602 text sizes in the staff departments' pages and 183 in their eleven stylesheets, each the size
-  it is today at the usual setting. Line boxes written in pixels go with them, so the lines never crowd.
+- **Written in rem now:** 598 of the 602 text sizes in the staff departments' pages, and all 183 in their eleven
+  stylesheets, each the size it is today at the usual setting. Line boxes written in pixels go with them, so the lines
+  never crowd, and seven places whose words are larger than the shell's inherited line box were given their own.
+- **Four pages mended where larger words broke them at a doubled setting on a narrow phone:** Outreach's section
+  switcher (two names printed over each other, and the page wider than the screen), the Emergency list's "Open" (pushed
+  off the screen), the basket's total on Sell (cut), and a long drug name and amount on Payments.
 - **Left alone:** the six files that are Ola's until their page is live, two of which hold four sizes between them; the
   admin pages, which are not mine; and the papers, which are measured in millimetres and answer no browser setting.
 - **Order:** after health#552.

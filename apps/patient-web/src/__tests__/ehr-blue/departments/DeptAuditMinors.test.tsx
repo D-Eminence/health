@@ -19,8 +19,10 @@ const at = (selector: string, property: string, width = 1280) => valueAt(css, se
  * grow with that setting; the design's reference is in pixels, which is what these read.
  */
 const drawn = (value: string | undefined) => {
-  const rem = value === undefined ? null : /^(-?\d*\.?\d+)rem$/.exec(value.trim())
-  return rem ? `${Math.round(Number(rem[1]) * 16 * 1000) / 1000}px` : value
+  if (value === undefined) return undefined
+  const rem = /^(-?\d*\.?\d+)rem$/.exec(value.trim())
+  // A size still written in pixels is the fault this guards against, so it says so instead of passing.
+  return rem ? `${Math.round(Number(rem[1]) * 16 * 1000) / 1000}px` : `not in rem: ${value}`
 }
 
 describe('the department pages\' audit minors', () => {

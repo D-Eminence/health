@@ -169,7 +169,7 @@ function StockCard({ line, onOpen }: { readonly line: StockLine; readonly onOpen
         <span className="text-[1.0625rem] font-semibold leading-tight text-ink break-words">{line.name}</span>
         {line.strength ? <span className="text-[0.875rem] text-ink-2">{line.strength}</span> : null}
         <span className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
-          <span className="text-[1.5rem] font-semibold text-ink tabular">{line.onHand}</span>
+          <span className="text-[1.5rem] leading-tight font-semibold text-ink tabular">{line.onHand}</span>
           <span className="text-[0.875rem] text-ink-2">{line.unit} on hand</span>
         </span>
         <span className="flex flex-wrap gap-1.5">

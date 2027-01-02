@@ -613,6 +613,8 @@
 .hid-ehr .hid-ehr-blue-activity-figure strong {
   color: var(--ehr-ink);
   font-size: 1.75rem;
+  /* Its own line box: the shell's inherited one is smaller than these letters. */
+  line-height: 1.2;
   font-weight: 600;
 }
 

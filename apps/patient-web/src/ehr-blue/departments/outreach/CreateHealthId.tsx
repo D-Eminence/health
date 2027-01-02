@@ -530,10 +530,10 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
     body = (
       <div className="flex flex-col gap-3">
         <h3 id={id('made')} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Their Health ID</h3>
-        <p className="m-0 font-mono text-[2rem] font-semibold tracking-wide break-all text-ink" aria-label={`Health ID ${made.healthId.split('').join(' ')}`}>{made.healthId}</p>
+        <p className="m-0 font-mono text-[2rem] leading-tight font-semibold tracking-wide break-all text-ink" aria-label={`Health ID ${made.healthId.split('').join(' ')}`}>{made.healthId}</p>
         {claimCode ? <>
           <p className="m-0 text-body text-ink-2">Claim code</p>
-          <p className="m-0 font-mono text-[2rem] font-semibold tracking-wide break-all text-ink" aria-label={`Claim code ${claimCode.split('').join(' ')}`}>{claimCode}</p>
+          <p className="m-0 font-mono text-[2rem] leading-tight font-semibold tracking-wide break-all text-ink" aria-label={`Claim code ${claimCode.split('').join(' ')}`}>{claimCode}</p>
           <Alert intent="warning" title="Write this on their slip.">They’ll need the Health ID and this code to start using it later. The code isn’t shown again.</Alert>
         </> : codeLost ? <Alert intent="warning">{CLAIM_CODE_LOST}</Alert>
           : codeOnSlip ? <p className="m-0 text-body text-ink">{CLAIM_CODE_ON_SLIP}</p>

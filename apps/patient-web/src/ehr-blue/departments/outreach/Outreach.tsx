@@ -978,7 +978,7 @@ function SectionSwitcher({ sections, section, onSection }: {
         {sections.map(item => (
           <li key={item} className="min-w-0">
             <button type="button" id={`outreach-section-${item}`} aria-pressed={item === section} onClick={() => onSection(item)}
-              className={cx('min-h-12 w-full cursor-pointer rounded-lg border-0 px-2 text-[0.9375rem] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]',
+              className={cx('min-h-12 w-full cursor-pointer rounded-lg border-0 px-2 py-2 text-[0.9375rem] leading-tight font-medium [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]',
                 item === section ? 'bg-surface text-ink shadow-sm' : 'bg-transparent text-ink-2 hover:text-ink')}>
               {SECTION_LABEL[item]}
             </button>
