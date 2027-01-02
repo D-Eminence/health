@@ -105,13 +105,15 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   document.body.append(said)
   /** When the person last pressed something: a list that reads itself again says nothing. */
   let pressedAt = -Infinity
+  /** What the button said then: said again while it works, it would sound like the answer. */
+  let pressedWords = ''
   /** The button whose words are said now. */
   let saying: HTMLElement | null = null
   const works = (control: Element) => off(control) || (control.getAttribute('aria-busy') === 'true' && control.getAttribute('aria-disabled') === 'true')
   function quiet() { page.clearTimeout(waiting); said.textContent = ''; saying = null }
   function saySoon(control: HTMLElement) {
     quiet()
-    waiting = page.setTimeout(() => { if (shown(control) && works(control)) { said.textContent = words(control) || 'Please wait'; saying = control } }, SLOW_MS)
+    waiting = page.setTimeout(() => { if (shown(control) && works(control)) { said.textContent = words(control) === pressedWords ? 'Please wait' : words(control) || 'Please wait'; saying = control } }, SLOW_MS)
   }
 
   const layerOf = (element: Element) => element.closest(LAYER)
@@ -174,8 +176,8 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
     if (shown(from.element)) {
       if (!off(from.element)) {
         lost = null
-        // The answer may stand where the page has just scrolled to.
-        put(from.element, false)
+        // Where the browser never took it away nothing is put back. The answer may stand where the page has just scrolled to.
+        if (document.activeElement !== from.element) put(from.element, false)
         return
       }
       if (from.element.getAttribute('aria-busy') === 'true') return
@@ -247,12 +249,13 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   }
   const onKey = (event: KeyboardEvent) => {
     const { key } = event, on = document.activeElement
-    // The space bar writes in a box.
-    swallowed = isLent(on) && (key === 'Enter' || (key === ' ' && !on!.matches(TYPED_IN))) && (event.repeat || page.performance.now() - placedAt < TWICE_MS)
+    // The space bar writes in a box, and Enter in a large one.
+    swallowed = isLent(on) && ((key === 'Enter' && !on!.matches('textarea')) || (key === ' ' && !on!.matches(TYPED_IN))) && (event.repeat || page.performance.now() - placedAt < TWICE_MS)
       && on!.matches('a[href],button,input,select,textarea,summary,[role]')
     if (swallowed) { event.preventDefault(); event.stopPropagation(); return }
     if (!byTouch || key === 'Tab') { byPointer = false; byTouch = false }
-    if (READS_ON.test(key)) reading = true
+    // The space bar turns a page where it presses nothing.
+    if (READS_ON.test(key) || (key === ' ' && !on?.matches('button,input,select,textarea,summary,[role]'))) reading = true
     // Before the browser's own Tab starts from the top.
     if (key === 'Tab' && lost !== null && timer !== undefined) { page.clearTimeout(timer); resolve() }
     lent = null; seek = null
@@ -264,6 +267,7 @@ export function keepKeyboardPlace(page: Window & typeof globalThis): () => void 
   // Enter and the space bar click a button too.
   const onPress = (event: MouseEvent) => {
     pressedAt = page.performance.now()
+    pressedWords = event.target instanceof page.Element ? words(event.target.closest('button') ?? said) : ''
     reading = false
     const last = places.at(-1)
     if (last && event.target instanceof page.Node && last.element.contains(event.target)) last.pressed = true
