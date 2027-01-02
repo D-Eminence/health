@@ -374,7 +374,7 @@ describe('The chart summary on the patient page', () => {
   })
 
   it.each([['a child', '2020-04-12', true], ['an adult', '1990-04-12', false], ['someone whose date of birth is not known', undefined, false]])(
-    'marks a value by the limits for the age, and works the BMI out for adults alone: %s', async (_who, dateOfBirth, child) => {
+    'marks a value by the limits for the age, and works no child’s BMI out: %s', async (_who, dateOfBirth, child) => {
       const answer = fullAnswer()
       const reading = { recordedAt: '2026-11-18T08:05:00.000Z', vitalId: VITAL_ID, encounterId: ENCOUNTER_ID, corrected: false }
       answer.sections.latestVitals.measures = { ...answer.sections.latestVitals.measures, pulseBpm: { ...reading, value: 120 }, temperatureC: { ...reading, value: 39.5 },
@@ -393,7 +393,7 @@ describe('The chart summary on the patient page', () => {
       expect(vitals?.includes('BMI: ')).toBe(!child)
       expect(vitals?.includes('High, Low and Critical go by limits for a child’s age, not an adult’s. Low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.')).toBe(child)
       // Without a date of birth the marks stay, and the summary says so.
-      expect(vitals?.includes('This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child the temperature and SpO₂ marks still apply; others may be wrong or missing.')).toBe(!dateOfBirth)
+      expect(vitals?.includes('This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child the SpO₂ marks still apply; others may be wrong or missing.')).toBe(!dateOfBirth)
     })
 
   it('marks each latest value by the age when it was taken: for someone who is an adult now, the ones from before by the limits for that age', async () => {

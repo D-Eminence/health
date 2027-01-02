@@ -4870,9 +4870,13 @@ coordinator's points on health#460.
 
 - **High, Low and Critical go by the patient's age when the reading was taken,** from birth to the 18th birthday: breathing, pulse, blood pressure,
   temperature and SpO₂. The clinical lead agreed to the chart. Until now only the temperature and SpO₂ were marked for a child, at an adult's limits.
+- **What staff will notice most:** a child's temperature is High from 37.5 °C and Low below 36.0 °C. It was 38.0 and 35.5 °C.
 - **The page says it:** "High, Low and Critical go by limits for a child's age, not an adult's. Low diastolic pressure isn't marked, nor high blood pressure
-  under 1 year, and the BMI isn't worked out." Help and the page's guide say it too.
+  under 1 year, and the BMI isn't worked out." Help and the page's guide say that the marks go by the age, and that the page says which values of a child have none.
 - **An estimated age under 2 years** is too rough for these limits: only temperature (38.0 and 35.5 °C) and SpO₂ are marked, and the page says so.
+  Its years are counted by the calendar, as before: someone put down as 1 is 2 from January on.
+- **No date of birth:** the sentence no longer says that the temperature's marks hold for a child too, as a child's limits are others now. SpO₂'s are the same.
+- **A reading timed before the date of birth,** as from a computer whose clock is a day behind, goes by today's age and has its marks.
 - **Unchanged:** an adult's marks, and those of a patient whose age isn't known. Nothing that is saved changes: the marks are worked out as the page is shown.
   Outreach health checks have their own limits, which stay.
 - **Every limit was compared with the signed chart by a script,** for each measure and each month of age: all equal.

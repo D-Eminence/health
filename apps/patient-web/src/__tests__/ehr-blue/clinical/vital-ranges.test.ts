@@ -120,7 +120,7 @@ describe('what a page says about the marks', () => {
       'Readings taken before the age of 18 are marked High, Low or Critical by limits for a child’s age, not an adult’s. In them low diastolic pressure isn’t marked, nor high blood pressure under 1 year, and the BMI isn’t worked out.',
       'Only temperature and SpO₂ are marked for a child. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.',
       'In readings taken before the age of 18 only temperature and SpO₂ are marked. High and Low aren’t marked for the other values, and the BMI isn’t worked out: the ranges here are for adults. A value without a mark may still be too high or too low.',
-      'This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child the temperature and SpO₂ marks still apply; others may be wrong or missing.',
+      'This patient’s age isn’t known, so High, Low, Critical and the BMI are worked out as for an adult. For a child the SpO₂ marks still apply; others may be wrong or missing.',
       'This patient’s age is an estimate. High, Low, Critical and the BMI are worked out as for an adult.',
     ])
   })
