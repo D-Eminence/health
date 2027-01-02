@@ -4841,3 +4841,35 @@ coordinator's points on health#460.
   `LabRequest.tsx`, `WithdrawResult.tsx`, `labRecord.ts`, `requestSearch.ts`, `staff/labWalkIns.ts`, `staff/api.ts`, the browser's list of routes
   (`packages/contracts`), `docs/POINT_OF_CARE_SPEC.md`, the stand-in server.
 - **Tests:** `WrongPerson.test.tsx` (new), `CorrectDetails.test.tsx`, `WhoseSample.test.tsx`, `NeedsDoctor.test.tsx`. Made-up people only.
+
+## 2027-01-02: laboratory, four sentences after the clinical read of "Wrong person"
+
+- **When nobody can tell whose sample it was,** and the result needs a doctor now (answered "Yes", marked so at the check, or flagged critical as it stands or as it was
+  released), the page says whom to phone: the person named on the request, or the adult named for a child, without giving the result. It also says so where a
+  colleague ended the request first and that "Yes" may not be saved. It doesn't where only an earlier version was critical: nobody is sent to a hospital for a value that was corrected.
+- **A result that can't be shown:** "If you can't see it, answer Yes." stands at the question, on this page and where one result is withdrawn. Not while an
+  answer is sent again after a press that got none.
+- **Where one result is withdrawn because it belongs to another person,** the window also says what to choose if only this result is on the wrong request.
+  That reason can now mean another person's result, so at the laboratory's counter its steps say what to do then: find that person, and, if it was released,
+  phone the clinical lead and the data protection officer.
+- **What to do after the whole request is ended** no longer says "Make sure the right person gets their result", which could be read as "hand them this
+  paper". The rest of that sentence stays. Where one result is withdrawn it stands as it was.
+- **Order:** any. Real facilities see none of it.
+- **Code:** `laboratory/WrongPerson.tsx`, `WithdrawResult.tsx`, `NeedsDoctor.tsx`. **Tests:** `WrongPerson.test.tsx`, `NeedsDoctor.test.tsx`, `LabWithdraw.test.tsx`.
+
+## 2027-01-02: the whole site by keyboard and by ear, part 1: what every page shares
+
+A walk through the site as somebody who can't use a mouse or can't see the screen: sign-up, sign-in, the card, sharing, booking, the front desk, the
+clinician's pages, the pharmacy, the laboratory and the cash desk. This part is what all pages share. The single pages follow.
+
+- **The keyboard's place is kept.** A control that went away, or was switched off while an answer was awaited, left the keyboard on nothing: the next Tab
+  started at the top of the page. Now the keyboard is put back on the button once it is on again; where a dialog, a drawer or a message closed, on what was
+  used before it, also if the page was drawn anew; else on the heading above. Never on another button: pressing Enter twice must not act on the next patient.
+  Where a page moves the keyboard itself, that stays as it was.
+- **A slow answer is said.** After a second and a half a screen reader hears what the button says by then ("Signing in…").
+- **A dialog says what will happen as it opens:** whom or what it is about, what is done, and whether it can be undone. Before, only its title and "Close" were heard.
+- **The same message again is said again.** Before, a second "Couldn't save" was silent. A message also stays while the keyboard is in it.
+- **Windows high contrast:** boxes, buttons and dialogs have an edge, the keyboard's ring is seen, and what is chosen looks chosen.
+- **Code:** `keyboardPlace.ts` (new), `pageFocus.ts`, `main.tsx`, `index.css`, `kasuwa/interactive.tsx`, `parts.tsx`, `toast.tsx`; "Ended…" messages in
+  `Laboratory.tsx`, `Pharmacy.tsx`, `IncomingOrders.tsx`. **Tests:** `keyboardPlace.test.ts` (new), `kasuwa/SaidAloud.test.tsx` (new) and the pages' own.
+- **Order:** any. Nothing is sent or kept that wasn't before.

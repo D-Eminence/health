@@ -539,6 +539,52 @@ describe('whoever takes a walk-in’s result back', () => {
       expect(last().slice(1, 3).concat(last()[4])).toEqual([second, 'result_not_reliable', true])
     })
 
+  it('is told to answer “Yes” where the value can’t be seen', async () => {
+    await open()
+    const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET), SAYS = 'If you can’t see it, answer Yes.'
+    reason(); expect(text()).not.toContain(SAYS)
+    answer('No'); api.withdrawLabResult.mockRejectedValueOnce(refusal(412, 'VERSION_CONFLICT')); api.labExecutions.mockRejectedValue(refusal(503, 'UNAVAILABLE'))
+    await click(WITHDRAW, sheet)
+    expect([within(sheet).queryByText('6.9'), document.getElementById(screen.getByRole('radiogroup', { name: QUESTION }).getAttribute('aria-describedby')!)?.textContent]).toEqual([null, SAYS])
+    // Sent and not answered: the same press again, not another answer.
+    answer('Yes'); api.withdrawLabResult.mockRejectedValueOnce(unreachable()); await click(WITHDRAW, sheet)
+    expect([text().includes('Press again'), text().includes(SAYS), screen.getByRole('radiogroup', { name: QUESTION }).getAttribute('aria-describedby')]).toEqual([true, false, null])
+  })
+
+  it('is told so again where the value is a colleague’s newer one by then, and can’t be seen', async () => {
+    const SAYS = 'If you can’t see it, answer Yes.', two = entered({ currentVersion: 2, revisions: [revision(), revision({ version: 2, numericValue: 8.4 })] })
+    await open()
+    const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
+    reason(); answer('No'); api.withdrawLabResult.mockRejectedValueOnce(unreachable()); reads(two); await click(WITHDRAW, sheet)
+    expect([chosen(), text().includes(SAYS)]).toEqual([[false, false], false])
+    answer('Yes'); api.withdrawLabResult.mockRejectedValueOnce(unreachable()); api.labExecutions.mockRejectedValue(unreachable()); await click(WITHDRAW, sheet)
+    expect([within(sheet).queryByText('8.4'), chosen(), text().includes(SAYS)]).toEqual([null, [false, false], true])
+  })
+
+  it('isn’t told so while the same answer is sent again', async () => {
+    await open()
+    const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
+    reason(); answer('No'); api.withdrawLabResult.mockRejectedValueOnce(unreachable()); api.labExecutions.mockRejectedValue(unreachable()); await click(WITHDRAW, sheet)
+    api.withdrawLabResult.mockReturnValueOnce(hold().held); await click(WITHDRAW, sheet)
+    expect([locked(), text().includes('If you can’t see it, answer Yes.')]).toEqual([[true, true], false])
+  })
+
+  it('isn’t told so where nothing is asked: a colleague answered at the check', async () => {
+    await open(checked())
+    const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
+    reason(); api.withdrawLabResult.mockRejectedValueOnce(refusal(412, 'VERSION_CONFLICT')); api.labExecutions.mockRejectedValue(refusal(503, 'UNAVAILABLE'))
+    await click(WITHDRAW, sheet)
+    expect([within(sheet).queryByText('6.9'), screen.queryByRole('radiogroup', { name: QUESTION }), text().includes('If you can’t see it')]).toEqual([null, null, false])
+  })
+
+  it('without the right to end a request, is sent to a colleague for that, and not for the other reason', async () => {
+    await open()
+    const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET)
+    fireEvent.click(screen.getByRole('radio', { name: 'This result belongs to another person' }))
+    expect(within(sheet).getByText(/^This request was made here/).textContent).toBe('This request was made here, so use Wrong person instead: it ends the whole request, and takes back each result. Ask a colleague in the laboratory who can. Is only this result on the wrong request? Then choose “Wrong test, or entered twice”.')
+    expect(text().split('Ask a colleague in the laboratory who can.')).toHaveLength(2)
+  })
+
   it('is shown the way to end the whole request, where the result is another person’s', async () => {
     session.facility = fakeFacility([...LAB, 'lab.walk-in.create'])
     await open()
@@ -546,7 +592,9 @@ describe('whoever takes a walk-in’s result back', () => {
     const way = () => within(sheet).queryByRole('link', { name: 'Wrong person' })
     reason(); expect([way(), text().includes('use Wrong person instead')]).toEqual([null, false])
     fireEvent.click(screen.getByRole('radio', { name: 'This result belongs to another person' }))
-    expect(within(sheet).getByText('This request was made here, so use Wrong person instead: it ends the whole request, and takes back each result.')).toBeTruthy()
+    // Where only this one is on the wrong request, the others stay, and nobody needs another needle.
+    expect(within(sheet).getByText('This request was made here, so use Wrong person instead: it ends the whole request, and takes back each result. Is only this result on the wrong request? Then choose “Wrong test, or entered twice”.')).toBeTruthy()
+    expect(within(sheet).getByRole('radio', { name: 'Wrong test, or entered twice' })).toBeTruthy()
     expect(way()!.getAttribute('href')).toBe('/provider/laboratory/requests/lr-1/wrong-person')
     // It is asked for all the same: some results may be another person's, and the rest not.
     answer('No'); api.withdrawLabResult.mockRejectedValueOnce(refusal(409, 'USE_WRONG_PERSON'))
@@ -669,6 +717,30 @@ describe('whoever takes a walk-in’s result back', () => {
     // What is asked of them now is in that list: there is nothing left to check.
     expect(screen.queryByText(/^Critical/)).toBeNull()
     expect(text()).not.toContain('may not be saved')
+  })
+
+  it('hears of an urgent one on the wrong request that another person may need the call', async () => {
+    await open()
+    const sheet = await window_(`${WITHDRAW}: Potassium`, SHEET), done = { ...answered(entered()), withdrawal: { ...answered(entered()).withdrawal, reason: 'wrong_test_or_double' } }
+    fireEvent.click(screen.getByRole('radio', { name: 'Wrong test, or entered twice' })); answer('Yes')
+    api.withdrawLabResult.mockResolvedValueOnce(done); reads({ ...done.result, withdrawal: done.withdrawal } as LabResult)
+    await click(WITHDRAW, sheet)
+    expect(steps().slice(0, 2)).toEqual(['This result was marked as needing a doctor now. Check now that the right result is there.',
+      'If it was another person’s result: Find out whose sample it was, and phone that patient’s clinician now, or the patient if no doctor asked for it.'])
+    // It never left the laboratory.
+    expect(steps().join(' ')).not.toContain('data protection')
+  })
+
+  it('hears it without an “if” where a colleague withdrew it first as another person’s', async () => {
+    const PRIVATE = 'Phone the clinical lead and the data protection officer now. Do not write any patient’s name in a message.'
+    const urgent = entered({ status: 'released', verificationStatus: 'verified', currentReleasedVersion: 1 }, { abnormalFlag: 'critical_candidate', verificationStatus: 'verified', releaseStatus: 'released' })
+    await open(urgent)
+    await click(new RegExp(`^${WITHDRAW}`)); const sheet = await screen.findByRole('dialog', { name: SHEET })
+    fireEvent.click(screen.getByRole('radio', { name: 'Wrong test, or entered twice' }))
+    const done = { ...answered(urgent), alreadyWithdrawn: true, withdrawal: { ...answered(urgent).withdrawal, reason: 'other_person', byYou: false } }
+    api.withdrawLabResult.mockResolvedValueOnce(done); reads({ ...done.result, withdrawal: done.withdrawal } as LabResult)
+    await click(WITHDRAW, sheet)
+    expect([steps().filter(step => step === PRIVATE).length, text().includes('If it was another person’s result')]).toEqual([1, false])
   })
 
   it('hears the same where no answer came, and it is withdrawn by then', async () => {

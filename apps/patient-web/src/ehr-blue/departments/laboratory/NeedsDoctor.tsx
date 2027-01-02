@@ -8,6 +8,8 @@ import { Choose } from './Tick'
  */
 export const NEEDS_DOCTOR = 'Does this result need a doctor now?'
 export const ANSWER_FIRST = 'Answer this first.'
+/** Said where the result can't be shown: nobody answers “No” to a value they can't see (the clinical read of 2 Jan 2027). */
+export const CANT_SEE_IT = 'If you can’t see it, answer Yes.'
 
 /** Nothing is chosen for them. `wrong`: pressed without an answer. `busy`: it is being sent, as it stands. `about`: what says which result it is. */
 export function NeedsDoctor({ id, answer, onAnswer, wrong, busy, about, result }: {

@@ -4,7 +4,7 @@ import { ConfirmSheet, FormActions, FormPage, PageState } from '../../../kasuwa/
 import { Alert, Button, Card, CardHeader, EmptyState, Field, Textarea } from '../../../kasuwa/ui'
 import { staffApi, type LabResult } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
-import { criticalSteps, FIND_WHOSE_NOW, isWithdrawn } from '../../../staff/labWithdrawal'
+import { criticalSteps, FIND_WHOSE_NOW, isCritical, isWithdrawn } from '../../../staff/labWithdrawal'
 import { ageOf, type WalkInRequest, type WalkInRequestTest, type WrongPersonEnded, type WrongPersonInput } from '../../../staff/labWalkIns'
 import { isLostAnswer, type CommerceResult } from '../commerce/api'
 import { useAttemptKey } from '../commerce/attemptKey'
@@ -20,7 +20,7 @@ import { requestBanner } from './LabRequest'
 import { ResultValue } from './labSteps'
 import { useStaysInView } from './listFocus'
 import { WhoseSampleLink } from './MaySwapped'
-import { NeedsDoctor } from './NeedsDoctor'
+import { CANT_SEE_IT, NeedsDoctor } from './NeedsDoctor'
 import { Refused } from './Refused'
 import { detailsHref, requestHref } from './requestSearch'
 import { wholeYears } from './stage'
@@ -41,6 +41,8 @@ const NOT_LOOKED_AT = 'Nothing was saved: the request couldn’t be looked at ag
 const NOW_SHOWN = 'Nothing was saved: a result can be shown now that couldn’t be shown before. Look at it before you press.'
 const NOT_SHOWN_NOW = 'Nothing was saved: a result can’t be shown any more. Look at the page again before you press.'
 const CANT_BE_SHOWN = 'The result can’t be shown just now. Open the test to see it.'
+/** After the first steps about one that needs a doctor now: somebody has that blood, and the person named here is the only one known. */
+const IF_NOT_FOUND = (adult: boolean) => `If you can’t find out, phone the person named on this request now${adult ? '' : ', or the adult named for a child'}, without giving the result: they should go to a hospital now.`
 const REASON_MIN = 8
 const REASON_MAX = 500
 
@@ -207,7 +209,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
   }
 
   if (ended) return page(<Ended answer={ended} now={now} known={known.results} unsaid={unsaid} urgent={({ workItemId }) => answers.get(workItemId)?.critical === true || known.urgent.has(workItemId)} />)
-  const notSaved = mayNotBeSaved(request.tests, unsaid)
+  const unsaved = mayNotBeSaved(request.tests, unsaid), notSaved = unsaved.length > 0 ? [...unsaved, IF_NOT_FOUND(isAdult(request.details))] : []
   const toRequest = <Button variant="primary" className="self-start" to={requestHref(id)}>Back to the request</Button>
   if (tests.length === 0) return page(<>
     {requestBanner(request.details)}
@@ -241,7 +243,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
           {asked.map(test => { const result = results.get(test.workItemId); return <section key={test.workItemId} aria-labelledby={`lab-wrong-${test.workItemId}-test`} className="flex flex-col gap-3">
             <div id={`lab-wrong-${test.workItemId}-about`}>
               <h2 id={`lab-wrong-${test.workItemId}-test`} className="m-0 text-title-3 text-ink [overflow-wrap:anywhere]">{test.testName}</h2>
-              {result ? <ResultValue result={result} /> : <p className="m-0 text-[14px] text-ink-2">{CANT_BE_SHOWN}</p>}
+              {result ? <ResultValue result={result} /> : <><p className="m-0 text-[14px] text-ink-2">{CANT_BE_SHOWN}</p><p className="m-0 text-[14px] font-medium text-ink">{CANT_SEE_IT}</p></>}
             </div>
             <NeedsDoctor id={`lab-wrong-${test.workItemId}`} about={`lab-wrong-${test.workItemId}-about`} busy={locked} result={null} answer={answerTo(test)} wrong={lacks === test.workItemId}
               onAnswer={critical => change(() => setAnswers(before => new Map(before).set(test.workItemId, { version: versionOf(test), critical })))} />
@@ -262,6 +264,9 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
   </>)
 }
 
+/** Known to be 18 or older: else an adult may be named, who is phoned for the child. */
+const isAdult = (details: WalkInRequest['details']) => (wholeYears(ageOf(details), details.dateOfBirth) ?? 0) >= 18
+
 const mayNotBeSaved = (tests: readonly WalkInRequestTest[], unsaid: readonly string[]) => tests.filter(test => unsaid.includes(test.workItemId))
   .map(({ testName }) => `${testName}: your “Yes” may not be saved, because the result was already taken back. ${FIND_WHOSE_NOW}`)
 
@@ -273,18 +278,22 @@ function Ended({ answer, now: { request, results }, known, unsaid, urgent }: {
   const calls = useDeptAccess().permissions.includes(CALLS_PERMISSION)
   const { request: { id: requestId, outside }, details } = request
   const of = (ids: readonly string[]) => namesOf(request.tests.filter(test => ids.includes(test.workItemId)))
-  const asked = { walkIn: true, doctor: outside !== null, adult: (wholeYears(ageOf(details), details.dateOfBirth) ?? 0) >= 18 }
+  const asked = { walkIn: true, doctor: outside !== null, adult: isAdult(details) }
   const back = request.tests.filter(test => answer.withdrawn.includes(test.workItemId))
   // As after any result that was another person's. What can't wait comes before all else, with its test; the rest once, and the new request is one for all.
   const first = mayNotBeSaved(request.tests, unsaid), rest = new Set<string>()
+  // Not where only an earlier version was critical, and what was corrected since is not: nobody is sent to a hospital for that.
+  let toHospital = first.length > 0
   for (const test of back) {
     const result = results.get(test.workItemId), read = result ?? known.get(test.workItemId) ?? NOT_READ
     // Where nothing says whether it was released, it may have been: more people are to be told then.
     const released = result ? result.currentReleasedVersion != null : test.giveOut?.paper !== 'RESULT_NOT_RELEASED'
     const now = criticalSteps(read, ['other_person'], asked, urgent(test)).steps
+    toHospital ||= urgent(test) || isCritical(read.revisions.find(revision => revision.version === read.currentVersion)) || isCritical(read.revisions.filter(revision => revision.releaseStatus === 'released').at(-1))
     if (!unsaid.includes(test.workItemId)) first.push(...now.map(step => back.length > 1 ? `${test.testName}: ${step}` : step))
     for (const step of stepsFor(read, new Set(['other_person']), released, asked, urgent(test), false).slice(now.length)) rest.add(step)
   }
+  if (toHospital) first.push(IF_NOT_FOUND(asked.adult))
   const withButton = (words: string, button: ReactNode) => <li><div className="flex flex-wrap items-center gap-x-3 gap-y-2"><span className="min-w-0 flex-[1_1_14rem]">{words}</span>{button}</div></li>
   const said: readonly (readonly [string, string])[] = [['Ended', of(answer.ended)], ['Taken back', namesOf(back)], ['Still on the bill', of(answer.linesStay)],
     ['Money to give back', answer.refundDueKobo > 0 ? naira(answer.refundDueKobo) : '']]
