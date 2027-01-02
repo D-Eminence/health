@@ -47,12 +47,16 @@ const FALCIPARUM = /\bp\. ?falciparum\b/g
 /** A yes or a no to a test that isn't named, or only as "HB" or "PG": hepatitis B and pregnancy are written that way too. */
 const NAMED = /\b(?:malaria(?: parasites?)?(?: rapid)?(?: diagnostic)?|widal) tests?\b/g
 const UNNAMED = /\b(?:hb|pg|tests?)\b[^a-z]*(?:and\b[^a-z]*)?(?:pos|neg|not|nil|no|none|present|absent|detected|seen)/
+const textOf = ({ value, unit, range }: SlipLine) => [value, unit, range].filter(Boolean).join(' ; ').normalize('NFKC').toLowerCase()
+/** What is typed says something private, whatever the test is called. */
+function saysPrivate(line: SlipLine): boolean {
+  const text = textOf(line)
+  return PRIVATE_WORDS.test(text) || GENOTYPE_ALONE.test(line.value.normalize('NFKC')) || UNNAMED.test(text.replace(NAMED, ' '))
+}
 /** "7.1g/dL", "No malaria parasites seen": nothing private in it, and every word on the list. A number alone has none. */
-function everydayWords({ value, unit, range }: SlipLine): boolean {
-  const text = [value, unit, range].filter(Boolean).join(' ; ').normalize('NFKC').toLowerCase()
-  if (PRIVATE_WORDS.test(text) || GENOTYPE_ALONE.test(value.normalize('NFKC'))) return false
-  if (UNNAMED.test(text.replace(NAMED, ' '))) return false
-  const words = text.replace(SALMONELLA, ' ').replace(FALCIPARUM, ' ').match(/[\p{L}\p{M}\p{N}]*[\p{L}\p{M}][\p{L}\p{M}\p{N}]*/gu) ?? []
+function everydayWords(line: SlipLine): boolean {
+  if (saysPrivate(line)) return false
+  const words = textOf(line).replace(SALMONELLA, ' ').replace(FALCIPARUM, ' ').match(/[\p{L}\p{M}\p{N}]*[\p{L}\p{M}][\p{L}\p{M}\p{N}]*/gu) ?? []
   return words.every(word => WORDS.has(word.replace(/^\p{N}+/u, '')))
 }
 
@@ -60,7 +64,17 @@ export const CRITICAL_ON_PAPER = 'Needs a doctor now: on paper, and call the pat
 export const CHILD_ON_PAPER = 'Under 18: on paper only. Hand it to their parent or guardian, in private.'
 export const PRIVATE_ON_PAPER = 'On paper only. Hand it to the patient, in private.'
 
-const isCritical = (lines: readonly SlipLine[], critical: boolean) => critical || lines.some(line => line.flag === 'critical_candidate')
+const NOT_HERE = 'Not given out here for somebody under 18.'
+export const TO_THE_DOCTOR = `${NOT_HERE} Send it to the doctor who asked for the test.`
+export const TO_THE_LEAD = `${NOT_HERE} Ask the clinical lead.`
+/**
+ * The kind of test that isn't given out at the counter for somebody under 18: every one that isn't on the list of everyday tests, so
+ * also one nobody put there yet, and an everyday one whose result says something private. A word this page doesn't know doesn't
+ * make an everyday test private: that one stays on paper.
+ */
+export const privateKind = (test: string, lines: readonly SlipLine[] = []): boolean => !everydayTest(test) || lines.some(line => !everydayTest(line.test) || saysPrivate(line))
+
+export const isCritical = (lines: readonly SlipLine[], critical: boolean) => critical || lines.some(line => line.flag === 'critical_candidate')
 /**
  * Whether these results are for the patient alone, or for the adult with a child: nobody else collects the paper. So is everything
  * that isn't known to be an everyday result, that of somebody whose age nobody knows, and a child's that needs a doctor now. An

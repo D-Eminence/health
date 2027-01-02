@@ -208,7 +208,7 @@ function End({ facilityId, opened, page }: { readonly facilityId: string; readon
     setSending(false)
   }
 
-  if (ended) return page(<Ended answer={ended} now={now} known={known.results} unsaid={unsaid} urgent={({ workItemId }) => answers.get(workItemId)?.critical === true || known.urgent.has(workItemId)} />)
+  if (ended) return page(<Ended answer={ended} now={now} known={known.results} unsaid={unsaid} urgent={({ workItemId }) => answers.get(workItemId)?.critical === true || known.urgent.has(workItemId) || ended.critical?.includes(workItemId) === true} />)
   const unsaved = mayNotBeSaved(request.tests, unsaid), notSaved = unsaved.length > 0 ? [...unsaved, IF_NOT_FOUND(isAdult(request.details))] : []
   const toRequest = <Button variant="primary" className="self-start" to={requestHref(id)}>Back to the request</Button>
   if (tests.length === 0) return page(<>

@@ -211,6 +211,20 @@ describe('the results of a request made for the wrong person', () => {
     expect(steps().slice(2).join(' ')).not.toContain('needing a doctor now')
   })
 
+  // Somebody else may have marked it: on the flag, at its check, or when the patient was warned.
+  it('have one urgent that the laboratory’s server says was marked, as after a “Yes”', async () => {
+    answer = { critical: ['w-4'] }
+    await open([POTASSIUM, SODIUM]); say('Potassium', 'No'); say('Sodium', 'No'); why(); await press()
+    expect(steps()[0]).toMatch(/^Sodium: This result was marked as needing a doctor now\. Find out whose sample it was/)
+    expect([steps()[1], steps().filter(step => step!.includes('needing a doctor now')).length]).toEqual([NOT_FOUND, 1])
+  })
+
+  it.each([['says that none was', { critical: [] }], ['doesn’t say it', {}]] as const)('have a “Yes” count as before where the server %s', async (_what, said) => {
+    answer = said
+    await open([POTASSIUM]); say('Potassium', 'Yes'); why(); await press()
+    expect([URGENT.test(steps()[0]!), steps()[1]]).toEqual([true, NOT_FOUND])
+  })
+
   it('have nothing urgent after a “No”', async () => {
     await open([POTASSIUM]); say('Potassium', 'No'); why(); await press()
     expect([steps().some(step => URGENT.test(step!)), text().includes('If you can’t find out')]).toEqual([false, false])

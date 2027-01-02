@@ -187,6 +187,8 @@ export interface WrongPersonEnded {
   readonly ended: readonly string[]
   /** Those whose result was taken back. */
   readonly withdrawn: readonly string[]
+  /** Those of them that had been marked as needing a doctor now, by whomever. Not every server says it yet. */
+  readonly critical?: readonly string[]
   readonly linesStay: readonly string[]
   readonly refundDueKobo: number
   /** Asked from now on: whose sample it is. */

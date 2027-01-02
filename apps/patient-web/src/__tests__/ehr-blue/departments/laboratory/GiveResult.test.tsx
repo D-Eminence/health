@@ -115,11 +115,13 @@ const saves: string[] = []
 /** What came out of the printer. */
 let papers: string[] = []
 
+/** The name of the result's test, where it is another one. */
+let shownName = 'Haemoglobin'
 async function show(overrides: Record<string, unknown> = {}, facility: Partial<FakeFacility> = {}, others: readonly LabWorkItem[] = []) {
   session.facility = fakeFacility(MAY, facility)
   api.labWorkItems.mockResolvedValue({ items: [item(overrides), ...others] })
   const view = renderDept(<Results />, { route: '/provider/laboratory/results/work-item-1' })
-  await screen.findByText('Haemoglobin')
+  await screen.findByText(shownName)
   return view
 }
 async function open(overrides: Record<string, unknown> = {}, others: readonly LabWorkItem[] = []) {
@@ -1603,6 +1605,109 @@ describe('what stays on paper', () => {
     expect(onPaperOnly(18, [line()])).toBeNull()
     expect(onPaperOnly(null, [line()])).toBe(PRIVATE)
     for (const age of [0, 17, Number.NaN]) expect(onPaperOnly(age, [line()])).toBe('Under 18: on paper only. Hand it to their parent or guardian, in private.')
+  })
+})
+
+// The clinical reader's table: under 18 the words go by the kind of test, and by whether a doctor asked for it.
+describe('for somebody under 18', () => {
+  const ORDINARY = 'Under 18: on paper only. Hand it to their parent or guardian, in private.'
+  const DOCTOR = 'Not given out here for somebody under 18. Send it to the doctor who asked for the test.'
+  const LEAD = 'Not given out here for somebody under 18. Ask the clinical lead.'
+  const CHILD = { age: { value: 15, unit: 'years' }, guardian: { name: 'Kemi Example', relation: 'mother' } } as const
+  const PAPER_FROM = { prescriberName: 'Dr Example', facilityName: 'Example Clinic', prescriberPhone: null, writtenOn: '2026-10-08', paperReference: null }
+  /** One test of that name, with the result as typed, for somebody of that age. */
+  const has = (testName: string, { details = CHILD, of = {}, test = {}, doctor = false }: { details?: Partial<WalkInRequest['details']>; of?: Partial<LabResultRevision>; test?: Partial<WalkInRequestTest>; doctor?: boolean } = {}) => {
+    shownName = testName
+    reads(execution(of, testName))
+    request({ ...(doctor ? { tellDoctor: true } : {}), ...details }, [ready('work-item-1', { testName, ...test })])
+    if (doctor) change({ request: { ...atServer.request, outside: PAPER_FROM } })
+  }
+  afterEach(() => { shownName = 'Haemoglobin' })
+  const held = async () => (await screen.findByText('Don’t give this out here')).closest('[data-intent]')!.textContent
+  const nothingToPress = () => { for (const name of ['Print', PAPER, FILE, /it’s ready/]) expect(screen.queryByRole('button', { name }), String(name)).toBeNull() }
+
+  it.each(['Haemoglobin', 'Malaria parasite test', 'FBC and malaria parasite test', 'Urinalysis'])('an everyday test goes on paper to their adult: %s', async testName => {
+    has(testName); await open()
+    expect(screen.getByText(ORDINARY)).toBeTruthy()
+    expect([screen.queryByRole('button', { name: PAPER }) !== null, screen.queryByRole('button', { name: FILE })]).toEqual([true, null])
+  })
+
+  it.each(['HIV 1 and 2', 'VDRL', 'Syphilis', 'HBsAg', 'Hepatitis C antibody', 'Chlamydia', 'Gonorrhoea culture', 'Pregnancy test', 'Genotype', 'FBC and VDRL', 'A test nobody put on the list'])('any other goes to the doctor who asked, or else the clinical lead is asked: %s', async testName => {
+    has(testName, { doctor: true }); await show()
+    expect(await held()).toContain(DOCTOR)
+    nothingToPress()
+    cleanup(); has(testName); await show()
+    expect(await held()).toContain(LEAD)
+    nothingToPress()
+  })
+
+  it.each<[string, Parameters<typeof has>[1]]>([
+    ['its result names something private', { of: { resultType: 'text', numericValue: null, textValue: 'HIV1/2: negative', unit: null } }],
+    ['its result is a genotype', { of: { resultType: 'text', numericValue: null, textValue: 'AS', unit: null } }],
+    ['the server keeps it private', { test: { private: true } }],
+    ['the server calls it sensitive', { test: { sensitive: true } }],
+    ['the server asks for a talk in private first', { test: { sensitive: true, privateTalkNeeded: true, giveOut: { paper: 'PRIVATE_TALK_NEEDED', file: 'PRIVATE_TALK_NEEDED' } } }],
+  ])('so does an everyday one where %s', async (_what, of) => {
+    has('Haemoglobin', { ...of, doctor: true }); await show()
+    expect(await held()).toContain(DOCTOR)
+    nothingToPress()
+  })
+
+  it('nor is an everyday one given with another kind in the same result', async () => {
+    has('Haemoglobin'); reads(execution(), { ...execution({}, 'Genotype'), id: 'execution-2' }); await show()
+    expect(await held()).toContain(LEAD)
+    nothingToPress()
+  })
+
+  it('a word this page doesn’t know doesn’t keep an everyday result from them', async () => {
+    has('Malaria parasite test', { of: { resultType: 'text', numericValue: null, textValue: 'Gamets seen', unit: null } }); await open()
+    expect(screen.getByText(ORDINARY)).toBeTruthy()
+  })
+
+  it('isn’t sent to a doctor who isn’t to be told', async () => {
+    has('VDRL', { doctor: true, details: { ...CHILD, tellDoctor: false } }); await show()
+    expect(await held()).toContain(LEAD)
+  })
+
+  it('one that needs a doctor now is handed over at once, whatever the test', async () => {
+    has('A test nobody put on the list', { test: { giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } } }); await open()
+    expect(screen.getByText(/^Needs a doctor now: on paper, and call the patient\./)).toBeTruthy()
+    expect(screen.getByRole('button', { name: PAPER })).toBeTruthy()
+    // Marked on the result alone.
+    cleanup(); has('A test nobody put on the list', { of: { abnormalFlag: 'critical_candidate' } }); await open()
+    expect(screen.getByRole('button', { name: PAPER })).toBeTruthy()
+  })
+
+  it('says where it goes also where the server says only that it isn’t for this age; any other reason stays as it is', async () => {
+    has('VDRL', { doctor: true, test: { giveOut: { paper: 'NOT_FOR_AGE', file: 'NOT_FOR_AGE' } } }); await show()
+    expect(await held()).toContain(DOCTOR)
+    cleanup(); has('VDRL', { doctor: true, test: { giveOut: { paper: 'CHECK_AGAIN', file: 'CHECK_AGAIN' } } }); await show()
+    expect((await screen.findByText('Don’t give this out now')).closest('[data-intent]')!.textContent).toContain('Sex or age changed. Save, check and release it again.')
+  })
+
+  it('from 18, or of no known age, it goes on paper to the patient as before', async () => {
+    for (const age of [{ value: 18, unit: 'years' } as const, null]) {
+      has('VDRL', { doctor: true, details: { age } }); await open()
+      expect(screen.getByText('On paper only. Hand it to the patient, in private.')).toBeTruthy()
+      expect(screen.getByRole('button', { name: PAPER })).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it('isn’t offered for the same paper as an everyday one', async () => {
+    const others = [ready('work-item-2', { testName: 'VDRL' }), ready('work-item-3', { testName: 'Malaria parasite test' })]
+    has('Haemoglobin'); change({ tests: [...atServer.tests, ...others] }); await open(); await press(PAPER)
+    expect([within(sheet()).queryByRole('checkbox', { name: 'VDRL' }), within(sheet()).queryByRole('checkbox', { name: 'Malaria parasite test' }) !== null]).toEqual([null, true])
+    cleanup(); has('Haemoglobin', { details: { age: { value: 18, unit: 'years' } } }); change({ tests: [...atServer.tests, ...others] }); await open(); await press(PAPER)
+    expect(within(sheet()).getByRole('checkbox', { name: 'VDRL' })).toBeTruthy()
+  })
+
+  it('closes the sheet where the age is corrected while it is open', async () => {
+    has('VDRL', { details: { age: { value: 18, unit: 'years' } } }); await open(); await press(PAPER)
+    change({ details: { ...atServer.details, age: { value: 17, unit: 'years' } } }); await back()
+    expect(await held()).toContain(LEAD)
+    expect([screen.queryByRole('dialog'), api.handOverLabResult.mock.calls.length]).toEqual([null, 0])
+    nothingToPress()
   })
 })
 

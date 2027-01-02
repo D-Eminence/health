@@ -1,6 +1,7 @@
 import { formatDate, formatPhone } from '@hid/ui/display'
 import { ageOf, ageText, type HandOver, type HandOverForm, type HandOverInput, type HandOverTo, type PersonCheck, type WalkInRequest, type WalkInRequestTest } from '../../../staff/labWalkIns'
-import { CRITICAL_ON_PAPER, everydayTest } from './asFile'
+import { CRITICAL_ON_PAPER, everydayTest, isCritical, privateKind, TO_THE_DOCTOR, TO_THE_LEAD } from './asFile'
+import type { SlipLine } from './labPrint'
 import { wholeYears } from './stage'
 import { WALK_IN_WORDS } from './walkInAnswer'
 import { MAY_BE_SWAPPED } from './walkInRow'
@@ -51,6 +52,19 @@ export function whyNot(test: WalkInRequestTest, form: HandOverForm): string | nu
   return code && Object.hasOwn(WHY_NOT, code) ? WHY_NOT[code]! : NOT_NOW
 }
 export const needsDoctor = (test: WalkInRequestTest) => test.giveOut?.file === 'CRITICAL_PAPER_ONLY'
+/**
+ * Why a test's result isn't handed over at the counter; null where it may be, on paper. Under 18 nobody gets one of the private kind
+ * here: it goes to the doctor who asked for it, unless they said that the doctor isn't to be told. One that needs a doctor now
+ * can't wait for that, and is handed over as before. `lines`: the result as it reads, where the page has it.
+ */
+export function whyNotHere(request: WalkInRequest, test: WalkInRequestTest, lines: readonly SlipLine[] = [], critical = false): string | null {
+  const { details, request: { outside } } = request, years = wholeYears(ageOf(details), details.dateOfBirth), why = whyNot(test, 'paper')
+  const child = years !== null && !(years >= 18), urgent = needsDoctor(test) || isCritical(lines, critical)
+  // The server's own word for it says the same, without the doctor.
+  const open = why === null || test.giveOut?.paper === 'NOT_FOR_AGE'
+  if (!open || !child || urgent || !(test.private || test.sensitive || privateKind(test.testName, lines))) return why
+  return outside && details.tellDoctor !== false ? TO_THE_DOCTOR : TO_THE_LEAD
+}
 
 /** Somebody a result may be given to: `is` says who they are. */
 export interface Receiver { readonly to: HandOverTo; readonly name: string; readonly is: string }
@@ -67,7 +81,7 @@ export const collectorOf = ({ details }: WalkInRequest): Receiver | null => deta
 export const mayCollect = (test: WalkInRequestTest) => !test.private && test.sensitive === false && (!needsTalk(test) || needsDoctor(test)) && everydayTest(test.testName)
 
 /** The other tests of the request whose results can go on the same paper. */
-export const alsoOnPaper = (request: WalkInRequest, open: string) => request.tests.filter(test => test.workItemId !== open && test.resultId && test.resultVersion != null && whyNot(test, 'paper') === null)
+export const alsoOnPaper = (request: WalkInRequest, open: string) => request.tests.filter(test => test.workItemId !== open && test.resultId && test.resultVersion != null && whyNotHere(request, test) === null)
 
 export interface Check { readonly key: PersonCheck; readonly text: string }
 /** What the person can be asked, as the request has it. Somebody who was rung on their number proves nothing by it. */
