@@ -4933,3 +4933,20 @@ coordinator's points on health#460.
 - **Code:** `laboratory/asFile.ts`, `handOver.ts` (`whyNotHere`), `GiveResult.tsx`, `handOverPaper.tsx`, `Results.tsx`, `OneRequest.tsx`, `WrongPerson.tsx`, `staff/labWalkIns.ts`. **Tests:** `GiveResult`,
   `Requests` and `WrongPerson`.
 - **Order:** any. Only the demo laboratories have these pages today.
+
+## 2027-01-02: under 18, who hears a private result on the phone
+
+- **"Call", for somebody under 18 whose test is known to be private** (by its name, by what the result says, or by the server): the parent or guardian hears
+  that one of the tests needs a doctor now, to take the child to the nearest hospital emergency department, and that the doctor there can call the
+  laboratory. A young person who came alone hears the same about "your tests". The page shows no value then, asks for no "Said the result" and no "They read
+  it back", and says to staff "Don’t say the test or the result.", by phone and in person. The value goes to the doctor on the paper alone, by phone too, and is
+  read back. A hospital's doctor who rings may hear the test's name, not the value. An everyday test, or one the page only doesn't know, is called about as before.
+- **The server's word comes first.** It will send `valueFor` with each call and each test: `them`, `in_person` or `doctor`. Until then the page decides the same
+  itself. Several tests are one call: what is kept of one of them is kept of all.
+- **Before the sample is taken,** a new request for somebody under 18 names such tests above the questions, with what to say first: "This result goes to the
+  doctor who asked for it, not to you." Without a paper, or where the doctor may not be told: "Ask the clinical lead."
+- **A genotype with a space in it** ("O positive, A S") is known as one. Three more everyday names: "Blood group and Rhesus", "Full blood count with
+  differential", "Blood film for malaria parasites".
+- **Code:** `laboratory/calls.ts` (`valueFor`, `toHospital`), `CallPage.tsx`, `personFields.tsx`, `asFile.ts`, `handOver.ts`, `stage.ts` (`isChild`), `staff/labWalkIns.ts`,
+  the stand-in server. **Tests:** `LabCalls`, `NewRequest`, `GiveResult`.
+- **Order:** any. Only the demo laboratories have these pages today. The words for calls wait for the clinical lead.

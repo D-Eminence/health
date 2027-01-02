@@ -1664,13 +1664,15 @@ describe('for somebody under 18', () => {
   it.each([
     ['Malaria parasite test', 'Gamets seen'], ['FBC', 'MCV 82 fl, MCH 28 pg, normocytic normochromic'], ['FBC', 'Hb 11.2. No abnormal cells seen'],
     ['FBC', 'Hb 11.2 (normal)'], ['FBC', 'Hb: normal. No malaria parasites seen'], ['HB', '11.2'], ['FBC', 'Hb 9, no malaria parasites seen'], ['FBC', 'MCH 28 pg\nNo abnormal cells'], ['Blood group', 'AB positive'],
+    ['Blood group and Rhesus', 'O positive'], ['Full blood count with differential', 'Hb 11.2'], ['Blood film for malaria parasites', 'No malaria parasites seen'],
+    ['Widal test', 'Salmonella typhi O 1:80\nParatyphi A S. typhi H 1:40'],
   ])('its own words, and ones this page doesn’t know, don’t keep an everyday result from them: %s, %s', async (testName, value) => {
     has(testName, { of: typed(value) }); await open()
     expect(screen.getByText(ORDINARY)).toBeTruthy()
   })
 
   it.each([['HB', 'Positive'], ['FBC', 'HB: 1+ positive'], ['Urinalysis', 'PT positive'], ['Urinalysis', 'SG 1.020\nPG positive'],
-    ['Urinalysis', 'pus cells 2-4 PG nil'], ['Urinalysis', 'pus cells 10 PG: nil'], ['Urinalysis', 'PG: +ve'], ['Urinalysis', 'PG ++'], ['Urinalysis', 'PT weakly reactive'], ['FBC', 'PCV 34\nHB 11 positive'], ['Blood group', 'O positive, AA'], ['FBC', 'Group O+, AS'], ['Blood group', 'O Rh D positive / SS'],
+    ['Urinalysis', 'pus cells 2-4 PG nil'], ['Urinalysis', 'pus cells 10 PG: nil'], ['Urinalysis', 'PG: +ve'], ['Urinalysis', 'PG ++'], ['Urinalysis', 'PT weakly reactive'], ['FBC', 'PCV 34\nHB 11 positive'], ['Blood group', 'O positive, AA'], ['Blood group', 'O positive, A S'], ['Blood group and Rhesus', 'O Rh D positive, S C'], ['FBC', 'Group O+, AS'], ['Blood group', 'O Rh D positive / SS'],
     ['FBC', 'Hb: as'], ['FBC', 'Hb 11.2\nas'], ['Urine microscopy', 'TV seen'], ['Urine microscopy', 'Gram negative diplococci'], ['Urine microscopy', 'Clue cells'], ['Urinalysis', 'Retro: negative'], ['Urinalysis', 'BHCG: nil'], ['FBC', 'HB: 12+ positive'], ['Haemoglobin', 'AS (one parent)'], ['Haemoglobin', 'Carrier'], ['Urinalysis', 'Trichomonas vaginalis seen']])('but what may be hepatitis, a pregnancy or a genotype does: %s, %s', async (testName, value) => {
     has(testName, { of: typed(value) }); await show()
     expect(await held()).toContain(LEAD)
@@ -1696,6 +1698,7 @@ describe('for somebody under 18', () => {
 
   it.each<[string, string, Partial<LabResultRevision>, Partial<WalkInRequestTest>]>([
     ['by its name', 'HIV 1 and 2', {}, {}], ['by a name for more than one', 'High vaginal swab', {}, {}], ['by its result', 'Haemoglobin', typed('HBsAg: reactive'), {}], ['by the server', 'Haemoglobin', {}, { sensitive: true }],
+    ['by the server’s word who hears it', 'Haemoglobin', {}, { valueFor: 'doctor' }],
   ])('one known to be private isn’t, %s: the call about it is what can’t wait', async (_what, testName, of, test) => {
     has(testName, { doctor: true, of, test: { ...test, giveOut: { paper: null, file: 'CRITICAL_PAPER_ONLY' } } })
     await show({ walkIn: { ...row, call: { about: 'critical', state: 'needed' } } })

@@ -7,15 +7,15 @@ import type { SlipLine } from './labPrint'
  */
 
 /** The tests, by each name a laboratory writes. */
-const TESTS = new Set(['full blood count', 'fbc', 'cbc', 'complete blood count', 'packed cell volume', 'pcv', 'haematocrit', 'hematocrit', 'hct',
+const TESTS = new Set(['full blood count', 'fbc', 'full blood count with differential', 'cbc', 'complete blood count', 'packed cell volume', 'pcv', 'haematocrit', 'hematocrit', 'hct',
   'haemoglobin', 'hemoglobin', 'hb', 'white cell count', 'white blood cell count', 'wbc', 'platelet count', 'platelets', 'esr', 'erythrocyte sedimentation rate',
   'malaria parasite test', 'malaria parasite', 'malaria parasites', 'malaria test', 'malaria rapid test', 'malaria rapid diagnostic test', 'malaria rdt', 'mrdt', 'mp',
   'fasting blood sugar', 'fbs', 'fasting blood glucose', 'fbg', 'fasting plasma glucose', 'random blood sugar', 'rbs', 'random blood glucose', 'rbg', 'blood sugar', 'blood glucose',
   '2 hour postprandial blood sugar', '2hpp', 'hba1c', 'glycated haemoglobin', 'urinalysis', 'urine dipstick', 'electrolytes', 'serum electrolytes', 'urea', 'serum urea',
   'creatinine', 'serum creatinine', 'eucr', 'e/u/cr', 'liver function test', 'liver function tests', 'lft', 'lipid profile', 'fasting lipid profile', 'uric acid', 'serum uric acid',
-  'widal test', 'widal', 'thick film for malaria', 'urine microscopy', 'urine culture', 'stool microscopy', 'sodium', 'potassium', 'chloride', 'bicarbonate', 'calcium',
+  'widal test', 'widal', 'thick film for malaria', 'blood film for malaria parasites', 'urine microscopy', 'urine culture', 'stool microscopy', 'sodium', 'potassium', 'chloride', 'bicarbonate', 'calcium',
   'alt', 'ast', 'alp', 'ggt', 'albumin', 'total protein', 'bilirubin', 'total bilirubin', 'direct bilirubin', 'indirect bilirubin', 'cholesterol', 'total cholesterol', 'hdl', 'ldl', 'triglycerides',
-  'neutrophils', 'lymphocytes', 'mcv', 'red cell count', 'crp', 'blood group'])
+  'neutrophils', 'lymphocytes', 'mcv', 'red cell count', 'crp', 'blood group', 'blood group and rhesus'])
 /** What stands beside a test's name and is none itself: "Blood sugar (random)", "Urinalysis, routine". */
 const KINDS = new Set(['random', 'fasting', 'rdt', 'film', 'routine', 'total', 'direct', 'indirect'])
 
@@ -23,7 +23,7 @@ const KINDS = new Set(['random', 'fasting', 'rdt', 'film', 'routine', 'total', '
 const PRIVATE_WORDS = /\b(?:hiv\w*|h\.i\.v|aids|rv[sdt]\w*|r\.v\.?[sdt]|vct|hts|retro(?:[- ]?vir\w*|[- ]screen\w*)?|cd ?4\w*|viral load|arvs?|haart|sero[- ]?(?:positiv|negativ|reactiv|conver)\w*|hep(?:atitis)?[- ]?[abcde]?|hb[sec](?:[- ]?a[gb]\w*)?|hbv|hcv|australia antigen|syphil\w*|kahn|vdrl|rpr|tpha|treponem\w*|gonorr\w*|gonococ\w*|gc|neisseria|\w*diplococc\w*|clue cells?|gardnerella|ureaplasma\w*|mycoplasma\w*|flagellat\w*|tv|hvs|\w*vagin\w*|urethr\w*|\w*cervi\w*|chlamyd\w*|trichomon\w*|herpes|hsv\w*|hpv|st[di]s?|preg\w*|gravid\w*|gravindex|cyesis|gestation\w*|(?:fo?etal|fo?etus)|\w*hcg|upt|genotyp\w*|electrophor\w*|sickl\w*|haemoglobinopath\w*|hemoglobinopath\w*|(?:hb|hgb|haemoglobin|hemoglobin)[\s:=-]*(?:a[- /]?a|a[- /]?s|a[- /]?c|s[- /]?s|s[- /]?c|c[- /]?c|[sfc])|psa|cea|afp|ca[- ]?(?:125|15-?3|19-?9)|cancer\w*|carcinom\w*|tumou?rs?|neoplas\w*|lymphom\w*|myelom\w*|metasta\w*|\w*blasts?|malignan\w*|leuk(?:a?e|o)mi\w*|tb|mtb\w*|genexpert|tubercul\w*|afb|spermato\w*|sperms?|semen|paternity|dna|carriers?|traits?)\b/i
 /** A genotype typed alone on its line, or with a word in brackets after it; in capitals anywhere, as after a blood group ("O positive, AS"). */
 const GENOTYPE_ALONE = /^[^\S\n]*(?:a[- /]?a|a[- /]?s|a[- /]?c|s[- /]?s|s[- /]?c|c[- /]?c)[^\S\n]*(?:$|[(,;:.])/im
-const GENOTYPE = /\b(?:A[-/]?[ASC]|S[-/]?[SC]|C[-/]?C)\b/
+const GENOTYPE = /\b(?:A[-/ ]?[ASC]|S[-/ ]?[SC]|C[-/ ]?C)\b/
 /** The words of everyday results, units and ranges. A word that isn't here keeps the result on paper too: no list has every spelling. */
 const WORDS = new Set([...TESTS, `
   above absent absolute and at below between both by few for found from high in is less level low many moderate more neg negative nil no none normal not numerous occasional of
@@ -48,6 +48,8 @@ export function everydayTest(test: string): boolean {
 }
 /** "Salmonella typhi O 1:80". An O or an A elsewhere may be a blood group. */
 const SALMONELLA = /\b(?:salmonella |s\. ?)?(?:para)?typhi(?: [abc])?(?:[ -][oh])?\b/g
+/** As it was typed: "Paratyphi A S. typhi O" is no genotype. */
+const ANY_SALMONELLA = new RegExp(SALMONELLA, 'gi')
 const FALCIPARUM = /\bp\. ?falciparum\b/g
 /** A yes or a no to a test that isn't named, or only as "HB", "PG" or "PT": hepatitis B and pregnancy are written that way too. */
 const NAMED = /\b(?:malaria(?: parasites?)?(?: rapid)?(?: diagnostic)?|widal) tests?\b/g
@@ -62,7 +64,7 @@ const MEASURED = new RegExp([String.raw`\bhb\b[\s:=]*\d{1,3}(?:\.\d+)?(?!\d|\.\d
  */
 function saysPrivate(line: SlipLine, surely = false): boolean {
   const text = `${/^\s*hb\s*$/i.test(line.test) && !/\d/.test(line.value) ? 'hb ' : ''}${textOf(line)}`.replace(NAMED, ' ')
-  return PRIVATE_WORDS.test(text) || [GENOTYPE_ALONE, GENOTYPE].some(genotype => genotype.test(line.value.normalize('NFKC'))) || UNNAMED.test(surely ? text.replace(MEASURED, ' x ') : text)
+  return PRIVATE_WORDS.test(text) || [GENOTYPE_ALONE, GENOTYPE].some(genotype => genotype.test(line.value.normalize('NFKC').replace(ANY_SALMONELLA, ' '))) || UNNAMED.test(surely ? text.replace(MEASURED, ' x ') : text)
 }
 /** "7.1g/dL", "No malaria parasites seen": nothing private in it, and every word on the list. A number alone has none. */
 function everydayWords(line: SlipLine): boolean {

@@ -7,20 +7,22 @@ import { FormActions, FormPage } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, Field, Input, Textarea, cx } from '../../../kasuwa/ui'
 import { staffApi, type LabResult } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
-import { ageOf, ageText, type CalledPerson, type CallHow, type LabCall, type LabCallInput, type WalkInRequest } from '../../../staff/labWalkIns'
+import { ageOf, ageText, type CalledPerson, type CallHow, type LabCall, type LabCallInput, type ValueFor, type WalkInRequest } from '../../../staff/labWalkIns'
 import { isLostAnswer } from '../commerce/api'
 import { labCounterOpen } from '../commerce/served'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useTabReturn } from '../commerce/useTabReturn'
 import { useDeptAccess } from '../parts/access'
-import { callAddress, callGroups, dueWords, inDoubt, mayWarn, repeatFirst, saidWords, STEP_WORDS, stepOf, triedWords, warnableFrom, warnAddress, useEveryMinute, useLabCalls, useLasting, useNow, whoText, withAnswer, type CallGroup } from './calls'
+import { surelyPrivate } from './asFile'
+import { callAddress, callGroups, dueWords, inDoubt, mayWarn, repeatFirst, saidWords, saysWhoHears, STEP_WORDS, stepOf, toHospital, triedWords, valueFor, warnableFrom, warnAddress, useEveryMinute, useLabCalls, useLasting, useNow, whoText, withAnswer, type CallGroup } from './calls'
 import { CallRow } from './CallsCard'
 import { ResultValue, takenMoment } from './labSteps'
+import { revisionText } from './labText'
 import { personBanner } from './LabRequest'
 import { Refused } from './Refused'
 import { ASK_WHO_SETTLES, useSettlesSwaps, WhoseSampleLink } from './MaySwapped'
-import { sexWord } from './stage'
+import { isChild, sexWord } from './stage'
 import { Tick } from './Tick'
 import { WALK_IN_BEFORE_THE_KEY, WALK_IN_WORDS, walkInAnswer } from './walkInAnswer'
 import { useWalkInRequest } from './walkInRequest'
@@ -66,11 +68,13 @@ const passesOn = (person: CalledPerson) => person === 'second_contact' || person
 const words = (typed: string) => typed.trim().replace(/\s+/g, ' ')
 
 /** What this call is, from what was chosen: whether somebody was reached who counts, and whether the result is said. */
-function callOf(draft: Draft, who: Who | undefined, { sensitive, critical, swap }: { sensitive: boolean; critical: boolean; swap: boolean }) {
+function callOf(draft: Draft, who: Who | undefined, { hears, critical, swap }: { hears: ValueFor; critical: boolean; swap: boolean }) {
   const spoke = draft.how === 'in_person' || (draft.how === 'phone' && draft.came === 'them')
   const reached = spoke && who !== undefined && !passesOn(who.person)
-  const quiet = (sensitive && draft.how !== 'in_person') || swap
-  return { reached, quiet, saysResult: reached && critical && !quiet, asksDoctor: reached && who?.person === 'outside_doctor' }
+  /** The value is for the doctor on the paper alone, and this is somebody else. */
+  const kept = hears === 'doctor' && who?.person !== 'outside_doctor'
+  const quiet = kept || (hears === 'in_person' && draft.how !== 'in_person') || swap
+  return { reached, kept, quiet, saysResult: reached && critical && !quiet, asksDoctor: reached && who?.person === 'outside_doctor' }
 }
 
 function wrongWith(draft: Draft, who: Who | undefined, repeat: boolean, call: ReturnType<typeof callOf>): Problem | null {
@@ -110,10 +114,10 @@ interface Told { readonly id: string; readonly name: string; readonly value: str
  * What a call is about. Who is asked for and what is said follow it, so a tick made for one thing says nothing of another.
  * `who` is null until the request is read. `people`: those the server names.
  */
-interface Stands { readonly about: string; readonly tests: readonly Told[]; readonly people: readonly string[]; readonly who: string | null; readonly swap: boolean }
+interface Stands { readonly about: string; readonly tests: readonly Told[]; readonly people: readonly string[]; readonly who: string | null; readonly swap: boolean; readonly hears: string | null }
 const isOther = (was: Stands, now: Stands) => was.about !== now.about || now.tests.some(test => !was.tests.some(({ id, value }) => id === test.id && value === test.value))
   || was.people.some(person => !now.people.includes(person))
-  || (was.who !== null && now.who !== null && was.who !== now.who) || was.swap !== now.swap
+  || (was.who !== null && now.who !== null && was.who !== now.who) || was.swap !== now.swap || was.hears !== now.hears
 const valueOf = ({ resultId, resultVersion }: LabCall) => `${resultId}:${resultVersion}`
 /** One thing to tell about one test: a newer result is another. */
 const tellOf = (call: LabCall) => JSON.stringify([call.about, call.workItemId, valueOf(call)])
@@ -159,6 +163,8 @@ function OneCall({ facilityId, workItemId, about, early }: {
   const [last, setLast] = useState('')
   /** The results that are on the page to be read out. */
   const [values, setValues] = useState<ReadonlySet<string>>(new Set())
+  /** The results under 18 that turned out to be private once they were read (valueOf). */
+  const [told, setTold] = useState<ReadonlySet<string>>(new Set())
   /** How often what there is to tell changed while the page was open; whether that was about what stands `here`; and the tests that have a call of their own since. */
   const [changed, setChanged] = useState<{ readonly times: number; readonly here: boolean; readonly apart: readonly Told[] }>(UNCHANGED)
   /** The tests of this call that need none any more: a colleague was first. */
@@ -187,8 +193,12 @@ function OneCall({ facilityId, workItemId, about, early }: {
   const settles = useSettlesSwaps()
   const people = first ? peopleOf(first, shows.request) : []
   const who = people.find(({ key }) => key === draft.who)
-  const facts = { sensitive: first?.sensitive === true, critical: first?.about === 'critical', swap }
-  const call = callOf(draft, who, facts)
+  const each = group?.calls.map(of => valueFor(of, shows.request, told.has(valueOf(of)))) ?? []
+  // Several tests are one call: what is kept of one of them is kept of all.
+  const hears = each.find(of => of === 'doctor') ?? each[0] ?? 'them'
+  const call = callOf(draft, who, { hears, critical: first?.about === 'critical', swap })
+  /** They hear that it is urgent and where to go, and no more. Before the check, or with somebody else's sample, the server's words say just that. */
+  const urgent = call.kept && !warn && first?.about === 'critical' && who?.person !== 'hospital_doctor'
   const warnFrom = first?.about === 'critical' && !first.warned && !mayWarn(first, now) && (step === 'check' || step === 'settle') ? warnableFrom(first) : null
   const due = first && dueWords(first, now), tried = first && triedWords(first, now)
   const age = details && ageOf(details)
@@ -197,7 +207,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
 
   const shown = group !== null && callable
   const stands: Stands | null = first ? { about: first.about, tests: group!.calls.map(call => ({ id: call.workItemId, name: call.testName, value: valueOf(call) })),
-    people: first.people.map(({ person, name }) => JSON.stringify([person, name])), who: details && JSON.stringify([first.name, born, details.guardian?.name ?? null]), swap: inDoubt(first) } : null
+    people: first.people.map(({ person, name }) => JSON.stringify([person, name])), who: details && JSON.stringify([first.name, born, details.guardian?.name ?? null]), swap: inDoubt(first), hears: saysWhoHears(first) ? first.valueFor! : null } : null
   const standing = stands && JSON.stringify(stands), begun = draft.who !== '' || draft.repeated
   const before = useRef<Stands | null>(null)
   /** The tests with a call, whatever it is about. */
@@ -294,7 +304,7 @@ function OneCall({ facilityId, workItemId, about, early }: {
   </div>
   const tests = group?.calls.map(({ testName }) => testName).join(', ') ?? ''
   const noteLabel = who?.person === 'hospital_doctor' ? 'Who rang, and from which hospital?' : 'Note'
-  const say = first ? saidWords(first.say, shows.request?.laboratory?.phone ? formatPhone(shows.request.laboratory.phone) : null) : []
+  const say = first ? saidWords(urgent ? toHospital(who?.person === 'guardian', first.name) : first.say, shows.request?.laboratory?.phone ? formatPhone(shows.request.laboratory.phone) : null) : []
   const loaded = group !== null && group.calls.every(of => values.has(valueOf(of)))
   // What is asked and said on the call stays in view until it is clear that nobody was there to hear it.
   const talks = who && draft.how !== 'message' && draft.came !== 'else' && draft.came !== 'nobody'
@@ -366,11 +376,13 @@ function OneCall({ facilityId, workItemId, about, early }: {
             {tick('identity', isDoctor(who.person) ? `Said who they are, and the patient’s name and ${birth}` : who.person === 'guardian' ? `Said the child’s name and ${birth}` : `Said name and ${birth}`)}
           </Part>
           <Part title="Then say:">
-            {facts.sensitive && draft.how === 'in_person' ? <p className="m-0 text-[15px] font-medium text-ink">Talk in private first.</p> : null}
+            {hears !== 'them' && !call.kept && draft.how === 'in_person' ? <p className="m-0 text-[15px] font-medium text-ink">Talk in private first.</p> : null}
             {say.map(sentence => <p key={sentence} className="m-0 border-l-2 border-line-strong pl-3 text-[16px] text-ink">{sentence}</p>)}
-            {call.quiet ? <p className="m-0 text-[15px] font-medium text-danger-ink">{facts.sensitive && draft.how !== 'in_person' ? 'Don’t say the test or the result by phone.' : 'Don’t say the value.'}</p>
+            {call.quiet ? <p className="m-0 text-[15px] font-medium text-danger-ink">{call.kept ? who.person === 'hospital_doctor' ? 'You may name the test. Don’t say the value.' : 'Don’t say the test or the result.'
+              : hears === 'in_person' && draft.how !== 'in_person' ? 'Don’t say the test or the result by phone.' : 'Don’t say the value.'}</p>
               : first.about === 'critical' ? <>
-                {group.calls.map(of => <CallValue key={valueOf(of)} facilityId={facilityId} call={of} onShown={(value, there) => setValues(current => new Set([...current, value].filter(of => there || of !== value)))} />)}
+                {group.calls.map(of => <CallValue key={valueOf(of)} facilityId={facilityId} call={of} watched={!saysWhoHears(of) && shows.request !== null && isChild(shows.request)}
+                  onPrivate={value => setTold(current => new Set([...current, value]))} onShown={(value, there) => setValues(current => new Set([...current, value].filter(of => there || of !== value)))} />)}
                 {loaded ? <>{tick('said', 'Said the result')}{tick('readBack', 'They read it back')}</> : null}
               </> : null}
           </Part>
@@ -442,15 +454,21 @@ function WhoRow({ group, who, chosen, describedBy, onChoose }: { readonly group:
 }
 
 /** The result to say, as it was released: the version the call is about. */
-function CallValue({ facilityId, call, onShown }: {
+function CallValue({ facilityId, call, watched, onPrivate, onShown }: {
   readonly facilityId: string; readonly call: LabCall
+  /** Somebody under 18, and the server doesn't say who hears the value: the result's own words may (onPrivate), before they are drawn. */
+  readonly watched: boolean
+  readonly onPrivate: (value: string) => void
   /** Whether it is on the page (valueOf): only then can it be said. */
   readonly onShown: (value: string, there: boolean) => void
 }) {
   const read = useCommerceRead<LabResult>(call.resultId ? `lab-call-result:${facilityId}:${call.resultId}:${call.resultVersion}` : null, () => walkInAnswer(staffApi.labResultHistory(facilityId, call.resultId!)))
-  const there = read.data?.revisions.some(({ version }) => version === call.resultVersion) === true, value = valueOf(call)
-  const shown = useRef(onShown)
-  useLayoutEffect(() => { shown.current = onShown })
+  const revision = read.data?.revisions.find(({ version }) => version === call.resultVersion), value = valueOf(call)
+  const isPrivate = watched && revision !== undefined && surelyPrivate(call.testName, [{ key: value, test: call.testName, value: revisionText(revision), text: revision.resultType === 'text', unit: revision.unit, range: revision.referenceRange, flag: revision.abnormalFlag }])
+  const there = revision !== undefined
+  const shown = useRef(onShown), turnedOut = useRef(onPrivate)
+  useLayoutEffect(() => { shown.current = onShown; turnedOut.current = onPrivate })
+  useLayoutEffect(() => { if (isPrivate) turnedOut.current(value) }, [isPrivate, value])
   useLayoutEffect(() => {
     if (!there) return
     shown.current(value, true)

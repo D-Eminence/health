@@ -1,6 +1,7 @@
 import { Segmented } from '../../../kasuwa/interactive'
-import { Button, Field, Input } from '../../../kasuwa/ui'
+import { Alert, Button, Field, Input } from '../../../kasuwa/ui'
 import type { AgeUnit } from '../../../staff/labWalkIns'
+import { privateKind, TO_THE_LEAD } from './asFile'
 import { isAlone, tooYoung, tooYoungFor, type Box, type Draft, type Problems, type YesNo } from './walkInForm'
 
 /*
@@ -86,6 +87,14 @@ export function PatientFields({ form, child, ageHint }: { readonly form: Form; r
   </div>
 }
 
+/** Under 18 a result of the private kind isn't given out here: they hear it before they agree and pay, not afterwards. */
+function NotToThem({ draft }: { readonly draft: Draft }) {
+  const tests = draft.tests.filter(test => test.private || privateKind(test.name)), one = tests.length === 1
+  if (tests.length === 0) return null
+  return <Alert intent="warning" title={tests.map(({ name }) => name).join(', ')}>
+    {draft.paper === 'yes' && draft.tellDoctor !== 'no' ? `Say this first: “${one ? 'This result goes to the doctor who asked for it' : 'These results go to the doctor who asked for them'}, not to you.”` : TO_THE_LEAD}</Alert>
+}
+
 /**
  * The three questions to the patient, or to a child's adult: each is asked aloud and answered with one tap. `corrected`: in a request that
  * is there already, where the tests were agreed to when it was made, and the two others stand as they were answered.
@@ -95,6 +104,7 @@ export function Questions({ form, child, corrected = false }: { readonly form: F
   const who = child && !isAlone(draft) ? 'the adult' : 'the patient'
   return <section aria-labelledby="lab-new-ask" className="flex flex-col gap-4 rounded-lg bg-subtle p-4 ring-1 ring-inset ring-line">
     <h4 id="lab-new-ask" className="m-0 text-[15px] font-semibold text-ink">{corrected ? `What ${who} agreed to` : `Ask ${who}`}</h4>
+    {corrected || !child ? null : <NotToThem draft={draft} />}
     {corrected ? null : <Choice<YesNo> form={form} box="agreed" label="Do you agree to these tests?" value={draft.agreed} options={YES_NO} onChange={agreed => set({ agreed })} />}
     {draft.paper === 'yes' ? <Choice<YesNo> form={form} box="tellDoctor" label={`May we tell ${draft.doctor.trim() || 'the doctor on the paper'} about the result?`}
       value={draft.tellDoctor} options={YES_NO} onChange={tellDoctor => set({ tellDoctor })} /> : null}

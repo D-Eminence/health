@@ -1363,13 +1363,15 @@ const LAB_CALL_SAYS = {
   new_sample: ['We need a new sample from you. Please come back to the laboratory. You pay nothing again.'],
   warning: ['A test may show something dangerous. We are checking it. Go to the nearest hospital emergency department now.'],
 }
+/** Who hears a result's value: under 18 a private one goes to the doctor on the paper alone. */
+const labValueFor = ({ walkIn }) => !walkIn.private ? 'them' : labYears(walkIns.get(walkIn.requestId).details) < 18 ? 'doctor' : 'in_person'
 /** One open call as GET /lab/critical-calls sends it; null where the row asks for none. A critical one moves on with its result. */
 function labCall(work) {
   const { call, requestId, number, private: sensitive } = work.walkIn
   if (!call) return null
   const { request, details } = walkIns.get(requestId), result = labResultOf(work)
   const state = call.about !== 'critical' ? null : result?.status === 'released' ? 'needed' : result?.status === 'verified_not_released' ? 'release_first' : 'check_first'
-  return { requestId, number, workItemId: work.id, testName: work.testName, about: call.about, state, warned: call.warned ?? false, swapOpen: Boolean(work.walkIn.swap), sensitive,
+  return { requestId, number, workItemId: work.id, testName: work.testName, about: call.about, state, warned: call.warned ?? false, swapOpen: Boolean(work.walkIn.swap), sensitive, valueFor: labValueFor(work),
     since: result?.revisions.at(-1).enteredAt ?? null, dueAt: call.dueAt, lateAt: call.lateAt, late: call.lateAt !== null && Date.parse(call.lateAt) < Date.now(), name: details.name,
     resultId: call.about === 'new_sample' ? null : result?.id ?? null, resultVersion: call.about === 'new_sample' ? null : result?.currentVersion ?? null,
     people: [details.guardian ? { person: 'guardian', name: details.guardian.name, phone: details.guardian.phone } : details.phone ? { person: 'patient', name: details.name, phone: details.phone } : null,
@@ -1626,7 +1628,7 @@ function labRoute(method, path, { body, query, headers } = {}) {
     if (method === 'GET' && !counter[2]) {
       const bill = pocBills.find(entry => entry.lines.some(line => rows.some(work => work.id === line.workItemId)))
       return [200, { ...made, details: { ...made.details, age: made.details.age && { ...made.details.age, saidOn: made.request.takenAt }, ageNow: labAgeNow(made.details.age, made.request.takenAt) },
-        swap: rows.find(work => work.walkIn.swap)?.walkIn.swap ?? null, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, sensitive: work.walkIn.private, tube: work.walkIn.tube, sample: work.sample,
+        swap: rows.find(work => work.walkIn.swap)?.walkIn.swap ?? null, tests: rows.map(work => ({ workItemId: work.id, testName: work.testName, private: work.walkIn.private, sensitive: work.walkIn.private, valueFor: labValueFor(work), tube: work.walkIn.tube, sample: work.sample,
         takeAgain: work.walkIn.takeAgain, checkAgain: work.walkIn.checkAgain, notForAge: work.walkIn.notForAge, ended: work.walkIn.ended, resultId: resultOf(work)?.id ?? null, resultVersion: resultOf(work)?.currentReleasedVersion ?? null,
         giveOut: labGiveOut(work), privateTalkNeeded: work.walkIn.private || labNeedsDoctor(work) })),
       handOvers: made.handOvers, bill: bill ? { id: bill.id, number: bill.number, status: bill.status, totalKobo: bill.totalKobo, dueKobo: bill.dueKobo, refundDueKobo: Math.max(0, bill.paidKobo - bill.totalKobo) } : rows[0]?.bill ? { id: rows[0].bill.billId, status: rows[0].bill.status, dueKobo: 0, refundDueKobo: 0 } : null }]
@@ -1731,8 +1733,9 @@ function labRoute(method, path, { body, query, headers } = {}) {
       }
       if (warning && open.length && body.testRepeated !== true) return pocProblem(422, 'REPEAT_THE_TEST', 'Repeat the test first.')
       if (!handedOn && !warning && calls.some(call => call.state && call.state !== 'needed')) return about(409, 'RESULT_NOT_RELEASED', works)
-      if (body.reached && body.about === 'critical' && !calls[0].sensitive && !(body.valueSaid && body.readBack)) return pocProblem(422, 'READ_BACK_NEEDED', 'Say the result.')
-      if (body.valueSaid && calls[0].sensitive && body.how !== 'in_person') return pocProblem(422, 'VALUE_NOT_BY_PHONE', 'Not by phone.')
+      if (body.reached && body.about === 'critical' && calls[0].valueFor === 'them' && !(body.valueSaid && body.readBack)) return pocProblem(422, 'READ_BACK_NEEDED', 'Say the result.')
+      if (body.valueSaid && calls[0].valueFor === 'doctor' && (body.person === 'patient' || body.person === 'guardian')) return pocProblem(422, 'VALUE_NOT_FOR_THEM', 'Not to them.')
+      if (body.valueSaid && calls[0].valueFor === 'in_person' && body.how !== 'in_person') return pocProblem(422, 'VALUE_NOT_BY_PHONE', 'Not by phone.')
       const when = body.happenedAt ? Date.parse(body.happenedAt) : Date.now()
       if (!(when <= Date.now() + 2 * MIN && when > Date.now() - 7 * DAY)) return pocProblem(422, 'TIME_NOT_ALLOWED', 'This time is not possible.')
       const closes = !warning && body.reached && (body.person === 'patient' || body.person === 'guardian' || (body.person === 'outside_doctor' && body.doctorIsContactingPatient === true))
