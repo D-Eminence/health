@@ -152,12 +152,13 @@ const CANT_BE_UNDONE = 'Putting this sale under their name can’t be undone.'
 /** The button that says it is theirs. */
 const YES = 'Yes, put this sale under their name'
 
-describe.each(PLACES)('only the facility’s administrator is offered one on %s (the owner’s answer, Q375)', (_where, bill, subject, open) => {
-  it.each(['pharmacist', 'lab_scientist'])('isn’t offered to a %s, who holds both registration rights', async is => {
+describe.each(PLACES)('only the facility’s administrator starts one on %s (the owner’s answer, Q375)', (_where, bill, subject, open) => {
+  it.each(['pharmacist', 'lab_scientist'])('asks a %s for no details, and still lets them open a registration that is waiting', async is => {
     session.facility = { ...session.facility!, roles: [is] }
-    // The way in is the button itself, so opening the page is as far as it goes.
-    await expect(open()).rejects.toThrow()
-    expect(screen.queryByRole('button', { name: 'Give them a Health ID' })).toBeNull()
+    await open()
+    expect(await screen.findByText(/^Only your facility administrator makes Health IDs here/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Open a registration' })).toBeTruthy()
+    expect(screen.queryByLabelText(/^First name/)).toBeNull()
   })
 })
 

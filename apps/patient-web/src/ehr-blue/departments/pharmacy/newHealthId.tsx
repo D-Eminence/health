@@ -344,8 +344,12 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
   const { permissions, facility } = useDeptAccess()
   const canWrite = permissions.includes('identity.registration.write')
   const canApprove = permissions.includes('identity.registration.approve')
-  // At a pharmacy's counter the facility's administrator alone makes one, by the owner's answer of 2 January (Q375).
-  const mayMake = canWrite && canApprove && isFacilityAdmin(facility)
+  /**
+   * Who may start a new one here: the facility's administrator alone, by the owner's answer of 2 January (Q375), and for now,
+   * because a Health ID made at a counter is approved in the same breath with nobody else to look at it. Deciding one that is
+   * already waiting stays with everybody who holds both rights, so a registration is never stranded.
+   */
+  const mayStart = canWrite && canApprove && isFacilityAdmin(facility)
   const focus = useFocusAsAnswered()
   const [caps, setCaps] = useState<RegistrationCapabilities | null>(null)
   const [capsError, setCapsError] = useState('')
@@ -415,7 +419,7 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
   const id = (field: keyof Draft) => `${idBase}-new-${FIELD_ID[field]}`
 
   useEffect(() => {
-    if (!mayMake) return
+    if (!mayStart) return
     let active = true
     setCapsError('')
     answerOf(staffApi.registrationCapabilities(facilityId))
@@ -424,7 +428,7 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
       // The button that was pressed to check again is gone.
       .finally(() => { if (active && capsRound) focus([`${idBase}-new-first`, `${idBase}-new-open`, `${idBase}-new-caps`], true) })
     return () => { active = false }
-  }, [facilityId, mayMake, capsRound, idBase, focus, answerOf])
+  }, [facilityId, mayStart, capsRound, idBase, focus, answerOf])
 
   // One person has one way back: to the registration of theirs started last, while it is open, and none once their Health ID was
   // sent from here. Identity holds one undecided registration for a NIN, so an earlier one was decided before a later was made.
@@ -458,11 +462,11 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
   // A question that went with this form can't be answered any more; a registration that isn't finished still isn't.
   useLayoutEffect(() => () => hear.current?.({ question: '' }), [])
 
-  if (!mayMake) return <p className="m-0 rounded-lg bg-subtle px-4 py-3 text-[14px] text-ink-2 ring-1 ring-inset ring-line">
-    Only the administrator makes Health IDs here. Ask them{otcFallback ? ', or pick No details for over-the-counter items' : ''}.</p>
+  if (!canWrite || !canApprove) return <p className="m-0 rounded-lg bg-subtle px-4 py-3 text-[14px] text-ink-2 ring-1 ring-inset ring-line">
+    You can’t make Health IDs here. Ask someone with registration access{otcFallback ? ', or pick No details for over-the-counter items' : ''}.</p>
   if (capsError) return <Alert intent="error" title="Can’t make Health IDs right now"
     action={<Button id={`${idBase}-new-caps`} size="sm" onClick={() => setCapsRound(round => round + 1)}>Try again</Button>}>{capsError}</Alert>
-  if (!caps) return <p role="status" className="m-0 text-[14px] text-ink-3">Getting ready…</p>
+  if (mayStart && !caps) return <p role="status" className="m-0 text-[14px] text-ink-3">Getting ready…</p>
   // The served check is `nin/resolve`: a NIN is always sent, as on the Registration page, so it runs only while NIN checks are on.
   const ninAsked = true
   const ninNeeded = true
@@ -761,7 +765,7 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
   }
 
   /** What is left after one was closed: the NIN check starts them again, or finds the patient who has their NIN (`taken`). */
-  const againHere = (taken: boolean) => `${taken ? `Check their NIN again here, ${AS_ON_THEIR_HEALTH_ID}, to find them` : 'They can be registered again here'}${caps.nin.enabled ? '' : ' once NIN checks are back on'}.`
+  const againHere = (taken: boolean) => `${taken ? `Check their NIN again here, ${AS_ON_THEIR_HEALTH_ID}, to find them` : 'They can be registered again here'}${caps?.nin.enabled === false ? ' once NIN checks are back on' : ''}.`
   /** Closed here (hid-system #472): it leaves the form as it was, for a new registration. */
   function closed(item: Case) {
     const { caseId } = item.registration
@@ -1087,14 +1091,18 @@ export function NewHealthIdForm({ idBase, facilityId, billId, subject, subjectPe
   const openOne = <Button id={`${idBase}-new-open`} size="lg" aria-disabled={busy || undefined} onClick={() => { if (busy) return; setProblem(''); setField(null); setPhase({ kind: 'find' }); focus(`${idBase}-new-case`) }}>Open a registration</Button>
   const closedHere = closedFor ? <div id={`${idBase}-new-closed`} tabIndex={-1} className="outline-none">
     <Alert intent="info" title="Registration closed"><span className="[overflow-wrap:anywhere]">No Health ID was made for {closedFor.them}.</span> {againHere(closedFor.taken)}</Alert></div> : null
-  // Deciding needs no NIN check, only starting does.
-  if (!caps.nin.enabled) return <div className="flex flex-col gap-4">
+  // Deciding needs no NIN check, nor the administrator: only starting does (the owner's answer Q375).
+  if (!mayStart || !caps!.nin.enabled) return <div className="flex flex-col gap-4">
     {closedHere}
     {left}
-    <Alert intent="warning" title="New Health IDs are paused"
-      action={<Button size="sm" onClick={() => { setCaps(null); setCapsRound(round => round + 1) }}>Check again</Button>}>
-      NIN checks are off at this facility, so new Health IDs can’t be made here.
-      <span className="mt-1 block">You can still open a registration that was already started.</span></Alert>
+    {mayStart
+      ? <Alert intent="warning" title="New Health IDs are paused"
+        action={<Button size="sm" onClick={() => { setCaps(null); setCapsRound(round => round + 1) }}>Check again</Button>}>
+        NIN checks are off at this facility, so new Health IDs can’t be made here.
+        <span className="mt-1 block">You can still open a registration that was already started.</span></Alert>
+      : <Alert intent="info" title="New Health IDs">
+        Only your facility administrator makes Health IDs here. Ask them{otcFallback ? ', or pick No details for over-the-counter items' : ''}.
+        <span className="mt-1 block">You can still open a registration that was already started, and finish it.</span></Alert>}
     {notMade}
     <FormActions sticky={false}>{openOne}</FormActions>
   </div>

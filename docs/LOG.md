@@ -5075,17 +5075,20 @@ From the owner's answer of 2 January (Q381).
   `staff/labWalkIns.ts`, the stand-in server. **Tests:** `LabCalls`, `NewRequest`, `GiveResult`.
 - **Order:** any. Only the demo laboratories have these pages today. The words for calls wait for the clinical lead.
 
-## 2027-01-02: at a pharmacy's counter only the administrator makes a Health ID
+## 2027-01-02: at a pharmacy's counter only the administrator starts a Health ID
 
-The owner's answer of 2 January (Q375), for now.
+The owner's answer of 2 January (Q375), for now. Whether a colleague may finish one that is waiting is Q389, still open; this
+builds the narrower rule, which is what the words say.
 
-- **"Give them a Health ID" is offered to the facility's administrator alone** on a counter sale, and the form behind it asks
-  nobody else for details. Before, anyone who held both registration rights could make one. A Health ID made here is approved in
-  the same breath, with nobody else to look at it, which is why it is the administrator's for now.
-- **What the others read:** "Only the administrator makes Health IDs here. Ask them." Where the sale has over-the-counter items,
-  the sentence goes on ", or pick No details for over-the-counter items", as before.
-- **Unchanged:** the Registration page, the laboratory's walk-in, and every other way a Health ID is made. Identity still decides
-  every request; this only chooses what the page offers.
-- **Code:** `pharmacy/saleAfter.tsx`, `pharmacy/newHealthId.tsx`, `outreach/outreachRoles.ts` (`isFacilityAdmin`, beside the
-  administrators the Export rule already knew). **Tests:** `NewHealthIdDesk`, `HealthIdForSale`.
+- **Starting a new Health ID at the counter is the facility's administrator's.** A Health ID made here is approved in the same
+  breath, with nobody else to look at it, which is the reason. Everybody who holds both registration rights still opens and
+  finishes a registration that is waiting, and still sees the ones they started themselves, so nothing is ever stranded.
+- **What the others read, where the form would have asked for the details:** "Only your facility administrator makes Health IDs
+  here. Ask them." Where the sale has over-the-counter items, the sentence goes on ", or pick No details for over-the-counter
+  items"; and under it, "You can still open a registration that was already started, and finish it." with the button.
+- **Nothing is asked of the server** for somebody who may not start one: the NIN check belongs to starting.
+- **Unchanged:** the Registration page, the laboratory's walk-in, and every other way a Health ID is made. Identity decides every
+  request; this only chooses what the page offers.
+- **Code:** `pharmacy/newHealthId.tsx`, `outreach/outreachRoles.ts` (`isFacilityAdmin`, beside the administrators the Export rule
+  already knew). **Tests:** `NewHealthIdDesk`, `HealthIdForSale`, `closeRegistration`.
 - **Order:** any. Nothing is sent or kept that wasn't before.

@@ -16,7 +16,7 @@ import { Registration } from '../staff/routes/Registration'
 const session = vi.hoisted(() => ({ permissions: [] as string[], facilityId: 'facility-demo' }))
 vi.mock('../staff/App', async () => {
   const { fakeFacility, staffContext } = await import('./ehr-blue/departments/harness')
-  return { useStaff: () => staffContext(fakeFacility(session.permissions, { id: session.facilityId, name: 'Demo Hospital' })) }
+  return { useStaff: () => staffContext(fakeFacility(session.permissions, { id: session.facilityId, name: 'Demo Hospital', roles: ['org_admin'] })) }
 })
 const api = vi.hoisted(() => ({
   registrationCapabilities: vi.fn(), listRegistrationCases: vi.fn(), registrationCase: vi.fn(), resolveNin: vi.fn(),
