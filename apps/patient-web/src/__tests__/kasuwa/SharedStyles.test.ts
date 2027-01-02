@@ -87,3 +87,14 @@ describe('small controls', () => {
     expect(declared(portalCss, 'summary', 'min-height', width)).toBe('24px')
   })
 })
+
+describe('text sizes answer the browser’s text setting', () => {
+  // A size in pixels ignores the setting; beside it, a line box in pixels crowds the words that do grow. The screen's own
+  // stylesheets hold neither (paper is different: it is measured in real millimetres).
+  it.each([['the patient app', portalCss], ['the sign-in pages', authCss]])('writes no text size or line box of %s in pixels', (_name, css) => {
+    const screenOnly = css.replace(/@media[^{]*\bprint\b[^{]*\{[\s\S]*?\n {2}\}/g, '')
+    expect(screenOnly.match(/font-size:[^;}]*\d(?:\.\d+)?px/g)).toBeNull()
+    expect(screenOnly.match(/line-height:\s*\d(?:\.\d+)?px/g)).toBeNull()
+  })
+})
+

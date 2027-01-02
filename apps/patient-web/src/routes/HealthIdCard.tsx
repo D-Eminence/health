@@ -145,7 +145,7 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
       onClick={() => setBack(value => !value)}>{back ? 'Show the front' : 'Show QR code'}</Button>
 
     {/* Under the card, where it has room and covers nothing: the advice to copy the Health ID by hand (R2-HCS-23). */}
-    <div ref={setAdviceHost} className="empty:hidden [&_.patient-hid-note]:m-0 [&_.patient-hid-note]:text-[13px] [&_.patient-hid-note]:text-ink-2" />
+    <div ref={setAdviceHost} className="empty:hidden [&_.patient-hid-note]:m-0 [&_.patient-hid-note]:text-[0.8125rem] [&_.patient-hid-note]:text-ink-2" />
     <p role="status" className="sr-only m-0">{saved ? 'Your photo was saved.' : ''}</p>
 
     {/* The photo is changed on the card; removing it is one step away, under it, and asked again in the drawer. */}
@@ -171,9 +171,9 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
         <div className="relative size-44 overflow-hidden rounded-2xl bg-tray ring-1 ring-line">
           {preview ? <img src={preview} alt="Your new photo, cropped to a square" width={PHOTO_SIDE} height={PHOTO_SIDE} className="size-full object-cover" />
             : busy !== 'preparing' && photo.url ? <img src={photo.url} alt="Your photo" width={PHOTO_SIDE} height={PHOTO_SIDE} className="size-full object-cover" />
-            : <span role="status" className="absolute inset-0 flex items-center justify-center text-[13px] text-ink-3">{busy === 'preparing' ? 'Preparing your photo…' : 'No photo chosen'}</span>}
+            : <span role="status" className="absolute inset-0 flex items-center justify-center text-[0.8125rem] text-ink-3">{busy === 'preparing' ? 'Preparing your photo…' : 'No photo chosen'}</span>}
         </div>
-        <p className="m-0 max-w-xs text-center text-[13px] text-ink-3">A clear photo of your face, like a passport photo. It’s cropped to a square, and nothing else from the file is sent.</p>
+        <p className="m-0 max-w-xs text-center text-[0.8125rem] text-ink-3">A clear photo of your face, like a passport photo. It’s cropped to a square, and nothing else from the file is sent.</p>
       </div>
     </Drawer>
   </div>
@@ -297,9 +297,9 @@ export function CardFace({ name, hid, verified, facts, allergies = null, factsNo
     </section>
     {/* Paper opens no list: the allergies are printed whole under the card, as the front has room for one at most. */}
     {allergies && !factsNote && <div data-card-allergies="" aria-hidden="true" className="mt-3 hidden break-inside-avoid text-black print:block">
-      <p className="m-0 text-[13px] font-semibold">Allergies</p>
-      <p className="m-0 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{allAllergies}</p>
-      {allergies.note && <p className="m-0 mt-1 text-[11px]">{allergies.note}</p>}
+      <p className="m-0 text-[0.8125rem] font-semibold">Allergies</p>
+      <p className="m-0 text-[0.8125rem] whitespace-pre-wrap [overflow-wrap:anywhere]">{allAllergies}</p>
+      {allergies.note && <p className="m-0 mt-1 text-[0.6875rem]">{allergies.note}</p>}
     </div>}
   </div>
 }

@@ -213,14 +213,14 @@ export function SignIn() {
             aria-invalid={passwordInvalid || undefined} aria-describedby={passwordInvalid ? ERROR_ID : undefined} />
         </Field>
         {/* 44px to tap (SO-13), its text where it was. */}
-        <Link to="/recover" className="-my-3 inline-flex min-h-11 items-center self-end text-[13px] font-medium text-brand-ink">Forgot password?</Link>
+        <Link to="/recover" className="-my-3 inline-flex min-h-11 items-center self-end text-[0.8125rem] font-medium text-brand-ink">Forgot password?</Link>
         <Turnstile action="patient-login" onTokenChange={setTurnstileToken} resetKey={resetKey} />
         {checkNeeded && <Hint id="sign-in-check-needed">{CHECK_NEEDED}</Hint>}
         <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || !turnstileToken}
           aria-describedby={describedBy(checkNeeded && 'sign-in-check-needed')}>{busy ? 'Signing in…' : 'Sign in'}</Button>
       </form>
       {googleOffered && <div className="flex flex-col gap-3">
-        <p className="m-0 flex items-center gap-3 text-[13px] text-ink-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or</p>
+        <p className="m-0 flex items-center gap-3 text-[0.8125rem] text-ink-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or</p>
         <GoogleButton text="signin_with" disabled={busy || !turnstileToken} onCredential={google}
           disabledReason={turnstileToken ? undefined : 'Complete the security check to continue with Google.'} /></div>}
       <p className="m-0 text-center text-sm text-ink-2">New to Health ID? <Link to="/enroll" className="font-medium text-brand-ink">Get your Health ID</Link></p>

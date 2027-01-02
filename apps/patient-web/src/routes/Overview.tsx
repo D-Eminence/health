@@ -284,7 +284,7 @@ export function Overview() {
             {left.map(c =>
               <li key={c.key}><Link to={c.to} className="flex h-full min-h-12 items-center gap-3 rounded-xl bg-surface px-4 py-3 no-underline ring-1 ring-line transition-shadow hover:shadow-[var(--shadow-card)]">
                 <CircleDashed className="size-5 shrink-0 text-ink-3" aria-hidden />
-                <span className="min-w-0 flex-1 text-[13px] font-medium break-words text-ink">{c.label}</span>
+                <span className="min-w-0 flex-1 text-[0.8125rem] font-medium break-words text-ink">{c.label}</span>
                 <ChevronRight className="size-4 shrink-0 text-ink-3" aria-hidden />
               </Link></li>)}
           </ul>

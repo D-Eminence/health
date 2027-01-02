@@ -132,7 +132,7 @@ export function Recovery() {
         invalid={invalid} describedBy={describedBy('recovery-code-hint', errorId)} errorId={errorId} />
       {fieldError && <p id="recovery-error" className="m-0 text-xs font-medium text-danger-ink">{problem}</p>}
       <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || !codeComplete(code)}>{busy ? 'Checking…' : 'Verify code'}</Button>
-      {budget.shown && <p className="m-0 text-[13px] text-ink-3">{CODE_BUDGET_HINT}</p>}</form>}
+      {budget.shown && <p className="m-0 text-[0.8125rem] text-ink-3">{CODE_BUDGET_HINT}</p>}</form>}
     {step === 'password' && <form onSubmit={complete} noValidate className="flex flex-col gap-4">
       <Field label="New password" htmlFor="recovery-password" hintId="recovery-password-hint" hint="At least 8 characters. Tap Show to check it."
         errorId={fieldError ? errorId : badLength ? 'recovery-length' : undefined}
@@ -152,8 +152,8 @@ export function Recovery() {
     {(step === 'code' || step === 'password') && <div className="flex flex-col items-start gap-2">
       <Button variant="link" onClick={restart} disabled={busy}
         aria-describedby={resend.ready ? undefined : 'recovery-other-identifier-hint'}>Use a different email, phone or Health ID</Button>
-      {!resend.ready && <p id="recovery-other-identifier-hint" className="m-0 text-[13px] text-ink-3">Wait for a new code before using another email, phone or Health ID on the same account.</p>}
-      <div role="status">{resend.ready && <><p className="m-0 text-[13px] text-ink-3">No code? Start again to get a new one.</p>
+      {!resend.ready && <p id="recovery-other-identifier-hint" className="m-0 text-[0.8125rem] text-ink-3">Wait for a new code before using another email, phone or Health ID on the same account.</p>}
+      <div role="status">{resend.ready && <><p className="m-0 text-[0.8125rem] text-ink-3">No code? Start again to get a new one.</p>
         <Button variant="link" onClick={restart} disabled={busy}>Start again for a new code</Button></>}</div></div>}
     {step !== 'complete' && <p className="m-0 text-center text-sm"><Link to="/sign-in" className="-my-3 inline-flex min-h-11 items-center font-medium text-brand-ink">Back to sign in</Link></p>}
     </div>

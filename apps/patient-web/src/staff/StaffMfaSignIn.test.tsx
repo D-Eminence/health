@@ -135,7 +135,7 @@ function expectFieldError(id: string, message: string) {
   const error = document.getElementById(`${id}-error`)!
   expect(error.tagName).toBe('P')
   expect(error.textContent).toBe(message)
-  expect([...error.classList]).toEqual(expect.arrayContaining(['text-critical', 'text-[12px]']))
+  expect([...error.classList]).toEqual(expect.arrayContaining(['text-critical', 'text-[0.75rem]']))
   expect(document.getElementById(id)?.getAttribute('aria-describedby')).toBe(`${id}-error`)
   expect(pageDeclares(error, 'color')).toEqual([])
   expect(pageDeclares(error, 'font-size')).toEqual([])

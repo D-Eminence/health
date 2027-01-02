@@ -383,7 +383,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
       <Turnstile action="patient-login" onTokenChange={setGoogleToken} resetKey={googleResetKey} />
       <GoogleButton text="continue_with" disabled={busy || !googleToken} onCredential={continueWithGoogle}
         disabledReason={googleToken ? undefined : 'Complete the security check to continue with Google.'} />
-      <p className="m-0 flex items-center gap-3 text-[13px] text-ink-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or fill in your details</p>
+      <p className="m-0 flex items-center gap-3 text-[0.8125rem] text-ink-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or fill in your details</p>
     </section>}
 
     {step === 'details' && <form onSubmit={submitDetails} className="flex flex-col gap-4" noValidate aria-labelledby="signup-details-title">
@@ -425,7 +425,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
         <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm text-ink"><input ref={target('terms', detailsFocus)} type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[var(--color-brand-fill)]" checked={details.terms}
           onChange={event => update('terms', event.target.checked)} aria-invalid={invalid('terms')} aria-describedby={describedBy('signup-terms-links', errorId('terms'))} />
           I agree to the Terms of Service and Privacy Policy</label>
-        <p id="signup-terms-links" className="m-0 pl-8 text-[13px] text-ink-3">Read the <a href={TERMS_URL} target="_blank" rel="noopener" className="text-brand-ink">Terms</a> and
+        <p id="signup-terms-links" className="m-0 pl-8 text-[0.8125rem] text-ink-3">Read the <a href={TERMS_URL} target="_blank" rel="noopener" className="text-brand-ink">Terms</a> and
           the <a href={PRIVACY_URL} target="_blank" rel="noopener" className="text-brand-ink">Privacy Policy</a> (new tab).</p>
         {fieldErrors.terms && <p id="signup-terms-error" className="m-0 pl-8 text-xs font-medium text-danger-ink">{fieldErrors.terms}</p>}
       </div>
@@ -465,7 +465,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
       <div>
         {!resend.ready && <Hint id="signup-resend-wait">You can ask for a new code in {resendWaitSeconds} seconds.</Hint>}
         {/* Mounted throughout, so a new code being on offer is said once, as at the NIN's code (HolderCodeStep.tsx). */}
-        <p role="status" className="m-0 text-[13px] text-ink-3">{resend.ready ? 'You can ask for a new code now.' : ''}</p>
+        <p role="status" className="m-0 text-[0.8125rem] text-ink-3">{resend.ready ? 'You can ask for a new code now.' : ''}</p>
       </div>
     </form>}
 

@@ -69,7 +69,7 @@ export function ConfirmItsYou({ open, email, onClose, onConfirmed }: {
           onChange={event => setPassword(event.target.value)} aria-invalid={error ? true : undefined}
           aria-describedby={error ? 'confirm-error' : undefined} />
       </Field>}
-      {!email && error && <p role="alert" className="m-0 text-[13px] text-danger-ink">{error}</p>}
+      {!email && error && <p role="alert" className="m-0 text-[0.8125rem] text-danger-ink">{error}</p>}
       <Turnstile action="patient-login" onTokenChange={setToken} resetKey={resetKey} />
       {email && <Button type="submit" variant="primary" block loading={busy} disabled={busy || !token || !password}>
         {busy ? 'Checking…' : 'Confirm'}</Button>}

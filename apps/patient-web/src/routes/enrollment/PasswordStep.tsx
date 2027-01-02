@@ -84,9 +84,9 @@ export function PasswordStep({ focusTarget, busy, errorId, password, onPassword,
       errorId={errorId} error={problemOf('password')}>
       <PasswordInput id="enroll-password" ref={target('password')} required autoComplete="new-password" minLength={8} maxLength={256} value={password} onChange={event => onPassword(event.target.value)}
         aria-invalid={invalid('password')} aria-describedby={describedBy('enroll-password-hint', errorFor('password'))} /></Field>
-    {missing.length > 0 && <p id="enroll-profile-missing" className="m-0 text-[13px] text-ink-3">Add your {missing.map(field => FIELD_NAMES[field]).join(' and ')} to finish.</p>}
+    {missing.length > 0 && <p id="enroll-profile-missing" className="m-0 text-[0.8125rem] text-ink-3">Add your {missing.map(field => FIELD_NAMES[field]).join(' and ')} to finish.</p>}
     <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || blocked}
       aria-describedby={missing.length > 0 ? 'enroll-profile-missing' : undefined}>{busy ? 'Activating…' : 'Get my Health ID'}</Button>
-    {limitNote && <p className="m-0 text-[13px] text-ink-3">{ACTIVATION_LIMIT_HINT}</p>}
+    {limitNote && <p className="m-0 text-[0.8125rem] text-ink-3">{ACTIVATION_LIMIT_HINT}</p>}
   </form>
 }

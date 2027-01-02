@@ -29,6 +29,6 @@ export function Complete({ focusTarget, hidCode, signedIn = false, onProceed }: 
       : 'Write it down now: this page may not show it again.'}</p>
     {inNow ? <Button variant="primary" size="lg" block onClick={onProceed}>Go to my Health ID</Button>
       : <Button to="/sign-in" variant="primary" size="lg" block>Sign in</Button>}
-    {inNow && <p className="m-0 text-[13px] text-ink-3">{SIGNED_IN_ON_THIS_DEVICE}</p>}
+    {inNow && <p className="m-0 text-[0.8125rem] text-ink-3">{SIGNED_IN_ON_THIS_DEVICE}</p>}
   </div>
 }

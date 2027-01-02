@@ -5256,3 +5256,24 @@ in their own browser, not page zoom. `main` already wraps a button's words where
   writes the allergies saved in the chart. Ask the patient as well."
 - **Code:** `routes/StagingChat.tsx`. **Tests:** `StagingChat`.
 - **Order:** after hid-system#515, which is live. Before it the sentence would say more than the answers held. Nothing else changes.
+
+## 2027-01-02: the patient's pages and the shell grow with the browser's text setting
+
+Area 2 of the large finding from the walk, after area 1 (the shared parts, health#551). Same rule: a size in pixels ignores
+the browser's text setting, so the page never grows for the person who asked for bigger words.
+
+- **Written in rem now:** 223 text sizes in the patient's pages, the shell and the staff sign-in and registration screens,
+  and all 128 in the two stylesheets of those pages. Each is the size it is today at the usual setting.
+- **The line boxes and the room kept below go with them:** the two line heights in the patient stylesheet, the space the
+  page keeps clear of the bottom menu and of the buttons held above it, and where the sticky bar sits on the menu. These
+  all clear things whose height follows the text, so they follow it too.
+- **Paper keeps its pixels:** a printed page is measured in real millimetres and doesn't answer a browser setting.
+- **Nothing looks different at the usual text size:** every box inside `main` on seven pages is within one pixel of today's,
+  32 of 600 differing by exactly 1 px from rounding.
+- **Measured at 100, 150 and 200 %** on eleven patient and staff pages: no line box smaller than its own letters, no text
+  over text, the same buttons with spilling words as today, and no page wider than the screen.
+- **Order: after health#551.** On its own, this branch crowds the bottom menu's four labels at 200 % on the staff pages,
+  because the staff shell's line token is still in pixels until area 1 is in. With area 1 in, nothing is crowded.
+- **Left for later:** area 3, the staff departments' own pages (581 places).
+- **Code:** `routes/`, `kasuwa/`, `staff/`, `notificationBadge.tsx`, `index.css`, `authLayout.css`. **Tests:** `SharedStyles`
+  (a new whole-file check that neither stylesheet writes a text size or a line box in pixels), `NarrowLayout`, `SignInLaunch`.

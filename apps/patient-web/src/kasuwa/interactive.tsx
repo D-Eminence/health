@@ -123,7 +123,7 @@ export function Modal({ open: asked, onClose, title, description, describedBy, c
     <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={describedBy ?? (description ? `${id}-about` : undefined)}
       className={cx('hid-dialog relative flex max-h-[92dvh] w-full min-w-0 animate-rise flex-col break-words overflow-hidden rounded-t-2xl bg-surface shadow-[var(--shadow-dialog)] ring-1 ring-line sm:rounded-2xl', widths[size])}>
       <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
-        <div className="min-w-0"><h2 id={`${id}-title`} className="m-0 text-title-2 break-words text-ink">{title}</h2>{description && <p id={`${id}-about`} className="m-0 mt-1 text-[13px] text-ink-3">{description}</p>}</div>
+        <div className="min-w-0"><h2 id={`${id}-title`} className="m-0 text-title-2 break-words text-ink">{title}</h2>{description && <p id={`${id}-about`} className="m-0 mt-1 text-[0.8125rem] text-ink-3">{description}</p>}</div>
         <button type="button" onClick={onClose} aria-label="Close" className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-3 hover:bg-hover hover:text-ink sm:size-9"><X className="size-4" /></button>
       </div>
       <div className="@container min-w-0 overflow-y-auto px-4 py-5 sm:px-5">{children}</div>
@@ -180,7 +180,7 @@ export function Drawer({ open: asked, onClose, title, description, icon, childre
       <div className="@container shrink-0 border-b border-line"><div className="flex flex-wrap-reverse items-end gap-3 px-5 py-4 @max-[19rem]:px-3">
         {icon ? <div className="contents @max-[19rem]:hidden">{icon}</div> : null}
         <div className="min-w-0 flex-[1_1_8rem]"><h2 ref={titleRef} id={titleId} tabIndex={-1} className="m-0 text-title-2 [overflow-wrap:anywhere] text-ink outline-none">{title}</h2>
-          {description && <p className="m-0 mt-1 text-[13px] text-ink-3">{description}</p>}</div>
+          {description && <p className="m-0 mt-1 text-[0.8125rem] text-ink-3">{description}</p>}</div>
         <button type="button" onClick={onClose} aria-label="Close" className="ml-auto inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-3 hover:bg-hover hover:text-ink sm:size-9"><X className="size-4" /></button>
       </div></div>
       <div className="@container min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-5">{children}</div>
@@ -192,7 +192,7 @@ export function Drawer({ open: asked, onClose, title, description, icon, childre
 export function Switch({ checked, onChange, label, description, disabled }: { checked: boolean; onChange: (next: boolean) => void; label: ReactNode; description?: ReactNode; disabled?: boolean }) {
   return <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}
     className="flex w-full cursor-pointer items-start justify-between gap-4 border-0 bg-transparent p-0 text-left disabled:cursor-not-allowed disabled:opacity-50">
-    <span className="min-w-0"><span className="block text-sm font-medium text-ink">{label}</span>{description && <span className="mt-0.5 block text-[13px] text-ink-3">{description}</span>}</span>
+    <span className="min-w-0"><span className="block text-sm font-medium text-ink">{label}</span>{description && <span className="mt-0.5 block text-[0.8125rem] text-ink-3">{description}</span>}</span>
     <span className={cx('relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors', checked ? 'bg-brand-fill' : 'bg-line-strong')}>
       <span className={cx('inline-block size-5 rounded-full bg-white shadow-[var(--shadow-xs)] transition-transform', checked ? 'translate-x-[22px]' : 'translate-x-0.5')} />
     </span>
@@ -213,7 +213,7 @@ export function Segmented<T extends string>({ value, onChange, options, size = '
     className={cx('inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-tray p-1', id && 'outline-none focus-visible:shadow-[var(--shadow-focus)]', className)}>
     {options.map((o, index) => <button key={o.value} {...radio(index)} type="button" role="radio"
       aria-checked={value === o.value} onClick={() => onChange(o.value)}
-      className={cx('inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border-0 px-3 font-medium whitespace-nowrap', size === 'sm' ? 'h-9 sm:h-7 text-[12px]' : 'h-10 sm:h-8 text-[13px]',
+      className={cx('inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border-0 px-3 font-medium whitespace-nowrap', size === 'sm' ? 'h-9 sm:h-7 text-[0.75rem]' : 'h-10 sm:h-8 text-[0.8125rem]',
         value === o.value ? 'bg-surface text-ink shadow-[var(--shadow-xs)] ring-1 ring-line' : 'bg-transparent text-ink-3 hover:text-ink')}>{o.label}</button>)}
   </div>
 }
@@ -252,7 +252,7 @@ export function ThemeToggle({ row = false, className }: { row?: boolean; classNa
     setTheme(next)
   }
   const I = theme === 'dark' ? Sun : Moon
-  if (row) return <button type="button" onClick={toggle} className={cx('flex h-11 w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2 text-left text-[14px] font-medium text-ink hover:bg-hover', className)}>
+  if (row) return <button type="button" onClick={toggle} className={cx('flex h-11 w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2 text-left text-[0.875rem] font-medium text-ink hover:bg-hover', className)}>
     <span className="inline-flex size-8 items-center justify-center rounded-lg bg-hover"><I className="size-[18px] text-ink-2" /></span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}
   </button>
   return <button type="button" onClick={toggle} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title={theme === 'dark' ? 'Light mode' : 'Dark mode'}

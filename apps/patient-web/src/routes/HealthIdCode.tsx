@@ -39,7 +39,7 @@ export function HealthIdCode({ code, copyButton = false, adviceIn = null }: { co
       <Button size="sm" icon={copyState === 'copied' ? Check : Copy} onClick={() => void copy()}>{copyState === 'copied' ? 'Copied' : 'Copy'}{' '}<span className="sr-only">your Health ID</span></Button>
     </div>
     <p role="status" className="sr-only">{copyState === 'copied' ? 'Health ID copied.' : ''}</p>
-    {copyState === 'failed' && <p role="alert" className="m-0 text-[13px] text-danger-ink">Copying isn’t available here. Press and hold it to copy, or write it down.</p>}
+    {copyState === 'failed' && <p role="alert" className="m-0 text-[0.8125rem] text-danger-ink">Copying isn’t available here. Press and hold it to copy, or write it down.</p>}
   </div>
   return <div className="patient-hid">
     <strong className="patient-hid-code patient-hid-plain" role="button" tabIndex={0} title="Click or press Enter to copy" aria-describedby={hint}
