@@ -4,14 +4,21 @@ type Box = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
 const BOXES = '[data-holds], input:not([type=hidden], [type=search], [type=password], [role=searchbox]), textarea, select'
 const KEPT = 'hid:form-kept'
 
-/** For a form that stays as it was filled in once it is saved or sent: what stands in it isn't lost any more. */
-export const formKept = (form: Element) => { form.dispatchEvent(new Event(KEPT, { bubbles: true })) }
+/**
+ * For a form that stays as it was filled in once it is sent: ask as it is sent, and call what this gives back once it has arrived.
+ * What was sent isn't lost any more then; what was typed since still would be.
+ */
+export function formSent(form: Element): () => void {
+  const sent = new Map(boxesIn(form).map(box => [box, valueOf(box)]))
+  return () => { form.dispatchEvent(new CustomEvent(KEPT, { bubbles: true, detail: sent })) }
+}
 /**
  * For a form that holds something which stands in no box, such as an item chosen from a list: a hidden box of it, there from the
  * start, with a word for what it holds.
  */
 export const Holds = ({ what }: { readonly what: string }) => <input type="hidden" data-holds="" value={what} readOnly />
 
+const boxesIn = (node: Element) => Array.from(node.querySelectorAll<Box>(BOXES))
 function valueOf(box: Box): string {
   if (box instanceof HTMLInputElement && (box.type === 'checkbox' || box.type === 'radio')) return String(box.checked)
   if (box instanceof HTMLSelectElement) return Array.from(box.selectedOptions, option => option.value).join('\n')
@@ -34,7 +41,7 @@ export function useTypedIn(within: RefObject<HTMLElement | null>, counts: boolea
     const before = new WeakMap<Element, string>()
     let touched = false
     let soon: number | undefined
-    const boxes = () => Array.from(node.querySelectorAll<Box>(BOXES))
+    const boxes = () => boxesIn(node)
     const look = () => {
       for (const box of boxes()) if (!touched || !before.has(box)) before.set(box, valueOf(box))
       const holds = boxes().some(box => before.get(box) !== valueOf(box))
@@ -42,7 +49,7 @@ export function useTypedIn(within: RefObject<HTMLElement | null>, counts: boolea
       return holds
     }
     looks.current = look
-    const onKept = () => { for (const box of boxes()) before.set(box, valueOf(box)); look() }
+    const onKept = (event: Event) => { for (const [box, value] of (event as CustomEvent<Map<Box, string>>).detail) before.set(box, value); look() }
     // The press comes before what it changes, and what it changed is on the page a moment later. Where only the change itself
     // is heard (a voice, a filled-in box), that box keeps what was seen in it earlier.
     const onTouch = (event: Event) => {
@@ -71,17 +78,17 @@ export function useTypedIn(within: RefObject<HTMLElement | null>, counts: boolea
 
 /** The button that saves or sends the form it stands in, while it does. */
 const SAVING = '[type=submit][aria-busy=true], [data-main][aria-busy=true]'
-/** Whether the form inside `within` is being saved or sent, read while `asked`. */
-export function useSavingIn(within: RefObject<HTMLElement | null>, asked: boolean): boolean {
+/** Whether a form inside `within` is being saved or sent. */
+export function useSavingIn(within: RefObject<HTMLElement | null>, counts: boolean): boolean {
   const [saving, setSaving] = useState(false)
   useLayoutEffect(() => {
     const node = within.current
-    if (!node || !asked) { setSaving(false); return undefined }
+    if (!node || !counts) { setSaving(false); return undefined }
     const look = () => setSaving(node.querySelector(SAVING) !== null)
     look()
     const watcher = new MutationObserver(look)
     watcher.observe(node, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-busy'] })
     return () => watcher.disconnect()
-  }, [within, asked])
+  }, [within, counts])
   return saving
 }
